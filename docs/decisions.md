@@ -7234,8 +7234,8 @@ the Start menu's rounded corners was made see-through.
 ## Windows 7: the taskbar and Start menu (a first version, 2026-11-25, brief 114)
 
 > **Hidden in 0.1.7** with Windows XP, behind `later_looks = yes` (brief 115; see the note at the
-> top of the XP section): first-pass pictures from published screenshots, to be replaced by the
-> owner's own captures; in the source and the program, unused while hidden.
+> top of the XP section); in the source and the program, unused while hidden. Since brief 116 its
+> pictures and measures are the owner's own Windows 7's ("Where the pictures come from" below).
 
 The owner: "Happy to have them both here and ready to commit and release when they are ready."
 
@@ -7290,6 +7290,57 @@ written by another worker on the branch `seven-bar` (`core::seven`, `core::seven
   the captures differ there by about 1100 pixels per slot, all inside the light), the dark list a
   stack opens (Bevel95 opens its 2000-look list), the user's tile showing the hovered entry's
   picture, the search box's own state.
+- **Shut down keeps Bevel95's question** (brief 116, decided by the main session): Windows 7's
+  Shut down button turned the PC off at once; under the 7 style Bevel95's button and its arrow
+  open the 2000 look's Shut Down window, so nothing ends without the person's yes.
+- **A full bar** (brief 116, step 3; measured on the owner's captures of a bar filling up,
+  `task-bar-filling-15..21`, `task-bar-full`): the slots share the room from the first slot to a
+  column before the notification area (804 on the owner's bar), 60 wide while they fit, then
+  equal shares down to 48 wide (a share of 50 with its 2-column gap), the first `room % n` a
+  column wider (14 slots: 6 of 58 and 8 of 57). Past that the bar pages: Windows' own small up and
+  down arrows (17 wide, in the fade's last columns before the zone, both lighting under the
+  pointer: cut from the PC, `seven/page-arrows`; the same on the first and the last page), the
+  slots' room ending a column before them (787), 15 slots a page there, every slot in its order on
+  some page, pinned ones too; each page lays out its own slots (a last page of two at the full 60).
+  Nothing is hidden for anything else, so the review of brief 114's finding 1 holds without its
+  rule of dropping idle pinned shortcuts first, which is gone with the 2000-look arrows. A task's
+  page comes from its slot (`BarLayout::task_pages`, read by `layout::row_of`), so a window coming
+  to the front shows its page. `seven::slot_widths`, `slot_room`, `per_page`, `seven_bar::plan`.
+  Proof: `seven_full_bar_matches_the_owners_pc` (every slot, the bar and the arrows exact in all
+  eight captures; in five the orb is caught mid-fade, the pointer having just left it: reported,
+  not counted), `seven::tests::a_full_bar_narrows_then_pages`,
+  `seven_bar::tests::a_full_bar_narrows_then_pages` (every scale, rooms from 1810 to none), the
+  goldens `seven-bar-narrow` and `seven-bar-paged`. PROVISIONAL: pressed page arrows (shown as
+  under the pointer; no capture holds them).
+- **125%, 150% and 200%** (brief 116, step 5): under the 7 style at Bevel95's sizes 1.25, 1.5 and
+  2 the bar is drawn as Windows 7 drew those scales, in the screen's own pixels, not enlarged
+  (`seven::Dpi`, `layout_at`, `Bar::seven_dpi`; in the bar `App::seven_native`, and the bar
+  window's own scale is 1 then, `App::bar_scale`, `App::bar_rows`, while its popups and Bevel95's
+  other windows keep the size in force). Other sizes under 7 keep the present enlarging.
+  Measured on the owner's PC at 125% and 150% (`dpi125-*`, `dpi150-*`): the bar 48 and 56 high;
+  the orb explorer.exe's own bitmaps 6806 and 6807 (6808 at 200%), premultiplied when cut (each
+  colour times its alpha, rounded) and centred on the bar, the odd row above (9 and 13 rows above
+  it), only the bar's part drawn; the left zone to the orb's width + 1 (67, 82), the first slot 4
+  after it; slots 28 wider than the picture (68 and 76, the pictures 40 and 48); notification icons
+  20 and 24 square, 30 and 36 apart, from the zone + 38 and + 52, a row below centre; the
+  hidden-icons arrow the theme's own 1063 and 1064 at + 3 and + 7. The fills are 3 rows high in the
+  theme, so the rows below the two top lines are the 100% third row; Show desktop is the 100% cut
+  stretched with its sizing margins (top 15, bottom 2); the task buttons are 1014 stretched to the
+  height with its margins of 3. The brief said "stretched with smoothing"; the PC says otherwise:
+  nearest is exact in every button pixel at both scales, smoothing (bilinear, whole or margins
+  kept) differs in 500 or more. Proof: `seven_bar_matches_the_owners_pc_at_125_and_150` (12
+  captures: the bar, the slots, Show desktop and the arrow exact; the orb at 125% 4 pixels one
+  step off at the glow's edge, the premultiplication's rounding not found; the orb under the
+  pointer 6 and 60, where the captures' pointer was taken out: reported, not counted; the coloured
+  light left out as at 100%), `seven::tests::the_bar_at_125_and_150_percent`, the goldens
+  `seven-bar-125`, `-150`, `-200`. PROVISIONAL: everything at 200% that is not Windows' own
+  picture (the icons' first place, 80; the clock's gap), the clock's gap above 100% (11, 14), the
+  arrow's states under the pointer and pressed above 100% (its picture's own, never seen), a stack
+  and a full bar above 100% (the 100% rules, scaled), the notification icons (Windows gives
+  Bevel95 16×16 ones: drawn centred in the larger box), the clock's letters (the stand-in at every
+  scale, its two lines centred on the bar). Not built: the Start menu at these sizes (Windows 7's
+  is laid out anew: rows 46 high at 125%, 513 wide; it stays the 100% menu enlarged), and the
+  live test (the owner's bar is never switched by a worker).
 - Proof: `core/tests/seven_pc.rs` (ignored: the captures are private): `seven_bar_matches_the_owners_pc`
   and `seven_menu_matches_the_owners_pc` report every part's equal, differing and masked pixels
   (masked: the stand-in letters, the live program pictures, the menu's rounded corners where the
@@ -7319,15 +7370,22 @@ written by another worker on the branch `seven-bar` (`core::seven`, `core::seven
 - **Read off the bar's thread** (the review of brief 114, finding 2): the shortcuts' targets and
   the 32x32 pictures are read by `seven_store` on a thread of its own; the paint only says what it
   wants and looks up what is known (a lock, never a file call), and the store repaints the bar
-  when something arrives. It looks at the files wanted every 2 seconds and reads one again when
-  its size or time of change changed (a shortcut changed in Quick Launch's folder); a window's
+  when something arrives. Since brief 116 (step 6) it has no timer: each file is read once, when
+  first wanted (a program's picture when its first window appears, a pinned shortcut's at the
+  bar's start), and the thread sleeps on two handles with no timeout, an event the bar sets when
+  what it wants changes and Windows' change notification for Quick Launch's folder
+  (`FindFirstChangeNotificationW`: names, sizes, times; open only while something is wanted);
+  after a folder change the shortcuts whose size or time of change differ are read again (until
+  then it looked at every file every 2 seconds). A window's
   program changing is a new file wanted; what is no longer wanted is forgotten; files never read
   come first, so a shortcut on a network place that does not answer delays only the files after
   it, never the bar. Keys that are no file (`frame:`, `class:`) are never asked about. The log
   gives counts only. The Start menu's pictures come from the same store (the ones not yet read
   show at its next opening). Proof: `seven_store::tests` (a TEST-NET network shortcut wanted
   beside Notepad: wanting and looking up return at once, timed under `BEVEL95_TIMED=1`; Notepad's
-  32x32 arrives; what is no longer wanted goes). Since 0.1.7 (brief 115) the store takes wishes
+  32x32 arrives; what is no longer wanted goes; since step 6 also: nothing is looked at again for
+  2.5 s while nothing changes, the thread does not wake, and a shortcut changed in a watched
+  folder, the test's own, is read again). Since 0.1.7 (brief 115) the store takes wishes
   only under XP and 7 (`seven_store::set_later`, set at the bar's start and at each change of
   style): under the classic looks nothing calls it, a wish would change nothing and its thread
   never starts; back to a classic look, it forgets everything and sleeps with no timer. Same test.
@@ -7336,15 +7394,11 @@ written by another worker on the branch `seven-bar` (`core::seven`, `core::seven
   (`BarCommand::shows_nothing_under_later`: DesktopOn, DesktopOff, QuickLaunch, QuickLaunchClose),
   besides the key; the log names the style in use (doubt 9). Proof:
   `bar_menu::tests::switches_that_show_nothing_under_xp_and_7`.
-- **When the slots do not fit** (finding 1, `seven_bar::plan`): a running program is never hidden
-  for a pinned shortcut that is not running: those are dropped first, from the right. When the
-  running programs still do not fit, they go into rows with the scroll arrows at the room's right
-  end, as XP's and 2000's full bar (`TaskScroll`, 16 wide, the bar's halves; PROVISIONAL: Windows
-  7 paged them with its own arrows; no screenshot), and only running programs are shown then. No
-  room at all (a very wide notification area): nothing, and no arrows. Proof:
-  `seven_bar::tests::running_programs_come_before_idle_pinned_ones` (rooms from 1810 to none,
-  mixes of pinned and running) and `the_bar_is_laid_out_in_slots` (40 programs: the arrows, a
-  second row). The notification area: icons every 24, all shown, no
+- **When the slots do not fit** (finding 1, `seven_bar::plan`): until brief 116 a running program
+  was kept over a pinned shortcut that was not running, and running programs that still did not
+  fit went into rows with the 2000 look's arrows; since brief 116 (step 3) the bar narrows and
+  pages as Windows 7 did ("A full bar" above). No room at all (a very wide notification area):
+  nothing, and no arrows. The notification area: icons every 24, all shown, no
   hide arrow (PROVISIONAL); Bevel95's speaker, network and battery pictures are 2000's
   (PROVISIONAL); the clock in two lines, the time and under it the short date as Windows gives it
   for the person's region, in the stand-in letters (Tahoma 8 for Segoe UI 9: PROVISIONAL), centred
@@ -7365,11 +7419,11 @@ written by another worker on the branch `seven-bar` (`core::seven`, `core::seven
   folder), Documents, Pictures, Music | Computer | Control Panel, Devices and Printers, Default
   Programs (Windows' default apps page), Help and Support, each where the XP menu's matching entry
   goes; "Games" left out (today's Windows has no such place); Shut down and its arrow both open the
-  2000 look's Shut Down window (PROVISIONAL). The user's picture is the screenshot's flower tile
+  2000 look's Shut Down window (decided in brief 116: Bevel95's question stays). The user's picture is the screenshot's flower tile
   (PROVISIONAL). The entry under the pointer or the keys: a one-pixel frame 7DA2CE (PROVISIONAL,
   Bevel95's choice; no picture exists). A short screen: the menu shortens (`seven_start::fit`:
   the programs first, then the right column's lines from its bottom; All Programs, the search box
-  and Shut down stay; the measured gradients' rule `seven::menu::source_row` for the height).
+  and Shut down stay; the pictures stretched to the height as "The Start menu at any height" says).
 - **Proof**: `seven_bar::tests` (each program's slot, the matching, the layout at three widths, the
   classic and XP bars never reaching the 7 painting), `seven_start::tests` (every entry found,
   the short screen), `properties::windows_xp_is_the_fourth_look` (7 the fifth, its key, a classic

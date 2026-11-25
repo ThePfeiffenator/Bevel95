@@ -1,6 +1,8 @@
 //! Windows 7 Basic's Start menu: its layout and its painting at 1x, from the pictures in
-//! bevel-art (`seven/menu-...`, cut from ONE published screenshot: Windows 7 SP1, 1440x900, the
-//! Start menu open; survey.md section 2 and its round 2 corrections, section 5).
+//! bevel-art (`seven/menu-...`), since brief 116 from the owner's own Windows 7: the theme's 781
+//! and 777 stretched to the height, the fixed bottoms, the Shut down button and the states under
+//! the pointer cut from the Reference PC's captures (decisions.md, "Where the pictures come
+//! from"). The published screenshot it was first measured from serves only as a second height.
 //!
 //! The menu is 411 wide and stands on the taskbar at the screen's left edge. Left to right: the
 //! frame (border, light line, 5 frame columns, light and dark line), the white left pane (250:
@@ -8,14 +10,10 @@
 //! the right column (148: the user's picture tile above, entries 35 apart and 3 more per
 //! separator, the Shut down button with its arrow part), the right edge (2).
 //!
-//! PROVISIONAL: the menu's height (measured: 485 rows; for another height the measured gradients
-//! are kept at the top and the bottom and the row between them repeated or left out, because one
-//! screenshot cannot show whether Windows stretches them), the item under the pointer and the one
-//! chosen by keys (a place in the data, nothing painted: no picture of it exists), All Programs
-//! opened (in the data, not painted), the letters (plain Tahoma 8 pt standing in for Segoe UI 9 pt
+//! PROVISIONAL: a right-column entry under the pointer (the theme's 803 stretched: part of its
+//! frame differs), All Programs opened (in the data, not painted), the letters (plain Tahoma 8 pt standing in for Segoe UI 9 pt
 //! with ClearType; the search hint upright, as the core has no italic), their colors, the row and
-//! entry rectangles used for pointing (only the pictures' and letters' places were measured), the
-//! user's picture (the screenshot's own flower picture in its frame).
+//! entry rectangles used for pointing (only the pictures' and letters' places were measured).
 
 use crate::art::Look;
 use crate::fb::{Framebuffer, Icon, Rect};

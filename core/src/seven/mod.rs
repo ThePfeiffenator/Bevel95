@@ -12,7 +12,9 @@
 //! the window in front a lighter one; two and three or more windows of one program are a stack (the
 //! frame narrower, the theme's edge picture beside it); the notification area has the arrow for
 //! hidden icons on its button, 16x16 icons 24 apart and a two-line clock; Show desktop is the last
-//! 15 columns.
+//! 15 columns. A full bar narrows its slots to 48, then pages with Windows' own small arrows
+//! ([`slot_widths`], [`layout_paged`]). At 125%, 150% and 200% ([`Dpi`], [`layout_at`]) the bar is
+//! laid out and painted in the screen's own pixels as Windows 7 drew those scales.
 //!
 //! PROVISIONAL: the coloured light Windows 7 draws in code from the icon's colours over a running
 //! button under the pointer (left out: its rule is not known), the flashing button's rate (the
