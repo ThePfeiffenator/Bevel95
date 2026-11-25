@@ -5,22 +5,31 @@
 //! bar's (a shortcut on a network place that does not answer would hold the bar's paint, and with
 //! it the whole bar). The bar says what it wants (`want`, `want_sized`) and paints what is known
 //! meanwhile (`program_of`, `picture`, `picture_at`: a lookup only, never a file call); the thread
-//! reads what is new, reads a file again when its size or time of change changes (a shortcut
-//! changed in Quick Launch's folder), forgets what is no longer wanted (a size no longer in use
-//! too), and repaints the bar when something arrived. A window's program changing is a new file
-//! wanted. The log names no file.
+//! reads each file once, when it is first wanted (a program's picture when its first window
+//! appears, a pinned shortcut's at the bar's start), forgets what is no longer wanted (a size no
+//! longer in use too), and repaints the bar when something arrived. Brief 116, step 6: no timer.
+//! The thread sleeps until a wish changes or Windows says Quick Launch's folder changed (a change
+//! notification, open only while something is wanted); then the shortcuts whose size or time of
+//! change differ are read again. A window's program changing is a new file wanted. The log names
+//! no file.
 
 use std::collections::HashMap;
-use std::ptr::null;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Condvar, Mutex};
+use std::path::PathBuf;
+use std::ptr::{null, null_mut};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use bevel_core::fb::Icon;
-use windows_sys::Win32::Foundation::HWND;
+use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, HWND, INVALID_HANDLE_VALUE, WAIT_OBJECT_0};
 use windows_sys::Win32::Graphics::Gdi::InvalidateRect;
+use windows_sys::Win32::Storage::FileSystem::{
+    FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE, FindCloseChangeNotification,
+    FindFirstChangeNotificationW, FindNextChangeNotification,
+};
+use windows_sys::Win32::System::Threading::{CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects};
 
-use crate::log::log;
+use crate::log::{log, log_win32};
 
 /// Who wants files read: the bar's 1x paint, the bar's final-size pictures, the Start menu's 1x
 /// pictures and its final-size ones (each replaces only its own list).
@@ -49,12 +58,83 @@ type Key = (String, i32);
 static WANTED: Mutex<[Vec<Key>; 4]> = Mutex::new([Vec::new(), Vec::new(), Vec::new(), Vec::new()]);
 static KNOWN: Mutex<Option<HashMap<Key, Entry>>> = Mutex::new(None);
 static RUNNING: AtomicBool = AtomicBool::new(false);
-/// Set (under its lock) when the wanted lists changed; wakes the thread from its wait.
-static WAKE: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+/// The event that wakes the thread when the wanted lists changed (auto-reset, made once; 0: not
+/// made yet).
+static WISH: AtomicUsize = AtomicUsize::new(0);
+/// How many files the thread has read, and how many times it has woken (for the test: nothing is
+/// looked at again without a change, there being no timer).
+static READS: AtomicUsize = AtomicUsize::new(0);
+static LOOKS: AtomicUsize = AtomicUsize::new(0);
 
-/// How often the files wanted are looked at again (a change of a shortcut in Quick Launch's
-/// folder shows within this).
-const EVERY: Duration = Duration::from_millis(2000);
+/// The wish event, made at the first call (null if Windows refused it).
+fn wish_event() -> HANDLE {
+    let h = WISH.load(Ordering::SeqCst);
+    if h != 0 {
+        return h as HANDLE;
+    }
+    // SAFETY: plain Win32 call: an unnamed auto-reset event, not signalled.
+    let made = unsafe { CreateEventW(null(), 0, 0, null()) };
+    if made.is_null() {
+        log_win32("CreateEventW(Windows 7's pictures)");
+        return null_mut();
+    }
+    match WISH.compare_exchange(0, made as usize, Ordering::SeqCst, Ordering::SeqCst) {
+        Ok(_) => made,
+        Err(other) => {
+            // SAFETY: our own event, never handed out.
+            unsafe { CloseHandle(made) };
+            other as HANDLE
+        }
+    }
+}
+
+/// Wakes the thread (the wanted lists changed).
+fn wake() {
+    let h = wish_event();
+    if !h.is_null() {
+        // SAFETY: our own event, never closed.
+        unsafe { SetEvent(h) };
+    }
+}
+
+/// The folder whose changes are watched: Quick Launch's (a test's own folder in the tests).
+fn watched_folder() -> Option<PathBuf> {
+    #[cfg(test)]
+    if let Some(p) = TEST_FOLDER.lock().ok().and_then(|f| f.clone()) {
+        return Some(p);
+    }
+    crate::quick_launch::folder()
+}
+
+#[cfg(test)]
+static TEST_FOLDER: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// Windows' change notification for `folder` (its files' names, sizes and times; not its
+/// subfolders), or null.
+fn watch(folder: &std::path::Path) -> HANDLE {
+    let wide: Vec<u16> = folder.as_os_str().encode_wide_z();
+    // SAFETY: a NUL-terminated path that lives through the call.
+    let h = unsafe {
+        FindFirstChangeNotificationW(wide.as_ptr(), 0, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE)
+    };
+    if h == INVALID_HANDLE_VALUE || h.is_null() {
+        log_win32("FindFirstChangeNotificationW(Quick Launch's folder)");
+        return null_mut();
+    }
+    h
+}
+
+/// A path as a NUL-terminated wide string.
+trait WideZ {
+    fn encode_wide_z(&self) -> Vec<u16>;
+}
+
+impl WideZ for std::ffi::OsStr {
+    fn encode_wide_z(&self) -> Vec<u16> {
+        use std::os::windows::ffi::OsStrExt;
+        self.encode_wide().chain(Some(0)).collect()
+    }
+}
 
 /// Whether a window's key or a shortcut is a file the shell can be asked about (a window known
 /// only by its frame's title or its class, `frame:` and `class:`, is not).
@@ -86,11 +166,8 @@ pub fn set_later(later: bool) {
     if let Ok(mut wanted) = WANTED.lock() {
         wanted.iter_mut().for_each(Vec::clear);
     }
-    if RUNNING.load(Ordering::SeqCst)
-        && let Ok(mut flag) = WAKE.0.lock()
-    {
-        *flag = true;
-        WAKE.1.notify_all();
+    if RUNNING.load(Ordering::SeqCst) {
+        wake();
     }
 }
 
@@ -120,9 +197,8 @@ pub fn want_sized(asker: Asker, files: &[Key]) {
         log(&format!("Windows 7's slots: could not start reading their pictures: {e}"));
         return;
     }
-    if changed && let Ok(mut flag) = WAKE.0.lock() {
-        *flag = true;
-        WAKE.1.notify_all();
+    if changed {
+        wake();
     }
 }
 
@@ -161,6 +237,7 @@ fn is_shortcut(file: &str) -> bool {
 }
 
 fn read((file, size): &Key, stamp: Option<(u64, u64)>) -> Entry {
+    READS.fetch_add(1, Ordering::SeqCst);
     if *size == ONE_X {
         let program = if is_shortcut(file) { crate::find_window::read_shortcut_program(file) } else { None };
         // The large picture averaged down to 32 (the owner, 2026-11-25: the shell's own 32 comes
@@ -176,7 +253,12 @@ fn read((file, size): &Key, stamp: Option<(u64, u64)>) -> Entry {
 fn run() {
     // COM for this thread (shortcuts and the shell's pictures need it).
     bevel_winkit::com::init();
+    // Quick Launch's folder's change notification (open while something is wanted), and whether
+    // it said the folder changed since the last look.
+    let mut watching: HANDLE = null_mut();
+    let mut folder_changed = false;
     loop {
+        LOOKS.fetch_add(1, Ordering::SeqCst);
         let wanted: Vec<Key> = match WANTED.lock() {
             Ok(w) => {
                 let mut all: Vec<Key> = w.iter().flatten().cloned().collect();
@@ -186,18 +268,20 @@ fn run() {
             }
             Err(_) => Vec::new(),
         };
-        let is_known = |k: &Key| KNOWN.lock().ok().is_some_and(|known| known.as_ref().is_some_and(|known| known.contains_key(k)));
-        // What was never read comes first, files on this PC before network places and the 1x
-        // pictures before the larger ones (a file that does not answer then delays only the files
-        // after it).
-        let (mut new, old): (Vec<&Key>, Vec<&Key>) = wanted.iter().partition(|k| !is_known(k));
+        let stamp_known = |k: &Key| KNOWN.lock().ok().and_then(|known| known.as_ref().and_then(|known| known.get(k).map(|e| e.stamp)));
+        // What was never read, files on this PC before network places and the 1x pictures before
+        // the larger ones (a file that does not answer then delays only the files after it); after
+        // a change in Quick Launch's folder, the shortcuts read before (each again only if its size
+        // or time of change differs).
+        let (mut new, old): (Vec<&Key>, Vec<&Key>) = wanted.iter().partition(|k| stamp_known(k).is_none());
         new.sort_by_key(|(file, size)| (file.starts_with("\\\\"), *size != ONE_X));
+        let again: Vec<&Key> = if folder_changed { old.into_iter().filter(|(file, _)| is_shortcut(file)).collect() } else { Vec::new() };
+        folder_changed = false;
         let mut arrived = 0usize;
         let started = Instant::now();
-        for key in new.into_iter().chain(old) {
+        for key in new.into_iter().chain(again) {
             let stamp = stamp_of(&key.0);
-            let same = KNOWN.lock().ok().is_some_and(|k| k.as_ref().and_then(|k| k.get(key)).is_some_and(|e| e.stamp == stamp));
-            if same {
+            if stamp_known(key).is_some_and(|known| known == stamp) {
                 continue;
             }
             let entry = read(key, stamp);
@@ -218,20 +302,40 @@ fn run() {
             // Counts only: the log names no file (CLAUDE.md, the log's rule).
             log(&format!("Windows 7's slots: reading {arrived} of {} pictures took {took} ms", wanted.len()));
         }
-        if let Ok(flag) = WAKE.0.lock() {
-            if wanted.is_empty() {
-                // Nothing wanted (the classic style, or no slot): asleep with no timer until a
-                // wish comes (brief 115).
-                IDLE.store(true, Ordering::SeqCst);
-                let Ok(mut flag) = WAKE.1.wait_while(flag, |changed| !*changed) else { continue };
-                IDLE.store(false, Ordering::SeqCst);
-                *flag = false;
-            } else {
-                let (mut flag, _) = match WAKE.1.wait_timeout_while(flag, EVERY, |changed| !*changed) {
-                    Ok(r) => r,
-                    Err(_) => continue,
-                };
-                *flag = false;
+        // The folder is watched only while something is wanted (nothing of 7 is awake under the
+        // classic style: brief 115).
+        if wanted.is_empty() {
+            if !watching.is_null() {
+                // SAFETY: our own change notification, closed once.
+                unsafe { FindCloseChangeNotification(watching) };
+                watching = null_mut();
+            }
+        } else if watching.is_null()
+            && let Some(folder) = watched_folder()
+        {
+            watching = watch(&folder);
+        }
+        // Asleep with no timer until a wish changes or the folder changes.
+        let wish = wish_event();
+        if wish.is_null() {
+            // No event (Windows refused it, logged): a slow look instead of none at all.
+            std::thread::sleep(Duration::from_secs(10));
+            continue;
+        }
+        let handles = [wish, watching];
+        let count = if watching.is_null() { 1 } else { 2 };
+        IDLE.store(wanted.is_empty(), Ordering::SeqCst);
+        // SAFETY: `count` valid handles of ours that live through the wait.
+        let woke = unsafe { WaitForMultipleObjects(count, handles.as_ptr(), 0, INFINITE) };
+        IDLE.store(false, Ordering::SeqCst);
+        if count == 2 && woke == WAIT_OBJECT_0 + 1 {
+            folder_changed = true;
+            // SAFETY: our own change notification.
+            if unsafe { FindNextChangeNotification(watching) } == 0 {
+                log_win32("FindNextChangeNotification(Quick Launch's folder)");
+                // SAFETY: as above, closed once.
+                unsafe { FindCloseChangeNotification(watching) };
+                watching = null_mut();
             }
         }
     }
@@ -267,10 +371,20 @@ mod tests {
     /// wanted is forgotten, a size no longer in use too. Brief 115: under the classic style the
     /// store takes no wish and its thread never starts; back to the classic style, it forgets
     /// everything and sleeps with no timer. (One test: the store is one for the whole process.)
+    ///
+    /// Brief 116, step 6: no timer. A file is read once; nothing is read again while nothing
+    /// changes; a shortcut changed in the watched folder (the test's own, standing in for Quick
+    /// Launch's) is read again on Windows' change notification.
     #[test]
     fn the_bars_thread_never_waits_for_a_file() {
         let program = bevel_winkit::shell::system_program("notepad.exe");
         let dead = "\\\\192.0.2.1\\nothing here\\Some program.lnk".to_string();
+        let folder = std::env::temp_dir().join(format!("bevel95-seven-store-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let link = folder.join("Test.lnk");
+        std::fs::write(&link, b"not a shortcut").unwrap();
+        let link = link.display().to_string();
+        *TEST_FOLDER.lock().unwrap() = Some(folder.clone());
         // The classic style: nothing taken, nothing started.
         set_later(false);
         want(Asker::Bar, std::slice::from_ref(&program));
@@ -278,6 +392,27 @@ mod tests {
         assert!(!RUNNING.load(Ordering::SeqCst), "no thread under the classic style");
         assert!(WANTED.lock().unwrap().iter().all(Vec::is_empty), "no wish taken");
         set_later(true);
+        // No timer: read once, never again while nothing changes; a changed shortcut again.
+        want(Asker::Bar, &[program.clone(), link.clone()]);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !(is_read(&link, ONE_X) && is_read(&program, ONE_X)) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(is_read(&link, ONE_X), "the shortcut read");
+        std::thread::sleep(Duration::from_millis(300));
+        let (reads, looks) = (READS.load(Ordering::SeqCst), LOOKS.load(Ordering::SeqCst));
+        std::thread::sleep(Duration::from_millis(2500));
+        assert_eq!(READS.load(Ordering::SeqCst), reads, "nothing read again without a change");
+        assert_eq!(LOOKS.load(Ordering::SeqCst), looks, "asleep: no timer wakes the thread");
+        std::fs::write(&link, b"not a shortcut, changed").unwrap();
+        let changed = stamp_of(&link);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while known(&link, ONE_X, |e| Some(e.stamp)) != Some(changed) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(known(&link, ONE_X, |e| Some(e.stamp)), Some(changed), "read again on the folder's change");
+        assert!(READS.load(Ordering::SeqCst) > reads);
+        want(Asker::Bar, &[]);
         let t0 = Instant::now();
         want(Asker::Menu, &[program.clone(), dead.clone()]);
         want_sized(Asker::BarSized, &[(program.clone(), 64)]);
@@ -317,5 +452,6 @@ mod tests {
         }
         assert!(IDLE.load(Ordering::SeqCst), "asleep with no timer");
         assert!(!is_read(&program, ONE_X) && WANTED.lock().unwrap().iter().all(Vec::is_empty), "everything forgotten");
+        let _ = std::fs::remove_dir_all(&folder);
     }
 }
