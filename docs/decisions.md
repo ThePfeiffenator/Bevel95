@@ -7239,14 +7239,46 @@ the Start menu's rounded corners was made see-through.
 
 The owner: "Happy to have them both here and ready to commit and release when they are ready."
 
-**Where the pictures come from.** Like XP's, they are NOT from the owner's own Windows: a FIRST
-PASS from published screenshots of Windows 7 with the Windows 7 Basic theme, read through an
-archive copy of a site that refused automated requests (the owner allowed their use on
-2026-11-25; `private/probes/win7/survey.md`, `for-the-builder.md`, the art inventory). The Start
-menu rests on ONE screenshot (7601 SP1, 1440x900). Painted in the core by another worker on the
-branch `seven-bar` (`core::seven`, `core::seven::menu`, `art/src/seven.rs`, `Look::Win7`), merged
-here; its two comparisons still show 0 differing pixels in every part (`core/tests/seven.rs`,
-`seven_menu.rs`, ignored by default), and its own golden pictures stay with their own writers.
+**Where the pictures come from.** Since brief 116 (2026-11-25), from the owner's own Windows 7: a
+Reference PC made from the owner's disc (Windows 7 Professional SP1, 32 bit, the Windows 7 Basic
+theme; `private/probes/win7-pc`), its captures (`private/reference/refs/vm/win7-truecolor-*.png`)
+and the pictures of its own theme file `aero.msstyles` (`private/probes/win7-pc/theme`). The first
+pass from published screenshots that stood here until then is gone; the bar's pictures among it
+(body, end zone, fade, Show desktop, the orb normal and with the menu open, the hidden-icons arrow)
+equalled the owner's PC pixel for pixel and were cut again from it. The core's painting was first
+written by another worker on the branch `seven-bar` (`core::seven`, `core::seven::menu`,
+`art/src/seven.rs`, `Look::Win7`); the cutting tool is `core/tests/seven_pc.rs` (`cut_seven_art`).
+
+- **Windows' own pictures, premultiplied as stored** (`-pm` in `art/src/seven.rs`; drawn with
+  `dst * (255 - a) / 255 + src`, `Framebuffer::over_premultiplied`): the task button (1014, ten
+  states: 1 running, 2 under the pointer, 3 pressed, 4 in front, 5 and 6 in front under the
+  pointer and pressed, 7 flashing, and, found on the owner's PC, 9 and 10 a pinned program that is
+  not running under the pointer and pressed), stretched to its width with margins of 3; the stack
+  edges (1022, and 1023 for the program in front); the Start menu's left part (781) and right
+  column (777). The task button's face is the theme's own white of about 0x15 to 0x20 over the
+  bar, so the made-up face of brief 114's repair is gone (it is exact over the fade and the body).
+- **Cuts from the captures** (opaque, straight): the bar's fade and end zone, the orb in four
+  states (normal, menu open, under the pointer, pressed: Windows draws it as a window of its own
+  overhanging the bar by 7 rows, and the theme bitmap laid over the bar differs by up to 10 steps
+  from what the screen shows, so the captures are used), Show desktop and the hidden-icons arrow's
+  button in three states, the Start menu's fixed bottoms (letters taken out by carrying the
+  face's own column across them), its Shut down button in four states (normal, under the pointer,
+  pressed, the arrow under the pointer), the user's picture (the stock flower), the two arrows; the
+  right column's separator solved from its two rows (a black of 0x26 over a white of 0x1A).
+- **The Start menu at any height** (brief 116, step 4: solved): the left part is 781 stretched to
+  261 columns (margins 12 and 6) and to the rows above its fixed 84-row bottom (the first 11 rows
+  kept), the right column 777 stretched to 150 columns (margins 0 and 8) and to the rows above its
+  fixed 54-row bottom (the first 8 kept), every row and column from the source row or column under
+  its centre. Found by searching the stretch on the owner's 476-row menu and confirmed on the
+  published screenshot's 485-row menu: the frame, the columns between the panes, the right column
+  and the right edge are exact at both heights. The menu's own height is Windows' room for ten
+  programs (96 + 38 per row: 476) or the right column's if taller (its last entry's top + 77: the
+  screenshot's Games line made 485); Bevel95's right column never needs more than 476.
+- Proof: `core/tests/seven_pc.rs` (ignored: the captures are private): `seven_bar_matches_the_owners_pc`
+  and `seven_menu_matches_the_owners_pc` report every part's equal, differing and masked pixels
+  (masked: the stand-in letters, the live program pictures, the menu's rounded corners where the
+  desktop shows); the published screenshots' old comparisons in `seven.rs` and `seven_menu.rs` are
+  gone with the first pass.
 
 - **The style**: `BarStyle::Seven`, `bar_style = 7`; the Theme menus and Bevel95 Settings list
   "Windows 7" after Windows XP (`theme::LOOKS`); the Settings line names both: "XP and 7: their

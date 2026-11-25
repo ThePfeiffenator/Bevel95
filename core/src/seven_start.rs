@@ -60,12 +60,14 @@ pub enum Item {
 pub const HOT_FRAME: u32 = 0xFF7D_A2CE;
 
 /// The menu's height and how many programs and right-column lines it keeps in a room `max_h`
-/// rows high (the screen above the bar, in the look's pixels): the measured 485 while it fits;
+/// rows high (the screen above the bar, in the look's pixels): the owner's 476 (room for Windows'
+/// ten programs: 96 + 38 per program row; brief 116) while it fits;
 /// shorter, the programs go first, then the right column's lines from its bottom; All Programs,
 /// the search box and Shut down always stay (the XP menu's rule, brief 112's review).
 pub fn fit(programs: usize, max_h: i32) -> (i32, usize, usize) {
     let h = max_h.clamp(sm::FIRST_ENTRY + sm::LINE_UP + 10, sm::MEASURED_H);
-    let room = h - sm::LINE_UP - 4 - sm::FIRST_ROW;
+    // A row needs 38 from 3 above its picture; the last one's end stays above the line.
+    let room = h - sm::LINE_UP - sm::FIRST_ROW + 3;
     let p = programs.min((room.max(0) / sm::ROW_STEP) as usize);
     // The right column's lines: each item's row ends 23 below its top; they stay above Shut down.
     let limit = h - sm::SHUT_UP - 6;
@@ -218,9 +220,11 @@ mod tests {
     /// lines from its bottom; All Programs, the search box and Shut down stay.
     #[test]
     fn the_menu_shortens_to_a_short_screen() {
-        assert_eq!(fit(9, 900), (485, fit(9, 485).1, 10));
+        // The owner's PC: 476 rows (room for Windows' ten programs; brief 116).
+        assert_eq!(fit(10, 900), (476, 10, 10));
+        assert_eq!(fit(9, 900), (476, 9, 10));
         let mut last = (usize::MAX, usize::MAX);
-        for room in [485, 420, 354, 300, 250] {
+        for room in [476, 420, 354, 300, 250] {
             let (h, p, r) = fit(9, room);
             assert!(h <= room.max(sm::FIRST_ENTRY + sm::LINE_UP + 10));
             assert!(p <= last.0 && r <= last.1);

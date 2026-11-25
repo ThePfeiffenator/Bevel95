@@ -1,14 +1,13 @@
 //! Windows 7 Basic's taskbar (`bevel_core::seven`): its golden pictures (new files
-//! `tests/golden/seven-*.png`, written only by the ignored `write_seven_golden`), and the
-//! comparison with the two screenshots it was measured from (ignored: the screenshots are
-//! private, found through BEVEL95_PRIVATE or the `private` folder above this checkout).
+//! `tests/golden/seven-*.png`, written only by the ignored `write_seven_golden`). The comparison
+//! with the owner's own Windows 7 is in `seven_pc.rs` (brief 116).
 
 use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
-use bevel_core::fb::{Framebuffer, Icon, Rect};
-use bevel_core::seven::{self, Orb, SevenBar, Slot, SlotKind};
+use bevel_core::fb::{Framebuffer, Icon};
+use bevel_core::seven::{self, Orb, Press, SevenBar, Slot, SlotKind};
 use bevel_core::text::{self, Font};
 
 /// The stand-in for Windows 7's Segoe UI 9 pt (PROVISIONAL): the nearest stored face.
@@ -88,10 +87,15 @@ const GRAY: u32 = 0x909090;
 
 fn pinned_three() -> Vec<Slot> {
     vec![
-        Slot { kind: SlotKind::Pinned, icon: Some(program_icon(BLUE)) },
-        Slot { kind: SlotKind::Pinned, icon: Some(program_icon(YELLOW)) },
-        Slot { kind: SlotKind::Pinned, icon: Some(program_icon(ORANGE)) },
+        Slot::new(SlotKind::Pinned, Some(program_icon(BLUE))),
+        Slot::new(SlotKind::Pinned, Some(program_icon(YELLOW))),
+        Slot::new(SlotKind::Pinned, Some(program_icon(ORANGE))),
     ]
+}
+
+/// A slot of `kind` in a state (brief 116's states, from the owner's Windows 7).
+fn state(kind: SlotKind, color: u32, windows: usize, hot: bool, pressed: bool, flashing: bool) -> Slot {
+    Slot { windows, hot, pressed, flashing, ..Slot::new(kind, Some(program_icon(color))) }
 }
 
 fn draw(bar: &SevenBar, width: i32) -> Framebuffer {
@@ -108,6 +112,8 @@ fn scenes() -> Vec<(&'static str, Framebuffer)> {
         orb: Orb::Normal,
         slots: Vec::new(),
         tray_icons: icons,
+        arrow: Press::Normal,
+        show_desktop: Press::Normal,
         time: time.into(),
         date: date.into(),
         clock_space: seven::clock_space_for(&font, time, date),
@@ -120,16 +126,42 @@ fn scenes() -> Vec<(&'static str, Framebuffer)> {
     busy.slots = pinned_three();
     busy.slots[0].kind = SlotKind::Running;
     busy.slots[1].kind = SlotKind::Front;
-    busy.slots.push(Slot { kind: SlotKind::Running, icon: Some(program_icon(GREEN)) });
+    busy.slots.push(Slot::new(SlotKind::Running, Some(program_icon(GREEN))));
     // 3: a wide notification area (seven icons) and the Start menu open
     let icons = [GRAY, GREEN, BLUE, ORANGE, YELLOW, GRAY, GREEN].iter().map(|&c| tray_icon(c)).collect();
     let mut wide = clock("12:59 PM", "12/31/2026", icons);
     wide.slots = pinned_three();
     wide.orb = Orb::MenuOpen;
+    // 4 (brief 116): every slot state: pinned under the pointer and pressed, running under the
+    // pointer and pressed, in front under the pointer and pressed, flashing, stacks of two and three
+    // windows (running and in front); the orb under the pointer.
+    let mut states = clock("10:05 AM", "11/25/2026", vec![tray_icon(GRAY), tray_icon(GREEN)]);
+    states.orb = Orb::Hot;
+    states.slots = vec![
+        state(SlotKind::Pinned, BLUE, 1, true, false, false),
+        state(SlotKind::Pinned, YELLOW, 1, true, true, false),
+        state(SlotKind::Running, ORANGE, 1, true, false, false),
+        state(SlotKind::Running, GREEN, 1, true, true, false),
+        state(SlotKind::Front, BLUE, 1, true, false, false),
+        state(SlotKind::Front, YELLOW, 1, true, true, false),
+        state(SlotKind::Running, ORANGE, 1, false, false, true),
+        state(SlotKind::Running, GREEN, 2, false, false, false),
+        state(SlotKind::Running, BLUE, 3, false, false, false),
+        state(SlotKind::Front, YELLOW, 2, false, false, false),
+        state(SlotKind::Front, ORANGE, 3, false, false, false),
+    ];
+    // 5: Show desktop under the pointer, the hidden-icons arrow pressed, the orb pressed.
+    let mut buttons = clock("10:05 AM", "11/25/2026", vec![tray_icon(GRAY), tray_icon(GREEN)]);
+    buttons.slots = pinned_three();
+    buttons.orb = Orb::Pressed;
+    buttons.show_desktop = Press::Hot;
+    buttons.arrow = Press::Pressed;
     vec![
         ("seven-bar-pinned", draw(&empty, 1024)),
         ("seven-bar-running", draw(&busy, 1024)),
         ("seven-bar-wide-tray", draw(&wide, 1024)),
+        ("seven-bar-states", draw(&states, 1024)),
+        ("seven-bar-buttons", draw(&buttons, 1024)),
     ]
 }
 
@@ -165,170 +197,5 @@ fn write_seven_golden() {
         let path = golden_dir().join(format!("{name}.png"));
         write_png(&path, &image);
         println!("wrote {}", path.display());
-    }
-}
-
-// ---- the comparison with the screenshots ----
-
-/// The survey's folder: BEVEL95_PRIVATE/probes/win7, or `private/probes/win7` in this folder or
-/// any folder above it (a worktree inside the main checkout's `private`).
-fn survey() -> Option<PathBuf> {
-    if let Ok(p) = std::env::var("BEVEL95_PRIVATE") {
-        let d = PathBuf::from(p).join("probes").join("win7");
-        if d.join("shots").exists() {
-            return Some(d);
-        }
-    }
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .map(|a| a.join("private").join("probes").join("win7"))
-        .find(|d| d.join("shots").exists())
-}
-
-/// Paints the bar of a screenshot and counts, by part, the pixels that differ from it outside the
-/// letter and icon boxes. Returns (part, equal, differ, masked) rows.
-fn compare(shot: &Framebuffer, top: i32, bar: &SevenBar, letters: Rect) -> Vec<(String, usize, usize, usize)> {
-    let w = shot.width;
-    let l = seven::layout(w, bar.slots.len(), bar.tray_icons.len(), bar.clock_space);
-    let mut fb = Framebuffer::new(w, seven::HEIGHT, 0xFF00_0000);
-    seven::paint(&mut fb, bar, &l, &clock_font());
-    let mut rows: Vec<(String, usize, usize, usize)> = Vec::new();
-    for y in 0..seven::HEIGHT {
-        for x in 0..w {
-            let in_slot = l.slots.iter().position(|r| r.contains(x, y));
-            let icon_box = in_slot.is_some_and(|i| {
-                Rect::new(l.slots[i].x + seven::ICON_X, seven::ICON_Y, seven::ICON, seven::ICON).contains(x, y)
-            }) || l.tray_icons.iter().any(|r| r.contains(x, y));
-            let masked = icon_box || letters.contains(x, y);
-            let part = if x < seven::ORB_W {
-                "orb".to_string()
-            } else if let Some(i) = in_slot {
-                let over_fade = l.slots[i].x <= seven::LEFT_ZONE_END + seven::FADE;
-                match bar.slots[i].kind {
-                    SlotKind::Pinned => "pinned slot (the bar behind)".to_string(),
-                    SlotKind::Front => "button in front".to_string(),
-                    SlotKind::Running if over_fade => "running button over the fade".to_string(),
-                    SlotKind::Running => "running button".to_string(),
-                }
-            } else if l.arrow.contains(x, y) {
-                "tray arrow".to_string()
-            } else if x >= l.show_desktop.x {
-                "show desktop".to_string()
-            } else if y < 2 {
-                "top lines".to_string()
-            } else if x <= seven::LEFT_ZONE_END + seven::FADE {
-                "left fade".to_string()
-            } else if x >= l.zone {
-                "notification zone (clock included)".to_string()
-            } else if x >= l.zone - seven::FADE {
-                "right fade".to_string()
-            } else {
-                "body".to_string()
-            };
-            let idx = match rows.iter().position(|r| r.0 == part) {
-                Some(i) => i,
-                None => {
-                    rows.push((part, 0, 0, 0));
-                    rows.len() - 1
-                }
-            };
-            if masked {
-                rows[idx].3 += 1;
-            } else if (fb.get(x, y) ^ shot.get(x, top + y)) & 0xFF_FFFF == 0 {
-                rows[idx].1 += 1;
-            } else {
-                rows[idx].2 += 1;
-            }
-        }
-    }
-    rows.sort();
-    rows
-}
-
-#[test]
-#[ignore = "reads the private screenshots of the Windows 7 survey (BEVEL95_PRIVATE or private/probes/win7)"]
-fn seven_bar_matches_the_screenshots() {
-    let dir = survey().expect("the survey's folder (private/probes/win7) is not found");
-    let none = |kind| Slot { kind, icon: None };
-    // [A] 7600, 1920x1080, bar at y=1040: IE running, Explorer in front, Media Player pinned,
-    // three running; four notification icons; the clock's letters at x 1836..1893, rows 8..34.
-    let a = SevenBar {
-        orb: Orb::Normal,
-        slots: vec![
-            none(SlotKind::Running),
-            none(SlotKind::Front),
-            none(SlotKind::Pinned),
-            none(SlotKind::Running),
-            none(SlotKind::Running),
-            none(SlotKind::Running),
-        ],
-        tray_icons: vec![Icon { width: 16, height: 16, pixels: vec![0; 256] }; 4],
-        time: String::new(),
-        date: String::new(),
-        clock_space: 79,
-    };
-    // [B] 7601, 1440x900, bar at y=860, Start menu open: three pinned, Control Panel running; two
-    // notification icons; the clock's letters at x 1364..1415, rows 8..34.
-    let b = SevenBar {
-        orb: Orb::MenuOpen,
-        slots: vec![none(SlotKind::Pinned), none(SlotKind::Pinned), none(SlotKind::Pinned), none(SlotKind::Running)],
-        tray_icons: vec![Icon { width: 16, height: 16, pixels: vec![0; 256] }; 2],
-        time: String::new(),
-        date: String::new(),
-        clock_space: 70,
-    };
-    let shots = [
-        ("[A]", "Windows_7_basic_theme.png", 1040, a, Rect::new(1836, 8, 58, 27)),
-        ("[B]", "7601-ThemeBasic.png", 860, b, Rect::new(1364, 8, 52, 27)),
-    ];
-    let mut wrong = Vec::new();
-    for (name, file, top, bar, letters) in shots {
-        let shot = read_png(&dir.join("shots").join("betawiki").join(file));
-        println!("{name} {file}: part | equal | differ | masked");
-        for (part, eq, differ, masked) in compare(&shot, top, &bar, letters) {
-            println!("  {part:<40} {eq:>7} {differ:>7} {masked:>7}");
-            if differ > 0 {
-                wrong.push(format!("{name} {part}: {differ} differ"));
-            }
-        }
-    }
-    assert!(wrong.is_empty(), "\n{}\n", wrong.join("\n"));
-}
-
-/// The stand-in letters against the screenshots' clock (not a pass/fail: printed for the notes).
-#[test]
-#[ignore = "reads the private screenshots of the Windows 7 survey"]
-fn seven_clock_letters_against_the_screenshots() {
-    let dir = survey().expect("the survey's folder");
-    let font = clock_font();
-    for (file, top, w, time, date, space, icons) in [
-        ("Windows_7_basic_theme.png", 1040, 1920, "19:29", "20/10/2018", 79, 4usize),
-        ("7601-ThemeBasic.png", 860, 1440, "6:52 AM", "1/24/2025", 70, 2usize),
-    ] {
-        let shot = read_png(&dir.join("shots").join("betawiki").join(file));
-        let l = seven::layout(w, 0, icons, space);
-        let mut fb = Framebuffer::new(w, seven::HEIGHT, 0xFF00_0000);
-        let bar = SevenBar {
-            tray_icons: Vec::new(),
-            time: time.into(),
-            date: date.into(),
-            clock_space: space,
-            ..Default::default()
-        };
-        seven::paint(&mut fb, &bar, &l, &font);
-        let (mut differ, mut total) = (0, 0);
-        for y in 6..36 {
-            for x in l.clock.0..=l.clock.1 {
-                total += 1;
-                if (fb.get(x, y) ^ shot.get(x, top + y)) & 0xFF_FFFF != 0 {
-                    differ += 1;
-                }
-            }
-        }
-        let (_, tw) = seven::ink(&font, time);
-        let (_, dw) = seven::ink(&font, date);
-        println!(
-            "{file}: stand-in time {tw} wide, date {dw} wide; {differ} of {total} pixels of the clock's space differ"
-        );
     }
 }

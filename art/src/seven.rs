@@ -1,158 +1,77 @@
-//! Windows 7 Basic's taskbar pictures (used by `core::seven`): the bar's fade and end zone, the
-//! Start orb (normal and with the Start menu open), a running program's button, the button of the
-//! window in front, the arrow that shows hidden notification icons, Show desktop.
+//! Windows 7 Basic's taskbar and Start menu pictures (used by `core::seven`), all from the
+//! owner's own Windows 7 (brief 116): the Reference PC made from the owner's disc (Windows 7
+//! Professional SP1, the Windows 7 Basic theme). Two kinds:
 //!
-//! FIRST PASS: cut from two published screenshots (Windows 7 RTM and SP1 with the Windows 7 Basic
-//! theme, 1920x1080 and 1440x900, PNG), read through an archive copy of a site that refused
-//! automated requests; the owner allowed their use on 2026-11-25. To be replaced by the owner's
-//! own captures (the project's rule: every picture from the owner's own Windows). The private
-//! list of where each one came from is `private/probes/win7/art-inventory-7.md`.
+//! - **Windows' own pictures**, taken as data from the PC's `aero.msstyles` (names ending `-pm`):
+//!   **premultiplied**, as Windows stores them (the colour already times the see-through share;
+//!   drawn with `dst = src + dst * (255 - a) / 255`), so a button's face is exact over any part of
+//!   the bar.
+//! - **Cuts from the PC's captures** (straight alpha, opaque) where Explorer draws in code, or a
+//!   picture stands only on a background the capture shows: the bar's fade and end zone, the orb's
+//!   states, Show desktop's and the hidden-icons arrow's states, the Start menu's fixed bottom parts
+//!   (letters taken out: the face's own column carried across them), its Shut down button's states,
+//!   the user's picture, the two arrows.
 //!
-//! All are RGBA, straight alpha, rows top to bottom. Only the running button and the Start menu's
-//! right-column separator have a see-through share, solved where the screenshots show them over
-//! two backgrounds; the rest are opaque (the orb and the arrow with the bar's end zone behind
-//! them).
-//!
-//! The Start menu's pictures (`seven/menu-...`, used by `core::seven::menu`) come from the 1440x900
-//! screenshot alone, with the menu at its measured height of 485 rows.
+//! The cutting tool is `core/tests/seven_pc.rs` (`cut_seven_art`); the private list of where each
+//! one came from is `private/art-inventory.md`. Until brief 116 a first pass from published
+//! screenshots stood here; the bar's pictures among them equal the owner's PC pixel for pixel and
+//! were cut again from it, the rest are gone.
 
 use crate::{Art, Depth, Entry, Look};
 
 const SEVEN: &[Look] = &[Look::Win7];
 
+/// One entry of Windows 7's (True Color).
+const fn seven(what: &'static str, bytes: &'static [u8]) -> Entry {
+    Entry { what, looks: SEVEN, depth: Depth::TrueColor, art: Art::Bytes(bytes) }
+}
+
 pub(crate) const ENTRIES: &[Entry] = &[
     // 40x40: column 0 is the bar's body (rows 0, 1 its two top lines), columns 1..39 the fade
-    // toward the darker end zone.
-    Entry {
-        what: "seven/bar-fade",
-        looks: SEVEN,
-        depth: Depth::TrueColor,
-        art: Art::Bytes(include_bytes!("../assets/seven/bar-fade.rgba")),
-    },
+    // toward the darker end zone (the theme's 841 under 1010).
+    seven("seven/bar-fade", include_bytes!("../assets/seven/bar-fade.rgba")),
     // 1x40: a column of the end zones.
-    Entry {
-        what: "seven/bar-zone",
-        looks: SEVEN,
-        depth: Depth::TrueColor,
-        art: Art::Bytes(include_bytes!("../assets/seven/bar-zone.rgba")),
-    },
-    // 56x80: the orb on the left end zone, normal (rows 0..39) and with the Start menu open.
-    Entry {
-        what: "seven/orb",
-        looks: SEVEN,
-        depth: Depth::TrueColor,
-        art: Art::Bytes(include_bytes!("../assets/seven/orb.rgba")),
-    },
-    // 60x40: a running program's button (see-through share solved on its left 36 columns).
-    Entry {
-        what: "seven/button-running",
-        looks: SEVEN,
-        depth: Depth::TrueColor,
-        art: Art::Bytes(include_bytes!("../assets/seven/button-running.rgba")),
-    },
-    // 60x40: the button of the window in front (opaque: seen over the body only).
-    Entry {
-        what: "seven/button-front",
-        looks: SEVEN,
-        depth: Depth::TrueColor,
-        art: Art::Bytes(include_bytes!("../assets/seven/button-front.rgba")),
-    },
-    // 9x7: the arrow that shows the hidden notification icons, on the end zone.
-    Entry {
-        what: "seven/tray-arrow",
-        looks: SEVEN,
-        depth: Depth::TrueColor,
-        art: Art::Bytes(include_bytes!("../assets/seven/tray-arrow.rgba")),
-    },
-    // 15x40: Show desktop, at the bar's right end.
-    Entry {
-        what: "seven/show-desktop",
-        looks: SEVEN,
-        depth: Depth::TrueColor,
-        art: Art::Bytes(include_bytes!("../assets/seven/show-desktop.rgba")),
-    },
-    // 411x13: the menu's top rows (its rounded corners, the top of both panes).
-    Entry {
-        what: "seven/menu-top",
-        looks: SEVEN,
-        depth: Depth::TrueColor,
-        art: Art::Bytes(include_bytes!("../assets/seven/menu-top.rgba")),
-    },
-    // 9x485: the left frame's columns (border, light line, frame, light and dark line).
-    Entry {
-        what: "seven/menu-frame-left",
-        looks: SEVEN,
-        depth: Depth::TrueColor,
-        art: Art::Bytes(include_bytes!("../assets/seven/menu-frame-left.rgba")),
-    },
-    // 2x485: the two columns between the panes.
-    Entry {
-        what: "seven/menu-pane-edge",
-        looks: SEVEN,
-        depth: Depth::TrueColor,
-        art: Art::Bytes(include_bytes!("../assets/seven/menu-pane-edge.rgba")),
-    },
-    // 1x485: the right column's gradient (the same across its 148 columns).
-    Entry {
-        what: "seven/menu-right-column",
-        looks: SEVEN,
-        depth: Depth::TrueColor,
-        art: Art::Bytes(include_bytes!("../assets/seven/menu-right-column.rgba")),
-    },
-    // 2x485: the right edge's columns.
-    Entry {
-        what: "seven/menu-right-edge",
-        looks: SEVEN,
-        depth: Depth::TrueColor,
-        art: Art::Bytes(include_bytes!("../assets/seven/menu-right-edge.rgba")),
-    },
-    // 250x8: the left pane's bottom rows (a dark line, a light line, the frame).
-    Entry {
-        what: "seven/menu-pane-bottom",
-        looks: SEVEN,
-        depth: Depth::TrueColor,
-        art: Art::Bytes(include_bytes!("../assets/seven/menu-pane-bottom.rgba")),
-    },
-    // 250x45: the search band with its empty box and the magnifier.
-    Entry {
-        what: "seven/menu-search-band",
-        looks: SEVEN,
-        depth: Depth::TrueColor,
-        art: Art::Bytes(include_bytes!("../assets/seven/menu-search-band.rgba")),
-    },
-    // 94x22: the Shut down button without its letters, with its arrow part.
-    Entry {
-        what: "seven/menu-shutdown",
-        looks: SEVEN,
-        depth: Depth::TrueColor,
-        art: Art::Bytes(include_bytes!("../assets/seven/menu-shutdown.rgba")),
-    },
-    // 124x2: a right-column separator, its see-through share solved.
-    Entry {
-        what: "seven/menu-separator",
-        looks: SEVEN,
-        depth: Depth::TrueColor,
-        art: Art::Bytes(include_bytes!("../assets/seven/menu-separator.rgba")),
-    },
-    // 72x70: the user's picture in its frame (the screenshot's own flower picture).
-    Entry {
-        what: "seven/menu-user-tile",
-        looks: SEVEN,
-        depth: Depth::TrueColor,
-        art: Art::Bytes(include_bytes!("../assets/seven/menu-user-tile.rgba")),
-    },
+    seven("seven/bar-zone", include_bytes!("../assets/seven/bar-zone.rgba")),
+    // 56x160: the orb on the left end zone, 40 rows each: normal, with the Start menu open, under
+    // the pointer, pressed (its part inside the bar; Windows lets it overhang the bar by 7 rows).
+    seven("seven/orb", include_bytes!("../assets/seven/orb.rgba")),
+    // 60x400 premultiplied (TaskBand2 part 5, picture 1014): the task button's 10 states of 40:
+    // running, under the pointer, pressed, in front, in front under the pointer, in front pressed,
+    // flashing, and the pinned program's (not running) normal, under the pointer and pressed (the
+    // owner's captures: a pinned slot under the pointer is state 9, pressed 10); sizing margins 3.
+    seven("seven/task-button-pm", include_bytes!("../assets/seven/task-button-pm.rgba")),
+    // 8x120 premultiplied (TaskBand2 part 13, picture 1022): the stack's edge, 3 states of 40
+    // (2: two windows, 3: three or more).
+    seven("seven/stack-edge-pm", include_bytes!("../assets/seven/stack-edge-pm.rgba")),
+    // 8x120 premultiplied (TaskBand2 part 14, picture 1023): the stack's edge of the program in
+    // front, 3 states of 40 (the owner's captures: a front stack's edge is this one).
+    seven("seven/stack-edge-front-pm", include_bytes!("../assets/seven/stack-edge-front-pm.rgba")),
+    // 24x120: the button with the arrow that shows the hidden notification icons, on the end zone,
+    // 40 rows each: normal, under the pointer, pressed.
+    seven("seven/tray-arrow-button", include_bytes!("../assets/seven/tray-arrow-button.rgba")),
+    // 15x120: Show desktop at the bar's right end, 40 rows each: normal, under the pointer, pressed.
+    seven("seven/show-desktop", include_bytes!("../assets/seven/show-desktop.rgba")),
+    // 20x342 premultiplied (StartPanelPriv part 6, picture 781): the Start menu's left part (its
+    // frame, the white pane, the two columns between the panes), sizing margins 12, 6, 11, 0.
+    seven("seven/menu-left-pm", include_bytes!("../assets/seven/menu-left-pm.rgba")),
+    // 9x373 premultiplied (StartPanelPriv part 9, picture 777): the right column with the right
+    // edge, sizing margins 0, 8, 8, 0.
+    seven("seven/menu-right-pm", include_bytes!("../assets/seven/menu-right-pm.rgba")),
+    // 261x84: the left part's bottom (the line, All Programs' row, the search band and box, the
+    // frame's bottom), letters out.
+    seven("seven/menu-bottom-left", include_bytes!("../assets/seven/menu-bottom-left.rgba")),
+    // 150x54: the right column's bottom with the Shut down button, letters out.
+    seven("seven/menu-bottom-right", include_bytes!("../assets/seven/menu-bottom-right.rgba")),
+    // 100x104: the Shut down button (x 264, 45 rows above the menu's bottom), 26 rows each: normal,
+    // under the pointer, pressed, its arrow under the pointer; letters out.
+    seven("seven/menu-shutdown", include_bytes!("../assets/seven/menu-shutdown.rgba")),
+    // 124x2 premultiplied: a right-column separator, a black of 0x26 over a white of 0x1A, solved
+    // from the owner's menu (its two rows over the column's known colours).
+    seven("seven/menu-separator-pm", include_bytes!("../assets/seven/menu-separator-pm.rgba")),
+    // 72x70: the user's picture in its frame (the stock flower the owner's PC shows).
+    seven("seven/menu-user-tile", include_bytes!("../assets/seven/menu-user-tile.rgba")),
     // 4x7: the arrow of a program row with a submenu, on white.
-    Entry {
-        what: "seven/menu-submenu-arrow",
-        looks: SEVEN,
-        depth: Depth::TrueColor,
-        art: Art::Bytes(include_bytes!("../assets/seven/menu-submenu-arrow.rgba")),
-    },
+    seven("seven/menu-submenu-arrow", include_bytes!("../assets/seven/menu-submenu-arrow.rgba")),
     // 7x11: All Programs' arrow, on white.
-    Entry {
-        what: "seven/menu-all-programs-arrow",
-        looks: SEVEN,
-        depth: Depth::TrueColor,
-        art: Art::Bytes(include_bytes!("../assets/seven/menu-all-programs-arrow.rgba")),
-    },
+    seven("seven/menu-all-programs-arrow", include_bytes!("../assets/seven/menu-all-programs-arrow.rgba")),
 ];

@@ -164,6 +164,23 @@ impl Framebuffer {
         }
     }
 
+    /// Lays one premultiplied pixel (the colour already times its see-through share, as Windows
+    /// stores its theme's pictures) over (x, y): `dst * (255 - a) / 255 + src`, rounded as Windows
+    /// does. Clipped.
+    pub fn over_premultiplied(&mut self, x: i32, y: i32, src: u32) {
+        if x < 0 || y < 0 || x >= self.width || y >= self.height {
+            return;
+        }
+        let a = src >> 24;
+        let i = (y * self.width + x) as usize;
+        let dst = self.pixels[i];
+        let channel = |shift: u32| {
+            let (s, d) = ((src >> shift) & 0xFF, (dst >> shift) & 0xFF);
+            (s + (d * (255 - a) + 127) / 255).min(255)
+        };
+        self.pixels[i] = 0xFF00_0000 | (channel(16) << 16) | (channel(8) << 8) | channel(0);
+    }
+
     /// Copies `src` with its top-left at (x, y), clipped.
     pub fn blit(&mut self, src: &Framebuffer, x: i32, y: i32) {
         for sy in 0..src.height {

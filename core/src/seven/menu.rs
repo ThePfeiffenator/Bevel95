@@ -21,9 +21,9 @@ use crate::art::Look;
 use crate::fb::{Framebuffer, Icon, Rect};
 use crate::text::Font;
 
-/// The menu's width and its measured height.
+/// The menu's width and its height on the owner's PC (ten programs, no Games line).
 pub const W: i32 = 411;
-pub const MEASURED_H: i32 = 485;
+pub const MEASURED_H: i32 = 476;
 /// The left pane: x 9..=258.
 pub const PANE_X: i32 = 9;
 pub const PANE_W: i32 = 250;
@@ -80,8 +80,15 @@ pub const ENTRY_STEP: i32 = 35;
 pub const SEPARATOR_EXTRA: i32 = 3;
 pub const SEPARATOR_UP: i32 = 12;
 pub const ENTRY_X: i32 = 276;
-/// The separator's place across the column.
+/// The separator's place across the column, its width and height (the owner's capture).
 pub const SEPARATOR_X: i32 = 276;
+pub const SEPARATOR_W: i32 = 124;
+pub const SEPARATOR_H: i32 = 2;
+/// The Shut down button's picture: x, rows above the bottom, size (states stacked).
+pub const SHUT_PIC_X: i32 = 264;
+pub const SHUT_PIC_UP: i32 = 45;
+pub const SHUT_PIC_W: i32 = 100;
+pub const SHUT_PIC_H: i32 = 26;
 /// Colors: the line above All Programs, the bottom border, the letters (PROVISIONAL: Windows
 /// smooths them; these are the plain colors they are drawn in).
 pub const LINE: u32 = 0xFFD6_E5F5;
@@ -91,10 +98,6 @@ pub const PANE_TEXT: u32 = 0xFF00_0000;
 pub const RIGHT_TEXT: u32 = 0xFFFF_FFFF;
 pub const HINT_TEXT: u32 = 0xFF6D_6D6D;
 pub const SHUT_TEXT: u32 = 0xFFFF_FFFF;
-/// The measured gradients' rows kept at the top (0..240) and at the bottom (the last 245), and the
-/// row repeated between them for a taller menu (PROVISIONAL).
-const KEEP_TOP: i32 = 240;
-const KEEP_BOTTOM: i32 = MEASURED_H - KEEP_TOP;
 
 /// A program row of the left pane.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -137,7 +140,9 @@ pub struct SevenMenu {
     pub right: Vec<RightEntry>,
     pub shut_down: String,
     pub hot: Option<Hot>,
-    /// The menu's height in rows (the screenshot's: [`MEASURED_H`]).
+    /// The part under the pointer is held down.
+    pub pressed: bool,
+    /// The menu's height in rows (the owner's: [`MEASURED_H`]).
     pub height: i32,
 }
 
@@ -152,6 +157,7 @@ impl Default for SevenMenu {
             right: Vec::new(),
             shut_down: "Shut down".into(),
             hot: None,
+            pressed: false,
             height: MEASURED_H,
         }
     }
@@ -218,29 +224,23 @@ pub fn layout(menu: &SevenMenu, bar_top: i32) -> MenuLayout {
     }
 }
 
-/// The measured row that row `y` of a menu `h` rows high is painted from (PROVISIONAL for
-/// h != 485: the top 240 and the bottom 245 rows kept, row 240 repeated or rows left out between).
-pub fn source_row(y: i32, h: i32) -> i32 {
-    if y >= h - KEEP_BOTTOM {
-        y + MEASURED_H - h
-    } else if y < KEEP_TOP {
-        y
-    } else {
-        KEEP_TOP
-    }
-}
+/// The left part's stretched rows end this many rows above the menu's bottom (below them its fixed
+/// bottom: the line, All Programs, the search band), the right column's this many.
+pub const LEFT_FIXED: i32 = 84;
+pub const RIGHT_FIXED: i32 = 54;
+/// The theme's pictures: the left part (781, 20x342, sizing margins 12, 6, 11, 0) and the right
+/// column (777, 9x373, sizing margins 0, 8, 8, 0).
+const LEFT_SRC: (i32, i32) = (20, 342);
+const RIGHT_SRC: (i32, i32) = (9, 373);
 
 // ---- the pictures ----
 
-const TOP_PIC: &[u8; 411 * 13 * 4] = crate::art::exactly("seven/menu-top", Look::Win7);
-const FRAME_PIC: &[u8; 9 * 485 * 4] = crate::art::exactly("seven/menu-frame-left", Look::Win7);
-const EDGE_PIC: &[u8; 2 * 485 * 4] = crate::art::exactly("seven/menu-pane-edge", Look::Win7);
-const COLUMN_PIC: &[u8; 485 * 4] = crate::art::exactly("seven/menu-right-column", Look::Win7);
-const RIGHT_EDGE_PIC: &[u8; 2 * 485 * 4] = crate::art::exactly("seven/menu-right-edge", Look::Win7);
-const BOTTOM_PIC: &[u8; 250 * 8 * 4] = crate::art::exactly("seven/menu-pane-bottom", Look::Win7);
-const BAND_PIC: &[u8; 250 * 45 * 4] = crate::art::exactly("seven/menu-search-band", Look::Win7);
-const SHUT_PIC: &[u8; 94 * 22 * 4] = crate::art::exactly("seven/menu-shutdown", Look::Win7);
-const SEPARATOR_PIC: &[u8; 124 * 2 * 4] = crate::art::exactly("seven/menu-separator", Look::Win7);
+const LEFT_PIC: &[u8; 20 * 342 * 4] = crate::art::exactly("seven/menu-left-pm", Look::Win7);
+const RIGHT_PIC: &[u8; 9 * 373 * 4] = crate::art::exactly("seven/menu-right-pm", Look::Win7);
+const BOTTOM_LEFT_PIC: &[u8; 261 * 84 * 4] = crate::art::exactly("seven/menu-bottom-left", Look::Win7);
+const BOTTOM_RIGHT_PIC: &[u8; 150 * 54 * 4] = crate::art::exactly("seven/menu-bottom-right", Look::Win7);
+const SHUT_PIC: &[u8; 100 * 104 * 4] = crate::art::exactly("seven/menu-shutdown", Look::Win7);
+const SEPARATOR_PIC: &[u8; 124 * 2 * 4] = crate::art::exactly("seven/menu-separator-pm", Look::Win7);
 const TILE_PIC: &[u8; 72 * 70 * 4] = crate::art::exactly("seven/menu-user-tile", Look::Win7);
 const SUBMENU_PIC: &[u8; 4 * 7 * 4] = crate::art::exactly("seven/menu-submenu-arrow", Look::Win7);
 const ALL_ARROW_PIC: &[u8; 7 * 11 * 4] = crate::art::exactly("seven/menu-all-programs-arrow", Look::Win7);
@@ -258,30 +258,36 @@ fn picture(rgba: &[u8], w: i32, h: i32) -> Icon {
     }
 }
 
-/// The menu behind its letters and pictures at (x, y) of a menu `h` rows high.
+/// A premultiplied pixel over an opaque one, rounded as Windows does.
+fn over(dst: u32, src: u32) -> u32 {
+    let a = src >> 24;
+    let ch = |s: u32| (((src >> s) & 0xFF) + (((dst >> s) & 0xFF) * (255 - a) + 127) / 255).min(255);
+    0xFF00_0000 | (ch(16) << 16) | (ch(8) << 8) | ch(0)
+}
+
+/// The menu behind its letters and pictures at (x, y) of a menu `h` rows high: Windows' own
+/// assembly, found on the owner's PC and holding at both heights seen (its 476 rows and a published
+/// screenshot's 485): the left part (frame, white pane, the columns between the panes) is the
+/// theme's picture 781 stretched to 261 columns and to the rows above its fixed bottom (84 rows),
+/// the right column 777 stretched to 150 columns and to the rows above its fixed bottom (54 rows),
+/// each row and column from the source row or column under its centre (the margins kept); the
+/// rounded corners' see-through pixels stand over the border colour (PROVISIONAL: Windows shows the
+/// desktop there).
 pub fn background(x: i32, y: i32, h: i32) -> u32 {
-    if y == h - 1 {
-        return BORDER;
-    }
-    if y < TOP_H {
-        return px(TOP_PIC, W, x, y);
-    }
-    let sy = source_row(y, h);
-    match x {
-        0..PANE_X => px(FRAME_PIC, 9, x, sy),
-        PANE_X..EDGE_X => {
-            let up = h - y;
-            if up <= BOTTOM_UP {
-                px(BOTTOM_PIC, PANE_W, x - PANE_X, BOTTOM_UP - up)
-            } else if up <= BAND_UP {
-                px(BAND_PIC, PANE_W, x - PANE_X, BAND_UP - up)
-            } else {
-                WHITE
-            }
+    if x < RIGHT_X {
+        if y >= h - LEFT_FIXED {
+            return px(BOTTOM_LEFT_PIC, RIGHT_X, x, y - (h - LEFT_FIXED));
         }
-        EDGE_X..RIGHT_X => px(EDGE_PIC, 2, x - EDGE_X, sy),
-        RIGHT_X..RIGHT_EDGE_X => px(COLUMN_PIC, 1, 0, sy),
-        _ => px(RIGHT_EDGE_PIC, 2, x - RIGHT_EDGE_X, sy),
+        let sx = super::stretch_index(x, RIGHT_X, LEFT_SRC.0, 12, 6);
+        let sy = super::stretch_index(y, h - LEFT_FIXED, LEFT_SRC.1, 11, 0);
+        over(BORDER, px(LEFT_PIC, LEFT_SRC.0, sx, sy))
+    } else {
+        if y >= h - RIGHT_FIXED {
+            return px(BOTTOM_RIGHT_PIC, W - RIGHT_X, x - RIGHT_X, y - (h - RIGHT_FIXED));
+        }
+        let sx = super::stretch_index(x - RIGHT_X, W - RIGHT_X, RIGHT_SRC.0, 0, 8);
+        let sy = super::stretch_index(y, h - RIGHT_FIXED, RIGHT_SRC.1, 8, 0);
+        over(BORDER, px(RIGHT_PIC, RIGHT_SRC.0, sx, sy))
     }
 }
 
@@ -300,9 +306,13 @@ pub fn paint(fb: &mut Framebuffer, menu: &SevenMenu, l: &MenuLayout, font: &Font
         }
     }
     fb.hline(20, l.line_row, 232, LINE);
-    let separator = picture(SEPARATOR_PIC, 124, 2);
     for &row in &l.separators {
-        fb.draw_icon(&separator, SEPARATOR_X, row);
+        for y in 0..SEPARATOR_H {
+            for x in 0..SEPARATOR_W {
+                let d = fb.get(SEPARATOR_X + x, row + y);
+                fb.set(SEPARATOR_X + x, row + y, over(d, px(SEPARATOR_PIC, SEPARATOR_W, x, y)));
+            }
+        }
     }
     fb.draw_icon(&picture(TILE_PIC, 72, 70), l.tile.x, l.tile.y);
     let cap = capital_top(font);
@@ -329,7 +339,19 @@ pub fn paint(fb: &mut Framebuffer, menu: &SevenMenu, l: &MenuLayout, font: &Font
     for (name, &top) in names.zip(&l.entry_tops) {
         text(fb, ENTRY_X, top, name, RIGHT_TEXT);
     }
-    fb.draw_icon(&picture(SHUT_PIC, SHUT_W, SHUT_H), l.shut_down.x, l.shut_down.y);
+    // The Shut down button in its state (the picture's 26 rows from x 264, 45 rows above the
+    // bottom: the button with a column round it).
+    let state = match menu.hot {
+        Some(Hot::ShutDown) if menu.pressed => 2,
+        Some(Hot::ShutDown) => 1,
+        Some(Hot::ShutDownArrow) => 3,
+        _ => 0,
+    };
+    for y in 0..SHUT_PIC_H {
+        for x in 0..SHUT_PIC_W {
+            fb.set(SHUT_PIC_X + x, h - SHUT_PIC_UP + y, px(SHUT_PIC, SHUT_PIC_W, x, state * SHUT_PIC_H + y));
+        }
+    }
     text(fb, SHUT_NAME_X, h - SHUT_NAME_UP, &menu.shut_down, SHUT_TEXT);
 }
 
@@ -376,7 +398,9 @@ mod tests {
 
     #[test]
     fn the_bottom_parts_hang_from_the_bottom() {
-        let l = layout(&screenshot_menu(), 860);
+        let mut m = screenshot_menu();
+        m.height = 485;
+        let l = layout(&m, 860);
         assert_eq!(l.line_row, 400);
         assert_eq!(l.search_box, Rect::new(21, 443, 222, 22));
         assert_eq!(l.shut_down, Rect::new(267, 443, 94, 22));
@@ -391,27 +415,33 @@ mod tests {
     #[test]
     fn the_menu_stands_on_the_bar_at_the_left() {
         let m = screenshot_menu();
-        assert_eq!(layout(&m, 860).place, Rect::new(0, 375, 411, 485)); // 1440x900
-        assert_eq!(layout(&m, 1040).place, Rect::new(0, 555, 411, 485)); // 1920x1080
+        assert_eq!(layout(&m, 728).place, Rect::new(0, 252, 411, 476)); // the owner's PC, 1024x768
+        assert_eq!(layout(&m, 1040).place, Rect::new(0, 564, 411, 476));
     }
 
+    /// Brief 116: the menu at any height is Windows' own assembly (the theme's two pictures
+    /// stretched to the rows above two fixed bottoms), found on the owner's PC (476 rows) and
+    /// holding for a published screenshot's 485 rows (the comparisons in `core/tests/seven_pc.rs`):
+    /// the fixed bottoms hang from the bottom, the top rows are the same at every height, and the
+    /// gradients between stretch.
     #[test]
-    fn another_height_keeps_both_ends_of_the_gradients() {
-        assert_eq!(source_row(10, 485), 10);
-        assert_eq!(source_row(300, 485), 300);
-        // taller: the top and the bottom kept, row 240 repeated between
-        assert_eq!(source_row(239, 520), 239);
-        assert_eq!(source_row(260, 520), 240);
-        assert_eq!(source_row(519, 520), 484);
-        assert_eq!(source_row(275, 520), 240);
-        assert_eq!(source_row(276, 520), 241);
-        // shorter: rows left out in the middle
-        assert_eq!(source_row(100, 400), 100);
-        assert_eq!(source_row(399, 400), 484);
-        assert_eq!(source_row(155, 400), 240);
-        for h in [400, 485, 520] {
-            assert_eq!(background(5, h - 1, h), BORDER);
-            assert_eq!(background(300, h - 20, h), background(300, 465, 485), "the right column's bottom at {h}");
+    fn the_gradients_stretch_with_the_height() {
+        for h in [300, 400, 476, 485, 520, 700] {
+            assert_eq!(background(5, h - 1, h), background(5, 475, 476), "the bottom border at {h}");
+            assert_eq!(background(300, h - 20, h), background(300, 456, 476), "the right column's bottom at {h}");
+            assert_eq!(background(20, h - 40, h), background(20, 436, 476), "the search band at {h}");
+            for y in [0, 5, 7] {
+                assert_eq!(background(4, y, h), background(4, y, 476), "the top rows at {h}");
+                assert_eq!(background(380, y, h), background(380, y, 476), "the right column's top at {h}");
+            }
         }
+        // The left part's rows 0..h-84 come from 342 source rows, the first 11 kept; the right
+        // column's rows 0..h-54 from 373, the first 8 kept.
+        assert_eq!(super::super::stretch_index(10, 392, 342, 11, 0), 10);
+        assert_eq!(super::super::stretch_index(391, 392, 342, 11, 0), 341);
+        assert_eq!(super::super::stretch_index(421, 422, 373, 8, 0), 372);
+        // The darker gradient moves with the height: row 300 of a taller menu is a row higher up
+        // in the source.
+        assert_ne!(background(4, 300, 476), background(4, 300, 700));
     }
 }

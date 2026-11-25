@@ -1,13 +1,13 @@
 //! Windows 7 Basic's Start menu (`bevel_core::seven::menu`): its golden picture (a new file
-//! `tests/golden/seven-start-menu.png`, written only by the ignored `write_seven_menu_golden`) and
-//! the comparison with the screenshot it was measured from (ignored: the screenshot is private,
-//! found through BEVEL95_PRIVATE or the `private` folder above this checkout).
+//! `tests/golden/seven-start-menu.png`, written only by the ignored `write_seven_menu_golden`).
+//! The comparison with the owner's own Windows 7 is in `seven_pc.rs` (brief 116; the published
+//! screenshot it was first measured from serves there only as the second height).
 
 use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
-use bevel_core::fb::{Framebuffer, Icon, Rect};
+use bevel_core::fb::{Framebuffer, Icon};
 use bevel_core::seven::menu::{self, ProgramRow, RightEntry, SevenMenu};
 use bevel_core::text::{self, Font};
 
@@ -128,125 +128,3 @@ fn write_seven_menu_golden() {
     println!("wrote {}", golden_path().display());
 }
 
-fn survey() -> Option<PathBuf> {
-    if let Ok(p) = std::env::var("BEVEL95_PRIVATE") {
-        let d = PathBuf::from(p).join("probes").join("win7");
-        if d.join("shots").exists() {
-            return Some(d);
-        }
-    }
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .map(|a| a.join("private").join("probes").join("win7"))
-        .find(|d| d.join("shots").exists())
-}
-
-#[test]
-#[ignore = "reads the private screenshot of the Windows 7 survey (BEVEL95_PRIVATE or private/probes/win7)"]
-fn seven_menu_matches_the_screenshot() {
-    let dir = survey().expect("the survey's folder (private/probes/win7) is not found");
-    let shot = read_png(&dir.join("shots").join("betawiki").join("7601-ThemeBasic.png"));
-    // [B]: the menu at x 0..410, y 375..859; nine programs, the first with a submenu; the user's
-    // name and ten entries with two separators. The names are masked, so any names serve.
-    let item = |s: &str| RightEntry::Item(s.into());
-    let m = SevenMenu {
-        programs: (0..9).map(|k| ProgramRow { name: format!("Program {k}"), icon: None, submenu: k == 0 }).collect(),
-        user: "User".into(),
-        right: vec![
-            item("a"),
-            item("b"),
-            item("c"),
-            RightEntry::Separator,
-            item("d"),
-            item("e"),
-            RightEntry::Separator,
-            item("f"),
-            item("g"),
-            item("h"),
-            item("i"),
-        ],
-        ..Default::default()
-    };
-    let l = menu::layout(&m, 860);
-    assert_eq!(l.place, Rect::new(0, 375, 411, 485));
-    let mut fb = Framebuffer::new(menu::W, m.height, 0xFF00_0000);
-    menu::paint(&mut fb, &m, &l, &font());
-    let h = m.height;
-    // letter and icon boxes (the letters are the stand-in's, the icons the programs')
-    let mut masks: Vec<Rect> = Vec::new();
-    for r in &l.program_icons {
-        masks.push(*r);
-        masks.push(Rect::new(48, r.y + 10, 193, 15));
-    }
-    masks.push(Rect::new(45, h - 76, 196, 16)); // All Programs' name
-    masks.push(Rect::new(22, h - 41, 204, 20)); // the hint and the text cursor
-    masks.push(Rect::new(272, h - 39, 60, 16)); // Shut down's name
-    for &t in &l.entry_tops {
-        masks.push(Rect::new(270, t - 1, 131, 14));
-    }
-    let part = |x: i32, y: i32| -> &'static str {
-        let up = h - y;
-        if l.tile.contains(x, y) {
-            "user picture tile (cut from it)"
-        } else if l.shut_down.contains(x, y) {
-            "Shut down button (cut from it, letters taken out)"
-        } else if y == h - 1 {
-            "bottom border"
-        } else if y < menu::TOP_H {
-            "top rows (cut from it)"
-        } else if x < menu::PANE_X {
-            "left frame (cut from it)"
-        } else if x < menu::EDGE_X {
-            if up <= menu::BOTTOM_UP {
-                "pane bottom rows"
-            } else if up <= menu::BAND_UP {
-                "search band (cut from it, box emptied)"
-            } else if y == l.line_row {
-                "line above All Programs"
-            } else if Rect::new(menu::SUBMENU_ARROW_X, 0, 4, h).contains(x, y)
-                || Rect::new(menu::ALL_ARROW_X, h - menu::ALL_ARROW_UP, 7, 11).contains(x, y)
-            {
-                "arrows in the pane"
-            } else {
-                "left pane white"
-            }
-        } else if x < menu::RIGHT_X {
-            "columns between the panes"
-        } else if x < menu::RIGHT_EDGE_X {
-            if l.separators.iter().any(|&s| y == s || y == s + 1) && (276..400).contains(&x) {
-                "right separators (see-through, solved)"
-            } else {
-                "right column"
-            }
-        } else {
-            "right edge"
-        }
-    };
-    let mut rows: Vec<(&str, usize, usize, usize)> = Vec::new();
-    for y in 0..h {
-        for x in 0..menu::W {
-            let p = part(x, y);
-            let i = rows.iter().position(|r| r.0 == p).unwrap_or_else(|| {
-                rows.push((p, 0, 0, 0));
-                rows.len() - 1
-            });
-            if masks.iter().any(|r| r.contains(x, y)) {
-                rows[i].3 += 1;
-            } else if (fb.get(x, y) ^ shot.get(x, 375 + y)) & 0xFF_FFFF == 0 {
-                rows[i].1 += 1;
-            } else {
-                rows[i].2 += 1;
-            }
-        }
-    }
-    rows.sort();
-    println!("[B] the Start menu: part | equal | differ | masked");
-    let mut wrong = Vec::new();
-    for (p, eq, differ, masked) in rows {
-        println!("  {p:<52} {eq:>7} {differ:>7} {masked:>7}");
-        if differ > 0 {
-            wrong.push(format!("{p}: {differ} differ"));
-        }
-    }
-    assert!(wrong.is_empty(), "\n{}\n", wrong.join("\n"));
-}

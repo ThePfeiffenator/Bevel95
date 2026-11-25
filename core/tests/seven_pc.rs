@@ -1,0 +1,921 @@
+//! Windows 7 against the owner's own Windows 7 (brief 116): the Reference PC's captures
+//! (`private/reference/refs/vm/win7-truecolor-*.png`) and Windows' own pictures taken from its
+//! files (`private/probes/win7-pc/theme`). Every test here is ignored: the material is private,
+//! found through BEVEL95_PRIVATE or the `private` folder above this checkout.
+
+use std::fs::File;
+use std::io::BufReader;
+use std::path::{Path, PathBuf};
+
+use bevel_core::fb::{Framebuffer, Icon, Rect};
+use bevel_core::seven::{self, Orb, Press, SevenBar, Slot, SlotKind};
+
+/// The private folder: BEVEL95_PRIVATE, or `private` in this folder or any folder above it.
+fn private() -> PathBuf {
+    if let Ok(p) = std::env::var("BEVEL95_PRIVATE") {
+        return PathBuf::from(p);
+    }
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .map(|a| a.join("private"))
+        .find(|d| d.join("probes").join("win7-pc").exists())
+        .expect("the private folder with probes/win7-pc")
+}
+
+/// A PNG as 0xAARRGGBB pixels (an RGB file opaque).
+fn read_png(path: &Path) -> Framebuffer {
+    let file = BufReader::new(File::open(path).unwrap_or_else(|e| panic!("{}: {e}", path.display())));
+    let mut decoder = png::Decoder::new(file);
+    decoder.set_transformations(png::Transformations::EXPAND);
+    let mut reader = decoder.read_info().unwrap();
+    let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut buf).unwrap();
+    let step = match info.color_type {
+        png::ColorType::Rgb => 3,
+        png::ColorType::Rgba => 4,
+        png::ColorType::GrayscaleAlpha => 2,
+        png::ColorType::Grayscale => 1,
+        other => panic!("{}: {other:?}", path.display()),
+    };
+    let pixels = buf[..info.line_size * info.height as usize]
+        .chunks(step)
+        .map(|c| match step {
+            4 => (u32::from(c[3]) << 24) | (u32::from(c[0]) << 16) | (u32::from(c[1]) << 8) | u32::from(c[2]),
+            3 => 0xFF00_0000 | (u32::from(c[0]) << 16) | (u32::from(c[1]) << 8) | u32::from(c[2]),
+            2 => (u32::from(c[1]) << 24) | (u32::from(c[0]) * 0x01_0101),
+            _ => 0xFF00_0000 | (u32::from(c[0]) * 0x01_0101),
+        })
+        .collect();
+    Framebuffer { width: info.width as i32, height: info.height as i32, pixels }
+}
+
+fn capture(name: &str) -> Framebuffer {
+    read_png(&private().join("reference").join("refs").join("vm").join(format!("win7-truecolor-{name}.png")))
+}
+
+fn theme_image(id: u32) -> Framebuffer {
+    read_png(&private().join("probes").join("win7-pc").join("theme").join("aero").join("IMAGE").join(format!("{id}.png")))
+}
+
+fn explorer_png(id: u32) -> Framebuffer {
+    read_png(&private().join("probes").join("win7-pc").join("theme").join("explorer").join("png").join(format!("{id}.png")))
+}
+
+/// Premultiplied `src` over opaque `dst`, rounded as Windows: dst*(255-a)/255 + src.
+fn over_premultiplied(dst: u32, src: u32) -> u32 {
+    let a = src >> 24;
+    let ch = |s: u32| {
+        let (sv, dv) = ((src >> s) & 0xFF, (dst >> s) & 0xFF);
+        (sv + (dv * (255 - a) + 127) / 255).min(255)
+    };
+    0xFF00_0000 | (ch(16) << 16) | (ch(8) << 8) | ch(0)
+}
+
+/// Straight `src` over opaque `dst`.
+fn over_straight(dst: u32, src: u32) -> u32 {
+    let a = src >> 24;
+    let ch = |s: u32| {
+        let (sv, dv) = ((src >> s) & 0xFF, (dst >> s) & 0xFF);
+        (sv * a + dv * (255 - a) + 127) / 255
+    };
+    0xFF00_0000 | (ch(16) << 16) | (ch(8) << 8) | ch(0)
+}
+
+fn rgb(p: u32) -> u32 {
+    p & 0xFF_FFFF
+}
+
+// ---- the comparisons (brief 116, step 7) ----
+
+/// One part's counts: equal, differ, masked (letters and live icons).
+type Counts = std::collections::BTreeMap<String, (usize, usize, usize)>;
+
+fn count(rows: &mut Counts, part: &str, masked: bool, equal: bool) {
+    let e = rows.entry(part.to_string()).or_default();
+    if masked {
+        e.2 += 1;
+    } else if equal {
+        e.0 += 1;
+    } else {
+        e.1 += 1;
+    }
+}
+
+/// The owner's bar at 100%: 1024 wide, the bar's top at row 728; two notification icons, the
+/// clock's space 70 (its letters masked: the stand-in font).
+fn bar_scene(slots: Vec<Slot>, orb: Orb, arrow: Press, show: Press) -> SevenBar {
+    SevenBar {
+        orb,
+        slots,
+        tray_icons: vec![Icon { width: 16, height: 16, pixels: vec![0; 256] }; 2],
+        arrow,
+        show_desktop: show,
+        time: String::new(),
+        date: String::new(),
+        clock_space: 70,
+    }
+}
+
+/// Paints `bar` and counts by part against the capture's bar.
+fn compare_bar(shot: &Framebuffer, top: i32, bar: &SevenBar) -> Counts {
+    let w = shot.width;
+    let l = seven::layout(w, bar.slots.len(), bar.tray_icons.len(), bar.clock_space);
+    let mut fb = Framebuffer::new(w, seven::HEIGHT, 0xFF00_0000);
+    let font = bevel_core::text::stored("Tahoma", 11, false).unwrap();
+    seven::paint(&mut fb, bar, &l, &font);
+    let mut rows = Counts::new();
+    for y in 0..seven::HEIGHT {
+        for x in 0..w {
+            let slot = l.slots.iter().position(|r| r.contains(x, y));
+            let icon_box = slot.is_some_and(|i| {
+                let s = &bar.slots[i];
+                let frame_w = match s.windows {
+                    0 | 1 => seven::SLOT_W,
+                    2 => seven::SLOT_W - seven::STACK_TWO,
+                    _ => seven::SLOT_W - seven::STACK_MORE,
+                };
+                Rect::new(l.slots[i].x + (frame_w - seven::ICON) / 2, seven::ICON_Y, seven::ICON, seven::ICON).contains(x, y)
+            }) || l.tray_icons.iter().any(|r| r.contains(x, y));
+            let letters = x >= l.clock.0 && x <= l.clock.1;
+            let part = if x < seven::ORB_W {
+                format!("orb {:?}", bar.orb)
+            } else if let Some(i) = slot {
+                let s = &bar.slots[i];
+                format!("slot {:?}{}{}{} x{}", s.kind, if s.hot { " hot" } else { "" }, if s.pressed { " pressed" } else { "" }, if s.windows > 1 { format!(" {} windows", s.windows) } else { String::new() }, l.slots[i].x)
+            } else if l.arrow_button.contains(x, y) {
+                format!("arrow button {:?}", bar.arrow)
+            } else if x >= l.show_desktop.x {
+                format!("show desktop {:?}", bar.show_desktop)
+            } else if letters {
+                "clock".into()
+            } else {
+                "bar".into()
+            };
+            count(&mut rows, &part, icon_box || letters, rgb(fb.get(x, y)) == rgb(shot.get(x, top + y)));
+        }
+    }
+    rows
+}
+
+fn print_counts(name: &str, rows: &Counts, wrong: &mut Vec<String>) {
+    println!("{name}: part | equal | differ | masked");
+    for (part, (eq, ne, m)) in rows {
+        println!("  {part:<44} {eq:>7} {ne:>7} {m:>7}");
+        if *ne > 0 {
+            wrong.push(format!("{name} {part}: {ne} differ"));
+        }
+    }
+}
+
+/// The bar at 100% against the owner's captures, by part: 0 differing pixels wanted outside the
+/// clock's letters and the live icons (the coloured light Windows draws in code over a running
+/// button under the pointer is left out: those parts are reported, not counted as faults).
+/// Every state the second slot (Explorer, pinned) can be in: not running, or running or in front,
+/// with one, two or three windows, under the pointer or not, pressed or not.
+fn explorer_states() -> Vec<Slot> {
+    let mut out = vec![Slot::new(SlotKind::Pinned, None)];
+    for kind in [SlotKind::Running, SlotKind::Front] {
+        for windows in 1..=3 {
+            for (hot, pressed) in [(false, false), (true, false), (true, true)] {
+                out.push(Slot { hot, pressed, windows, ..Slot::new(kind, None) });
+            }
+        }
+    }
+    out
+}
+
+/// The bar at 100% against the owner's captures, by part: 0 differing pixels wanted outside the
+/// clock's letters and the live icons (the coloured light Windows draws in code over a running
+/// button under the pointer is left out: those captures are reported, not counted as faults).
+/// Each capture's Explorer slot and its count of notification icons (2 or 3: the Action Center's
+/// flag came and went) are those that fit it best; the report says which.
+#[test]
+#[ignore = "reads the owner's private Windows 7 captures (BEVEL95_PRIVATE or private/)"]
+fn seven_bar_matches_the_owners_pc() {
+    let pinned = |hot: bool, pressed: bool| Slot { hot, pressed, ..Slot::new(SlotKind::Pinned, None) };
+    let n = Press::Normal;
+    // (capture, orb, arrow, show desktop, IE pinned under the pointer / pressed, the light left out)
+    type Scene<'a> = (&'a str, Orb, Press, Press, (bool, bool), bool);
+    let scenes: Vec<Scene> = vec![
+        ("desktop", Orb::Normal, n, n, (false, false), false),
+        ("startmenu", Orb::MenuOpen, n, n, (false, false), false),
+        ("orb-hot", Orb::Hot, n, n, (false, false), false),
+        ("orb-pressed", Orb::Pressed, n, n, (false, false), false),
+        ("showdesktop-hot", Orb::Normal, n, Press::Hot, (false, false), false),
+        ("showdesktop-pressed", Orb::Normal, n, Press::Pressed, (false, false), false),
+        ("tray-arrow-hot", Orb::Normal, Press::Hot, n, (false, false), false),
+        ("tray-arrow-pressed", Orb::Normal, Press::Pressed, n, (false, false), false),
+        // IE's own colours light the pinned slot under the pointer and pressed: left out.
+        ("task-pinned-hot", Orb::Normal, n, n, (true, false), true),
+        ("task-pinned-pressed", Orb::Normal, n, n, (true, true), true),
+        ("task-running", Orb::Normal, n, n, (false, false), false),
+        ("task-running-front", Orb::Normal, n, n, (false, false), false),
+        ("task-running-hot", Orb::Normal, n, n, (false, false), true),
+        ("task-running-pressed", Orb::Normal, n, n, (false, false), true),
+        ("task-running-front-hot", Orb::Normal, n, n, (false, false), true),
+        ("task-two", Orb::Normal, n, n, (false, false), false),
+        ("task-three", Orb::Normal, n, n, (false, false), false),
+        ("task-two-front", Orb::Normal, n, n, (false, false), false),
+        ("task-three-front", Orb::Normal, n, n, (false, false), false),
+        ("task-two-hot", Orb::Normal, n, n, (false, false), true),
+        ("task-three-hot", Orb::Normal, n, n, (false, false), true),
+    ];
+    let mut wrong = Vec::new();
+    let mut light = Vec::new();
+    for (name, orb, arrow, show, ie, lit) in scenes {
+        let shot = capture(name);
+        let mut best: Option<(usize, String, Counts)> = None;
+        for explorer in explorer_states() {
+            for icons in [2, 3] {
+                let mut bar = bar_scene(vec![pinned(ie.0, ie.1), explorer.clone(), pinned(false, false)], orb, arrow, show);
+                bar.tray_icons.clear();
+                bar.tray_icons.resize(icons, Icon { width: 16, height: 16, pixels: vec![0; 256] });
+                let rows = compare_bar(&shot, 728, &bar);
+                let differ: usize = rows.values().map(|r| r.1).sum();
+                if best.as_ref().is_none_or(|b| differ < b.0) {
+                    let what = format!("Explorer {:?}, {} window(s){}{}; {icons} icons", explorer.kind, explorer.windows, if explorer.hot { ", under the pointer" } else { "" }, if explorer.pressed { ", pressed" } else { "" });
+                    best = Some((differ, what, rows));
+                }
+            }
+        }
+        let (_, what, rows) = best.unwrap();
+        let title = format!("{name} [{what}]{}", if lit { " (the coloured light left out)" } else { "" });
+        print_counts(&title, &rows, if lit { &mut light } else { &mut wrong });
+    }
+    println!("not counted (the light): {light:?}");
+    assert!(wrong.is_empty(), "\n{}\n", wrong.join("\n"));
+}
+
+use bevel_core::seven::menu::{self as sm, Hot, ProgramRow, RightEntry, SevenMenu};
+
+/// The owner's Start menu: ten programs (the first with a submenu), the right column without a
+/// Games line, the user "User".
+fn owners_menu(hot: Option<Hot>, pressed: bool) -> SevenMenu {
+    let item = |s: &str| RightEntry::Item(s.into());
+    SevenMenu {
+        programs: (0..10).map(|k| ProgramRow { name: format!("P{k}"), icon: None, submenu: k == 0 }).collect(),
+        user: "User".into(),
+        right: vec![
+            item("Documents"),
+            item("Pictures"),
+            item("Music"),
+            RightEntry::Separator,
+            item("Computer"),
+            RightEntry::Separator,
+            item("Control Panel"),
+            item("Devices and Printers"),
+            item("Default Programs"),
+            item("Help and Support"),
+        ],
+        hot,
+        pressed,
+        ..Default::default()
+    }
+}
+
+/// Paints `menu` (its height `menu.height`) and counts by part against the capture's menu, its top
+/// at `top`; letters, program pictures and the rounded corners (the desktop shows there) masked.
+fn compare_menu(shot: &Framebuffer, top: i32, menu: &SevenMenu) -> Counts {
+    let h = menu.height;
+    let l = sm::layout(menu, top + h);
+    let mut fb = Framebuffer::new(sm::W, h, 0xFF00_0000);
+    let font = bevel_core::text::stored("Tahoma", 11, false).unwrap();
+    sm::paint(&mut fb, menu, &l, &font);
+    let mut rows = Counts::new();
+    for y in 0..h {
+        for x in 0..sm::W {
+            let icon = l.program_icons.iter().any(|r| r.contains(x, y));
+            let names = l.program_icons.iter().any(|r| (sm::ROW_NAME_X..240).contains(&x) && (r.y + 5..r.y + 27).contains(&y));
+            let entries = l.entry_tops.iter().any(|&t| (sm::ENTRY_X - 2..405).contains(&x) && (t - 4..t + 14).contains(&y));
+            let bottom_letters = (45..150).contains(&x) && (h - 80..h - 62).contains(&y)
+                || (26..200).contains(&x) && (h - 40..h - 22).contains(&y)
+                || (270..335).contains(&x) && (h - 40..h - 24).contains(&y);
+            let corner = !(6..sm::W - 6).contains(&x) && !(6..h - 2).contains(&y);
+            let part = if x < sm::RIGHT_X {
+                if y >= h - sm::LEFT_FIXED { "left bottom" } else if !(9..259).contains(&x) { "left frame" } else { "left pane" }
+            } else if y >= h - sm::RIGHT_FIXED {
+                "right bottom (Shut down)"
+            } else if l.tile.contains(x, y) {
+                "user tile"
+            } else {
+                "right column"
+            };
+            count(&mut rows, part, icon || names || entries || bottom_letters || corner, rgb(fb.get(x, y)) == rgb(shot.get(x, top + y)));
+        }
+    }
+    rows
+}
+
+#[test]
+#[ignore = "reads the owner's private Windows 7 captures (BEVEL95_PRIVATE or private/)"]
+fn seven_menu_matches_the_owners_pc() {
+    let mut wrong = Vec::new();
+    for (name, hot, pressed) in [
+        ("startmenu", None, false),
+        ("sm-shutdown-hot", Some(Hot::ShutDown), false),
+        ("sm-shutdown-pressed", Some(Hot::ShutDown), true),
+    ] {
+        let rows = compare_menu(&capture(name), MENU_TOP, &owners_menu(hot, pressed));
+        print_counts(name, &rows, &mut wrong);
+    }
+    // The other height: the published screenshot's 485-row menu (nine programs and a Games line),
+    // only to prove the stretching rule (its pictures are not used).
+    let shot = read_png(&private().join("probes").join("win7").join("shots").join("betawiki").join("7601-ThemeBasic.png"));
+    let item = |s: &str| RightEntry::Item(s.into());
+    let other = SevenMenu {
+        programs: (0..9).map(|k| ProgramRow { name: format!("P{k}"), icon: None, submenu: k == 0 }).collect(),
+        user: "User".into(),
+        right: vec![item("Documents"), item("Pictures"), item("Music"), RightEntry::Separator, item("Games"), item("Computer"), RightEntry::Separator, item("Control Panel"), item("Devices and Printers"), item("Default Programs"), item("Help and Support")],
+        height: 485,
+        ..Default::default()
+    };
+    let rows = compare_menu(&shot, 860 - 485, &other);
+    print_counts("the screenshot at 485 rows (the frame and gradients only count)", &rows, &mut Vec::new());
+    assert!(wrong.is_empty(), "\n{}\n", wrong.join("\n"));
+}
+
+/// PICK="capture,x0,width": which theme picture state (ids 1014..1017, 1022, 1023) laid over the
+/// bar of `desktop` matches the capture's slot best (outside the icon box).
+#[test]
+#[ignore = "a probe: which theme picture a slot shows (PICK=capture,x0,width)"]
+fn pick() {
+    let spec = std::env::var("PICK").unwrap();
+    let p: Vec<&str> = spec.split(',').collect();
+    let shot = capture(p[0]);
+    let (x0, w): (i32, i32) = (p[1].parse().unwrap(), p[2].parse().unwrap());
+    let desk = capture("desktop");
+    let mut results = Vec::new();
+    for id in [1014u32, 1015, 1016, 1017, 1022, 1023] {
+        let img = theme_image(id);
+        for state in 0..img.height / 40 {
+            let mut m = 0;
+            let mut total = 0;
+            for y in 0..40 {
+                for x in 0..w {
+                    if (x0 + 14..x0 + 46).contains(&(x0 + x)) && (4..36).contains(&y) {
+                        continue;
+                    }
+                    total += 1;
+                    let sx = bevel_core::seven::stretch_index(x, w, img.width, 3, 3);
+                    let mine = over_premultiplied(desk.get(x0 + x, 728 + y), img.get(sx.min(img.width - 1), state * 40 + y));
+                    if rgb(mine) == rgb(shot.get(x0 + x, 728 + y)) {
+                        m += 1;
+                    }
+                }
+            }
+            results.push((m, id, state + 1, total));
+        }
+    }
+    results.sort_by(|a, b| b.cmp(a));
+    for r in results.iter().take(6) {
+        println!("{} of {}: picture {} state {}", r.0, r.3, r.1, r.2);
+    }
+}
+
+#[test]
+#[ignore = "a probe: prints how Windows' own pictures meet the captures"]
+fn probe() {
+    let desk = capture("desktop");
+    let top = 728;
+    // The running button: theme 1014 state 1 over the bar.
+    let running = capture("task-running");
+    let b = theme_image(1014);
+    for (state, shot, x0) in [(0, &running, 121), (3, &capture("task-running-front"), 121)] {
+        let mut differ = 0;
+        let mut total = 0;
+        for y in 0..40 {
+            for x in 0..60 {
+                let icon = (14..46).contains(&x) && (4..36).contains(&y);
+                if icon {
+                    continue;
+                }
+                total += 1;
+                let bg = desk.get(x0 + x, top + y);
+                let mine = over_premultiplied(bg, b.get(x, state * 40 + y));
+                if rgb(mine) != rgb(shot.get(x0 + x, top + y)) {
+                    differ += 1;
+                }
+            }
+        }
+        println!("button state {}: {differ} of {total} differ", state + 1);
+    }
+    // The orb: 6805 (straight) at x 0, y top-7.
+    let orb = explorer_png(6805);
+    for (state, name) in [(0, "desktop"), (1, "orb-hot"), (2, "orb-pressed")] {
+        let shot = capture(name);
+        let mut differ = 0;
+        let mut most = 0;
+        for y in 7..47 {
+            for x in 0..54 {
+                let sy = top - 7 + y;
+                let bg = desk.get(880, sy);
+                let mine = over_straight(bg, orb.get(x, state * 54 + y));
+                let d = rgb(mine) ^ rgb(shot.get(x, sy));
+                if d != 0 {
+                    differ += 1;
+                    let diff = [16, 8, 0].iter().map(|&s| (((mine >> s) & 0xFF) as i32 - ((shot.get(x, sy) >> s) & 0xFF) as i32).abs()).max().unwrap();
+                    most = most.max(diff);
+                }
+            }
+        }
+        println!("orb state {state} ({name}): {differ} differ, most {most}");
+    }
+    println!("sizes: desktop {}x{}", desk.width, desk.height);
+}
+
+#[test]
+#[ignore = "a probe: the Start menu's right column against theme 782 and the frame 783"]
+fn probe_menu() {
+    let sm = capture("startmenu");
+    let (mt, h) = (252, 476);
+    let col = theme_image(782);
+    let frame = theme_image(783);
+    let frame2 = theme_image(784);
+    println!("782 {}x{}, 783 {}x{}, 784 {}x{}", col.width, col.height, frame.width, frame.height, frame2.width, frame2.height);
+    for y in [0, 5, 10, 11, 12, 13, 20, 50, 100, 200, 300, 400, 440, 460, 470, 474, 475] {
+        let c = sm.get(330, mt + y);
+        let e = sm.get(409, mt + y);
+        let l = sm.get(4, mt + y);
+        println!("row {y:3}: right col {:06X}  right edge {:06X}  left frame x4 {:06X}", rgb(c), rgb(e), rgb(l));
+    }
+    for y in [0, 5, 10, 11, 12, 20, 100, 200, 300, 341] {
+        println!("782 row {y:3}: x13 {:08X} x0 {:08X} x26 {:08X}", col.get(13, y), col.get(0, y), col.get(26, y));
+    }
+    for y in [0, 10, 20, 25, 30, 40, 53] {
+        println!("783 row {y:2}: x0 {:08X} x5 {:08X} x22 {:08X} x30 {:08X} x43 {:08X}", frame.get(0, y), frame.get(5, y), frame.get(22, y), frame.get(30, y), frame.get(43, y));
+    }
+    let _ = h;
+}
+
+#[test]
+#[ignore = "a probe: the right column's gradient against 777/778 stretched"]
+fn probe_stretch() {
+    let sm = capture("startmenu");
+    let mt = 252;
+    let shot: Vec<u32> = (0..476).map(|y| rgb(sm.get(406, mt + y))).collect();
+    let shot2: Vec<u32> = (0..476).map(|y| rgb(sm.get(263, mt + y))).collect();
+    for (id, x) in [(777u32, 0), (777, 4), (778, 7), (778, 1)] {
+        let img = theme_image(id);
+        let src: Vec<u32> = (0..img.height).map(|y| rgb(img.get(x, y))).collect();
+        // Every placement: destination rows y0..y0+hd, the top `t` rows kept, the rest stretched
+        // nearest (several roundings); count matches against the capture's column.
+        let mut best = (0usize, 0, 0, 0, 0);
+        for t in [0, 8, 11, 12] {
+            for y0 in 0..40 {
+                for hd in 380..=476 - y0 {
+                    for mode in 0..3 {
+                        let mut m = 0;
+                        for dy in 0..hd {
+                            let sy = if dy < t {
+                                i64::from(dy)
+                            } else {
+                                let (sn, dn) = ((src.len() as i32 - t) as i64, (hd - t) as i64);
+                                let k = (dy - t) as i64;
+                                t as i64 + match mode {
+                                    0 => k * sn / dn,
+                                    1 => (2 * k * sn + sn) / (2 * dn),
+                                    _ => ((k * sn) + dn / 2) / dn,
+                                }
+                                .min(sn - 1)
+                            } as usize;
+                            let c: &Vec<u32> = if x == 0 || x == 7 { &shot } else { &shot2 };
+                            if src[sy] == c[(y0 + dy) as usize] {
+                                m += 1;
+                            }
+                        }
+                        if m > best.0 {
+                            best = (m, t, y0, hd, mode);
+                        }
+                    }
+                }
+            }
+        }
+        println!("{id} col {x} ({} rows): best {} matches, top kept {}, from row {}, {} rows, rounding {}", src.len(), best.0, best.1, best.2, best.3, best.4);
+    }
+}
+
+/// The source row (of `src` rows, the first `top` kept) that destination row `dy` of `dst` rows
+/// is drawn from: a nearest stretch, each row from the source row under its centre.
+fn stretch_row(dy: i32, dst: i32, src: i32, top: i32) -> i32 {
+    if dy < top {
+        return dy;
+    }
+    let (sn, dn, k) = ((src - top) as i64, (dst - top) as i64, (dy - top) as i64);
+    top + ((2 * k * sn + sn) / (2 * dn)).min(sn - 1) as i32
+}
+
+#[test]
+#[ignore = "a probe: one rule for both heights (the owner's 476 and the screenshot's 485)"]
+fn probe_two_heights() {
+    let sm = capture("startmenu");
+    let mt = 252;
+    let shot_path = private().join("probes").join("win7").join("shots").join("betawiki").join("7601-ThemeBasic.png");
+    let shot = read_png(&shot_path);
+    let st = 860 - 485;
+    for src_rows in [373] {
+        // The capture's row for each source row (476: rows 8..422 stretched from `src_rows`).
+        let mut from_src = vec![None; src_rows as usize];
+        for dy in 0..422 {
+            let s = stretch_row(dy, 422, src_rows, 8);
+            from_src[s as usize].get_or_insert(dy);
+        }
+        let missing = from_src.iter().filter(|r| r.is_none()).count();
+        for (name, xs) in [("frame", 0..9), ("pane edge", 259..261), ("right col left", 261..275), ("right col right", 396..409), ("right edge", 409..411)] {
+            let (mut eq, mut ne) = (0, 0);
+            for x in xs {
+                for dy in 0..431 {
+                    let s = stretch_row(dy, 431, src_rows, 8);
+                    let Some(c) = from_src[s as usize] else { continue };
+                    if rgb(sm.get(x, mt + c)) == rgb(shot.get(x, st + dy)) {
+                        eq += 1;
+                    } else {
+                        ne += 1;
+                    }
+                }
+            }
+            println!("{src_rows} source rows ({missing} not seen): {name}: {eq} equal, {ne} differ");
+        }
+        // The bottom 54 rows: the same at both heights?
+        let (mut eq, mut ne) = (0, 0);
+        for x in (0..9).chain(259..275).chain(396..411) {
+            for up in 1..=54 {
+                if rgb(sm.get(x, mt + 476 - up)) == rgb(shot.get(x, st + 485 - up)) { eq += 1 } else { ne += 1 }
+            }
+        }
+        println!("bottom 54 rows: {eq} equal, {ne} differ");
+    }
+}
+
+#[test]
+#[ignore = "a probe: the frame's and the edges' columns against every tall theme picture"]
+fn probe_columns() {
+    let sm = capture("startmenu");
+    let mt = 252;
+    for cx in [1, 2, 4, 6, 7, 8, 259, 260, 409] {
+        let shot: Vec<u32> = (0..476).map(|y| rgb(sm.get(cx, mt + y))).collect();
+        let mut best = (0usize, 0u32, 0, 0, 0, 0);
+        for id in [777u32, 778, 781, 782, 785] {
+            let img = theme_image(id);
+            for x in 0..img.width {
+                let src: Vec<u32> = (0..img.height).map(|y| img.get(x, y)).collect();
+                if src.iter().all(|p| p >> 24 == 0) {
+                    continue;
+                }
+                for top in [0, 6, 8, 11, 12, 13] {
+                    for y0 in 0..14 {
+                        for hd in 300..=476 - y0 {
+                            let mut m = 0;
+                            for dy in 0..hd {
+                                let s = stretch_row(dy, hd, img.height, top) as usize;
+                                // opaque only: a see-through pixel is laid over something else
+                                if src[s] >> 24 == 255 && rgb(src[s]) == shot[(y0 + dy) as usize] {
+                                    m += 1;
+                                }
+                            }
+                            if m > best.0 {
+                                best = (m, id, x, top, y0, hd);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        println!("menu column {cx}: best {} rows from {} col {} (top kept {}), rows {}..{}", best.0, best.1, best.2, best.3, best.4, best.4 + best.5);
+    }
+}
+
+/// The column of a picture `w` wide (margins `left`, `right` kept, the middle stretched nearest)
+/// that destination column `dx` of `dw` columns is drawn from.
+fn stretch_col(dx: i32, dw: i32, w: i32, left: i32, right: i32) -> i32 {
+    if dx < left {
+        dx
+    } else if dx >= dw - right {
+        w - (dw - dx)
+    } else {
+        let (sn, dn, k) = ((w - left - right) as i64, (dw - left - right) as i64, (dx - left) as i64);
+        left + ((2 * k * sn + sn) / (2 * dn)).min(sn - 1) as i32
+    }
+}
+
+/// The menu's background at height `h` from 781 (left, rows 0..h-84) and 777 (right, rows
+/// 0..h-54), `bottom` giving the fixed bottom rows (x, rows up from the bottom).
+fn menu_model(h: i32, left: &Framebuffer, right: &Framebuffer, bottom: &dyn Fn(i32, i32) -> u32, x: i32, y: i32) -> Option<u32> {
+    if x < 261 {
+        if y >= h - 84 {
+            return Some(bottom(x, h - y));
+        }
+        let sx = stretch_col(x, 261, left.width, 12, 6);
+        let sy = stretch_row(y, h - 84, left.height, 11);
+        let p = left.get(sx, sy);
+        (p >> 24 == 255).then_some(p)
+    } else {
+        if y >= h - 54 {
+            return Some(bottom(x, h - y));
+        }
+        let sx = stretch_col(x - 261, 150, right.width, 0, 8);
+        let sy = stretch_row(y, h - 54, right.height, 8);
+        let p = right.get(sx, sy);
+        (p >> 24 == 255).then_some(p)
+    }
+}
+
+#[test]
+#[ignore = "a probe: the menu's background model against both heights"]
+fn probe_menu_model() {
+    let sm = capture("startmenu");
+    let mt = 252;
+    let shot = read_png(&private().join("probes").join("win7").join("shots").join("betawiki").join("7601-ThemeBasic.png"));
+    let st = 860 - 485;
+    let left = theme_image(781);
+    for rid in [777u32, 778] {
+        let right = theme_image(rid);
+        let bottom = |x: i32, up: i32| sm.get(x, mt + 476 - up);
+        for (name, img, top, h) in [("476 (owner)", &sm, mt, 476), ("485 (screenshot)", &shot, st, 485)] {
+            let mut by_region: std::collections::BTreeMap<&str, (usize, usize, usize)> = Default::default();
+            for y in 0..h {
+                for x in 0..411 {
+                    let region = if x < 9 { "frame" } else if x < 259 { "left pane" } else if x < 261 { "pane edge" } else if x < 409 { "right column" } else { "right edge" };
+                    let e = by_region.entry(region).or_default();
+                    match menu_model(h, &left, &right, &bottom, x, y) {
+                        None => e.2 += 1,
+                        Some(p) if rgb(p) == rgb(img.get(x, top + y)) => e.0 += 1,
+                        Some(_) => e.1 += 1,
+                    }
+                }
+            }
+            println!("right {rid}, {name}: {by_region:?}");
+        }
+    }
+}
+
+/// Premultiplied `pic` (state `state` of `states` stacked) stretched to `w`x`h` (margins left,
+/// right, top, bottom kept) over `dst` at (x0, y0).
+#[allow(clippy::too_many_arguments)]
+fn draw_stretched(dst: &mut Framebuffer, pic: &Framebuffer, states: i32, state: i32, x0: i32, y0: i32, w: i32, h: i32, m: (i32, i32, i32, i32)) {
+    let sh = pic.height / states;
+    for y in 0..h {
+        for x in 0..w {
+            let sx = stretch_col(x, w, pic.width, m.0, m.1);
+            let sy = stretch_col(y, h, sh, m.2, m.3);
+            let p = pic.get(sx, state * sh + sy);
+            let d = dst.get(x0 + x, y0 + y);
+            dst.set(x0 + x, y0 + y, over_premultiplied(d, p));
+        }
+    }
+}
+
+#[test]
+#[ignore = "a probe: the Shut down button from 787/788 and its arrow glyph"]
+fn probe_shutdown() {
+    for (name, state) in [("startmenu", 0), ("sm-shutdown-hot", 1), ("sm-shutdown-pressed", 2)] {
+        let sm = capture(name);
+        let (mt, h) = (252, 476);
+        let y0 = mt + h - 43;
+        for (bw, aw, bx_shift) in [(72, 24, -1), (73, 23, -1), (71, 24, -1), (72, 25, -1), (74, 23, -1)] {
+            let mut fb = Framebuffer::new(1024, 768, 0);
+            for y in 0..768 {
+                for x in 0..1024 {
+                    fb.set(x, y, sm.get(x, y));
+                }
+            }
+            // the background: the right column's colour under the button, from a column beside it
+            for y in y0..y0 + 24 {
+                for x in 265..366 {
+                    fb.set(x, y, sm.get(264, y));
+                }
+            }
+            let bx = 267 + bx_shift;
+            draw_stretched(&mut fb, &theme_image(787), 3, state, bx, y0, bw, 24, (4, 3, 4, 4));
+            draw_stretched(&mut fb, &theme_image(788), 3, 0, bx + bw - 1, y0, aw, 24, (4, 3, 4, 4));
+            let glyph = theme_image(791);
+            let gh = glyph.height / 3;
+            let (gx, gy) = (bx + bw - 1 + (aw - glyph.width) / 2, y0 + (24 - gh) / 2);
+            for y in 0..gh {
+                for x in 0..glyph.width {
+                    let d = fb.get(gx + x, gy + y);
+                    fb.set(gx + x, gy + y, over_premultiplied(d, glyph.get(x, y)));
+                }
+            }
+            let (mut eq, mut ne) = (0, 0);
+            for y in y0..y0 + 24 {
+                for x in 265..366 {
+                    let letters = (271..335).contains(&x) && (y0 + 5..y0 + 19).contains(&y);
+                    if letters {
+                        continue;
+                    }
+                    if rgb(fb.get(x, y)) == rgb(sm.get(x, y)) { eq += 1 } else { ne += 1 }
+                }
+            }
+            println!("{name}: button {bw} + arrow {aw}: {eq} equal, {ne} differ");
+        }
+    }
+    let g = theme_image(791);
+    println!("791 {}x{}; 757 18x18", g.width, g.height);
+}
+
+fn art_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("art").join("assets").join("seven")
+}
+
+fn read_rgba(name: &str, w: i32) -> Option<Framebuffer> {
+    let bytes = std::fs::read(art_dir().join(format!("{name}.rgba"))).ok()?;
+    let pixels: Vec<u32> = bytes.chunks(4).map(|c| u32::from_be_bytes([c[3], c[0], c[1], c[2]])).collect();
+    let h = pixels.len() as i32 / w;
+    Some(Framebuffer { width: w, height: h, pixels })
+}
+
+fn write_rgba(name: &str, fb: &Framebuffer) {
+    let bytes: Vec<u8> = fb.pixels.iter().flat_map(|&p| [(p >> 16) as u8, (p >> 8) as u8, p as u8, (p >> 24) as u8]).collect();
+    std::fs::write(art_dir().join(format!("{name}.rgba")), bytes).unwrap();
+    println!("wrote {name}.rgba ({}x{})", fb.width, fb.height);
+}
+
+fn cut(img: &Framebuffer, x0: i32, y0: i32, w: i32, h: i32) -> Framebuffer {
+    let pixels = (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).map(|(x, y)| img.get(x0 + x, y0 + y)).collect();
+    Framebuffer { width: w, height: h, pixels }
+}
+
+/// Where `small` stands in `big` (searched in rows y0.., any column), opaque pixels compared.
+fn find(big: &Framebuffer, small: &Framebuffer, y0: i32) -> Option<(i32, i32)> {
+    for y in y0..=big.height - small.height {
+        for x in 0..=big.width - small.width {
+            let same = (0..small.height).all(|sy| (0..small.width).all(|sx| rgb(big.get(x + sx, y + sy)) == rgb(small.get(sx, sy))));
+            if same {
+                return Some((x, y));
+            }
+        }
+    }
+    None
+}
+
+#[test]
+#[ignore = "a probe: where the first-pass bar pictures stand in the owner's capture"]
+fn probe_first_pass() {
+    let desk = capture("desktop");
+    for (name, w) in [("bar-fade", 40), ("bar-zone", 1), ("orb", 56), ("tray-arrow", 9), ("show-desktop", 15)] {
+        let pic = read_rgba(name, w).unwrap();
+        let first = cut(&pic, 0, 0, w, pic.height.min(40));
+        println!("{name}: {:?}", find(&desk, &first, 700));
+    }
+    let sm = capture("startmenu");
+    let open = read_rgba("orb", 56).map(|p| cut(&p, 0, 40, 56, 40)).unwrap();
+    println!("orb menu-open: {:?}", find(&sm, &open, 700));
+}
+
+/// Stacks pictures of one width top to bottom.
+fn stack(parts: &[Framebuffer]) -> Framebuffer {
+    let w = parts[0].width;
+    assert!(parts.iter().all(|p| p.width == w));
+    Framebuffer { width: w, height: parts.iter().map(|p| p.height).sum(), pixels: parts.iter().flat_map(|p| p.pixels.clone()).collect() }
+}
+
+/// Every pixel of rows `ys` in columns `xs` of `img` becomes the pixel of column `from` in its row
+/// (a button's or a band's face is the same across its middle: letters taken out).
+fn fill_from_column(img: &mut Framebuffer, xs: std::ops::Range<i32>, ys: std::ops::Range<i32>, from: i32) {
+    for y in ys {
+        let p = img.get(from, y);
+        for x in xs.clone() {
+            img.set(x, y, p);
+        }
+    }
+}
+
+/// The Start menu's height on the owner's PC and its top in the captures.
+const MENU_H: i32 = 476;
+const MENU_TOP: i32 = 252;
+
+/// Writes Windows 7's pictures into art/assets/seven from the owner's own Windows (brief 116):
+/// the theme's pictures as stored (premultiplied: `-pm`), cuts from the Reference PC's captures
+/// where Explorer draws in code or the theme's picture is laid over something only the capture
+/// shows. Run on request: `cargo test -p bevel-core --test seven_pc -- --ignored cut_seven_art`.
+#[test]
+#[ignore = "writes art/assets/seven from the owner's Windows 7; run on request"]
+fn cut_seven_art() {
+    let desk = capture("desktop");
+    let top = 728;
+    // The bar: the first-pass pictures stand in the owner's capture pixel for pixel (probe_first_pass);
+    // cut again from it.
+    write_rgba("bar-fade", &cut(&desk, 824, top, 40, 40));
+    write_rgba("bar-zone", &cut(&desk, 880, top, 1, 40));
+    write_rgba("tray-arrow", &cut(&desk, 870, 746, 9, 7));
+    // Show desktop: normal, under the pointer, pressed.
+    let show: Vec<Framebuffer> = ["desktop", "showdesktop-hot", "showdesktop-pressed"].iter().map(|n| cut(&capture(n), 1009, top, 15, 40)).collect();
+    write_rgba("show-desktop", &stack(&show));
+    // The orb in the bar: normal, Start menu open, under the pointer, pressed.
+    let orb: Vec<Framebuffer> = ["desktop", "startmenu", "orb-hot", "orb-pressed"].iter().map(|n| cut(&capture(n), 0, top, 56, 40)).collect();
+    write_rgba("orb", &stack(&orb));
+    // The hidden-icons arrow's button (24 wide, the arrow in it, on the end zone): normal, under
+    // the pointer, pressed.
+    let arrow: Vec<Framebuffer> = ["desktop", "tray-arrow-hot", "tray-arrow-pressed"].iter().map(|n| cut(&capture(n), 864, top, 24, 40)).collect();
+    write_rgba("tray-arrow-button", &stack(&arrow));
+    // The theme's own: the task button (10 states of 40), the stack edges (3 states of 40).
+    write_rgba("task-button-pm", &theme_image(1014));
+    write_rgba("stack-edge-pm", &theme_image(1022));
+    write_rgba("stack-edge-front-pm", &theme_image(1023));
+    // The Start menu: the left part's frame and pane (781) and the right column (777), stretched
+    // with the menu's height; the fixed bottom parts cut from the owner's menu (476 rows), their
+    // letters taken out.
+    write_rgba("menu-left-pm", &theme_image(781));
+    write_rgba("menu-right-pm", &theme_image(777));
+    let sm = capture("startmenu");
+    let mut left = cut(&sm, 0, MENU_TOP + MENU_H - 84, 261, 84);
+    // "All Programs": the pane's white; the search box's hint: the box's own colour beside it.
+    fill_from_column(&mut left, 40..150, 0..30, 200);
+    fill_from_column(&mut left, 26..200, 36..60, 215);
+    write_rgba("menu-bottom-left", &left);
+    let mut right = cut(&sm, 261, MENU_TOP + MENU_H - 54, 150, 54);
+    // The Shut down button's letters: the face's column right of them.
+    fill_from_column(&mut right, 270 - 261..335 - 261, 8..30, 335 - 261);
+    write_rgba("menu-bottom-right", &right);
+    // The Shut down button (x 264..364, 26 rows from h - 45): normal, under the pointer, pressed,
+    // its arrow under the pointer; letters out.
+    let shut: Vec<Framebuffer> = ["startmenu", "sm-shutdown-hot", "sm-shutdown-pressed", "sm-shutdown-arrow-hot"]
+        .iter()
+        .map(|n| {
+            let mut b = cut(&capture(n), 264, MENU_TOP + MENU_H - 45, 100, 26);
+            fill_from_column(&mut b, 270 - 264..335 - 264, 5..21, 335 - 264);
+            b
+        })
+        .collect();
+    write_rgba("menu-shutdown", &stack(&shut));
+    // The user's picture in its frame (the stock flower the owner's PC shows).
+    write_rgba("menu-user-tile", &cut(&sm, 300, MENU_TOP, 72, 70));
+    // The arrows on white: a program row's submenu arrow, All Programs' arrow.
+    write_rgba("menu-submenu-arrow", &cut(&sm, 242, MENU_TOP + 13 + 12, 4, 7));
+    write_rgba("menu-all-programs-arrow", &cut(&sm, 19, MENU_TOP + MENU_H - 76, 7, 11));
+    // The right column's separator, 124x2, premultiplied: on the owner's menu a black of 0x26 over
+    // the column, then a white of 0x1A (solved from its two rows over the column's known colours,
+    // 434E59 -> 39424C and 434D58 -> 565F69, at x 276..399).
+    let sep = Framebuffer { width: 124, height: 2, pixels: [vec![0x2600_0000; 124], vec![0x1A1A_1A1A; 124]].concat() };
+    write_rgba("menu-separator-pm", &sep);
+}
+
+fn write_png(path: &Path, fb: &Framebuffer, zoom: i32) {
+    let (w, h) = (fb.width * zoom, fb.height * zoom);
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, w as u32, h as u32);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().unwrap();
+    let data: Vec<u8> = (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).flat_map(|(x, y)| {
+        let p = over_straight(0xFFFF_00FF, fb.get(x / zoom, y / zoom));
+        [(p >> 16) as u8, (p >> 8) as u8, p as u8]
+    }).collect();
+    writer.write_image_data(&data).unwrap();
+    writer.finish().unwrap();
+    std::fs::write(path, bytes).unwrap();
+}
+
+/// SHOW="name,width,zoom,out.png": an art file as a picture (straight alpha over magenta).
+#[test]
+#[ignore = "a probe: writes an art file as a PNG (SHOW=...)"]
+fn show() {
+    let spec = std::env::var("SHOW").unwrap();
+    let p: Vec<&str> = spec.split(',').collect();
+    let fb = read_rgba(p[0], p[1].parse().unwrap()).unwrap();
+    write_png(Path::new(p[3]), &fb, p[2].parse().unwrap());
+}
+
+/// DUMP="capture|theme:<id>|explorer:<id>,x,y,w,h": prints the pixels of a rectangle.
+#[test]
+#[ignore = "a probe: prints a rectangle of a capture or a picture (DUMP=...)"]
+fn dump() {
+    let spec = std::env::var("DUMP").expect("DUMP=name,x,y,w,h");
+    let parts: Vec<&str> = spec.split(',').collect();
+    let img = if let Some(id) = parts[0].strip_prefix("theme:") {
+        theme_image(id.parse().unwrap())
+    } else if let Some(id) = parts[0].strip_prefix("explorer:") {
+        explorer_png(id.parse().unwrap())
+    } else {
+        capture(parts[0])
+    };
+    let n: Vec<i32> = parts[1..].iter().map(|s| s.parse().unwrap()).collect();
+    println!("{} {}x{}", parts[0], img.width, img.height);
+    for y in n[1]..n[1] + n[3] {
+        let row: Vec<String> = (n[0]..n[0] + n[2]).map(|x| format!("{:08X}", img.get(x, y))).collect();
+        println!("{y:4}: {}", row.join(" "));
+    }
+}
+
+#[test]
+#[ignore = "a probe: which theme picture holds the menu's dark gradient"]
+fn probe_find_gradient() {
+    let dir = private().join("probes").join("win7-pc").join("theme");
+    let mut files: Vec<PathBuf> = Vec::new();
+    for sub in ["aero/IMAGE", "explorer/png", "shellstyle"] {
+        if let Ok(rd) = std::fs::read_dir(dir.join(sub)) {
+            files.extend(rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "png")));
+        }
+    }
+    let wanted = [0x5C6979u32, 0x454F5B, 0x718294];
+    for f in files {
+        let img = read_png(&f);
+        for x in 0..img.width {
+            let col: Vec<u32> = (0..img.height).map(|y| rgb(img.get(x, y))).collect();
+            if wanted.iter().all(|w| col.contains(w)) {
+                println!("{} {}x{} column {x}", f.display(), img.width, img.height);
+                break;
+            }
+        }
+    }
+}

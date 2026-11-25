@@ -72,6 +72,25 @@ pub struct Bar {
     /// size over the enlarged bar (`live_icon_boxes`, `draw_final_icon`); the 1x painting leaves
     /// their boxes as they are under them (the owner, 2026-11-25).
     pub drawn_later: Vec<LiveIcon>,
+    /// Windows 7's bar style (brief 116): the part under the pointer and whether it is held down
+    /// (the bar tracks the pointer only under XP and 7), and how many windows each task has (a
+    /// stack shows two and three or more).
+    pub pointer: Option<PointerPart>,
+    pub pointer_down: bool,
+    pub task_windows: Vec<usize>,
+}
+
+/// A part of the bar under the pointer (XP's and 7's styles).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PointerPart {
+    Start,
+    /// A task's button (an index into `Bar::tasks`).
+    Task(usize),
+    /// A pinned program that is not running (an index into `Bar::pinned`).
+    Pinned(usize),
+    ShowDesktop,
+    /// The hidden-icons arrow's button.
+    TrayArrow,
 }
 
 /// A live program picture on the bar (not one of the old Windows' own cut pictures): a pinned

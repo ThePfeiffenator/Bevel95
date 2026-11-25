@@ -16,8 +16,8 @@
 
 use crate::fb::{Framebuffer, Icon, Rect};
 use crate::layout::BarLayout;
-use crate::paint::{Bar, LiveIcon, TaskState};
-use crate::seven::{self, Orb, SevenBar, Slot, SlotKind};
+use crate::paint::{Bar, LiveIcon, PointerPart, TaskState};
+use crate::seven::{self, Orb, Press, SevenBar, Slot, SlotKind};
 use crate::text::Fonts;
 
 /// What a slot is.
@@ -225,23 +225,50 @@ pub fn paint_bar(fb: &mut Framebuffer, fonts: &Fonts, bar: &Bar) -> BarLayout {
     };
     // A picture the caller draws at the final size is left out here (`Bar::drawn_later`).
     let later = |s: &SlotOf| bar.drawn_later.contains(&live_icon_of(s));
+    // Under the pointer and held (brief 116).
+    let at = |part: PointerPart| (bar.pointer == Some(part), bar.pointer == Some(part) && bar.pointer_down);
     let seven_slots: Vec<Slot> = p
         .shown
         .iter()
         .map(|s| {
-            let slot = match *s {
-                SlotOf::Pinned(k, None) => Slot { kind: SlotKind::Pinned, icon: bar.pinned[k].icon.clone() },
-                SlotOf::Pinned(k, Some(t)) => Slot { kind: kind_of(t), icon: bar.pinned[k].icon.clone().or_else(|| task_icon(t)) },
-                SlotOf::Task(t) => Slot { kind: kind_of(t), icon: task_icon(t) },
+            let (part, task) = match *s {
+                SlotOf::Pinned(k, None) => (PointerPart::Pinned(k), None),
+                SlotOf::Pinned(_, Some(t)) | SlotOf::Task(t) => (PointerPart::Task(t), Some(t)),
             };
+            let icon = match *s {
+                SlotOf::Pinned(k, None) => bar.pinned[k].icon.clone(),
+                SlotOf::Pinned(k, Some(t)) => bar.pinned[k].icon.clone().or_else(|| task_icon(t)),
+                SlotOf::Task(t) => task_icon(t),
+            };
+            let (hot, pressed) = at(part);
+            let mut slot = Slot::new(task.map_or(SlotKind::Pinned, kind_of), icon);
+            slot.hot = hot;
+            slot.pressed = pressed;
+            if let Some(t) = task {
+                slot.windows = bar.task_windows.get(t).copied().unwrap_or(1);
+                slot.flashing = bar.tasks.get(t).is_some_and(|task| task.state == TaskState::Flashing);
+            }
             if later(s) { Slot { icon: None, ..slot } } else { slot }
         })
         .collect();
     let blank = Icon { width: 16, height: 16, pixels: vec![0; 256] };
+    let press = |part: PointerPart| match at(part) {
+        (_, true) => Press::Pressed,
+        (true, false) => Press::Hot,
+        _ => Press::Normal,
+    };
+    let orb = match (bar.start_pressed, at(PointerPart::Start)) {
+        (true, _) => Orb::MenuOpen,
+        (false, (_, true)) => Orb::Pressed,
+        (false, (true, false)) => Orb::Hot,
+        _ => Orb::Normal,
+    };
     let seven_bar = SevenBar {
-        orb: if bar.start_pressed { Orb::MenuOpen } else { Orb::Normal },
+        orb,
         slots: seven_slots,
         tray_icons: bar.tray.iter().map(|i| i.clone().unwrap_or_else(|| blank.clone())).collect(),
+        arrow: press(PointerPart::TrayArrow),
+        show_desktop: press(PointerPart::ShowDesktop),
         time: bar.clock.clone(),
         date: bar.date.clone(),
         clock_space: space,

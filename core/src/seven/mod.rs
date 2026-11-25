@@ -1,23 +1,26 @@
 //! Windows 7 Basic's taskbar (Windows 7 without its see-through glass): its layout and its
-//! painting at 1x, from the pictures in bevel-art (`seven/...`, a first pass from published
-//! screenshots). Not wired into the bar yet: the platform fills a [`SevenBar`] and calls
-//! [`layout`] and [`paint`].
+//! painting at 1x, from the owner's own Windows 7 (brief 116: the Reference PC made from the
+//! owner's disc; its captures and the pictures in its own theme file, in bevel-art `seven/...`).
+//! The platform fills a [`SevenBar`] and calls [`layout`] and [`paint`].
 //!
-//! Measured in `private/probes/win7/survey.md` (the screenshots [A] 1920x1080 and [B] 1440x900):
-//! the bar is 40 rows high, two top lines and a fill; both ends are a darker zone with a 39-column
+//! The bar is 40 rows high, two top lines and a fill; both ends are a darker zone with a 39-column
 //! fade into the body (the right zone is the notification area, so its fade moves with it); the
-//! Start orb sits on the left zone; program slots are 60x40, 62 apart from x=59; a pinned program
-//! that is not running is its bare 32x32 picture, a running one has a framed button (partly
-//! see-through), the window in front a lighter one; the notification area has the arrow for
-//! hidden icons, 16x16 icons 24 apart and a two-line clock; Show desktop is the last 15 columns.
+//! Start orb sits on the left zone (normal, under the pointer, pressed, menu open); program slots
+//! are 60x40, 62 apart from x=59; a pinned program that is not running is its bare 32x32 picture
+//! (a frame under the pointer and pressed), a running one has the theme's task button laid over
+//! the bar (its face a white of 0x15 with the dark outline, premultiplied as Windows stores it),
+//! the window in front a lighter one; two and three or more windows of one program are a stack (the
+//! frame narrower, the theme's edge picture beside it); the notification area has the arrow for
+//! hidden icons on its button, 16x16 icons 24 apart and a two-line clock; Show desktop is the last
+//! 15 columns.
 //!
-//! PROVISIONAL (not in any screenshot, painted as noted): a button under the pointer, pressed or
-//! flashing (painted as running), several windows of one program combined (painted as running),
-//! the orb under the pointer (normal), the hidden-icons window and tooltips (not painted), a bar
-//! with no notification icons (the arrow's place is a guess), the clock's letters (plain Tahoma
-//! 8 pt standing in for Windows 7's smoothed Segoe UI 9 pt), the clock's width (given by the
-//! caller), the button's see-through share on its right 24 columns and under its icon, the front
-//! button's see-through share.
+//! PROVISIONAL: the coloured light Windows 7 draws in code from the icon's colours over a running
+//! button under the pointer (left out: its rule is not known), the flashing button's rate (the
+//! theme's orange picture is exact, Windows was never seen flashing), the orb's overhang above the
+//! bar (Windows draws it 7 rows above the bar in a window of its own; Bevel95's bar paints only
+//! inside the bar), a bar with no notification icons (the arrow's place is a guess), the clock's
+//! letters (plain Tahoma 8 pt standing in for Windows 7's smoothed Segoe UI 9 pt), the clock's width
+//! (given by the caller).
 //!
 //! The Start menu is in [`menu`].
 
@@ -51,6 +54,13 @@ pub const ARROW_X: i32 = 6;
 pub const ARROW_Y: i32 = 18;
 pub const ARROW_W: i32 = 9;
 pub const ARROW_H: i32 = 7;
+/// The arrow's button: 24 columns from the zone's first one.
+pub const ARROW_BUTTON_W: i32 = 24;
+/// A stack's frame: this many columns narrower than its slot for two windows and for three or
+/// more, the theme's edge picture (8 wide) right after it (the owner's captures).
+pub const STACK_TWO: i32 = 5;
+pub const STACK_MORE: i32 = 8;
+pub const STACK_EDGE_W: i32 = 8;
 pub const TRAY_ICON_X: i32 = 27;
 pub const TRAY_ICON_Y: i32 = 13;
 pub const TRAY_ICON_STEP: i32 = 24;
@@ -68,17 +78,39 @@ pub const CLOCK_COLOR: u32 = 0xFFFF_FFFF;
 pub enum Orb {
     #[default]
     Normal,
-    /// While the Start menu is open (the glow; the only other state the screenshots show).
+    /// While the Start menu is open (the glow).
     MenuOpen,
+    /// Under the pointer.
+    Hot,
+    /// Held down (the menu opens on the press, so this shows only for a moment).
+    Pressed,
+}
+
+/// A small button's state (Show desktop, the hidden-icons arrow).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Press {
+    #[default]
+    Normal,
+    Hot,
+    Pressed,
+}
+
+impl Press {
+    fn index(self) -> i32 {
+        match self {
+            Press::Normal => 0,
+            Press::Hot => 1,
+            Press::Pressed => 2,
+        }
+    }
 }
 
 /// What a program slot holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SlotKind {
-    /// Pinned and not running: only its picture.
+    /// Pinned and not running: only its picture (a frame under the pointer and pressed).
     Pinned,
-    /// Running, not in front (also: several windows combined, flashing, under the pointer, all
-    /// PROVISIONAL).
+    /// Running, not in front.
     Running,
     /// Its window is in front.
     Front,
@@ -90,6 +122,37 @@ pub struct Slot {
     pub kind: SlotKind,
     /// Its 32x32 picture (None: nothing drawn).
     pub icon: Option<Icon>,
+    /// How many windows the program has (2, and 3 or more, show as a stack; 0 or 1 one button).
+    pub windows: usize,
+    pub hot: bool,
+    pub pressed: bool,
+    /// The half of its flashing that shows the orange button (the theme's state 7).
+    pub flashing: bool,
+}
+
+impl Slot {
+    /// A slot of `kind` with its picture: one window, not under the pointer.
+    pub fn new(kind: SlotKind, icon: Option<Icon>) -> Slot {
+        Slot { kind, icon, windows: 1, hot: false, pressed: false, flashing: false }
+    }
+
+    /// The task button picture's state (1014: 1 running, 2 under the pointer, 3 pressed, 4 in
+    /// front, 5 in front under the pointer, 6 in front pressed, 7 flashing; a pinned program that
+    /// is not running: 9 under the pointer, 10 pressed, found on the owner's PC), if a frame shows.
+    pub fn frame_state(&self) -> Option<i32> {
+        match self.kind {
+            SlotKind::Pinned if self.pressed => Some(10),
+            SlotKind::Pinned if self.hot => Some(9),
+            SlotKind::Pinned => None,
+            SlotKind::Running if self.flashing => Some(7),
+            SlotKind::Running if self.pressed => Some(3),
+            SlotKind::Running if self.hot => Some(2),
+            SlotKind::Running => Some(1),
+            SlotKind::Front if self.pressed => Some(6),
+            SlotKind::Front if self.hot => Some(5),
+            SlotKind::Front => Some(4),
+        }
+    }
 }
 
 /// What the bar holds: everything the platform fills.
@@ -99,6 +162,9 @@ pub struct SevenBar {
     pub slots: Vec<Slot>,
     /// The notification icons shown (16x16), left to right.
     pub tray_icons: Vec<Icon>,
+    /// The hidden-icons arrow's button and Show desktop.
+    pub arrow: Press,
+    pub show_desktop: Press,
     /// The clock's two lines.
     pub time: String,
     pub date: String,
@@ -118,6 +184,8 @@ pub struct Layout {
     pub zone: i32,
     pub slots: Vec<Rect>,
     pub arrow: Rect,
+    /// The arrow's button (24 wide, the whole bar's height, from the zone's first column).
+    pub arrow_button: Rect,
     pub tray_icons: Vec<Rect>,
     /// The clock's space, first and last column (inclusive).
     pub clock: (i32, i32),
@@ -147,6 +215,7 @@ pub fn layout(width: i32, slots: usize, icons: usize, clock_space: i32) -> Layou
         zone,
         slots,
         arrow: Rect::new(zone + ARROW_X, ARROW_Y, ARROW_W, ARROW_H),
+        arrow_button: Rect::new(zone, 0, ARROW_BUTTON_W, HEIGHT),
         tray_icons,
         clock: (clock_first, last),
         show_desktop,
@@ -189,11 +258,12 @@ fn digit_top(font: &Font) -> i32 {
 
 const FADE_PIC: &[u8; 40 * 40 * 4] = crate::art::exactly("seven/bar-fade", Look::Win7);
 const ZONE_PIC: &[u8; 40 * 4] = crate::art::exactly("seven/bar-zone", Look::Win7);
-const ORB_PIC: &[u8; 56 * 80 * 4] = crate::art::exactly("seven/orb", Look::Win7);
-const RUNNING_PIC: &[u8; 60 * 40 * 4] = crate::art::exactly("seven/button-running", Look::Win7);
-const FRONT_PIC: &[u8; 60 * 40 * 4] = crate::art::exactly("seven/button-front", Look::Win7);
-const ARROW_PIC: &[u8; 9 * 7 * 4] = crate::art::exactly("seven/tray-arrow", Look::Win7);
-const SHOW_PIC: &[u8; 15 * 40 * 4] = crate::art::exactly("seven/show-desktop", Look::Win7);
+const ORB_PIC: &[u8; 56 * 160 * 4] = crate::art::exactly("seven/orb", Look::Win7);
+const BUTTON_PIC: &[u8; 60 * 400 * 4] = crate::art::exactly("seven/task-button-pm", Look::Win7);
+const EDGE_PIC: &[u8; 8 * 120 * 4] = crate::art::exactly("seven/stack-edge-pm", Look::Win7);
+const EDGE_FRONT_PIC: &[u8; 8 * 120 * 4] = crate::art::exactly("seven/stack-edge-front-pm", Look::Win7);
+const ARROW_BUTTON_PIC: &[u8; 24 * 120 * 4] = crate::art::exactly("seven/tray-arrow-button", Look::Win7);
+const SHOW_PIC: &[u8; 15 * 120 * 4] = crate::art::exactly("seven/show-desktop", Look::Win7);
 
 /// Pixel (x, y) of an RGBA picture `w` wide, as 0xAARRGGBB.
 fn px(rgba: &[u8], w: i32, x: i32, y: i32) -> u32 {
@@ -201,20 +271,63 @@ fn px(rgba: &[u8], w: i32, x: i32, y: i32) -> u32 {
     u32::from_be_bytes([rgba[i + 3], rgba[i], rgba[i + 1], rgba[i + 2]])
 }
 
-/// An RGBA picture as an icon (for drawing with its see-through share).
-fn picture(rgba: &[u8], w: i32, h: i32) -> Icon {
-    Icon {
-        width: w,
-        height: h,
-        pixels: (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).map(|(x, y)| px(rgba, w, x, y)).collect(),
+/// The source column (of `w`, margins `left` and `right` kept, the middle stretched) that column
+/// `dx` of a destination `dw` wide is drawn from: each column from the source column under its
+/// centre, as Windows stretches a theme picture (found on the owner's Start menu at two heights).
+pub fn stretch_index(dx: i32, dw: i32, w: i32, left: i32, right: i32) -> i32 {
+    if dx < left {
+        dx
+    } else if dx >= dw - right {
+        w - (dw - dx)
+    } else {
+        let (sn, dn, k) = (i64::from(w - left - right), i64::from((dw - left - right).max(1)), i64::from(dx - left));
+        left + ((2 * k * sn + sn) / (2 * dn)).min(sn - 1) as i32
     }
 }
+
+/// Lays state `state` (1-based, 40 rows each) of a premultiplied picture `w` wide, stretched to
+/// `dw` columns with margins of 3, over `fb` at (x, 0).
+fn lay_stretched(fb: &mut Framebuffer, pic: &[u8], w: i32, state: i32, x: i32, dw: i32) {
+    for y in 0..HEIGHT {
+        for dx in 0..dw {
+            let sx = stretch_index(dx, dw, w, 3, 3);
+            fb.over_premultiplied(x + dx, y, px(pic, w, sx, (state - 1) * HEIGHT + y));
+        }
+    }
+}
+
+/// Paints a program slot in `r` (its frame, a stack's edge, its picture).
+fn paint_slot(fb: &mut Framebuffer, slot: &Slot, r: Rect) {
+    let frame_w = match slot.windows {
+        0 | 1 => r.w,
+        2 => r.w - STACK_TWO,
+        _ => r.w - STACK_MORE,
+    };
+    if let Some(state) = slot.frame_state() {
+        lay_stretched(fb, BUTTON_PIC, SLOT_W, state, r.x, frame_w);
+    }
+    if slot.windows >= 2 {
+        let edge = if slot.windows == 2 { 2 } else { 3 };
+        // The program in front has the theme's other edge (1023; found on the owner's PC); under
+        // the pointer too (PROVISIONAL: the light Windows adds there hides it in the captures).
+        let pic = if slot.kind == SlotKind::Front || slot.hot { EDGE_FRONT_PIC } else { EDGE_PIC };
+        for y in 0..HEIGHT {
+            for x in 0..STACK_EDGE_W {
+                fb.over_premultiplied(r.x + frame_w + x, y, px(pic, STACK_EDGE_W, x, (edge - 1) * HEIGHT + y));
+            }
+        }
+    }
+    if let Some(icon) = &slot.icon {
+        fb.draw_icon(icon, r.x + (frame_w - ICON) / 2, r.y + ICON_Y);
+    }
+}
+
 
 /// The bar's background color at column `x`, row `y` (the fill with its zones and fades, the two
 /// top lines, Show desktop).
 pub fn background(l: &Layout, x: i32, y: i32) -> u32 {
     if x >= l.show_desktop.x {
-        return px(SHOW_PIC, SHOW_DESKTOP_W, x - l.show_desktop.x, y);
+        return px(SHOW_PIC, SHOW_DESKTOP_W, (x - l.show_desktop.x).min(SHOW_DESKTOP_W - 1), y);
     }
     if x <= LEFT_ZONE_END || x >= l.zone {
         return px(ZONE_PIC, 1, 0, y);
@@ -229,30 +342,6 @@ pub fn background(l: &Layout, x: i32, y: i32) -> u32 {
     px(FADE_PIC, 40, 0, y)
 }
 
-/// The button's face under its icon box, made up (no screenshot shows an empty running button):
-/// each row carried smoothly from the column just left of the box to the column just right of it,
-/// as they stand on the bar (the left columns are see-through over the bar, which is darker in
-/// its left fade). The pictures' own guess there was opaque and showed as a lighter rectangle
-/// behind see-through icon corners, plainest on the first slot over the fade (the owner's capture,
-/// 2026-11-25). PROVISIONAL until an empty running button of the owner's own Windows 7 is seen.
-fn face_under_icon(fb: &mut Framebuffer, slot_x: i32, slot_y: i32) {
-    let (left, right) = (slot_x + ICON_X - 1, slot_x + ICON_X + ICON);
-    if left < 0 || right >= fb.width {
-        return;
-    }
-    let channel = |c: u32, s: u32| ((c >> s) & 0xFF) as i32;
-    for y in slot_y + ICON_Y..slot_y + ICON_Y + ICON {
-        if y < 0 || y >= fb.height {
-            continue;
-        }
-        let (a, b) = (fb.get(left, y), fb.get(right, y));
-        for i in 1..=ICON {
-            let mix = |s: u32| ((channel(a, s) * (ICON + 1 - i) + channel(b, s) * i + (ICON + 1) / 2) / (ICON + 1)) as u32;
-            fb.set(left + i, y, 0xFF00_0000 | (mix(16) << 16) | (mix(8) << 8) | mix(0));
-        }
-    }
-}
-
 /// Paints the bar into `fb` (at least `l.width` x 40) at 1x. `font` draws the clock.
 pub fn paint(fb: &mut Framebuffer, bar: &SevenBar, l: &Layout, font: &Font) {
     for y in 0..HEIGHT {
@@ -260,33 +349,31 @@ pub fn paint(fb: &mut Framebuffer, bar: &SevenBar, l: &Layout, font: &Font) {
             fb.set(x, y, background(l, x, y));
         }
     }
-    let orb_row = if bar.orb == Orb::MenuOpen { HEIGHT } else { 0 };
+    let show = bar.show_desktop.index() * HEIGHT;
+    for y in 0..HEIGHT {
+        for x in 0..SHOW_DESKTOP_W {
+            fb.set(l.show_desktop.x + x, y, px(SHOW_PIC, SHOW_DESKTOP_W, x, show + y));
+        }
+    }
+    let orb_row = HEIGHT
+        * match bar.orb {
+            Orb::Normal => 0,
+            Orb::MenuOpen => 1,
+            Orb::Hot => 2,
+            Orb::Pressed => 3,
+        };
     for y in 0..HEIGHT {
         for x in 0..ORB_W {
             fb.set(x, y, px(ORB_PIC, ORB_W, x, orb_row + y));
         }
     }
-    let running = picture(RUNNING_PIC, SLOT_W, HEIGHT);
-    let front = picture(FRONT_PIC, SLOT_W, HEIGHT);
     for (slot, r) in bar.slots.iter().zip(&l.slots) {
-        match slot.kind {
-            SlotKind::Pinned => {}
-            SlotKind::Running => {
-                fb.draw_icon(&running, r.x, r.y);
-                face_under_icon(fb, r.x, r.y);
-            }
-            SlotKind::Front => {
-                fb.draw_icon(&front, r.x, r.y);
-                face_under_icon(fb, r.x, r.y);
-            }
-        }
-        if let Some(icon) = &slot.icon {
-            fb.draw_icon(icon, r.x + ICON_X, r.y + ICON_Y);
-        }
+        paint_slot(fb, slot, *r);
     }
-    for y in 0..ARROW_H {
-        for x in 0..ARROW_W {
-            fb.set(l.arrow.x + x, l.arrow.y + y, px(ARROW_PIC, ARROW_W, x, y));
+    let arrow = bar.arrow.index() * HEIGHT;
+    for y in 0..HEIGHT {
+        for x in 0..ARROW_BUTTON_W {
+            fb.set(l.arrow_button.x + x, y, px(ARROW_BUTTON_PIC, ARROW_BUTTON_W, x, arrow + y));
         }
     }
     for (icon, r) in bar.tray_icons.iter().zip(&l.tray_icons) {
@@ -359,29 +446,38 @@ mod tests {
         }
     }
 
-    /// The owner's capture (2026-11-25): a lighter rectangle showed behind each icon's see-through
-    /// corners, plainest on the first slot over the left fade. Now the face under the box carries
-    /// each row across from the columns just outside it: no step at the box's edges, in the fade
-    /// or in the body, for a running and a front button.
+    /// Brief 116: each slot's frame is the theme's task button in the state Windows 7 uses (1
+    /// running, 2 under the pointer, 3 pressed, 4 in front, 5 and 6 in front under the pointer and
+    /// pressed, 7 flashing); a pinned program not running has a frame only under the pointer and
+    /// pressed. The face under the icon is the theme's own (a white of about 0x15 to 0x20 over the
+    /// bar, lighter at the top): over the body a running slot's middle is the body lightened by it.
     #[test]
-    fn no_rectangle_shows_under_a_running_icon() {
+    fn slots_take_the_themes_states() {
+        let s = |kind, hot, pressed, flashing| Slot { kind, icon: None, windows: 1, hot, pressed, flashing }.frame_state();
+        assert_eq!(s(SlotKind::Pinned, false, false, false), None);
+        assert_eq!(s(SlotKind::Pinned, true, false, false), Some(9));
+        assert_eq!(s(SlotKind::Pinned, true, true, false), Some(10));
+        assert_eq!(s(SlotKind::Running, false, false, false), Some(1));
+        assert_eq!(s(SlotKind::Running, true, false, false), Some(2));
+        assert_eq!(s(SlotKind::Running, true, true, false), Some(3));
+        assert_eq!(s(SlotKind::Running, false, false, true), Some(7));
+        assert_eq!(s(SlotKind::Front, false, false, false), Some(4));
+        assert_eq!(s(SlotKind::Front, true, false, false), Some(5));
+        assert_eq!(s(SlotKind::Front, true, true, false), Some(6));
         let font = Font::parse(include_str!("../../tests/fixtures/tahoma-11px.font")).unwrap();
-        let channel = |c: u32, s: u32| ((c >> s) & 0xFF) as i32;
-        let step = |a: u32, b: u32| [0, 8, 16].iter().map(|&s| (channel(a, s) - channel(b, s)).abs()).max().unwrap();
-        for kind in [SlotKind::Running, SlotKind::Front] {
-            let bar = SevenBar { slots: vec![Slot { kind, icon: None }; 3], clock_space: 70, ..SevenBar::default() };
-            let l = layout(800, 3, 0, 70);
-            let mut fb = Framebuffer::new(800, HEIGHT, 0);
-            paint(&mut fb, &bar, &l, &font);
-            for r in &l.slots {
-                for y in ICON_Y..ICON_Y + ICON {
-                    let (left, right) = (r.x + ICON_X - 1, r.x + ICON_X + ICON);
-                    // Within the box no step is larger than the whole change across it allows.
-                    let across = step(fb.get(left, y), fb.get(right, y));
-                    let most = (left..right).map(|x| step(fb.get(x, y), fb.get(x + 1, y))).max().unwrap();
-                    assert!(most <= across / (ICON + 1) + 1, "{kind:?} slot {} row {y}: a step of {most}", r.x);
-                }
-            }
-        }
+        let bar = SevenBar { slots: vec![Slot::new(SlotKind::Running, None); 3], clock_space: 70, ..SevenBar::default() };
+        let l = layout(800, 3, 0, 70);
+        let mut fb = Framebuffer::new(800, HEIGHT, 0);
+        paint(&mut fb, &bar, &l, &font);
+        let r = l.slots[2];
+        // The body at row 20 lightened by the face's white there (the theme's 1C1C1C1C, premultiplied).
+        let lit = |c: u32| (c * (255 - 0x1C) + 127) / 255 + 0x1C;
+        let body = background(&l, 500, 20);
+        let want = (lit((body >> 16) & 0xFF) << 16) | (lit((body >> 8) & 0xFF) << 8) | lit(body & 0xFF);
+        assert_eq!(fb.get(r.x + 30, 20) & 0xFF_FFFF, want);
+        // A stretch keeps the margins and spreads the middle.
+        assert_eq!((0..8).map(|x| stretch_index(x, 8, 5, 1, 1)).collect::<Vec<_>>(), [0, 1, 1, 2, 2, 3, 3, 4]);
+        assert_eq!(stretch_index(59, 60, 60, 3, 3), 59);
+        assert_eq!(stretch_index(51, 52, 60, 3, 3), 59);
     }
 }
