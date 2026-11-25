@@ -7103,6 +7103,58 @@ buttons was drawn as a mockup only).
 > `bar_menu::tests::theme_menu_marks_the_current_look`,
 > `find::tests::commands_show_once_something_typed_matches_them`.
 
+**From the owner's own Windows XP (brief 117, 2026-11-25).** A Reference PC made from the owner's
+disc (XP Professional SP3; `private/probes/xp-pc`), its captures
+(`private/reference/refs/vm/winxp-truecolor-*.png`, 800x600) and Luna's own bitmaps from its
+luna.msstyles (`private/probes/xp-pc/theme`). The first pass from published screenshots (one sheet,
+`luna.rgba`, `xp::picture`, `core/tests/xp_reference.rs`) is gone; where this section below speaks of
+screenshots and the first pass, this paragraph overrides it.
+
+- **XP's theme engine is one rule** (`xp::paint_part`, `theme_index`, `theme_row`; `paint_sliced` is
+  gone): a Luna bitmap with its theme sizing margins kept and the middle stretched nearest or
+  tiled; columns sampled at `(d·sn + min(sn, dn)/2) / dn` (`private/probes/xp-pc/render.ps1`), rows
+  at `(d·sn + (sn − 1)/2) / dn` (found on the owner's XP: the notification area's 4 middle rows over
+  6 are 12, 12, 13, 14, 14, 15, which the column rule does not give); the see-through colour
+  (magenta, the tray's red) made alpha 0 when cut; other alpha premultiplied with the floor and laid
+  as AlphaBlend does (All Programs' arrow exact so).
+- **The bar**: the band (TaskbarBackground, tiled, margins 0, 0, 15, 11), the Start button
+  (StartButton, margins 6, 52, 13, 14, 99x32 from the bar's top: normal, under the pointer,
+  pressed or with the menu open), the task buttons over the whole bar height (TaskBandButton,
+  margins 17, 5, 15, 8: normal, under the pointer, held, in front, in front under the pointer; a
+  held button shows pressed in front or not; flashing: TaskBandFlashButton, margins 4,
+  PROVISIONAL, never seen flashing), the notification area (TaskbarTray, margins 34, 10, 12, 12,
+  from 9 columns left of its dark line). The flag and the word "start" are cut per state from the
+  captures (`xp/start-word`): explorer.exe's bitmap 143 laid at 10, 5 differed in 343 of 500 pixels
+  by every blend tried. The bar knows the pointer under XP (the states of brief 116). Proof:
+  `core/tests/xp_pc.rs`, `xp_bar_matches_the_owners_pc` (ignored): the band, Start normal, the plain,
+  front, under-the-pointer, held and front-under-the-pointer buttons and the tray exact; reported:
+  Start pressed (115 pixels, not explained) and under the pointer (5, the pointer's trace), four
+  buttons (SP3 shares the room 142, 142, 142, 143; Bevel95's rule 147: PROVISIONAL). Goldens
+  `winxp-bar-start-hot`, `-front-hot`, `-held`.
+- **The Start menu**: the user band (StartUserPanel, margins 59, 60, 62, 0), the left and right
+  columns' backgrounds (ProgList 2, 153, 3, 0; PlacesList 172, 7, 3, 1: their first 3 rows the
+  dark and orange lines), All Programs' part (MorePrograms 3, 0, 0, 1) and arrow (its lighter
+  picture under the pointer, no fill: the owner's menu-hot-allprograms), the bottom band (Logoff
+  49, 47, 0, 38) with Log Off's and Turn Off's own pictures (hot under the pointer) and white
+  labels, the user picture's frame (UserTileBackground 6, 10, 6, 10, 62 square at 1, 1) with the
+  chess picture (one of XP's stock pictures, from the owner's XP); cut from the owner's capture:
+  the separators (Luna's separator bitmaps differ in half their pixels by every blend tried) and the
+  right column's ten icons. The right column's items 30 apart as on the owner's XP; SP3's eleventh
+  entry, "Set Program Access and Defaults", is left out and the rows below closed up. Proof:
+  `xp_menu_matches_the_owners_pc` (ignored): the menu as it opens exact outside the letters, the
+  programs' pictures, the user picture and the rounded corners; the states under the pointer
+  reported (infotips lie over those captures).
+- **Not done in brief 117**, said plainly: the rounded corners see-through (Bevel95's menu window is
+  square: the band's own colour stands there); the user name in Franklin Gothic Medium (the font
+  file is in `private/probes/xp-pc/files/installed/WINDOWS/Fonts/framd.ttf`; the stand-in, Tahoma
+  bold, stays); the menu's height by its taller column (it stays 478, the owner's for a fresh
+  account, shrinking on a short screen as before); All Programs in XP's own white look and the
+  grouped button with its count, arrow and list (step 4: not built, the 2000 look's cascade and
+  list stay); the hide-icons arrow (its place was never settled). At 120 DPI (step 5, not built):
+  the owner's captures `dpi120-*` show only fonts and measures growing (Tahoma 8 to 10, the bar 34
+  rows by repeating the band's tiled rows, the Start button about 114 wide, the menu 475 wide); no
+  taskbar or Start menu bitmap has a version by DPI, so `paint_part` would draw them all.
+
 The owner: "The other thing is xp and win7. I think the way to do those, later on, is to do
 taskbar and start menu only and leave that for a long time. Most people only use those two things
 anyway and only die hard folks want the explorers." and "Yes on xp/7 with no apps etc and for v1

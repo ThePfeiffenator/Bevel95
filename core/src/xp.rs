@@ -1,11 +1,11 @@
-//! Windows XP's taskbar (Luna, blue), Bevel95's XP bar style (brief 112): a first version, painted
-//! from pictures cut from published screenshots (`bevel_art`'s `xp/` sheet; the survey and its
-//! marks: `private/probes/xp/survey.md`). Laid out into the same `BarLayout` the classic bar
-//! fills, so every click, drag and tooltip of the bar works as before.
+//! Windows XP's taskbar (Luna, blue), Bevel95's XP bar style (brief 112; since brief 117 from the
+//! owner's own XP: Luna's own bitmaps drawn by XP's theme engine, `paint_part`, and cuts from the
+//! owner's captures, bevel-art `xp/...`). Laid out into the same `BarLayout` the classic bar fills,
+//! so every click, drag and tooltip of the bar works as before.
 //!
-//! What no screenshot gives is PROVISIONAL and listed in decisions.md ("Windows XP: the taskbar
-//! and Start menu"): nothing changes under the pointer; a task button held down, and a flashing
-//! one's other half, show the button in front; the scroll arrows of a full bar are the 2000 look's.
+//! PROVISIONAL and listed in decisions.md ("Windows XP: the taskbar and Start menu"): the flashing
+//! button (Luna's own picture, never seen flashing), the width of several buttons sharing the room,
+//! the scroll arrows of a full bar (the 2000 look's).
 
 use std::cell::Cell;
 
