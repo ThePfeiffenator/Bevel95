@@ -703,13 +703,18 @@ pub fn log_all() {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::window_kind;
 
     /// The owner, 2026-11-25: a program's true picture at each final size (Notepad has one up
     /// to 256), its soft edges and see-through corners kept; a file that is not there has none.
+    /// Held by the tests that read the shell's large pictures (here and `seven_store`'s): read at
+    /// the same moment from two threads of a test run, the shell's jumbo list sometimes gives none.
+    pub(crate) static SHELL_PICTURES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn a_programs_picture_at_its_final_size() {
+        let _one_at_a_time = SHELL_PICTURES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         bevel_winkit::com::init();
         let notepad = bevel_winkit::shell::system_program("notepad.exe");
         for size in [16, 24, 28, 32, 48, 56, 64, 96] {

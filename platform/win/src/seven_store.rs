@@ -377,6 +377,7 @@ mod tests {
     /// Launch's) is read again on Windows' change notification.
     #[test]
     fn the_bars_thread_never_waits_for_a_file() {
+        let _one_at_a_time = crate::window_list::tests::SHELL_PICTURES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let program = bevel_winkit::shell::system_program("notepad.exe");
         let dead = "\\\\192.0.2.1\\nothing here\\Some program.lnk".to_string();
         let folder = std::env::temp_dir().join(format!("bevel95-seven-store-{}", std::process::id()));
@@ -392,27 +393,6 @@ mod tests {
         assert!(!RUNNING.load(Ordering::SeqCst), "no thread under the classic style");
         assert!(WANTED.lock().unwrap().iter().all(Vec::is_empty), "no wish taken");
         set_later(true);
-        // No timer: read once, never again while nothing changes; a changed shortcut again.
-        want(Asker::Bar, &[program.clone(), link.clone()]);
-        let deadline = Instant::now() + Duration::from_secs(20);
-        while !(is_read(&link, ONE_X) && is_read(&program, ONE_X)) && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        assert!(is_read(&link, ONE_X), "the shortcut read");
-        std::thread::sleep(Duration::from_millis(300));
-        let (reads, looks) = (READS.load(Ordering::SeqCst), LOOKS.load(Ordering::SeqCst));
-        std::thread::sleep(Duration::from_millis(2500));
-        assert_eq!(READS.load(Ordering::SeqCst), reads, "nothing read again without a change");
-        assert_eq!(LOOKS.load(Ordering::SeqCst), looks, "asleep: no timer wakes the thread");
-        std::fs::write(&link, b"not a shortcut, changed").unwrap();
-        let changed = stamp_of(&link);
-        let deadline = Instant::now() + Duration::from_secs(20);
-        while known(&link, ONE_X, |e| Some(e.stamp)) != Some(changed) && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        assert_eq!(known(&link, ONE_X, |e| Some(e.stamp)), Some(changed), "read again on the folder's change");
-        assert!(READS.load(Ordering::SeqCst) > reads);
-        want(Asker::Bar, &[]);
         let t0 = Instant::now();
         want(Asker::Menu, &[program.clone(), dead.clone()]);
         want_sized(Asker::BarSized, &[(program.clone(), 64)]);
@@ -437,6 +417,27 @@ mod tests {
             std::thread::sleep(Duration::from_millis(50));
         }
         assert!(!is_read(&program, ONE_X) && !is_read(&program, 64), "what is no longer wanted is forgotten");
+        // No timer: read once, never again while nothing changes; a changed shortcut again.
+        want(Asker::Bar, std::slice::from_ref(&link));
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !is_read(&link, ONE_X) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(is_read(&link, ONE_X), "the shortcut read");
+        std::thread::sleep(Duration::from_millis(300));
+        let (reads, looks) = (READS.load(Ordering::SeqCst), LOOKS.load(Ordering::SeqCst));
+        std::thread::sleep(Duration::from_millis(2500));
+        assert_eq!(READS.load(Ordering::SeqCst), reads, "nothing read again without a change");
+        assert_eq!(LOOKS.load(Ordering::SeqCst), looks, "asleep: no timer wakes the thread");
+        std::fs::write(&link, b"not a shortcut, changed").unwrap();
+        let changed = stamp_of(&link);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while known(&link, ONE_X, |e| Some(e.stamp)) != Some(changed) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(known(&link, ONE_X, |e| Some(e.stamp)), Some(changed), "read again on the folder's change");
+        assert!(READS.load(Ordering::SeqCst) > reads);
+        want(Asker::Bar, &[]);
         // Wanted again, then the classic style: everything forgotten, asleep with no timer, and
         // a wish under the classic style changes nothing.
         want(Asker::Bar, std::slice::from_ref(&program));
