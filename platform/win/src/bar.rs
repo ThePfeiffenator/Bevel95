@@ -1410,6 +1410,9 @@ fn pointer_part_at(x: i32, y: i32) -> Option<bevel_core::paint::PointerPart> {
         if layout.show_desktop.is_some_and(|r| r.contains(x, y)) {
             return Some(PointerPart::ShowDesktop);
         }
+        if layout.scroll.is_some_and(|s| s.up.contains(x, y) || s.down.contains(x, y)) {
+            return Some(PointerPart::Pages);
+        }
         layout.tray_arrow.filter(|r| r.contains(x, y)).map(|_| PointerPart::TrayArrow)
     })
     .flatten()

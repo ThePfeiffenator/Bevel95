@@ -8,11 +8,10 @@
 //! whose window is in front gets the lighter frame; a flashing one the lighter frame in the half
 //! of its flashing that shows (the platform alternates at the classic rate: PROVISIONAL).
 //!
-//! When room is short (the review of brief 114, finding 1): a running program is never hidden in
-//! favour of a pinned shortcut that is not running: those go first, from the right; if the running
-//! programs still do not fit, they go into rows with the 2000 look's scroll arrows at the right
-//! end of the room, as the XP bar's full state (PROVISIONAL: Windows 7 paged them with its own
-//! small arrows; no screenshot shows them).
+//! When room is short, as Windows 7 does it (brief 116, measured on the owner's own PC): the slots
+//! narrow, sharing the room to the notification area, down to 48 wide; past that the bar pages
+//! with Windows' own small up and down arrows, every slot in its order on some page (so nothing is
+//! hidden for another: the review of brief 114, finding 1).
 
 use crate::fb::{Framebuffer, Icon, Rect};
 use crate::layout::BarLayout;
@@ -60,79 +59,62 @@ fn clock_space(fonts: &Fonts, bar: &Bar) -> i32 {
     if bar.clock.is_empty() { 0 } else { seven::clock_space_for(fonts.regular, &bar.clock, &bar.date) }
 }
 
-/// The scroll arrows' width at the room's right end (the 2000 look's, as the XP bar's).
-pub const ARROWS_W: i32 = 16;
-
-/// How many slots stand from x 59 before column `room` (the notification area's fade).
-pub fn capacity(room: i32) -> usize {
-    if room < seven::FIRST_SLOT + seven::SLOT_W { 0 } else { ((room - seven::FIRST_SLOT - seven::SLOT_W) / seven::SLOT_STEP + 1) as usize }
-}
-
-/// What the bar shows: the slots in order, and the rows of running programs with their arrows
-/// (row shown, rows, per row) when they do not fit.
+/// What the bar shows: the slots in order, and when they do not fit the page shown, the pages and
+/// the slots a page holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
     pub shown: Vec<SlotOf>,
-    pub rows: Option<(usize, usize, usize)>,
+    pub pages: Option<(usize, usize, usize)>,
 }
 
-/// The slots shown in a room `room` columns wide (`capacity`), row `row` when they need rows: a
-/// running program is never hidden in favour of a pinned shortcut that is not running (those go
-/// first, from the right); running programs that still do not fit go into rows of what fits
-/// before the arrows (the review of brief 114, finding 1).
-pub fn plan(order: &[SlotOf], room: i32, row: usize) -> Plan {
-    let cap = capacity(room);
-    if order.len() <= cap {
-        return Plan { shown: order.to_vec(), rows: None };
+/// The slots shown on a bar whose notification area begins at `zone`, page `page` when they need
+/// pages, as Windows 7 does it (brief 116, the owner's captures): every slot while they fit,
+/// narrowed down to 48 wide (`seven::slot_widths`); past that, pages of what fits before the page
+/// arrows (`seven::per_page`), all slots in their order, pinned ones too. Nothing is ever hidden
+/// for another (the review of brief 114, finding 1): every slot is on some page.
+pub fn plan(order: &[SlotOf], zone: i32, page: usize) -> Plan {
+    if seven::slot_widths(seven::slot_room(zone, false), order.len()).is_some() {
+        return Plan { shown: order.to_vec(), pages: None };
     }
-    let running = |s: &&SlotOf| !matches!(s, SlotOf::Pinned(_, None));
-    let running_count = order.iter().filter(running).count();
-    if running_count <= cap {
-        // Keep every running one and the first idle pinned ones that fit, in their order.
-        let mut idle_room = cap - running_count;
-        let shown = order
-            .iter()
-            .filter(|s| {
-                if running(s) {
-                    return true;
-                }
-                let keep = idle_room > 0;
-                idle_room = idle_room.saturating_sub(1);
-                keep
-            })
-            .copied()
-            .collect();
-        return Plan { shown, rows: None };
-    }
-    let per_row = capacity(room - ARROWS_W);
-    if per_row == 0 {
+    let per = seven::per_page(zone);
+    if per == 0 {
         // No room at all: nothing shown (the arrows would hold nothing).
-        return Plan { shown: Vec::new(), rows: None };
+        return Plan { shown: Vec::new(), pages: None };
     }
-    // In rows, the running programs stand in the order of their buttons (a pinned one too), so
-    // that `layout::row_of` finds the row of the window that came to the front.
-    let mut list: Vec<SlotOf> = order.iter().filter(running).copied().collect();
-    list.sort_by_key(|s| match *s {
-        SlotOf::Pinned(_, Some(t)) | SlotOf::Task(t) => t,
-        SlotOf::Pinned(_, None) => usize::MAX,
-    });
-    let rows = list.len().div_ceil(per_row);
-    let row = row.min(rows - 1);
-    Plan { shown: list.into_iter().skip(row * per_row).take(per_row).collect(), rows: Some((row, rows, per_row)) }
+    let pages = order.len().div_ceil(per);
+    let page = page.min(pages - 1);
+    Plan { shown: order.iter().skip(page * per).take(per).copied().collect(), pages: Some((page, pages, per)) }
 }
 
-/// The room before the notification area's fade on a bar `width` wide.
-fn room_of(fonts: &Fonts, width: i32, bar: &Bar) -> (seven::Layout, i32) {
-    let l = seven::layout(width, 0, bar.tray.len(), clock_space(fonts, bar));
-    let room = l.zone - seven::FADE;
-    (l, room)
+/// The plan and the 7 layout of `bar` on a bar `width` wide.
+fn planned(fonts: &Fonts, width: i32, bar: &Bar) -> (Plan, seven::Layout) {
+    let space = clock_space(fonts, bar);
+    let zone = seven::layout(width, 0, bar.tray.len(), space).zone;
+    let p = plan(&slots(bar), zone, bar.row);
+    let l = if p.pages.is_some() {
+        seven::layout_paged(width, p.shown.len(), bar.tray.len(), space)
+    } else {
+        seven::layout(width, p.shown.len(), bar.tray.len(), space)
+    };
+    (p, l)
+}
+
+/// The page each task's slot is on (all 0 while the slots fit).
+fn task_pages(bar: &Bar, per: Option<usize>) -> Vec<usize> {
+    let mut pages = vec![0; bar.tasks.len()];
+    if let Some(per) = per.filter(|&p| p > 0) {
+        for (i, s) in slots(bar).iter().enumerate() {
+            if let SlotOf::Pinned(_, Some(t)) | SlotOf::Task(t) = *s {
+                pages[t] = i / per;
+            }
+        }
+    }
+    pages
 }
 
 /// Where everything of `bar` goes on a 7 bar `width` wide.
 pub fn bar_layout(fonts: &Fonts, width: i32, bar: &Bar) -> BarLayout {
-    let (_, room) = room_of(fonts, width, bar);
-    let p = plan(&slots(bar), room, bar.row);
-    let l = seven::layout(width, p.shown.len(), bar.tray.len(), clock_space(fonts, bar));
+    let (p, l) = planned(fonts, width, bar);
     let none = Rect::new(0, 0, 0, 0);
     let mut tasks = vec![none; bar.tasks.len()];
     let mut pinned = vec![none; bar.pinned.len()];
@@ -147,11 +129,11 @@ pub fn bar_layout(fonts: &Fonts, width: i32, bar: &Bar) -> BarLayout {
             SlotOf::Task(t) => tasks[t] = r,
         }
     }
-    let scroll = p.rows.map(|(row, rows, per_row)| {
-        let x = room - ARROWS_W;
+    let scroll = p.pages.zip(l.pages).map(|((row, rows, per_row), a)| {
         let h = seven::HEIGHT / 2;
-        crate::layout::TaskScroll { up: Rect::new(x, 0, ARROWS_W, h), down: Rect::new(x, h, ARROWS_W, seven::HEIGHT - h), row, rows, per_row }
+        crate::layout::TaskScroll { up: Rect::new(a.x, 0, a.w, h), down: Rect::new(a.x, h, a.w, seven::HEIGHT - h), row, rows, per_row }
     });
+    let task_pages = task_pages(bar, p.pages.map(|(_, _, per)| per));
     let clock = Rect::new(l.clock.0, 0, (l.clock.1 - l.clock.0 + 1).max(0), seven::HEIGHT);
     BarLayout {
         start: Rect::new(0, 0, seven::ORB_W, seven::HEIGHT),
@@ -167,6 +149,7 @@ pub fn bar_layout(fonts: &Fonts, width: i32, bar: &Bar) -> BarLayout {
         pinned,
         show_desktop: Some(l.show_desktop),
         tray_arrow: Some(l.arrow_button),
+        task_pages,
     }
 }
 
@@ -203,20 +186,30 @@ fn live_icon_of(s: &SlotOf) -> LiveIcon {
     }
 }
 
-/// The 1x boxes of the slots' program pictures (32×32 at 14, 4 in each slot shown).
+/// How many windows a slot's program has (1 for a pinned one not running).
+fn windows_of(bar: &Bar, s: &SlotOf) -> usize {
+    match *s {
+        SlotOf::Pinned(_, None) => 1,
+        SlotOf::Pinned(_, Some(t)) | SlotOf::Task(t) => bar.task_windows.get(t).copied().unwrap_or(1),
+    }
+}
+
+/// The 1x boxes of the slots' program pictures (32×32, 4 from the top, centred in each shown
+/// slot's frame: `seven::icon_x`).
 pub fn live_icon_boxes(fonts: &Fonts, width: i32, bar: &Bar) -> Vec<(LiveIcon, Rect)> {
-    let (_, room) = room_of(fonts, width, bar);
-    let p = plan(&slots(bar), room, bar.row);
-    let l = seven::layout(width, p.shown.len(), bar.tray.len(), clock_space(fonts, bar));
-    p.shown.iter().zip(&l.slots).map(|(s, r)| (live_icon_of(s), Rect::new(r.x + seven::ICON_X, r.y + seven::ICON_Y, seven::ICON, seven::ICON))).collect()
+    let (p, l) = planned(fonts, width, bar);
+    p.shown
+        .iter()
+        .zip(&l.slots)
+        .map(|(s, r)| (live_icon_of(s), Rect::new(r.x + seven::icon_x(r.w, windows_of(bar, s)), r.y + seven::ICON_Y, seven::ICON, seven::ICON)))
+        .collect()
 }
 
 /// Paints the 7 bar (the framebuffer 40 tall) and returns where everything went.
 pub fn paint_bar(fb: &mut Framebuffer, fonts: &Fonts, bar: &Bar) -> BarLayout {
     PAINTED.with(|p| p.set(p.get() + 1));
     let space = clock_space(fonts, bar);
-    let (_, room) = room_of(fonts, fb.width, bar);
-    let p = plan(&slots(bar), room, bar.row);
+    let (p, l) = planned(fonts, fb.width, bar);
     let task_icon = |t: usize| -> Option<Icon> {
         bar.big_icons.get(t).cloned().flatten().or_else(|| bar.tasks.get(t).and_then(|task| task.icon.as_ref()).map(doubled))
     };
@@ -270,17 +263,13 @@ pub fn paint_bar(fb: &mut Framebuffer, fonts: &Fonts, bar: &Bar) -> BarLayout {
         tray_icons: bar.tray.iter().map(|i| i.clone().unwrap_or_else(|| blank.clone())).collect(),
         arrow: press(PointerPart::TrayArrow),
         show_desktop: press(PointerPart::ShowDesktop),
+        pages: if bar.scroll_pressed.is_some() { Press::Pressed } else { press(PointerPart::Pages) },
         time: bar.clock.clone(),
         date: bar.date.clone(),
         clock_space: space,
     };
-    let l = seven::layout(fb.width, seven_bar.slots.len(), bar.tray.len(), space);
     seven::paint(fb, &seven_bar, &l, fonts.regular);
-    let layout = bar_layout(fonts, fb.width, bar);
-    if let Some(s) = layout.scroll {
-        crate::paint::paint_scroll_arrows(fb, &crate::theme::WIN7, s, bar.scroll_pressed);
-    }
-    layout
+    bar_layout(fonts, fb.width, bar)
 }
 
 #[cfg(test)]
@@ -350,59 +339,55 @@ mod tests {
         assert_eq!(painted(), before + 1);
         let full = Bar { tasks: (0..40).map(|_| task(TaskState::Normal)).collect(), ..bar.clone() };
         let l = bar_layout(&fonts, 800, &full);
-        let s = l.scroll.expect("the scroll arrows");
-        assert!(l.tasks.iter().filter(|r| r.w > 0).all(|r| r.right() <= s.up.x), "the shown ones before the arrows");
-        assert!(l.pinned.iter().zip(&full.pinned).all(|(r, p)| p.task.is_some() || r.w == 0), "idle pinned ones go first");
-        // The next row shows the next running programs.
+        let s = l.scroll.expect("the page arrows");
+        assert!(l.tasks.iter().chain(&l.pinned).filter(|r| r.w > 0).all(|r| r.right() < s.up.x), "the shown ones before the arrows");
+        assert_eq!((s.up.w, s.up.h, s.down.y, s.down.h), (17, 20, 20, 20));
+        // The first page holds the pinned ones first, in their order.
+        assert_eq!(l.pinned[0], Rect::new(59, 0, l.pinned[0].w, 40));
+        // The next page shows the next slots; every task is on the page `row_of` says.
         let next = bar_layout(&fonts, 800, &Bar { row: 1, ..full.clone() });
         assert_eq!(next.scroll.unwrap().row, 1);
         assert_ne!(next.tasks, l.tasks);
+        for t in 0..full.tasks.len() {
+            let page = crate::layout::row_of(&l, t);
+            let on = bar_layout(&fonts, 800, &Bar { row: page, ..full.clone() });
+            assert!(on.tasks[t].w > 0, "task {t} on page {page}");
+        }
     }
 
-    /// The review of brief 114, finding 1: room short at several widths, sizes and tray widths:
-    /// running programs are never hidden for idle pinned ones; past that, rows with arrows; no
-    /// room at all shows nothing and does not fail.
+    /// Brief 116: a full bar as Windows 7 does it, at several rooms (the zone at 864 is the
+    /// owner's bar; 1920 at size 1 and 3, a wide tray, none): every slot shown while they fit,
+    /// narrowed; past that, pages holding every slot in order (none hidden for another: the review
+    /// of brief 114, finding 1); a page past the end is the last; no room shows nothing and does
+    /// not fail.
     #[test]
-    fn running_programs_come_before_idle_pinned_ones() {
+    fn a_full_bar_narrows_then_pages() {
         let order = |pinned_idle: usize, running: usize| -> Vec<SlotOf> {
             (0..pinned_idle).map(|k| SlotOf::Pinned(k, None)).chain((0..running).map(SlotOf::Task)).collect()
         };
-        // Rooms: 1920 at size 1, 2 and 3 with 6 icons, a wide tray at size 3, none.
-        for room in [1810, 663, 360, 150, 0, -50] {
-            let cap = capacity(room);
-            for (idle, running) in [(9, 3), (3, 9), (12, 12), (0, 40), (30, 0)] {
-                let p = plan(&order(idle, running), room, 0);
-                let shown_running = p.shown.iter().filter(|s| matches!(s, SlotOf::Task(_))).count();
-                let shown_idle = p.shown.len() - shown_running;
-                assert!(p.shown.len() <= cap, "{room} {idle} {running}: {}", p.shown.len());
-                if running <= cap {
-                    assert_eq!(shown_running, running, "{room} {idle} {running}: every running one");
-                    assert_eq!(shown_idle, idle.min(cap - running), "the idle ones that fit");
-                    assert!(p.rows.is_none());
-                } else if capacity(room - ARROWS_W) > 0 {
-                    let (_, rows, per_row) = p.rows.expect("rows");
-                    assert_eq!((shown_idle, rows), (0, running.div_ceil(per_row)), "{room} {idle} {running}");
+        for zone in [1810, 864, 663, 360, 150, 60, 0, -50] {
+            for (idle, running) in [(9, 3), (3, 9), (12, 12), (0, 40), (30, 0), (0, 0)] {
+                let all = order(idle, running);
+                let fits = seven::slot_widths(seven::slot_room(zone, false), all.len()).is_some();
+                let per = seven::per_page(zone);
+                let p = plan(&all, zone, 0);
+                if fits {
+                    assert_eq!((p.shown.clone(), p.pages), (all.clone(), None), "{zone} {idle} {running}");
+                } else if per > 0 {
+                    let (_, pages, n) = p.pages.expect("pages");
+                    assert_eq!((n, pages), (per, all.len().div_ceil(per)));
+                    let seen: Vec<SlotOf> = (0..pages).flat_map(|k| plan(&all, zone, k).shown).collect();
+                    assert_eq!(seen, all, "{zone} {idle} {running}: every slot on a page, in order");
                 } else {
-                    assert!(p.shown.is_empty() && p.rows.is_none(), "no room at all");
+                    assert!(p.shown.is_empty() && p.pages.is_none(), "no room at all");
                 }
             }
         }
-        assert_eq!((capacity(1810), capacity(663), capacity(360), capacity(0)), (28, 9, 4, 0));
-        // The idle pinned ones kept are the first ones (dropped from the right).
-        let p = plan(&order(5, 2), capacity_room(4), 0);
-        assert_eq!(p.shown, [SlotOf::Pinned(0, None), SlotOf::Pinned(1, None), SlotOf::Task(0), SlotOf::Task(1)]);
-        // In rows, a pinned running one stands at its button's place (so `row_of` is right).
-        let rows_order = [SlotOf::Pinned(0, Some(3)), SlotOf::Task(0), SlotOf::Task(1), SlotOf::Task(2), SlotOf::Task(4)];
-        let p = plan(&rows_order, capacity_room(3), 1);
-        assert_eq!(p.shown, [SlotOf::Task(2), SlotOf::Pinned(0, Some(3))]);
-        assert_eq!(p.rows.unwrap().2, 2);
-        // A row past the end is the last.
-        let p = plan(&order(0, 10), capacity_room(4), 9);
-        let (row, rows, _) = p.rows.unwrap();
-        assert_eq!(row, rows - 1);
-        // A pinned shortcut whose program runs counts as running.
-        let mixed = [SlotOf::Pinned(0, Some(0)), SlotOf::Pinned(1, None), SlotOf::Task(1)];
-        assert_eq!(plan(&mixed, capacity_room(2), 0).shown, [SlotOf::Pinned(0, Some(0)), SlotOf::Task(1)]);
+        // The owner's bar: 16 fit narrowed, 17 page 15 + 2; a page past the end is the last.
+        assert!(plan(&order(3, 13), 864, 0).pages.is_none());
+        let p = plan(&order(3, 14), 864, 9);
+        assert_eq!(p.pages, Some((1, 2, 15)));
+        assert_eq!(p.shown, [SlotOf::Task(12), SlotOf::Task(13)]);
         // The second click of a double click starts nothing; another slot or later does.
         let t0 = std::time::Instant::now();
         let wait = std::time::Duration::from_millis(500);
@@ -451,10 +436,5 @@ mod tests {
         assert_eq!(boxes, [(LiveIcon::Pinned(0), Rect::new(73, 4, 32, 32)), (LiveIcon::Task(0), Rect::new(135, 4, 32, 32))]);
         // Under the classic looks: none.
         assert!(live_icon_boxes(&crate::theme::WIN2000, &fonts, 800, &bar).is_empty());
-    }
-
-    /// The room in which exactly `n` slots stand.
-    fn capacity_room(n: i32) -> i32 {
-        seven::FIRST_SLOT + seven::SLOT_W + seven::SLOT_STEP * (n - 1)
     }
 }

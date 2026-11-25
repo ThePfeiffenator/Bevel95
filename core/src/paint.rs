@@ -91,6 +91,8 @@ pub enum PointerPart {
     ShowDesktop,
     /// The hidden-icons arrow's button.
     TrayArrow,
+    /// The page arrows of a full bar (Windows 7 lights both together).
+    Pages,
 }
 
 /// A live program picture on the bar (not one of the old Windows' own cut pictures): a pinned

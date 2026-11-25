@@ -61,6 +61,14 @@ pub const ARROW_BUTTON_W: i32 = 24;
 pub const STACK_TWO: i32 = 5;
 pub const STACK_MORE: i32 = 8;
 pub const STACK_EDGE_W: i32 = 8;
+/// A full bar (brief 116, the owner's captures task-bar-filling-15..21 and task-bar-full): the
+/// slots share the room from `FIRST_SLOT` to the zone, a slot and its 2-column gap at most
+/// `SLOT_STEP` and at least `MIN_STEP` (a slot 48 wide); past that the bar pages, with Windows'
+/// own page arrows `PAGE_W` wide in the fade's last columns before the zone, the slots' room
+/// ending a column before them.
+pub const SLOT_GAP: i32 = 2;
+pub const MIN_STEP: i32 = 50;
+pub const PAGE_W: i32 = 17;
 pub const TRAY_ICON_X: i32 = 27;
 pub const TRAY_ICON_Y: i32 = 13;
 pub const TRAY_ICON_STEP: i32 = 24;
@@ -165,6 +173,9 @@ pub struct SevenBar {
     /// The hidden-icons arrow's button and Show desktop.
     pub arrow: Press,
     pub show_desktop: Press,
+    /// The page arrows of a full bar (shown when the layout pages; pressed shows as under the
+    /// pointer: PROVISIONAL, no capture shows it held).
+    pub pages: Press,
     /// The clock's two lines.
     pub time: String,
     pub date: String,
@@ -190,11 +201,74 @@ pub struct Layout {
     /// The clock's space, first and last column (inclusive).
     pub clock: (i32, i32),
     pub show_desktop: Rect,
+    /// The page arrows, when the slots are a page of a full bar (up: the top 20 rows).
+    pub pages: Option<Rect>,
+}
+
+/// The room the slots share on a bar whose zone begins at `zone`: from `FIRST_SLOT` to a column
+/// before the zone, or before the page arrows when the bar pages. Measured: 804 and 787 on the
+/// owner's bar (zone 864, arrows at 847).
+pub fn slot_room(zone: i32, paged: bool) -> i32 {
+    let end = if paged { zone - PAGE_W } else { zone };
+    end - 1 - FIRST_SLOT
+}
+
+/// The widths of `n` slots sharing `room` columns (each slot with the gap after it): 60 while
+/// each share is `SLOT_STEP` or more; else equal shares, the first `room % n` a column wider (the
+/// owner's captures: 14 slots in 804 are 6 of 58 and 8 of 57); `None` when a share would be under
+/// `MIN_STEP` (the bar pages).
+pub fn slot_widths(room: i32, n: usize) -> Option<Vec<i32>> {
+    if n == 0 {
+        return Some(Vec::new());
+    }
+    let count = i32::try_from(n).ok()?;
+    if room < MIN_STEP * count {
+        return None;
+    }
+    let step = room / count;
+    if step >= SLOT_STEP {
+        return Some(vec![SLOT_W; n]);
+    }
+    let wider = room % count;
+    Some((0..count).map(|i| step + i32::from(i < wider) - SLOT_GAP).collect())
+}
+
+/// How many slots a page of a full bar holds (15 on the owner's bar).
+pub fn per_page(zone: i32) -> usize {
+    usize::try_from(slot_room(zone, true) / MIN_STEP).unwrap_or(0)
+}
+
+/// The left column of a slot's 32x32 picture in a slot `w` wide holding `windows` windows: centred
+/// in its frame (a stack's frame is narrower: `STACK_TWO`, `STACK_MORE`).
+pub fn icon_x(w: i32, windows: usize) -> i32 {
+    (frame_w(w, windows) - ICON) / 2
+}
+
+/// The frame's width in a slot `w` wide holding `windows` windows.
+fn frame_w(w: i32, windows: usize) -> i32 {
+    match windows {
+        0 | 1 => w,
+        2 => w - STACK_TWO,
+        _ => w - STACK_MORE,
+    }
 }
 
 /// The layout of a bar `width` wide with `slots` program slots, `icons` notification icons and a
-/// clock space `clock_space` wide.
+/// clock space `clock_space` wide: the slots narrowed to fit (`slot_widths`); if they cannot, as
+/// a page (`layout_paged`).
 pub fn layout(width: i32, slots: usize, icons: usize, clock_space: i32) -> Layout {
+    let unpaged = lay(width, 0, icons, clock_space, false);
+    let paged = slot_widths(slot_room(unpaged.zone, false), slots).is_none();
+    lay(width, slots, icons, clock_space, paged)
+}
+
+/// `layout` for `slots` slots shown as one page of a full bar: the page arrows shown, the slots in
+/// the paged room (a last page of few slots at their full width).
+pub fn layout_paged(width: i32, slots: usize, icons: usize, clock_space: i32) -> Layout {
+    lay(width, slots, icons, clock_space, true)
+}
+
+fn lay(width: i32, slots: usize, icons: usize, clock_space: i32, paged: bool) -> Layout {
     let show_desktop = Rect::new(width - SHOW_DESKTOP_W, 0, SHOW_DESKTOP_W, HEIGHT);
     let last = width - SHOW_DESKTOP_W - 1; // the zone's last column
     let clock_first = last - clock_space + 1;
@@ -209,8 +283,19 @@ pub fn layout(width: i32, slots: usize, icons: usize, clock_space: i32) -> Layou
     };
     let tray_icons =
         (0..n).map(|i| Rect::new(zone + TRAY_ICON_X + TRAY_ICON_STEP * i, TRAY_ICON_Y, TRAY_ICON, TRAY_ICON)).collect();
-    let slots = (0..slots as i32).map(|i| Rect::new(FIRST_SLOT + SLOT_STEP * i, 0, SLOT_W, HEIGHT)).collect();
+    // More than a page holds (a caller's mistake): the narrowest slots, past the room.
+    let widths = slot_widths(slot_room(zone, paged), slots).unwrap_or_else(|| vec![MIN_STEP - SLOT_GAP; slots]);
+    let mut x = FIRST_SLOT;
+    let slots = widths
+        .iter()
+        .map(|&w| {
+            let r = Rect::new(x, 0, w, HEIGHT);
+            x += w + SLOT_GAP;
+            r
+        })
+        .collect();
     Layout {
+        pages: paged.then(|| Rect::new(zone - PAGE_W, 0, PAGE_W, HEIGHT)),
         width,
         zone,
         slots,
@@ -263,6 +348,7 @@ const BUTTON_PIC: &[u8; 60 * 400 * 4] = crate::art::exactly("seven/task-button-p
 const EDGE_PIC: &[u8; 8 * 120 * 4] = crate::art::exactly("seven/stack-edge-pm", Look::Win7);
 const EDGE_FRONT_PIC: &[u8; 8 * 120 * 4] = crate::art::exactly("seven/stack-edge-front-pm", Look::Win7);
 const ARROW_BUTTON_PIC: &[u8; 24 * 120 * 4] = crate::art::exactly("seven/tray-arrow-button", Look::Win7);
+const PAGE_PIC: &[u8; 17 * 80 * 4] = crate::art::exactly("seven/page-arrows", Look::Win7);
 const SHOW_PIC: &[u8; 15 * 120 * 4] = crate::art::exactly("seven/show-desktop", Look::Win7);
 
 /// Pixel (x, y) of an RGBA picture `w` wide, as 0xAARRGGBB.
@@ -298,11 +384,7 @@ fn lay_stretched(fb: &mut Framebuffer, pic: &[u8], w: i32, state: i32, x: i32, d
 
 /// Paints a program slot in `r` (its frame, a stack's edge, its picture).
 fn paint_slot(fb: &mut Framebuffer, slot: &Slot, r: Rect) {
-    let frame_w = match slot.windows {
-        0 | 1 => r.w,
-        2 => r.w - STACK_TWO,
-        _ => r.w - STACK_MORE,
-    };
+    let frame_w = frame_w(r.w, slot.windows);
     if let Some(state) = slot.frame_state() {
         lay_stretched(fb, BUTTON_PIC, SLOT_W, state, r.x, frame_w);
     }
@@ -318,7 +400,7 @@ fn paint_slot(fb: &mut Framebuffer, slot: &Slot, r: Rect) {
         }
     }
     if let Some(icon) = &slot.icon {
-        fb.draw_icon(icon, r.x + (frame_w - ICON) / 2, r.y + ICON_Y);
+        fb.draw_icon(icon, r.x + icon_x(r.w, slot.windows), r.y + ICON_Y);
     }
 }
 
@@ -370,6 +452,14 @@ pub fn paint(fb: &mut Framebuffer, bar: &SevenBar, l: &Layout, font: &Font) {
     for (slot, r) in bar.slots.iter().zip(&l.slots) {
         paint_slot(fb, slot, *r);
     }
+    if let Some(p) = l.pages {
+        let row = if bar.pages == Press::Normal { 0 } else { HEIGHT };
+        for y in 0..HEIGHT {
+            for x in 0..PAGE_W {
+                fb.set(p.x + x, y, px(PAGE_PIC, PAGE_W, x, row + y));
+            }
+        }
+    }
     let arrow = bar.arrow.index() * HEIGHT;
     for y in 0..HEIGHT {
         for x in 0..ARROW_BUTTON_W {
@@ -397,6 +487,39 @@ mod tests {
         let xs: Vec<i32> = l.slots.iter().map(|r| r.x).collect();
         assert_eq!(xs, [59, 121, 183, 245, 307, 369]);
         assert!(l.slots.iter().all(|r| (r.w, r.h, r.y) == (60, 40, 0)));
+    }
+
+    /// Brief 116, the owner's full bar (1024 wide, two icons, zone 864): 12 slots stay 60 wide;
+    /// 14 share 804 columns as 6 of 58 and 8 of 57 (task-bar-filling-16), 15 as 9 of 54 and 6 of
+    /// 53 (-17), 16 as 4 of 51 and 12 of 50 (-19); 17 do not fit: pages of 15, in 787 columns as 7
+    /// of 53 and 8 of 52 (-21), the arrows at 847..863; a last page at the full 60 (task-bar-full).
+    #[test]
+    fn a_full_bar_narrows_then_pages() {
+        let zone = layout(1024, 0, 2, 70).zone;
+        assert_eq!((zone, slot_room(zone, false), slot_room(zone, true), per_page(zone)), (864, 804, 787, 15));
+        let steps = |l: &Layout| l.slots.windows(2).map(|w| w[1].x - w[0].x).collect::<Vec<_>>();
+        let l = layout(1024, 12, 2, 70);
+        assert!(l.pages.is_none() && l.slots.iter().all(|r| r.w == 60));
+        let l = layout(1024, 14, 2, 70);
+        assert_eq!(steps(&l), [58, 58, 58, 58, 58, 58, 57, 57, 57, 57, 57, 57, 57]);
+        assert_eq!(l.slots[13].right(), 861);
+        let l = layout(1024, 15, 2, 70);
+        assert_eq!(steps(&l).iter().filter(|&&s| s == 54).count(), 9);
+        assert!(l.pages.is_none());
+        let l = layout(1024, 16, 2, 70);
+        assert!(l.pages.is_none() && l.slots.iter().filter(|r| r.w == 49).count() == 4 && l.slots.iter().all(|r| r.w == 48 || r.w == 49));
+        assert_eq!(slot_widths(804, 17), None);
+        let l = layout_paged(1024, 15, 2, 70);
+        assert_eq!(l.pages, Some(Rect::new(847, 0, 17, 40)));
+        assert_eq!(steps(&l), [53, 53, 53, 53, 53, 53, 53, 52, 52, 52, 52, 52, 52, 52]);
+        assert!(l.slots[14].right() < 847);
+        let l = layout_paged(1024, 2, 2, 70);
+        assert!(l.slots.iter().all(|r| r.w == 60) && l.pages.is_some());
+        // The picture stays centred in its frame.
+        assert_eq!((icon_x(60, 1), icon_x(48, 1), icon_x(60, 2), icon_x(60, 3)), (14, 8, 11, 10));
+        // No room: nothing fits, nothing fails.
+        assert_eq!(slot_widths(-40, 1), None);
+        assert_eq!(per_page(40), 0);
     }
 
     #[test]

@@ -49,6 +49,9 @@ pub(crate) const ENTRIES: &[Entry] = &[
     // 24x120: the button with the arrow that shows the hidden notification icons, on the end zone,
     // 40 rows each: normal, under the pointer, pressed.
     seven("seven/tray-arrow-button", include_bytes!("../assets/seven/tray-arrow-button.rgba")),
+    // 17x80: the page arrows of a full bar (up in rows 0..19, down in 20..39; the fade's last 17
+    // columns before the zone behind them), 40 rows each: normal, under the pointer (both light).
+    seven("seven/page-arrows", include_bytes!("../assets/seven/page-arrows.rgba")),
     // 15x120: Show desktop at the bar's right end, 40 rows each: normal, under the pointer, pressed.
     seven("seven/show-desktop", include_bytes!("../assets/seven/show-desktop.rgba")),
     // 20x342 premultiplied (StartPanelPriv part 6, picture 781): the Start menu's left part (its

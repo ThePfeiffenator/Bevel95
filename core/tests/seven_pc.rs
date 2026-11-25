@@ -110,6 +110,7 @@ fn bar_scene(slots: Vec<Slot>, orb: Orb, arrow: Press, show: Press) -> SevenBar 
         tray_icons: vec![Icon { width: 16, height: 16, pixels: vec![0; 256] }; 2],
         arrow,
         show_desktop: show,
+        pages: Press::Normal,
         time: String::new(),
         date: String::new(),
         clock_space: 70,
@@ -118,23 +119,23 @@ fn bar_scene(slots: Vec<Slot>, orb: Orb, arrow: Press, show: Press) -> SevenBar 
 
 /// Paints `bar` and counts by part against the capture's bar.
 fn compare_bar(shot: &Framebuffer, top: i32, bar: &SevenBar) -> Counts {
+    let l = seven::layout(shot.width, bar.slots.len(), bar.tray_icons.len(), bar.clock_space);
+    compare_bar_in(shot, top, bar, &l)
+}
+
+/// `compare_bar` with the layout given (a page of a full bar).
+fn compare_bar_in(shot: &Framebuffer, top: i32, bar: &SevenBar, l: &seven::Layout) -> Counts {
     let w = shot.width;
-    let l = seven::layout(w, bar.slots.len(), bar.tray_icons.len(), bar.clock_space);
     let mut fb = Framebuffer::new(w, seven::HEIGHT, 0xFF00_0000);
     let font = bevel_core::text::stored("Tahoma", 11, false).unwrap();
-    seven::paint(&mut fb, bar, &l, &font);
+    seven::paint(&mut fb, bar, l, &font);
     let mut rows = Counts::new();
     for y in 0..seven::HEIGHT {
         for x in 0..w {
             let slot = l.slots.iter().position(|r| r.contains(x, y));
             let icon_box = slot.is_some_and(|i| {
-                let s = &bar.slots[i];
-                let frame_w = match s.windows {
-                    0 | 1 => seven::SLOT_W,
-                    2 => seven::SLOT_W - seven::STACK_TWO,
-                    _ => seven::SLOT_W - seven::STACK_MORE,
-                };
-                Rect::new(l.slots[i].x + (frame_w - seven::ICON) / 2, seven::ICON_Y, seven::ICON, seven::ICON).contains(x, y)
+                let r = l.slots[i];
+                Rect::new(r.x + seven::icon_x(r.w, bar.slots[i].windows), seven::ICON_Y, seven::ICON, seven::ICON).contains(x, y)
             }) || l.tray_icons.iter().any(|r| r.contains(x, y));
             let letters = x >= l.clock.0 && x <= l.clock.1;
             let part = if x < seven::ORB_W {
@@ -142,6 +143,8 @@ fn compare_bar(shot: &Framebuffer, top: i32, bar: &SevenBar) -> Counts {
             } else if let Some(i) = slot {
                 let s = &bar.slots[i];
                 format!("slot {:?}{}{}{} x{}", s.kind, if s.hot { " hot" } else { "" }, if s.pressed { " pressed" } else { "" }, if s.windows > 1 { format!(" {} windows", s.windows) } else { String::new() }, l.slots[i].x)
+            } else if l.pages.is_some_and(|p| p.contains(x, y)) {
+                format!("page arrows {:?}", bar.pages)
             } else if l.arrow_button.contains(x, y) {
                 format!("arrow button {:?}", bar.arrow)
             } else if x >= l.show_desktop.x {
@@ -243,6 +246,83 @@ fn seven_bar_matches_the_owners_pc() {
         print_counts(&title, &rows, if lit { &mut light } else { &mut wrong });
     }
     println!("not counted (the light): {light:?}");
+    assert!(wrong.is_empty(), "\n{}\n", wrong.join("\n"));
+}
+
+/// A full bar (brief 116, step 3) against the owner's captures of a bar filling up: for each
+/// capture the count of slots (paged or not) and each slot's state (pinned, running or in front,
+/// one to three windows) that fit it best, then counted by part: 0 differing pixels wanted. The
+/// slot widths and places come from the rule alone (`seven::slot_widths`), so a wrong width shows
+/// as differing frames.
+#[test]
+#[ignore = "reads the owner's private Windows 7 captures (BEVEL95_PRIVATE or private/)"]
+fn seven_full_bar_matches_the_owners_pc() {
+    let mut states = vec![Slot::new(SlotKind::Pinned, None)];
+    for kind in [SlotKind::Running, SlotKind::Front] {
+        for windows in 1..=3 {
+            states.push(Slot { windows, ..Slot::new(kind, None) });
+        }
+    }
+    let n = Press::Normal;
+    // (capture, the page arrows' state if the bar pages, the orb caught mid-fade: the pointer had
+    // just left it, its glow between normal and under the pointer; reported, not counted)
+    let scenes = [
+        ("task-bar-filling-15", n, false),
+        ("task-bar-filling-16", n, true),
+        ("task-bar-filling-17", n, true),
+        ("task-bar-filling-18", n, true),
+        ("task-bar-filling-19", n, true),
+        ("task-bar-filling-20", n, false),
+        ("task-bar-filling-21", n, true),
+        ("task-bar-full", n, false),
+    ];
+    let mut wrong = Vec::new();
+    for (name, pages, fading) in scenes {
+        let shot = capture(name);
+        let mut best: Option<(usize, String, Counts)> = None;
+        // Two notification icons (the page arrows end at the zone 864 they give); 10 to 17 slots.
+        for icons in [2usize] {
+            for count in 10..=17usize {
+                for paged in [false, true] {
+                    let mut bar = bar_scene(vec![Slot::new(SlotKind::Pinned, None); count], Orb::Normal, n, n);
+                    bar.tray_icons.resize(icons, Icon { width: 16, height: 16, pixels: vec![0; 256] });
+                    bar.pages = pages;
+                    let l = if paged { seven::layout_paged(shot.width, count, icons, 70) } else { seven::layout(shot.width, count, icons, 70) };
+                    if !paged && l.pages.is_some() {
+                        continue;
+                    }
+                    // Each slot's best state, slot by slot (the others as they are).
+                    for i in 0..count {
+                        let mut pick = (usize::MAX, 0);
+                        for (k, s) in states.iter().enumerate() {
+                            bar.slots[i] = s.clone();
+                            let rows = compare_bar_in(&shot, 728, &bar, &l);
+                            let differ: usize = rows.iter().filter(|(p, _)| p.ends_with(&format!(" x{}", l.slots[i].x))).map(|(_, r)| r.1).sum();
+                            if differ < pick.0 {
+                                pick = (differ, k);
+                            }
+                        }
+                        bar.slots[i] = states[pick.1].clone();
+                    }
+                    // The orb as it fits best (the pointer was left over it in some captures).
+                    let orb_differ = |bar: &SevenBar| compare_bar_in(&shot, 728, bar, &l).iter().filter(|(p, _)| p.starts_with("orb")).map(|(_, r)| r.1).sum::<usize>();
+                    bar.orb = [Orb::Normal, Orb::Hot, Orb::Pressed, Orb::MenuOpen].into_iter().min_by_key(|&o| orb_differ(&SevenBar { orb: o, ..bar.clone() })).unwrap();
+                    let rows = compare_bar_in(&shot, 728, &bar, &l);
+                    let differ: usize = rows.values().map(|r| r.1).sum();
+                    if best.as_ref().is_none_or(|b| differ < b.0) {
+                        best = Some((differ, format!("{count} slots{}, {icons} icons", if paged { " paged" } else { "" }), rows));
+                    }
+                }
+            }
+        }
+        let (_, what, rows) = best.unwrap();
+        print_counts(&format!("{name} [{what}]{}", if fading { " (the orb mid-fade, not counted)" } else { "" }), &rows, &mut Vec::new());
+        for (part, (_, ne, _)) in &rows {
+            if *ne > 0 && !(fading && part.starts_with("orb")) {
+                wrong.push(format!("{name} {part}: {ne} differ"));
+            }
+        }
+    }
     assert!(wrong.is_empty(), "\n{}\n", wrong.join("\n"));
 }
 
@@ -431,6 +511,24 @@ fn probe_right_hot() {
         println!("{id}: {}x{} ({states} states)", pic.width, pic.height);
     }
     println!("best {}/1000: picture {} state {} at x {} w {} y {} h {}", best.0, best.1, best.2, best.3, best.4, best.5, best.6);
+}
+
+#[test]
+#[ignore = "a probe: where the full bar's buttons stand"]
+fn probe_full_bar() {
+    let desk = capture("desktop");
+    for name in ["task-bar-filling-15", "task-bar-filling-16", "task-bar-filling-17", "task-bar-filling-18", "task-bar-filling-19", "task-bar-filling-20", "task-bar-filling-21", "task-bar-full"] {
+        let shot = capture(name);
+        // A button's outline: row 20, a pixel much darker than the bar behind it.
+        let lum = |p: u32| ((p >> 16) & 0xFF) + ((p >> 8) & 0xFF) + (p & 0xFF);
+        // The frames' bottom row (bar row 38) under no icon: a frame's outline begins where the
+        // row turns dark after the bar.
+        let row = 728 + 38;
+        let dark: Vec<bool> = (0..1024).map(|x| lum(shot.get(x, row)) + 60 < lum(desk.get(x, row))).collect();
+        let starts: Vec<usize> = (57..870).filter(|&x| dark[x] && !dark[x - 1]).collect();
+        let steps: Vec<usize> = starts.windows(2).map(|w| w[1] - w[0]).collect();
+        println!("{name}: starts {starts:?}\n   steps {steps:?}");
+    }
 }
 
 /// PICK="capture,x0,width": which theme picture state (ids 1014..1017, 1022, 1023) laid over the
@@ -907,6 +1005,18 @@ fn cut_seven_art() {
     // the pointer, pressed.
     let arrow: Vec<Framebuffer> = ["desktop", "tray-arrow-hot", "tray-arrow-pressed"].iter().map(|n| cut(&capture(n), 864, top, 24, 40)).collect();
     write_rgba("tray-arrow-button", &stack(&arrow));
+    // The page arrows of a full bar (17 wide, the fade's last 17 columns before the zone at 864):
+    // normal (the same on the first and the last page: no state shows which way is left), under
+    // the pointer (both arrows light; the capture's pointer covers rows 11..22 of the box's right
+    // part, where nothing changes: those rows come from the normal one).
+    let page = cut(&capture("task-bar-full"), 847, top, 17, 40);
+    let mut page_hot = cut(&capture("task-page-arrows-hot-up"), 847, top, 17, 40);
+    for y in 11..23 {
+        for x in 0..17 {
+            page_hot.set(x, y, page.get(x, y));
+        }
+    }
+    write_rgba("page-arrows", &stack(&[page, page_hot]));
     // The theme's own: the task button (10 states of 40), the stack edges (3 states of 40).
     write_rgba("task-button-pm", &theme_image(1014));
     write_rgba("stack-edge-pm", &theme_image(1022));

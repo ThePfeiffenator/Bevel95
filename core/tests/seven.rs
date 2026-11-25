@@ -114,6 +114,7 @@ fn scenes() -> Vec<(&'static str, Framebuffer)> {
         tray_icons: icons,
         arrow: Press::Normal,
         show_desktop: Press::Normal,
+        pages: Press::Normal,
         time: time.into(),
         date: date.into(),
         clock_space: seven::clock_space_for(&font, time, date),
@@ -156,7 +157,26 @@ fn scenes() -> Vec<(&'static str, Framebuffer)> {
     buttons.orb = Orb::Pressed;
     buttons.show_desktop = Press::Hot;
     buttons.arrow = Press::Pressed;
+    // 6 (brief 116): a full bar: 14 programs narrowed to share the room; a page of 15 with the
+    // page arrows under the pointer.
+    let colors = [BLUE, GREEN, ORANGE, YELLOW, GRAY];
+    let many = |n: usize| -> Vec<Slot> {
+        (0..n).map(|i| Slot::new(if i == 4 { SlotKind::Front } else { SlotKind::Running }, Some(program_icon(colors[i % 5])))).collect()
+    };
+    let mut narrow = clock("10:05 AM", "11/25/2026", vec![tray_icon(GRAY), tray_icon(GREEN)]);
+    narrow.slots = many(14);
+    let mut paged = clock("10:05 AM", "11/25/2026", vec![tray_icon(GRAY), tray_icon(GREEN)]);
+    paged.slots = many(15);
+    paged.pages = Press::Hot;
+    let paged_fb = {
+        let l = seven::layout_paged(1024, 15, 2, paged.clock_space);
+        let mut fb = Framebuffer::new(1024, seven::HEIGHT, 0xFF00_0000);
+        seven::paint(&mut fb, &paged, &l, &clock_font());
+        fb
+    };
     vec![
+        ("seven-bar-narrow", draw(&narrow, 1024)),
+        ("seven-bar-paged", paged_fb),
         ("seven-bar-pinned", draw(&empty, 1024)),
         ("seven-bar-running", draw(&busy, 1024)),
         ("seven-bar-wide-tray", draw(&wide, 1024)),

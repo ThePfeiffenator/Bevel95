@@ -37,6 +37,9 @@ pub struct BarLayout {
     pub show_desktop: Option<Rect>,
     /// Windows 7's button with the hidden-icons arrow (brief 116).
     pub tray_arrow: Option<Rect>,
+    /// Windows 7's page each task's slot is on (brief 116: the pages hold every slot in its order,
+    /// pinned ones too, so a task's page is not its index over the page's size); empty elsewhere.
+    pub task_pages: Vec<usize>,
 }
 
 impl BarLayout {
@@ -139,6 +142,7 @@ pub fn bar_with(
         pinned: Vec::new(),
         show_desktop: None,
         tray_arrow: None,
+        task_pages: Vec::new(),
     }
 }
 
@@ -156,6 +160,9 @@ pub struct TrayWell {
 
 /// The row that task `index` is on in `layout`'s bar.
 pub fn row_of(layout: &BarLayout, index: usize) -> usize {
+    if let Some(&page) = layout.task_pages.get(index) {
+        return page;
+    }
     layout.scroll.map_or(0, |s| index / s.per_row.max(1))
 }
 
