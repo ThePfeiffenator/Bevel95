@@ -72,11 +72,11 @@ pub struct Plan {
 /// narrowed down to 48 wide (`seven::slot_widths`); past that, pages of what fits before the page
 /// arrows (`seven::per_page`), all slots in their order, pinned ones too. Nothing is ever hidden
 /// for another (the review of brief 114, finding 1): every slot is on some page.
-pub fn plan(order: &[SlotOf], zone: i32, page: usize) -> Plan {
-    if seven::slot_widths(seven::slot_room(zone, false), order.len()).is_some() {
+pub fn plan(dpi: seven::Dpi, order: &[SlotOf], zone: i32, page: usize) -> Plan {
+    if seven::slot_widths(dpi, seven::slot_room(dpi, zone, false), order.len()).is_some() {
         return Plan { shown: order.to_vec(), pages: None };
     }
-    let per = seven::per_page(zone);
+    let per = seven::per_page(dpi, zone);
     if per == 0 {
         // No room at all: nothing shown (the arrows would hold nothing).
         return Plan { shown: Vec::new(), pages: None };
@@ -89,12 +89,13 @@ pub fn plan(order: &[SlotOf], zone: i32, page: usize) -> Plan {
 /// The plan and the 7 layout of `bar` on a bar `width` wide.
 fn planned(fonts: &Fonts, width: i32, bar: &Bar) -> (Plan, seven::Layout) {
     let space = clock_space(fonts, bar);
-    let zone = seven::layout(width, 0, bar.tray.len(), space).zone;
-    let p = plan(&slots(bar), zone, bar.row);
+    let dpi = bar.seven_dpi;
+    let zone = seven::layout_at(dpi, width, 0, bar.tray.len(), space).zone;
+    let p = plan(dpi, &slots(bar), zone, bar.row);
     let l = if p.pages.is_some() {
-        seven::layout_paged(width, p.shown.len(), bar.tray.len(), space)
+        seven::layout_paged_at(dpi, width, p.shown.len(), bar.tray.len(), space)
     } else {
-        seven::layout(width, p.shown.len(), bar.tray.len(), space)
+        seven::layout_at(dpi, width, p.shown.len(), bar.tray.len(), space)
     };
     (p, l)
 }
@@ -130,17 +131,18 @@ pub fn bar_layout(fonts: &Fonts, width: i32, bar: &Bar) -> BarLayout {
         }
     }
     let scroll = p.pages.zip(l.pages).map(|((row, rows, per_row), a)| {
-        let h = seven::HEIGHT / 2;
-        crate::layout::TaskScroll { up: Rect::new(a.x, 0, a.w, h), down: Rect::new(a.x, h, a.w, seven::HEIGHT - h), row, rows, per_row }
+        let h = l.height / 2;
+        crate::layout::TaskScroll { up: Rect::new(a.x, 0, a.w, h), down: Rect::new(a.x, h, a.w, l.height - h), row, rows, per_row }
     });
     let task_pages = task_pages(bar, p.pages.map(|(_, _, per)| per));
-    let clock = Rect::new(l.clock.0, 0, (l.clock.1 - l.clock.0 + 1).max(0), seven::HEIGHT);
+    let clock = Rect::new(l.clock.0, 0, (l.clock.1 - l.clock.0 + 1).max(0), l.height);
     BarLayout {
-        start: Rect::new(0, 0, seven::ORB_W, seven::HEIGHT),
+        // The orb's place on the bar: the left zone (56 at 100%).
+        start: Rect::new(0, 0, l.dpi.left_zone_end() + 1, l.height),
         tasks,
         first_task: 0,
         scroll,
-        well: Rect::new(l.zone, 0, width - seven::SHOW_DESKTOP_W - l.zone, seven::HEIGHT),
+        well: Rect::new(l.zone, 0, width - seven::SHOW_DESKTOP_W - l.zone, l.height),
         tray: l.tray_icons.clone(),
         clock,
         number: None,
@@ -201,7 +203,10 @@ pub fn live_icon_boxes(fonts: &Fonts, width: i32, bar: &Bar) -> Vec<(LiveIcon, R
     p.shown
         .iter()
         .zip(&l.slots)
-        .map(|(s, r)| (live_icon_of(s), Rect::new(r.x + seven::icon_x(r.w, windows_of(bar, s)), r.y + seven::ICON_Y, seven::ICON, seven::ICON)))
+        .map(|(s, r)| {
+            let side = l.dpi.icon();
+            (live_icon_of(s), Rect::new(r.x + seven::icon_x(l.dpi, r.w, windows_of(bar, s)), r.y + (r.h - side) / 2, side, side))
+        })
         .collect()
 }
 
@@ -365,27 +370,30 @@ mod tests {
         let order = |pinned_idle: usize, running: usize| -> Vec<SlotOf> {
             (0..pinned_idle).map(|k| SlotOf::Pinned(k, None)).chain((0..running).map(SlotOf::Task)).collect()
         };
-        for zone in [1810, 864, 663, 360, 150, 60, 0, -50] {
-            for (idle, running) in [(9, 3), (3, 9), (12, 12), (0, 40), (30, 0), (0, 0)] {
-                let all = order(idle, running);
-                let fits = seven::slot_widths(seven::slot_room(zone, false), all.len()).is_some();
-                let per = seven::per_page(zone);
-                let p = plan(&all, zone, 0);
-                if fits {
-                    assert_eq!((p.shown.clone(), p.pages), (all.clone(), None), "{zone} {idle} {running}");
-                } else if per > 0 {
-                    let (_, pages, n) = p.pages.expect("pages");
-                    assert_eq!((n, pages), (per, all.len().div_ceil(per)));
-                    let seen: Vec<SlotOf> = (0..pages).flat_map(|k| plan(&all, zone, k).shown).collect();
-                    assert_eq!(seen, all, "{zone} {idle} {running}: every slot on a page, in order");
-                } else {
-                    assert!(p.shown.is_empty() && p.pages.is_none(), "no room at all");
+        for dpi in [seven::Dpi::P100, seven::Dpi::P125, seven::Dpi::P150, seven::Dpi::P200] {
+            for zone in [1810, 864, 663, 360, 150, 60, 0, -50] {
+                for (idle, running) in [(9, 3), (3, 9), (12, 12), (0, 40), (30, 0), (0, 0)] {
+                    let all = order(idle, running);
+                    let fits = seven::slot_widths(dpi, seven::slot_room(dpi, zone, false), all.len()).is_some();
+                    let per = seven::per_page(dpi, zone);
+                    let p = plan(dpi, &all, zone, 0);
+                    if fits {
+                        assert_eq!((p.shown.clone(), p.pages), (all.clone(), None), "{zone} {idle} {running}");
+                    } else if per > 0 {
+                        let (_, pages, n) = p.pages.expect("pages");
+                        assert_eq!((n, pages), (per, all.len().div_ceil(per)));
+                        let seen: Vec<SlotOf> = (0..pages).flat_map(|k| plan(dpi, &all, zone, k).shown).collect();
+                        assert_eq!(seen, all, "{zone} {idle} {running}: every slot on a page, in order");
+                    } else {
+                        assert!(p.shown.is_empty() && p.pages.is_none(), "no room at all");
+                    }
                 }
             }
         }
         // The owner's bar: 16 fit narrowed, 17 page 15 + 2; a page past the end is the last.
-        assert!(plan(&order(3, 13), 864, 0).pages.is_none());
-        let p = plan(&order(3, 14), 864, 9);
+        let p100 = seven::Dpi::P100;
+        assert!(plan(p100, &order(3, 13), 864, 0).pages.is_none());
+        let p = plan(p100, &order(3, 14), 864, 9);
         assert_eq!(p.pages, Some((1, 2, 15)));
         assert_eq!(p.shown, [SlotOf::Task(12), SlotOf::Task(13)]);
         // The second click of a double click starts nothing; another slot or later does.

@@ -49,6 +49,16 @@ pub(crate) const ENTRIES: &[Entry] = &[
     // 24x120: the button with the arrow that shows the hidden notification icons, on the end zone,
     // 40 rows each: normal, under the pointer, pressed.
     seven("seven/tray-arrow-button", include_bytes!("../assets/seven/tray-arrow-button.rgba")),
+    // The orb at 125%, 150% and 200% (explorer.exe's bitmaps 6806, 6807, 6808: 66, 81 and 106
+    // square, 3 states each: normal, under the pointer, pressed), premultiplied when cut (each
+    // colour times its alpha, rounded), laid over the bar's end zone overhanging it.
+    seven("seven/orb-125-pm", include_bytes!("../assets/seven/orb-125-pm.rgba")),
+    seven("seven/orb-150-pm", include_bytes!("../assets/seven/orb-150-pm.rgba")),
+    seven("seven/orb-200-pm", include_bytes!("../assets/seven/orb-200-pm.rgba")),
+    // The hidden-icons arrow at 120 and 144 DPI (TrayNotifyHoriz::Button, pictures 1063 25x72 and
+    // 1064 29x84, 3 states each: normal, under the pointer, pressed), premultiplied as stored.
+    seven("seven/tray-arrow-120-pm", include_bytes!("../assets/seven/tray-arrow-120-pm.rgba")),
+    seven("seven/tray-arrow-144-pm", include_bytes!("../assets/seven/tray-arrow-144-pm.rgba")),
     // 17x80: the page arrows of a full bar (up in rows 0..19, down in 20..39; the fade's last 17
     // columns before the zone behind them), 40 rows each: normal, under the pointer (both light).
     seven("seven/page-arrows", include_bytes!("../assets/seven/page-arrows.rgba")),

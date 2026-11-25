@@ -78,6 +78,9 @@ pub struct Bar {
     pub pointer: Option<PointerPart>,
     pub pointer_down: bool,
     pub task_windows: Vec<usize>,
+    /// The scale Windows 7's bar is drawn for in the screen's own pixels (brief 116, step 5: at
+    /// Bevel95's sizes 1.25, 1.5 and 2 under the 7 style, not enlarged); 100% everywhere else.
+    pub seven_dpi: crate::seven::Dpi,
 }
 
 /// A part of the bar under the pointer (XP's and 7's styles).

@@ -126,19 +126,20 @@ fn compare_bar(shot: &Framebuffer, top: i32, bar: &SevenBar) -> Counts {
 /// `compare_bar` with the layout given (a page of a full bar).
 fn compare_bar_in(shot: &Framebuffer, top: i32, bar: &SevenBar, l: &seven::Layout) -> Counts {
     let w = shot.width;
-    let mut fb = Framebuffer::new(w, seven::HEIGHT, 0xFF00_0000);
+    let mut fb = Framebuffer::new(w, l.height, 0xFF00_0000);
     let font = bevel_core::text::stored("Tahoma", 11, false).unwrap();
     seven::paint(&mut fb, bar, l, &font);
     let mut rows = Counts::new();
-    for y in 0..seven::HEIGHT {
+    let side = l.dpi.icon();
+    for y in 0..l.height {
         for x in 0..w {
             let slot = l.slots.iter().position(|r| r.contains(x, y));
             let icon_box = slot.is_some_and(|i| {
                 let r = l.slots[i];
-                Rect::new(r.x + seven::icon_x(r.w, bar.slots[i].windows), seven::ICON_Y, seven::ICON, seven::ICON).contains(x, y)
+                Rect::new(r.x + seven::icon_x(l.dpi, r.w, bar.slots[i].windows), (l.height - side) / 2, side, side).contains(x, y)
             }) || l.tray_icons.iter().any(|r| r.contains(x, y));
             let letters = x >= l.clock.0 && x <= l.clock.1;
-            let part = if x < seven::ORB_W {
+            let part = if x <= l.dpi.left_zone_end() {
                 format!("orb {:?}", bar.orb)
             } else if let Some(i) = slot {
                 let s = &bar.slots[i];
@@ -247,6 +248,84 @@ fn seven_bar_matches_the_owners_pc() {
     }
     println!("not counted (the light): {light:?}");
     assert!(wrong.is_empty(), "\n{}\n", wrong.join("\n"));
+}
+
+/// The bar at 125% and 150% (brief 116, step 5) against the owner's captures, by part: 0 differing
+/// pixels wanted outside the clock's letters and the icons (the pinned IE under the pointer and the
+/// running Explorer under the pointer carry the coloured light: reported, not counted). The clock's
+/// space (its width is the caller's: PROVISIONAL) is the one that puts the zone where the capture
+/// has it (825 and 781).
+#[test]
+#[ignore = "reads the owner's private Windows 7 captures (BEVEL95_PRIVATE or private/)"]
+fn seven_bar_matches_the_owners_pc_at_125_and_150() {
+    use bevel_core::seven::Dpi;
+    let n = Press::Normal;
+    let pinned = |hot: bool| Slot { hot, ..Slot::new(SlotKind::Pinned, None) };
+    // (capture, scale, bar top, zone, orb, IE under the pointer, Explorer's slot, light)
+    type Scene<'a> = (&'a str, Dpi, i32, i32, Orb, bool, Slot, bool);
+    let mut scenes: Vec<Scene> = Vec::new();
+    for (p, dpi, top, zone) in [("dpi125", Dpi::P125, 720, 825), ("dpi150", Dpi::P150, 712, 781)] {
+        let name = |s: &str| -> &'static str { Box::leak(format!("{p}-{s}").into_boxed_str()) };
+        scenes.push((name("desktop"), dpi, top, zone, Orb::Normal, false, pinned(false), false));
+        scenes.push((name("orb-hot"), dpi, top, zone, Orb::Hot, false, pinned(false), false));
+        scenes.push((name("task-running"), dpi, top, zone, Orb::Normal, false, Slot::new(SlotKind::Running, None), false));
+        scenes.push((name("task-running-front"), dpi, top, zone, Orb::Normal, false, Slot::new(SlotKind::Front, None), false));
+        scenes.push((name("task-running-hot"), dpi, top, zone, Orb::Normal, false, Slot { hot: true, ..Slot::new(SlotKind::Running, None) }, true));
+        scenes.push((name("task-pinned-hot"), dpi, top, zone, Orb::Normal, true, pinned(false), true));
+    }
+    let mut wrong = Vec::new();
+    let mut light = Vec::new();
+    for (name, dpi, top, zone, orb, ie_hot, explorer, lit) in scenes {
+        let shot = capture(name);
+        let space = (20..200).find(|&c| seven::layout_at(dpi, shot.width, 3, 2, c).zone == zone).expect("a clock space for the zone");
+        let mut bar = bar_scene(vec![pinned(ie_hot), explorer, pinned(false)], orb, n, n);
+        bar.clock_space = space;
+        let l = seven::layout_at(dpi, shot.width, 3, 2, space);
+        let rows = compare_bar_in(&shot, top, &bar, &l);
+        // The orb at 125%: 4 pixels a step off at the glow's edge (the premultiplication's
+        // rounding, not found); under the pointer the captures keep a trace of the pointer's
+        // removal (6 and 60 pixels): reported, not counted.
+        let orb_allowed = match (dpi, orb) {
+            (_, Orb::Hot) => usize::MAX,
+            (Dpi::P125, _) => 4,
+            _ => 0,
+        };
+        let mut found = Vec::new();
+        print_counts(&format!("{name}{}", if lit { " (the coloured light left out)" } else { "" }), &rows, &mut found);
+        for (part, (_, ne, _)) in &rows {
+            if *ne == 0 || (part.starts_with("orb") && *ne <= orb_allowed) {
+                continue;
+            }
+            if lit { &mut light } else { &mut wrong }.push(format!("{name} {part}: {ne} differ"));
+        }
+    }
+    println!("not counted (the light): {light:?}");
+    assert!(wrong.is_empty(), "\n{}\n", wrong.join("\n"));
+}
+
+/// Prints the orb's differing pixels at 125% and 150% (mine, the capture's).
+#[test]
+#[ignore = "a probe: the orb's remaining pixels at 125% and 150%"]
+fn probe_orb_dpi() {
+    use bevel_core::seven::Dpi;
+    for (name, dpi, top, zone, orb) in [("dpi125-desktop", Dpi::P125, 720, 825, Orb::Normal), ("dpi125-orb-hot", Dpi::P125, 720, 825, Orb::Hot), ("dpi150-orb-hot", Dpi::P150, 712, 781, Orb::Hot)] {
+        let shot = capture(name);
+        let space = (20..200).find(|&c| seven::layout_at(dpi, shot.width, 3, 2, c).zone == zone).unwrap();
+        let mut bar = bar_scene(vec![], orb, Press::Normal, Press::Normal);
+        bar.clock_space = space;
+        let l = seven::layout_at(dpi, shot.width, 0, 2, space);
+        let mut fb = Framebuffer::new(shot.width, l.height, 0);
+        seven::paint(&mut fb, &bar, &l, &bevel_core::text::stored("Tahoma", 11, false).unwrap());
+        let mut out = Vec::new();
+        for y in 0..l.height {
+            for x in 0..=dpi.left_zone_end() {
+                if rgb(fb.get(x, y)) != rgb(shot.get(x, top + y)) {
+                    out.push(format!("({x},{y}) {:06X}/{:06X}", rgb(fb.get(x, y)), rgb(shot.get(x, top + y))));
+                }
+            }
+        }
+        println!("{name}: {} differ: {:?}", out.len(), &out[..out.len().min(12)]);
+    }
 }
 
 /// A full bar (brief 116, step 3) against the owner's captures of a bar filling up: for each
@@ -533,6 +612,189 @@ fn probe_full_bar() {
 
 /// PICK="capture,x0,width": which theme picture state (ids 1014..1017, 1022, 1023) laid over the
 /// bar of `desktop` matches the capture's slot best (outside the icon box).
+/// Prints what the 125% and 150% captures show: the pictures' sizes, the body column, the runs of
+/// one colour along the bar's middle row and its third row (where the parts begin and end).
+#[test]
+#[ignore = "a probe: the bar at 125% and 150%"]
+fn probe_dpi() {
+    for id in [6805u32, 6806, 6807, 6808] {
+        let p = explorer_png(id);
+        println!("explorer {id}: {}x{}", p.width, p.height);
+    }
+    for id in [1062u32, 1063, 1064, 841, 1010, 1014, 1022, 1107] {
+        let p = theme_image(id);
+        println!("theme {id}: {}x{}", p.width, p.height);
+    }
+    let d100 = capture("desktop");
+    println!("100% body column x500: {:?}", (0..40).map(|y| format!("{:06X}", rgb(d100.get(500, 728 + y)))).collect::<Vec<_>>());
+    for (name, top, h) in [("dpi125-desktop", 720, 48), ("dpi150-desktop", 712, 56), ("dpi125-task-running", 720, 48), ("dpi150-task-running", 712, 56)] {
+        let s = capture(name);
+        println!("{name}: body column x500: {:?}", (0..h).map(|y| format!("{:06X}", rgb(s.get(500, top + y)))).collect::<Vec<_>>());
+        for row in [2, h / 2, h - 2] {
+            let mut runs = Vec::new();
+            let mut start = 0;
+            for x in 1..=1024 {
+                if x == 1024 || s.get(x, top + row) != s.get(start, top + row) {
+                    if x - start >= 1 {
+                        runs.push(format!("{start}+{}:{:06X}", x - start, rgb(s.get(start, top + row))));
+                    }
+                    start = x;
+                }
+            }
+            let long: Vec<&String> = runs.iter().filter(|r| r.split('+').nth(1).unwrap().split(':').next().unwrap().parse::<i32>().unwrap() >= 3).collect();
+            println!("  row {row}: {} runs; 3 or longer: {long:?}", runs.len());
+        }
+        // above the bar: where the orb overhangs
+        let over: Vec<i32> = (0..100).filter(|&x| s.get(x, top - 1) != s.get(200, top - 1)).collect();
+        println!("  row above the bar differs from x200 at {:?}", over.first().zip(over.last()));
+    }
+}
+
+/// The bounding box of the pixels with any alpha in rows `y0..y0+h` of `img`.
+fn alpha_box(img: &Framebuffer, y0: i32, h: i32) -> (i32, i32, i32, i32) {
+    let (mut l, mut t, mut r, mut b) = (i32::MAX, i32::MAX, -1, -1);
+    for y in 0..h {
+        for x in 0..img.width {
+            if img.get(x, y0 + y) >> 24 != 0 {
+                (l, t, r, b) = (l.min(x), t.min(y), r.max(x), b.max(y));
+            }
+        }
+    }
+    (l, t, r - l + 1, b - t + 1)
+}
+
+/// Where the orb, the arrow button and Show desktop stand at 125% and 150%, and how the task
+/// button's frame is stretched.
+#[test]
+#[ignore = "a probe: the parts' places at 125% and 150%"]
+fn probe_dpi_parts() {
+    for (id, states) in [(1062u32, 3), (1063, 3), (1064, 3)] {
+        let img = theme_image(id);
+        let h = img.height / states;
+        println!("theme {id} state 1 box {:?} (state height {h})", alpha_box(&img, 0, h));
+    }
+    for id in [6805u32, 6806, 6807] {
+        let img = explorer_png(id);
+        println!("explorer {id} state 1 box {:?}", alpha_box(&img, 0, img.width));
+    }
+    // The orb: explorer picture state 1 (straight alpha) over the zone column, at offsets.
+    for (name, top, h, id) in [("desktop", 728, 40, 6805u32), ("dpi125-desktop", 720, 48, 6806), ("dpi150-desktop", 712, 56, 6807)] {
+        let s = capture(name);
+        let img = explorer_png(id);
+        let side = img.width;
+        let zone = s.get(2, top + 2); // a zone pixel (row 2: the body row)
+        let mut best = (usize::MAX, 0, 0);
+        for dx in -3..=3 {
+            for dy in -16..=0 {
+                let mut differ = 0;
+                for y in 2..h {
+                    for x in 0..side + 2 {
+                        let (sx, sy) = (x - dx, y - dy);
+                        let under = if y >= 2 { s.get(1, top + y) } else { zone };
+                        let mine = if (0..side).contains(&sx) && (0..side).contains(&sy) { over_straight(under, img.get(sx, sy)) } else { under };
+                        if rgb(mine) != rgb(s.get(x, top + y)) {
+                            differ += 1;
+                        }
+                    }
+                }
+                if differ < best.0 {
+                    best = (differ, dx, dy);
+                }
+            }
+        }
+        println!("{name}: orb {id} best at dx {} dy {}: {} differ", best.1, best.2, best.0);
+        // The blend's rounding: premultiplied first (several roundings), then laid.
+        let (dx, dy) = (best.1, best.2);
+        type Blend = fn(u32, u32) -> u32;
+        let blends: [(&str, Blend); 4] = [
+            ("straight", over_straight),
+            ("pm round", |d, s| over_premultiplied(d, { let a = s >> 24; let f = |c: u32| (c * a + 127) / 255; (a << 24) | (f((s >> 16) & 0xFF) << 16) | (f((s >> 8) & 0xFF) << 8) | f(s & 0xFF) })),
+            ("pm floor", |d, s| over_premultiplied(d, { let a = s >> 24; let f = |c: u32| c * a / 255; (a << 24) | (f((s >> 16) & 0xFF) << 16) | (f((s >> 8) & 0xFF) << 8) | f(s & 0xFF) })),
+            ("pm >>8", |d, s| { let a = s >> 24; let f = |sh: u32| { let (c, dv) = ((s >> sh) & 0xFF, (d >> sh) & 0xFF); ((c * a + dv * (255 - a)) >> 8).min(255) }; 0xFF00_0000 | (f(16) << 16) | (f(8) << 8) | f(0) }),
+        ];
+        for (what, blend) in blends {
+            let mut differ = 0;
+            for y in 2..h {
+                for x in 0..side + 2 {
+                    let (sx, sy) = (x - dx, y - dy);
+                    let under = s.get(1, top + y);
+                    let mine = if (0..side).contains(&sx) && (0..side).contains(&sy) { blend(under, img.get(sx, sy)) } else { under };
+                    if rgb(mine) != rgb(s.get(x, top + y)) {
+                        differ += 1;
+                    }
+                }
+            }
+            println!("   blend {what}: {differ} differ");
+        }
+    }
+    // The running button's frame (theme 1014 state 1, 60x40) at 125% (68x48 at 141) and 150%
+    // (76x56 at 164), over the desktop capture's bar, outside the icon box: stretched how?
+    let b = theme_image(1014);
+    let bilinear = |fx: f64, fy: f64, state: i32| -> u32 {
+        let (x0, y0) = (fx.floor().clamp(0.0, 59.0) as i32, fy.floor().clamp(0.0, 39.0) as i32);
+        let (x1, y1) = ((x0 + 1).min(59), (y0 + 1).min(39));
+        let (tx, ty) = ((fx - f64::from(x0)).clamp(0.0, 1.0), (fy - f64::from(y0)).clamp(0.0, 1.0));
+        let p = |x: i32, y: i32| b.get(x, state * 40 + y);
+        let mut out = 0u32;
+        for sh in [24, 16, 8, 0] {
+            let c = |q: u32| f64::from((q >> sh) & 0xFF);
+            let v = c(p(x0, y0)) * (1.0 - tx) * (1.0 - ty) + c(p(x1, y0)) * tx * (1.0 - ty) + c(p(x0, y1)) * (1.0 - tx) * ty + c(p(x1, y1)) * tx * ty;
+            out |= (v.round() as u32).min(255) << sh;
+        }
+        out
+    };
+    for (name, desk, top, x0, w, h, state) in [
+        ("dpi125-task-running", "dpi125-desktop", 720, 141, 68, 48, 0),
+        ("dpi125-task-running-front", "dpi125-desktop", 720, 141, 68, 48, 3),
+        ("dpi150-task-running", "dpi150-desktop", 712, 164, 76, 56, 0),
+        ("dpi150-task-running-front", "dpi150-desktop", 712, 164, 76, 56, 3),
+    ] {
+        let s = capture(name);
+        let d = capture(desk);
+        let icon = w - 28;
+        type Variant<'a> = (&'a str, Box<dyn Fn(i32, i32) -> u32 + 'a>);
+        let variants: Vec<Variant> = vec![
+            ("nearest, margins 3", Box::new(|x, y| b.get(seven::stretch_index(x, w, 60, 3, 3), state * 40 + seven::stretch_index(y, h, 40, 3, 3)))),
+            ("bilinear, whole", Box::new(|x, y| bilinear((f64::from(x) + 0.5) * 60.0 / f64::from(w) - 0.5, (f64::from(y) + 0.5) * 40.0 / f64::from(h) - 0.5, state))),
+            ("bilinear, margins 3 kept", Box::new(|x, y| {
+                let m = |d: i32, dn: i32, sn: i32| -> f64 {
+                    if d < 3 {
+                        f64::from(d)
+                    } else if d >= dn - 3 {
+                        f64::from(sn - (dn - d))
+                    } else {
+                        3.0 + (f64::from(d - 3) + 0.5) * f64::from(sn - 6) / f64::from(dn - 6) - 0.5
+                    }
+                };
+                bilinear(m(x, w, 60), m(y, h, 40), state)
+            })),
+        ];
+        for (what, f) in &variants {
+            let mut differ = 0;
+            let mut total = 0;
+            for y in 0..h {
+                for x in 0..w {
+                    if (14..14 + icon).contains(&x) && (4..4 + icon).contains(&y) {
+                        continue;
+                    }
+                    total += 1;
+                    let mine = over_premultiplied(d.get(x0 + x, top + y), f(x, y));
+                    if rgb(mine) != rgb(s.get(x0 + x, top + y)) {
+                        differ += 1;
+                    }
+                }
+            }
+            println!("{name}: {what}: {differ} of {total} differ");
+        }
+    }
+    // Show desktop: a column at 125% and 150% against the 100% one.
+    for (name, top, h) in [("desktop", 728, 40), ("dpi125-desktop", 720, 48), ("dpi150-desktop", 712, 56)] {
+        let s = capture(name);
+        println!("{name}: show desktop column 1015: {:?}", (0..h).map(|y| format!("{:06X}", rgb(s.get(1015, top + y)))).collect::<Vec<_>>());
+        println!("{name}: show desktop row 20: {:?}", (1005..1024).map(|x| format!("{:06X}", rgb(s.get(x, top + 20)))).collect::<Vec<_>>());
+    }
+}
+
 #[test]
 #[ignore = "a probe: which theme picture a slot shows (PICK=capture,x0,width)"]
 fn pick() {
@@ -1017,6 +1279,22 @@ fn cut_seven_art() {
         }
     }
     write_rgba("page-arrows", &stack(&[page, page_hot]));
+    // At 125%, 150% and 200% (brief 116, step 5): the orb from explorer.exe's own bitmaps 6806,
+    // 6807, 6808 (3 states each: normal, under the pointer, pressed), premultiplied here as Windows
+    // lays them (each colour times its alpha, rounded: the owner's 150% capture exact, 125% 4
+    // pixels off); the hidden-icons arrow from the theme's 1063 (120 DPI) and 1064 (144 DPI), as
+    // stored (premultiplied).
+    for (id, name) in [(6806u32, "orb-125-pm"), (6807, "orb-150-pm"), (6808, "orb-200-pm")] {
+        let mut img = explorer_png(id);
+        for p in &mut img.pixels {
+            let a = *p >> 24;
+            let f = |c: u32| (c * a + 127) / 255;
+            *p = (a << 24) | (f((*p >> 16) & 0xFF) << 16) | (f((*p >> 8) & 0xFF) << 8) | f(*p & 0xFF);
+        }
+        write_rgba(name, &img);
+    }
+    write_rgba("tray-arrow-120-pm", &theme_image(1063));
+    write_rgba("tray-arrow-144-pm", &theme_image(1064));
     // The theme's own: the task button (10 states of 40), the stack edges (3 states of 40).
     write_rgba("task-button-pm", &theme_image(1014));
     write_rgba("stack-edge-pm", &theme_image(1022));

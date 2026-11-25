@@ -81,6 +81,111 @@ pub const DATE_TOP: i32 = 25;
 /// The clock's letters: white.
 pub const CLOCK_COLOR: u32 = 0xFFFF_FFFF;
 
+/// The screen scale Windows 7 draws the bar for (brief 116, step 5), measured on the owner's PC at
+/// 125% and 150%: the bar 48 and 56 high, the orb explorer.exe's own larger bitmap, the program
+/// pictures 40 and 48 square in slots 28 wider, the notification icons 20 and 24 square, the
+/// hidden-icons arrow the theme's own picture for that DPI; the bar's fills, Show desktop and the
+/// task buttons the 100% pictures stretched to the height (nearest, with their sizing margins:
+/// every button pixel exact at both scales). 200% is not measured: PROVISIONAL, from the same
+/// rules (the orb's 6808 is Windows' own; the arrow is the 144-DPI picture, there being no larger
+/// one; the notification icons' first place and the clock's gap are guesses).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Dpi {
+    #[default]
+    P100,
+    P125,
+    P150,
+    P200,
+}
+
+impl Dpi {
+    /// The scale for Bevel95's size in quarters (5, 6, 8; 4 is 100%), if Windows 7 had one.
+    pub const fn from_quarters(quarters: i32) -> Option<Dpi> {
+        match quarters {
+            4 => Some(Dpi::P100),
+            5 => Some(Dpi::P125),
+            6 => Some(Dpi::P150),
+            8 => Some(Dpi::P200),
+            _ => None,
+        }
+    }
+
+    const fn index(self) -> usize {
+        match self {
+            Dpi::P100 => 0,
+            Dpi::P125 => 1,
+            Dpi::P150 => 2,
+            Dpi::P200 => 3,
+        }
+    }
+
+    /// The bar's height.
+    pub const fn height(self) -> i32 {
+        [40, 48, 56, 72][self.index()]
+    }
+
+    /// A program's picture (square).
+    pub const fn icon(self) -> i32 {
+        [32, 40, 48, 64][self.index()]
+    }
+
+    /// A slot's full width (the picture and 14 on each side).
+    pub const fn slot_w(self) -> i32 {
+        self.icon() + 28
+    }
+
+    /// The orb's bitmap (square: 54 is 6805, whose bar part the 100% cut is).
+    const fn orb_side(self) -> i32 {
+        [54, 66, 81, 106][self.index()]
+    }
+
+    /// The left zone's last column (the orb's width and one).
+    pub const fn left_zone_end(self) -> i32 {
+        self.orb_side() + 1
+    }
+
+    /// The first slot's x.
+    pub const fn first_slot(self) -> i32 {
+        self.left_zone_end() + 4
+    }
+
+    /// The narrowest a slot's share gets before the bar pages (measured at 100%: a slot 12
+    /// narrower than its full width; the same 12 elsewhere, PROVISIONAL).
+    pub const fn min_step(self) -> i32 {
+        self.slot_w() - 10
+    }
+
+    /// A notification icon (square), and the step from one to the next.
+    pub const fn tray_icon(self) -> i32 {
+        [16, 20, 24, 32][self.index()]
+    }
+
+    pub const fn tray_step(self) -> i32 {
+        self.tray_icon() * 3 / 2
+    }
+
+    /// The first notification icon's column from the zone's first one (200%: PROVISIONAL).
+    pub const fn tray_x(self) -> i32 {
+        [27, 38, 52, 80][self.index()]
+    }
+
+    /// The icons' row: centred, a row lower.
+    pub const fn tray_y(self) -> i32 {
+        (self.height() - self.tray_icon()) / 2 + 1
+    }
+
+    /// The gap from the last icon to the clock's space (125% and up: PROVISIONAL, scaled).
+    pub const fn clock_gap(self) -> i32 {
+        [9, 11, 14, 18][self.index()]
+    }
+
+    /// The hidden-icons arrow's theme picture at 125% and up (width, state height) and where it
+    /// stands from the zone's first column (its column; its row is centred, a row lower).
+    const fn arrow_picture(self) -> (i32, i32, i32) {
+        [(21, 20, 0), (25, 24, 3), (29, 28, 7), (29, 28, 11)][self.index()]
+    }
+}
+
 /// What the orb shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Orb {
@@ -201,47 +306,50 @@ pub struct Layout {
     /// The clock's space, first and last column (inclusive).
     pub clock: (i32, i32),
     pub show_desktop: Rect,
-    /// The page arrows, when the slots are a page of a full bar (up: the top 20 rows).
+    /// The page arrows, when the slots are a page of a full bar (up: the top half).
     pub pages: Option<Rect>,
+    /// The scale it is laid out for, and the bar's height.
+    pub dpi: Dpi,
+    pub height: i32,
 }
 
-/// The room the slots share on a bar whose zone begins at `zone`: from `FIRST_SLOT` to a column
+/// The room the slots share on a bar whose zone begins at `zone`: from the first slot to a column
 /// before the zone, or before the page arrows when the bar pages. Measured: 804 and 787 on the
 /// owner's bar (zone 864, arrows at 847).
-pub fn slot_room(zone: i32, paged: bool) -> i32 {
+pub fn slot_room(dpi: Dpi, zone: i32, paged: bool) -> i32 {
     let end = if paged { zone - PAGE_W } else { zone };
-    end - 1 - FIRST_SLOT
+    end - 1 - dpi.first_slot()
 }
 
-/// The widths of `n` slots sharing `room` columns (each slot with the gap after it): 60 while
-/// each share is `SLOT_STEP` or more; else equal shares, the first `room % n` a column wider (the
-/// owner's captures: 14 slots in 804 are 6 of 58 and 8 of 57); `None` when a share would be under
-/// `MIN_STEP` (the bar pages).
-pub fn slot_widths(room: i32, n: usize) -> Option<Vec<i32>> {
+/// The widths of `n` slots sharing `room` columns (each slot with the gap after it): full width
+/// (60 at 100%) while each share allows it; else equal shares, the first `room % n` a column wider
+/// (the owner's captures: 14 slots in 804 are 6 of 58 and 8 of 57); `None` when a share would be
+/// under `Dpi::min_step` (the bar pages).
+pub fn slot_widths(dpi: Dpi, room: i32, n: usize) -> Option<Vec<i32>> {
     if n == 0 {
         return Some(Vec::new());
     }
     let count = i32::try_from(n).ok()?;
-    if room < MIN_STEP * count {
+    if room < dpi.min_step() * count {
         return None;
     }
     let step = room / count;
-    if step >= SLOT_STEP {
-        return Some(vec![SLOT_W; n]);
+    if step >= dpi.slot_w() + SLOT_GAP {
+        return Some(vec![dpi.slot_w(); n]);
     }
     let wider = room % count;
     Some((0..count).map(|i| step + i32::from(i < wider) - SLOT_GAP).collect())
 }
 
 /// How many slots a page of a full bar holds (15 on the owner's bar).
-pub fn per_page(zone: i32) -> usize {
-    usize::try_from(slot_room(zone, true) / MIN_STEP).unwrap_or(0)
+pub fn per_page(dpi: Dpi, zone: i32) -> usize {
+    usize::try_from(slot_room(dpi, zone, true) / dpi.min_step()).unwrap_or(0)
 }
 
-/// The left column of a slot's 32x32 picture in a slot `w` wide holding `windows` windows: centred
-/// in its frame (a stack's frame is narrower: `STACK_TWO`, `STACK_MORE`).
-pub fn icon_x(w: i32, windows: usize) -> i32 {
-    (frame_w(w, windows) - ICON) / 2
+/// The left column of a slot's picture (`Dpi::icon` square) in a slot `w` wide holding `windows`
+/// windows: centred in its frame (a stack's frame is narrower: `STACK_TWO`, `STACK_MORE`).
+pub fn icon_x(dpi: Dpi, w: i32, windows: usize) -> i32 {
+    (frame_w(w, windows) - dpi.icon()) / 2
 }
 
 /// The frame's width in a slot `w` wide holding `windows` windows.
@@ -257,53 +365,75 @@ fn frame_w(w: i32, windows: usize) -> i32 {
 /// clock space `clock_space` wide: the slots narrowed to fit (`slot_widths`); if they cannot, as
 /// a page (`layout_paged`).
 pub fn layout(width: i32, slots: usize, icons: usize, clock_space: i32) -> Layout {
-    let unpaged = lay(width, 0, icons, clock_space, false);
-    let paged = slot_widths(slot_room(unpaged.zone, false), slots).is_none();
-    lay(width, slots, icons, clock_space, paged)
+    layout_at(Dpi::P100, width, slots, icons, clock_space)
 }
 
-/// `layout` for `slots` slots shown as one page of a full bar: the page arrows shown, the slots in
-/// the paged room (a last page of few slots at their full width).
+/// `layout` for a page of a full bar (100%).
 pub fn layout_paged(width: i32, slots: usize, icons: usize, clock_space: i32) -> Layout {
-    lay(width, slots, icons, clock_space, true)
+    lay(Dpi::P100, width, slots, icons, clock_space, true)
 }
 
-fn lay(width: i32, slots: usize, icons: usize, clock_space: i32, paged: bool) -> Layout {
-    let show_desktop = Rect::new(width - SHOW_DESKTOP_W, 0, SHOW_DESKTOP_W, HEIGHT);
+/// `layout` at the scale `dpi` (every length in the screen's own pixels).
+pub fn layout_at(dpi: Dpi, width: i32, slots: usize, icons: usize, clock_space: i32) -> Layout {
+    let unpaged = lay(dpi, width, 0, icons, clock_space, false);
+    let paged = slot_widths(dpi, slot_room(dpi, unpaged.zone, false), slots).is_none();
+    lay(dpi, width, slots, icons, clock_space, paged)
+}
+
+/// `layout_paged` at the scale `dpi`: the page arrows shown, the slots in the paged room (a last
+/// page of few slots at their full width).
+pub fn layout_paged_at(dpi: Dpi, width: i32, slots: usize, icons: usize, clock_space: i32) -> Layout {
+    lay(dpi, width, slots, icons, clock_space, true)
+}
+
+fn lay(dpi: Dpi, width: i32, slots: usize, icons: usize, clock_space: i32, paged: bool) -> Layout {
+    let h = dpi.height();
+    let show_desktop = Rect::new(width - SHOW_DESKTOP_W, 0, SHOW_DESKTOP_W, h);
     let last = width - SHOW_DESKTOP_W - 1; // the zone's last column
     let clock_first = last - clock_space + 1;
-    // The last icon's right edge is CLOCK_GAP columns before the clock's space.
-    let icons_end = clock_first - CLOCK_GAP + 1; // one past the last icon
+    // The last icon's right edge is the clock's gap before the clock's space.
+    let icons_end = clock_first - dpi.clock_gap() + 1; // one past the last icon
     let n = icons as i32;
+    let (icon, step, tray_x) = (dpi.tray_icon(), dpi.tray_step(), dpi.tray_x());
     let zone = if n > 0 {
-        icons_end - TRAY_ICON - TRAY_ICON_STEP * (n - 1) - TRAY_ICON_X
+        icons_end - icon - step * (n - 1) - tray_x
     } else {
         // PROVISIONAL: no screenshot shows a bar without notification icons.
-        icons_end - TRAY_ICON_X
+        icons_end - tray_x
     };
-    let tray_icons =
-        (0..n).map(|i| Rect::new(zone + TRAY_ICON_X + TRAY_ICON_STEP * i, TRAY_ICON_Y, TRAY_ICON, TRAY_ICON)).collect();
+    let tray_icons = (0..n).map(|i| Rect::new(zone + tray_x + step * i, dpi.tray_y(), icon, icon)).collect();
     // More than a page holds (a caller's mistake): the narrowest slots, past the room.
-    let widths = slot_widths(slot_room(zone, paged), slots).unwrap_or_else(|| vec![MIN_STEP - SLOT_GAP; slots]);
-    let mut x = FIRST_SLOT;
+    let widths = slot_widths(dpi, slot_room(dpi, zone, paged), slots).unwrap_or_else(|| vec![dpi.min_step() - SLOT_GAP; slots]);
+    let mut x = dpi.first_slot();
     let slots = widths
         .iter()
         .map(|&w| {
-            let r = Rect::new(x, 0, w, HEIGHT);
+            let r = Rect::new(x, 0, w, h);
             x += w + SLOT_GAP;
             r
         })
         .collect();
+    // The arrow: at 100% the measured 9x7 at +6, row 18; elsewhere the theme picture's own place.
+    let arrow = match dpi {
+        Dpi::P100 => Rect::new(zone + ARROW_X, ARROW_Y, ARROW_W, ARROW_H),
+        _ => {
+            let (pw, ph, px) = dpi.arrow_picture();
+            Rect::new(zone + px, (h - ph) / 2 + 1, pw, ph)
+        }
+    };
     Layout {
-        pages: paged.then(|| Rect::new(zone - PAGE_W, 0, PAGE_W, HEIGHT)),
+        pages: paged.then(|| Rect::new(zone - PAGE_W, 0, PAGE_W, h)),
         width,
         zone,
         slots,
-        arrow: Rect::new(zone + ARROW_X, ARROW_Y, ARROW_W, ARROW_H),
-        arrow_button: Rect::new(zone, 0, ARROW_BUTTON_W, HEIGHT),
+        arrow,
+        // The button: from the zone to 3 columns before the first icon (24 at 100%).
+        arrow_button: Rect::new(zone, 0, tray_x - 3, h),
         tray_icons,
         clock: (clock_first, last),
         show_desktop,
+        dpi,
+        height: h,
     }
 }
 
@@ -349,6 +479,11 @@ const EDGE_PIC: &[u8; 8 * 120 * 4] = crate::art::exactly("seven/stack-edge-pm", 
 const EDGE_FRONT_PIC: &[u8; 8 * 120 * 4] = crate::art::exactly("seven/stack-edge-front-pm", Look::Win7);
 const ARROW_BUTTON_PIC: &[u8; 24 * 120 * 4] = crate::art::exactly("seven/tray-arrow-button", Look::Win7);
 const PAGE_PIC: &[u8; 17 * 80 * 4] = crate::art::exactly("seven/page-arrows", Look::Win7);
+const ORB_125_PIC: &[u8; 66 * 198 * 4] = crate::art::exactly("seven/orb-125-pm", Look::Win7);
+const ORB_150_PIC: &[u8; 81 * 243 * 4] = crate::art::exactly("seven/orb-150-pm", Look::Win7);
+const ORB_200_PIC: &[u8; 106 * 318 * 4] = crate::art::exactly("seven/orb-200-pm", Look::Win7);
+const ARROW_120_PIC: &[u8; 25 * 72 * 4] = crate::art::exactly("seven/tray-arrow-120-pm", Look::Win7);
+const ARROW_144_PIC: &[u8; 29 * 84 * 4] = crate::art::exactly("seven/tray-arrow-144-pm", Look::Win7);
 const SHOW_PIC: &[u8; 15 * 120 * 4] = crate::art::exactly("seven/show-desktop", Look::Win7);
 
 /// Pixel (x, y) of an RGBA picture `w` wide, as 0xAARRGGBB.
@@ -371,52 +506,71 @@ pub fn stretch_index(dx: i32, dw: i32, w: i32, left: i32, right: i32) -> i32 {
     }
 }
 
+/// The 100% picture's row (of 40) that row `y` of a bar `h` high is drawn from, the picture's
+/// sizing margins `top` and `bottom` kept (the identity at 100%).
+fn row_of(y: i32, h: i32, top: i32, bottom: i32) -> i32 {
+    stretch_index(y, h, HEIGHT, top, bottom)
+}
+
 /// Lays state `state` (1-based, 40 rows each) of a premultiplied picture `w` wide, stretched to
-/// `dw` columns with margins of 3, over `fb` at (x, 0).
-fn lay_stretched(fb: &mut Framebuffer, pic: &[u8], w: i32, state: i32, x: i32, dw: i32) {
-    for y in 0..HEIGHT {
+/// `dw` columns and `h` rows with margins of 3 (the theme's sizing margins: nearest, as Windows
+/// does at every scale, found exact at 125% and 150%), over `fb` at (x, 0).
+fn lay_stretched(fb: &mut Framebuffer, pic: &[u8], w: i32, state: i32, x: i32, dw: i32, h: i32) {
+    for y in 0..h {
+        let sy = (state - 1) * HEIGHT + row_of(y, h, 3, 3);
         for dx in 0..dw {
             let sx = stretch_index(dx, dw, w, 3, 3);
-            fb.over_premultiplied(x + dx, y, px(pic, w, sx, (state - 1) * HEIGHT + y));
+            fb.over_premultiplied(x + dx, y, px(pic, w, sx, sy));
         }
     }
 }
 
+/// Draws `icon` centred in the `side` square at (x, y) (a smaller picture is not enlarged).
+fn draw_centred(fb: &mut Framebuffer, icon: &Icon, x: i32, y: i32, side: i32) {
+    fb.draw_icon(icon, x + (side - icon.width) / 2, y + (side - icon.height) / 2);
+}
+
 /// Paints a program slot in `r` (its frame, a stack's edge, its picture).
-fn paint_slot(fb: &mut Framebuffer, slot: &Slot, r: Rect) {
+fn paint_slot(fb: &mut Framebuffer, dpi: Dpi, slot: &Slot, r: Rect) {
     let frame_w = frame_w(r.w, slot.windows);
     if let Some(state) = slot.frame_state() {
-        lay_stretched(fb, BUTTON_PIC, SLOT_W, state, r.x, frame_w);
+        lay_stretched(fb, BUTTON_PIC, SLOT_W, state, r.x, frame_w, r.h);
     }
     if slot.windows >= 2 {
         let edge = if slot.windows == 2 { 2 } else { 3 };
         // The program in front has the theme's other edge (1023; found on the owner's PC); under
         // the pointer too (PROVISIONAL: the light Windows adds there hides it in the captures).
+        // Above 100% stretched as the button (PROVISIONAL: no capture shows a stack there).
         let pic = if slot.kind == SlotKind::Front || slot.hot { EDGE_FRONT_PIC } else { EDGE_PIC };
-        for y in 0..HEIGHT {
+        for y in 0..r.h {
+            let sy = (edge - 1) * HEIGHT + row_of(y, r.h, 3, 3);
             for x in 0..STACK_EDGE_W {
-                fb.over_premultiplied(r.x + frame_w + x, y, px(pic, STACK_EDGE_W, x, (edge - 1) * HEIGHT + y));
+                fb.over_premultiplied(r.x + frame_w + x, y, px(pic, STACK_EDGE_W, x, sy));
             }
         }
     }
     if let Some(icon) = &slot.icon {
-        fb.draw_icon(icon, r.x + icon_x(r.w, slot.windows), r.y + ICON_Y);
+        let side = dpi.icon();
+        draw_centred(fb, icon, r.x + icon_x(dpi, r.w, slot.windows), r.y + (r.h - side) / 2, side);
     }
 }
 
-
 /// The bar's background color at column `x`, row `y` (the fill with its zones and fades, the two
-/// top lines, Show desktop).
+/// top lines, Show desktop). Above 100% the rows below the two top lines are the 100% third row
+/// (the theme's fills are 3 rows high: the captures at 125% and 150% agree), Show desktop is
+/// stretched with its sizing margins (top 15, bottom 2).
 pub fn background(l: &Layout, x: i32, y: i32) -> u32 {
     if x >= l.show_desktop.x {
-        return px(SHOW_PIC, SHOW_DESKTOP_W, (x - l.show_desktop.x).min(SHOW_DESKTOP_W - 1), y);
+        return px(SHOW_PIC, SHOW_DESKTOP_W, (x - l.show_desktop.x).min(SHOW_DESKTOP_W - 1), row_of(y, l.height, 15, 2));
     }
-    if x <= LEFT_ZONE_END || x >= l.zone {
+    let y = if l.dpi == Dpi::P100 { y } else { y.min(2) };
+    let left_end = l.dpi.left_zone_end();
+    if x <= left_end || x >= l.zone {
         return px(ZONE_PIC, 1, 0, y);
     }
-    if x <= LEFT_ZONE_END + FADE {
+    if x <= left_end + FADE {
         // the left fade is the right one mirrored
-        return px(FADE_PIC, 40, FADE - (x - LEFT_ZONE_END - 1), y);
+        return px(FADE_PIC, 40, FADE - (x - left_end - 1), y);
     }
     if x >= l.zone - FADE {
         return px(FADE_PIC, 40, x - (l.zone - 40), y);
@@ -424,53 +578,108 @@ pub fn background(l: &Layout, x: i32, y: i32) -> u32 {
     px(FADE_PIC, 40, 0, y)
 }
 
-/// Paints the bar into `fb` (at least `l.width` x 40) at 1x. `font` draws the clock.
+/// The orb's premultiplied picture above 100% (side, bytes).
+fn orb_picture(dpi: Dpi) -> Option<(i32, &'static [u8])> {
+    match dpi {
+        Dpi::P100 => None,
+        Dpi::P125 => Some((66, ORB_125_PIC)),
+        Dpi::P150 => Some((81, ORB_150_PIC)),
+        Dpi::P200 => Some((106, ORB_200_PIC)),
+    }
+}
+
+/// Paints the bar into `fb` (at least `l.width` x `l.height`) at the layout's scale. `font` draws
+/// the clock.
 pub fn paint(fb: &mut Framebuffer, bar: &SevenBar, l: &Layout, font: &Font) {
-    for y in 0..HEIGHT {
+    let h = l.height;
+    for y in 0..h {
         for x in 0..l.width {
             fb.set(x, y, background(l, x, y));
         }
     }
     let show = bar.show_desktop.index() * HEIGHT;
-    for y in 0..HEIGHT {
+    for y in 0..h {
         for x in 0..SHOW_DESKTOP_W {
-            fb.set(l.show_desktop.x + x, y, px(SHOW_PIC, SHOW_DESKTOP_W, x, show + y));
+            fb.set(l.show_desktop.x + x, y, px(SHOW_PIC, SHOW_DESKTOP_W, x, show + row_of(y, h, 15, 2)));
         }
     }
-    let orb_row = HEIGHT
-        * match bar.orb {
-            Orb::Normal => 0,
-            Orb::MenuOpen => 1,
-            Orb::Hot => 2,
-            Orb::Pressed => 3,
-        };
-    for y in 0..HEIGHT {
-        for x in 0..ORB_W {
-            fb.set(x, y, px(ORB_PIC, ORB_W, x, orb_row + y));
+    match orb_picture(l.dpi) {
+        None => {
+            let orb_row = HEIGHT
+                * match bar.orb {
+                    Orb::Normal => 0,
+                    Orb::MenuOpen => 1,
+                    Orb::Hot => 2,
+                    Orb::Pressed => 3,
+                };
+            for y in 0..HEIGHT {
+                for x in 0..ORB_W {
+                    fb.set(x, y, px(ORB_PIC, ORB_W, x, orb_row + y));
+                }
+            }
         }
-    }
-    for (slot, r) in bar.slots.iter().zip(&l.slots) {
-        paint_slot(fb, slot, *r);
-    }
-    if let Some(p) = l.pages {
-        let row = if bar.pages == Press::Normal { 0 } else { HEIGHT };
-        for y in 0..HEIGHT {
-            for x in 0..PAGE_W {
-                fb.set(p.x + x, y, px(PAGE_PIC, PAGE_W, x, row + y));
+        Some((side, pic)) => {
+            // explorer.exe's bitmap: normal, under the pointer, pressed (the menu open shows as
+            // pressed, as at 100%); centred on the bar, the odd row above (the owner's captures:
+            // 9 rows above a 48 bar, 13 above a 56 one), overhanging: only the bar's part drawn.
+            let state = match bar.orb {
+                Orb::Normal => 0,
+                Orb::Hot => 1,
+                Orb::Pressed | Orb::MenuOpen => 2,
+            };
+            let top = -(side - h + 1) / 2;
+            for y in 0..h {
+                let sy = y - top;
+                if !(0..side).contains(&sy) {
+                    continue;
+                }
+                for x in 0..side {
+                    fb.over_premultiplied(x, y, px(pic, side, x, state * side + sy));
+                }
             }
         }
     }
-    let arrow = bar.arrow.index() * HEIGHT;
-    for y in 0..HEIGHT {
-        for x in 0..ARROW_BUTTON_W {
-            fb.set(l.arrow_button.x + x, y, px(ARROW_BUTTON_PIC, ARROW_BUTTON_W, x, arrow + y));
+    for (slot, r) in bar.slots.iter().zip(&l.slots) {
+        paint_slot(fb, l.dpi, slot, *r);
+    }
+    if let Some(p) = l.pages {
+        // Above 100% stretched to the height (PROVISIONAL: no capture shows a full bar there).
+        let row = if bar.pages == Press::Normal { 0 } else { HEIGHT };
+        for y in 0..h {
+            for x in 0..PAGE_W {
+                fb.set(p.x + x, y, px(PAGE_PIC, PAGE_W, x, row + row_of(y, h, 3, 3)));
+            }
+        }
+    }
+    let arrow = bar.arrow.index();
+    match l.dpi {
+        Dpi::P100 => {
+            for y in 0..HEIGHT {
+                for x in 0..ARROW_BUTTON_W {
+                    fb.set(l.arrow_button.x + x, y, px(ARROW_BUTTON_PIC, ARROW_BUTTON_W, x, arrow * HEIGHT + y));
+                }
+            }
+        }
+        dpi => {
+            // The theme's own picture for the DPI (under the pointer and pressed: its own states,
+            // PROVISIONAL: no capture at these scales shows them).
+            let pic: &[u8] = if dpi == Dpi::P125 { ARROW_120_PIC } else { ARROW_144_PIC };
+            let (pw, ph, _) = dpi.arrow_picture();
+            for y in 0..ph {
+                for x in 0..pw {
+                    fb.over_premultiplied(l.arrow.x + x, l.arrow.y + y, px(pic, pw, x, arrow * ph + y));
+                }
+            }
         }
     }
     for (icon, r) in bar.tray_icons.iter().zip(&l.tray_icons) {
-        fb.draw_icon(icon, r.x, r.y);
+        draw_centred(fb, icon, r.x, r.y, r.w);
     }
+    // The clock's two lines, centred on the bar together above 100% (PROVISIONAL: the letters
+    // are the stand-in at every scale).
     let top = digit_top(font);
-    for (text, row) in [(&bar.time, TIME_TOP), (&bar.date, DATE_TOP)] {
+    let down = (h - HEIGHT) / 2;
+    for (text, row) in [(&bar.time, TIME_TOP + down), (&bar.date, DATE_TOP + down)] {
         let (ink_x, ink_w) = ink(font, text);
         let x = clock_line_x(l.clock, ink_w);
         font.draw(fb, x - ink_x, row - top, text, CLOCK_COLOR);
@@ -496,7 +705,8 @@ mod tests {
     #[test]
     fn a_full_bar_narrows_then_pages() {
         let zone = layout(1024, 0, 2, 70).zone;
-        assert_eq!((zone, slot_room(zone, false), slot_room(zone, true), per_page(zone)), (864, 804, 787, 15));
+        let p = Dpi::P100;
+        assert_eq!((zone, slot_room(p, zone, false), slot_room(p, zone, true), per_page(p, zone)), (864, 804, 787, 15));
         let steps = |l: &Layout| l.slots.windows(2).map(|w| w[1].x - w[0].x).collect::<Vec<_>>();
         let l = layout(1024, 12, 2, 70);
         assert!(l.pages.is_none() && l.slots.iter().all(|r| r.w == 60));
@@ -508,7 +718,7 @@ mod tests {
         assert!(l.pages.is_none());
         let l = layout(1024, 16, 2, 70);
         assert!(l.pages.is_none() && l.slots.iter().filter(|r| r.w == 49).count() == 4 && l.slots.iter().all(|r| r.w == 48 || r.w == 49));
-        assert_eq!(slot_widths(804, 17), None);
+        assert_eq!(slot_widths(p, 804, 17), None);
         let l = layout_paged(1024, 15, 2, 70);
         assert_eq!(l.pages, Some(Rect::new(847, 0, 17, 40)));
         assert_eq!(steps(&l), [53, 53, 53, 53, 53, 53, 53, 52, 52, 52, 52, 52, 52, 52]);
@@ -516,10 +726,34 @@ mod tests {
         let l = layout_paged(1024, 2, 2, 70);
         assert!(l.slots.iter().all(|r| r.w == 60) && l.pages.is_some());
         // The picture stays centred in its frame.
-        assert_eq!((icon_x(60, 1), icon_x(48, 1), icon_x(60, 2), icon_x(60, 3)), (14, 8, 11, 10));
+        assert_eq!((icon_x(p, 60, 1), icon_x(p, 48, 1), icon_x(p, 60, 2), icon_x(p, 60, 3)), (14, 8, 11, 10));
         // No room: nothing fits, nothing fails.
-        assert_eq!(slot_widths(-40, 1), None);
-        assert_eq!(per_page(40), 0);
+        assert_eq!(slot_widths(p, -40, 1), None);
+        assert_eq!(per_page(p, 40), 0);
+    }
+
+    /// Brief 116, step 5: the bar at 125% and 150% as on the owner's PC (1024 wide): 48 and 56
+    /// high, the left zone to 67 and 82, slots 68 and 76 wide from 71 and 86 (the running Explorer,
+    /// second, at 141 and 164), the notification icons 20 and 24 square 30 and 36 apart from the
+    /// zone + 38 and + 52, a row below centre (15 and 17), the arrow's picture at + 3 and + 7.
+    #[test]
+    fn the_bar_at_125_and_150_percent() {
+        for (dpi, h, slot, second, zone_end, icon_x0, icon_y, arrow_x) in
+            [(Dpi::P125, 48, 68, 141, 67, 38, 15, 3), (Dpi::P150, 56, 76, 164, 82, 52, 17, 7)]
+        {
+            let l = layout_at(dpi, 1024, 3, 2, 80);
+            assert_eq!((l.height, dpi.left_zone_end()), (h, zone_end));
+            assert_eq!(l.slots[1], Rect::new(second, 0, slot, h));
+            assert_eq!(l.tray_icons[0].x - l.zone, icon_x0);
+            assert_eq!(l.tray_icons[0].y, icon_y);
+            assert_eq!(l.tray_icons[1].x - l.tray_icons[0].x, dpi.tray_icon() * 3 / 2);
+            assert_eq!(l.arrow.x - l.zone, arrow_x);
+            assert_eq!(l.show_desktop, Rect::new(1009, 0, 15, h));
+        }
+        assert_eq!(Dpi::from_quarters(5), Some(Dpi::P125));
+        assert_eq!(Dpi::from_quarters(7), None);
+        // At 100% every rule gives the measured 100% bar.
+        assert_eq!(layout_at(Dpi::P100, 1024, 3, 2, 70), layout(1024, 3, 2, 70));
     }
 
     #[test]

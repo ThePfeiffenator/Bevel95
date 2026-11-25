@@ -442,6 +442,28 @@ impl App {
         Fonts { regular: &self.regular, bold: &self.bold }
     }
 
+    /// The scale Windows 7's bar is drawn for in the screen's own pixels (brief 116, step 5):
+    /// under the 7 style at Bevel95's sizes 1.25, 1.5 and 2, as Windows 7 drew 125%, 150% and
+    /// 200%; none at other sizes and styles (those keep the enlarging).
+    pub fn seven_native(&self) -> Option<bevel_core::seven::Dpi> {
+        use bevel_core::seven::Dpi;
+        (self.bar_style == bevel_core::theme::BarStyle::Seven)
+            .then(|| Dpi::from_quarters(self.scale.quarters()))
+            .flatten()
+            .filter(|&d| d != Dpi::P100)
+    }
+
+    /// The bar window's own scale: 1 while Windows 7's bar is drawn at the screen's pixels
+    /// (`seven_native`), else the size in force (popups and other windows always use `scale`).
+    pub fn bar_scale(&self) -> Scale {
+        if self.seven_native().is_some() { Scale::ONE } else { self.scale }
+    }
+
+    /// The bar's height in its own (`bar_scale`) pixels.
+    pub fn bar_rows(&self) -> i32 {
+        self.seven_native().map_or(self.theme.bar.height, |d| d.height())
+    }
+
     /// The folder tree a cascading Start submenu shows.
     pub fn start_tree(&self, tree: popup::Tree) -> &Folder {
         match tree {
@@ -470,7 +492,7 @@ impl App {
     /// The Start button, in screen pixels.
     pub fn start_button_on_screen(&self) -> Option<Rect> {
         let b = self.layout.as_ref()?.start;
-        let r = self.scale.rect(b);
+        let r = self.bar_scale().rect(b);
         Some(Rect::new(self.placed.left + r.x, self.placed.top + r.y, r.w, r.h))
     }
 
@@ -481,7 +503,7 @@ impl App {
 
     /// A rectangle of the bar (1x) on the screen.
     pub fn on_screen(&self, r: Rect) -> Rect {
-        let r = self.scale.rect(r);
+        let r = self.bar_scale().rect(r);
         Rect::new(self.placed.left + r.x, self.placed.top + r.y, r.w, r.h)
     }
 
@@ -489,7 +511,8 @@ impl App {
     pub fn button_position(&self, index: usize) -> Option<(i32, i32)> {
         let layout = self.layout.as_ref()?;
         let button = layout.tasks.get(index.checked_sub(layout.first_task)?)?;
-        Some((self.placed.left + self.scale.at(button.x), self.placed.top + self.scale.at(button.y)))
+        let s = self.bar_scale();
+        Some((self.placed.left + s.at(button.x), self.placed.top + s.at(button.y)))
     }
 
     /// A window's picture: the classic one Bevel95 has for it (Notepad's, Explorer's), else
@@ -1359,7 +1382,7 @@ fn refresh(bar: HWND) {
 fn task_at(x: i32, y: i32) -> Option<usize> {
     with_app(|app| {
         let layout = app.layout.as_ref()?;
-        let i = layout.tasks.iter().position(|r| r.contains(app.scale.old(x), app.scale.old(y)))?;
+        let i = layout.tasks.iter().position(|r| r.contains(app.bar_scale().old(x), app.bar_scale().old(y)))?;
         Some(layout.first_task + i)
     })
     .flatten()
@@ -1397,7 +1420,7 @@ fn pointer_part_at(x: i32, y: i32) -> Option<bevel_core::paint::PointerPart> {
             return None;
         }
         let layout = app.layout.as_ref()?;
-        let (x, y) = (app.scale.old(x), app.scale.old(y));
+        let (x, y) = (app.bar_scale().old(x), app.bar_scale().old(y));
         if layout.start.contains(x, y) {
             return Some(PointerPart::Start);
         }
@@ -1459,7 +1482,7 @@ enum SevenExtra {
 fn seven_extra_at(x: i32, y: i32) -> Option<SevenExtra> {
     with_app(|app| {
         let layout = app.layout.as_ref()?;
-        let (x, y) = (app.scale.old(x), app.scale.old(y));
+        let (x, y) = (app.bar_scale().old(x), app.bar_scale().old(y));
         if layout.show_desktop.is_some_and(|r| r.contains(x, y)) {
             return Some(SevenExtra::ShowDesktop);
         }
@@ -1473,7 +1496,7 @@ fn seven_extra_at(x: i32, y: i32) -> Option<SevenExtra> {
 fn scroll_arrow_at(x: i32, y: i32) -> Option<ScrollArrow> {
     with_app(|app| {
         let s = app.layout.as_ref()?.scroll?;
-        let (x, y) = (app.scale.old(x), app.scale.old(y));
+        let (x, y) = (app.bar_scale().old(x), app.bar_scale().old(y));
         if s.up.contains(x, y) {
             Some(ScrollArrow::Up)
         } else if s.down.contains(x, y) {
@@ -1499,14 +1522,14 @@ fn scroll_tasks(bar: HWND, arrow: ScrollArrow) {
 
 /// Whether a point in the bar window (screen pixels from its corner) is on the Start button.
 fn on_start_button(x: i32, y: i32) -> bool {
-    with_app(|app| app.layout.as_ref().is_some_and(|l| l.start.contains(app.scale.old(x), app.scale.old(y)))).unwrap_or(false)
+    with_app(|app| app.layout.as_ref().is_some_and(|l| l.start.contains(app.bar_scale().old(x), app.bar_scale().old(y)))).unwrap_or(false)
 }
 
 /// The notification icon under a point in the bar window (screen pixels from its corner).
 fn tray_icon_at(x: i32, y: i32) -> Option<tray::Key> {
     with_app(|app| {
         let layout = app.layout.as_ref()?;
-        let i = layout.tray_icon_at(app.theme, app.scale.old(x), app.scale.old(y))?;
+        let i = layout.tray_icon_at(app.theme, app.bar_scale().old(x), app.bar_scale().old(y))?;
         app.tray_keys.get(i).copied()
     })
     .flatten()
@@ -1515,7 +1538,7 @@ fn tray_icon_at(x: i32, y: i32) -> Option<tray::Key> {
 /// Whether a point in the bar window is on the clock.
 fn on_clock(x: i32, y: i32) -> bool {
     with_app(|app| {
-        app.layout.as_ref().is_some_and(|l| l.clock.w > 0 && l.clock.contains(app.scale.old(x), app.scale.old(y)))
+        app.layout.as_ref().is_some_and(|l| l.clock.w > 0 && l.clock.contains(app.bar_scale().old(x), app.bar_scale().old(y)))
     })
     .unwrap_or(false)
 }
@@ -1523,7 +1546,7 @@ fn on_clock(x: i32, y: i32) -> bool {
 /// The Quick Launch icon under a point in the bar window (screen pixels from its corner), as its
 /// place on the band.
 fn quick_at(x: i32, y: i32) -> Option<usize> {
-    with_app(|app| app.layout.as_ref()?.quick.as_ref()?.button_at(app.scale.old(x), app.scale.old(y))).flatten()
+    with_app(|app| app.layout.as_ref()?.quick.as_ref()?.button_at(app.bar_scale().old(x), app.bar_scale().old(y))).flatten()
 }
 
 /// Whether a point in the bar window is on the Quick Launch band's own part (its lines, grips and
@@ -1531,7 +1554,7 @@ fn quick_at(x: i32, y: i32) -> Option<usize> {
 fn on_band(x: i32, y: i32) -> bool {
     with_app(|app| {
         let band = app.layout.as_ref()?.quick.as_ref()?;
-        let (x, y) = (app.scale.old(x), app.scale.old(y));
+        let (x, y) = (app.bar_scale().old(x), app.bar_scale().old(y));
         Some(band.rect.contains(x, y) && band.button_at(x, y).is_none())
     })
     .flatten()
@@ -1549,7 +1572,7 @@ fn set_quick_hot(bar: HWND, hot: Option<usize>) {
 /// What part of the Quick Launch band is under a point in the bar window (screen pixels from its
 /// corner): an icon, an overflow control (98's arrows, 2000's "»"), the grip before the task buttons.
 fn quick_part_at(x: i32, y: i32) -> Option<bevel_core::quick_launch::Part> {
-    with_app(|app| app.layout.as_ref()?.quick.as_ref()?.part_at(app.scale.old(x), app.scale.old(y))).flatten()
+    with_app(|app| app.layout.as_ref()?.quick.as_ref()?.part_at(app.bar_scale().old(x), app.bar_scale().old(y))).flatten()
 }
 
 /// The overflow control under the pointer is drawn with its ring (`None`: none); repainted when
@@ -1572,7 +1595,7 @@ fn press_quick_part(bar: HWND, x: i32, y: i32, list_was_open: bool) -> bool {
         Some(Part::Grip) => {
             with_app(|app| {
                 let shown = app.layout.as_ref().and_then(|l| l.quick.as_ref()).map_or(0, |b| b.width);
-                app.ql.sizing.press(app.scale.old(x), shown);
+                app.ql.sizing.press(app.bar_scale().old(x), shown);
             });
             // SAFETY: our own window; capture lets us follow the pointer off the bar.
             unsafe { SetCapture(bar) };
@@ -1616,7 +1639,7 @@ fn drag_quick_width(bar: HWND, x: i32) -> bool {
         }
         let band = app.layout.as_ref().and_then(|l| l.quick.as_ref())?;
         let (min, max) = (band.min_width, band.max_width);
-        Some(app.ql.sizing.move_to(app.era, app.scale.old(x), min, max))
+        Some(app.ql.sizing.move_to(app.era, app.bar_scale().old(x), min, max))
     })
     .flatten() else {
         return false;
@@ -1756,7 +1779,7 @@ fn hover_at(x: i32, y: i32) -> Option<Hover> {
     }
     with_app(|app| {
         let layout = app.layout.as_ref()?;
-        (layout.clock.w > 0 && layout.clock.contains(app.scale.old(x), app.scale.old(y))).then_some(Hover::Clock)
+        (layout.clock.w > 0 && layout.clock.contains(app.bar_scale().old(x), app.bar_scale().old(y))).then_some(Hover::Clock)
     })
     .flatten()
 }
@@ -1832,7 +1855,7 @@ fn show_tip(bar: HWND) {
             // An icon cut at the band's edge (98): the part that shows.
             Hover::Quick(i) => layout.quick.as_ref()?.visible_button(i)?,
         };
-        let r = app.scale.rect(r);
+        let r = app.bar_scale().rect(r);
         Some((target, Rect::new(app.placed.left + r.x, app.placed.top + r.y, r.w, r.h)))
     })
     .flatten() else {
@@ -2214,7 +2237,7 @@ fn drag_move(bar: HWND, x: i32) {
         return;
     }
     let Some(started) = with_app(|app| {
-        let threshold = drag_threshold(app.scale);
+        let threshold = drag_threshold(app.bar_scale());
         let press = app.press.as_mut()?;
         let started = press.moved(x, threshold);
         if !press.dragging {
@@ -2233,7 +2256,7 @@ fn drag_move(bar: HWND, x: i32) {
         let first = layout.first_task;
         let row: Vec<(i32, i32)> = layout.tasks.iter().map(|r| (r.x, r.w)).collect();
         let place = at.checked_sub(first).filter(|&p| p < row.len())?;
-        let (to, _) = tasks::drag_step(&row, place, grab, app.scale.old(x))?;
+        let (to, _) = tasks::drag_step(&row, place, grab, app.bar_scale().old(x))?;
         if to != place {
             let groups = std::mem::take(&mut app.groups);
             app.task_list.move_button(&groups, at, first + to);
@@ -2303,8 +2326,8 @@ fn invalidate_tasks(bar: HWND) {
     let area = with_app(|app| {
         let layout = app.layout.as_ref()?;
         let (first, last) = (layout.tasks.first()?, layout.tasks.last()?);
-        let d = app.scale.dirty(Rect::new(first.x, 0, last.right() - first.x, app.theme.bar.height));
-        Some(RECT { left: d.x, top: 0, right: d.right(), bottom: app.scale.len(app.theme.bar.height) })
+        let d = app.bar_scale().dirty(Rect::new(first.x, 0, last.right() - first.x, app.bar_rows()));
+        Some(RECT { left: d.x, top: 0, right: d.right(), bottom: app.bar_scale().len(app.bar_rows()) })
     })
     .flatten();
     // SAFETY: our own window; a null rectangle means the whole window.
@@ -2463,8 +2486,8 @@ fn reposition(bar: HWND) {
         app.monitor = monitor;
         app.dpi = dpi;
         app.scale = config::scale_in_force(app.scale_setting, app.scaling, dpi);
-        let height = app.scale.len(app.theme.bar.height);
-        let hidden = app.scale.len(HIDDEN_ROWS);
+        let height = app.bar_scale().len(app.bar_rows());
+        let hidden = app.bar_scale().len(HIDDEN_ROWS);
         // A new size or setting: no slide, straight to where the bar should be.
         app.target_px = if app.options.auto_hide && app.target_px <= hidden { hidden } else { height };
         app.shown_px = app.target_px;
@@ -2526,7 +2549,7 @@ fn slide(bar: HWND, show: bool) {
         if !app.options.auto_hide {
             return false;
         }
-        let target = if show { app.scale.len(app.theme.bar.height) } else { app.scale.len(HIDDEN_ROWS) };
+        let target = if show { app.bar_scale().len(app.bar_rows()) } else { app.bar_scale().len(HIDDEN_ROWS) };
         let start = app.target_px != target;
         app.target_px = target;
         start
@@ -2541,7 +2564,7 @@ fn slide(bar: HWND, show: bool) {
 /// One step of the slide: a sixth of the bar's height (as quick as Windows 95's).
 fn slide_step(bar: HWND) {
     let Some((rc, done)) = with_app(|app| {
-        let height = app.scale.len(app.theme.bar.height);
+        let height = app.bar_scale().len(app.bar_rows());
         let step = (height / 6).max(1);
         let d = app.target_px - app.shown_px;
         app.shown_px += d.signum() * d.abs().min(step);
@@ -2569,12 +2592,12 @@ fn slide_step(bar: HWND) {
 /// Before the Start menu opens from the keyboard: an auto-hidden bar comes up at once, and a
 /// bar that is not always on top comes in front of the other windows.
 fn bring_up(bar: HWND) {
-    let Some((options, hidden)) = with_app(|app| (app.options, app.shown_px < app.scale.len(app.theme.bar.height))) else {
+    let Some((options, hidden)) = with_app(|app| (app.options, app.shown_px < app.bar_scale().len(app.bar_rows()))) else {
         return;
     };
     if options.auto_hide && hidden {
         with_app(|app| {
-            app.target_px = app.scale.len(app.theme.bar.height);
+            app.target_px = app.bar_scale().len(app.bar_rows());
             app.away_ticks = 0;
         });
         reposition(bar);
@@ -2867,8 +2890,8 @@ fn paint_bar(bar: HWND) {
             own.push((POWER_KEY, bevel_core::status::power_icon(app.era, &app.power)));
         }
         let width = rect_w(&app.monitor);
-        let width_1x = app.scale.old_cover(width).max(1);
-        let mut fb = Framebuffer::new(width_1x, app.theme.bar.height, 0);
+        let width_1x = app.bar_scale().old_cover(width).max(1);
+        let mut fb = Framebuffer::new(width_1x, app.bar_rows(), 0);
         // A dragged button keeps the look it had before the press (raised, or sunken for the
         // window in front); only a press that is not (yet) a drag looks pushed in.
         let dragging = app.press.as_ref().is_some_and(|p| p.dragging);
@@ -2950,6 +2973,8 @@ fn paint_bar(bar: HWND) {
             state.pointer = app.pointer;
             state.pointer_down = app.pointer_down;
             state.task_windows = app.groups.iter().map(|g| g.windows.len()).collect();
+            // Step 5: at 1.25, 1.5 and 2 the bar as Windows 7 drew those scales, not enlarged.
+            state.seven_dpi = app.seven_native().unwrap_or_default();
         }
         if let Some((_, frames, _)) = app.motion_on.as_mut() {
             *frames += 1;
@@ -2963,7 +2988,7 @@ fn paint_bar(bar: HWND) {
                 .filter(|p| p.dragging)
                 .zip(app.pressed.and_then(|at| at.checked_sub(first)))
                 .and_then(|(p, at)| {
-                    tasks::drag_step(&row, at, p.grab, app.scale.old(app.drag_x)).map(|(_, left)| (at, left))
+                    tasks::drag_step(&row, at, p.grab, app.bar_scale().old(app.drag_x)).map(|(_, left)| (at, left))
                 });
             let keys: Vec<&str> = app.groups.iter().skip(first).take(row.len()).map(|g| g.key.as_str()).collect();
             let now = app.epoch.elapsed().as_millis() as u64;
@@ -2973,17 +2998,18 @@ fn paint_bar(bar: HWND) {
         let finals = final_pictures(app, &mut state, width_1x);
         let layout = paint::paint_bar(&mut fb, app.theme, &app.fonts(), &state);
         app.task_row = layout.scroll.map_or(0, |s| s.row); // within the rows there are now
-        let mut screen = app.scale.enlarge(&fb);
+        let bar_scale = app.bar_scale();
+        let mut screen = bar_scale.enlarge(&fb);
         // XP's and 7's live pictures at their final size over the enlarged bar (the owner,
         // 2026-11-25: a deliberate exception to "paint at 1x and enlarge").
         for (r, icon) in &finals {
-            paint::draw_final_icon(&mut screen, app.scale, *r, icon);
+            paint::draw_final_icon(&mut screen, bar_scale, *r, icon);
         }
         blit(hdc, &screen, width);
         // Where the icons and the well are on the screen: for programs that ask where their
         // icon is, and for the stand-in windows (only moved when that changed).
         app.tray_keys = own.iter().map(|(key, _)| *key).chain(icons.iter().map(tray::TrayIcon::key)).collect();
-        let (s, x0, y0) = (app.scale, app.placed.left, app.placed.top);
+        let (s, x0, y0) = (bar_scale, app.placed.left, app.placed.top);
         let on_screen = |r: Rect| RECT { left: x0 + s.at(r.x), top: y0 + s.at(r.y), right: x0 + s.at(r.right()), bottom: y0 + s.at(r.bottom()) };
         let rects: Vec<(tray::Key, RECT)> = app.tray_keys.iter().zip(&layout.tray).map(|(k, r)| (*k, on_screen(*r))).collect();
         let well = on_screen(layout.well);
@@ -3032,7 +3058,7 @@ fn final_pictures(app: &App, state: &mut Bar, width_1x: i32) -> Vec<(Rect, Icon)
     let mut wanted: Vec<(String, i32)> = Vec::new();
     let mut out = Vec::new();
     for (which, r) in boxes {
-        let side = app.scale.rect(r).w;
+        let side = app.bar_scale().rect(r).w;
         let window = |t: usize| app.groups.get(t).and_then(|g| app.group_big_icon(g)).filter(|i| i.width >= side);
         let mut file = |path: String| {
             let found = seven_store::picture_at(&path, side);
@@ -3836,7 +3862,7 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
                     // Where on the button it was pressed: that point stays under the pointer
                     // if it is dragged.
                     let left = app.layout.as_ref().and_then(|l| l.tasks.get(index.checked_sub(l.first_task)?)).map_or(0, |r| r.x);
-                    let grab = app.scale.old(x) - left;
+                    let grab = app.bar_scale().old(x) - left;
                     app.press = Some(ButtonPress::new(windows, x, app.task_list.order().to_vec(), grab));
                     app.press_front = Some((seen, front_now));
                 });
