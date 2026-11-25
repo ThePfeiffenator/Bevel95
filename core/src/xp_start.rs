@@ -23,7 +23,12 @@ use crate::fb::{Framebuffer, Icon, Rect};
 use crate::paint::{EntryKind, Menu, MenuEntry, MenuLayout};
 use crate::text::{Font, Fonts};
 use crate::theme::rgb;
-use crate::xp::{paint_sliced, picture};
+use crate::xp::{paint_part, picture};
+
+/// The first pass's pictures (one height, stretched sideways only) through the theme engine.
+fn paint_sliced(fb: &mut Framebuffer, pic: &Icon, r: Rect, left: i32, right: i32) {
+    paint_part(fb, pic, 1, 0, (left, right, 0, 0), Rect { h: r.h.min(pic.height), ..r }, false);
+}
 
 /// The right column's entries, top to bottom.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

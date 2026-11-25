@@ -52,7 +52,33 @@ const TABLE: &[Place] = &[
     ("icon_run", 183044, 24, 24),
 ];
 
+const XP: &[Look] = &[Look::WinXp];
+
+/// One picture of the owner's own XP (True Color).
+const fn xp(what: &'static str, bytes: &'static [u8]) -> Entry {
+    Entry { what, looks: XP, depth: Depth::TrueColor, art: Art::Bytes(bytes) }
+}
+
 pub(crate) const ENTRIES: &[Entry] = &[
     Entry { what: "xp/sheet", looks: &[Look::WinXp], depth: Depth::TrueColor, art: Art::Bytes(include_bytes!("../assets/xp/luna.rgba")) },
     Entry { what: "xp/places", looks: &[Look::WinXp], depth: Depth::TrueColor, art: Art::Places(TABLE) },
+    // From the owner's own Windows XP (brief 117; `core/tests/xp_pc.rs`, `cut_xp_art`): Luna's
+    // bitmaps from its luna.msstyles as stored (straight alpha; the theme's see-through colour,
+    // magenta or red, made alpha 0), drawn by XP's theme engine with their sizing margins.
+    // 50x28: TaskBar.BackgroundBottom (tiled; margins 0, 0, 15, 11).
+    xp("xp/taskbar", include_bytes!("../assets/xp/taskbar.rgba")),
+    // 99x99: Start::Button, 3 states of 33 (normal, under the pointer, pressed; margins 6, 52, 13,
+    // 14; magenta see-through).
+    xp("xp/start-button", include_bytes!("../assets/xp/start-button.rgba")),
+    // 72x90: the flag and the word "start" as Windows drew them on each state (3 of 30 rows; x
+    // 8..80 of the button), cut from the captures desktop, start-hot-edge and start-open: the
+    // pixels that differ from the button painted from the theme, the rest see-through.
+    xp("xp/start-word", include_bytes!("../assets/xp/start-word.rgba")),
+    // 26x168: TaskBand::Toolbar.Button, 6 states of 28 (normal, under the pointer, pressed, -, in
+    // front, in front under the pointer; margins 17, 5, 15, 8; magenta see-through).
+    xp("xp/task-button", include_bytes!("../assets/xp/task-button.rgba")),
+    // 26x28: TaskBand.FlashButton (margins 4; magenta see-through).
+    xp("xp/task-flash", include_bytes!("../assets/xp/task-flash.rgba")),
+    // 110x28: TrayNotifyHoriz's background (margins 34, 10, 12, 12; red see-through).
+    xp("xp/tray", include_bytes!("../assets/xp/tray.rgba")),
 ];

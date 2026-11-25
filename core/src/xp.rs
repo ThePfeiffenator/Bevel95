@@ -12,7 +12,7 @@ use std::cell::Cell;
 use crate::art::{self, Look};
 use crate::fb::{Framebuffer, Icon, Rect};
 use crate::layout::{self, BarLayout};
-use crate::paint::{Bar, LiveIcon, TaskState};
+use crate::paint::{Bar, LiveIcon, PointerPart, TaskState};
 use crate::text::{Font, Fonts};
 use crate::theme::{Theme, WINXP};
 
@@ -34,50 +34,77 @@ pub fn picture(name: &str) -> Option<Icon> {
     READ.with(|r| r.set(r.get() + 1));
     let &(_, at, w, h) = TABLE.iter().find(|(n, ..)| *n == name)?;
     let bytes = SHEET.get(at..at + (w * h * 4) as usize)?;
-    let pixels = bytes.chunks(4).map(|p| u32::from(p[3]) << 24 | u32::from(p[0]) << 16 | u32::from(p[1]) << 8 | u32::from(p[2])).collect();
-    Some(Icon { width: w, height: h, pixels })
+    Some(icon_of(bytes, w))
 }
 
-/// The column of source `pic` that target column `x` of a part `w` wide takes, its `left` and
-/// `right` columns kept and the columns between stretched over the rest (each source column over
-/// an equal share, the first ones taking the larger shares: the survey's rule for a task button's
-/// middle, "the first taking the larger half").
-pub fn sliced_column(src_w: i32, left: i32, right: i32, w: i32, x: i32) -> i32 {
-    if x < left {
-        return x;
-    }
-    if x >= w - right {
-        return src_w - (w - x);
-    }
-    let (n, k) = (w - left - right, src_w - left - right);
-    if n <= 0 || k <= 0 {
-        return left.min(src_w - 1);
-    }
-    // Column j of n goes to source column j·k/n rounded up at the shares' borders, so that the
-    // earlier columns take the extra pixel: the first ceil(n/k) to column 0 and so on.
-    let j = x - left;
-    let per = n / k;
-    let extra = n % k;
-    // The first `extra` source columns cover per + 1 target columns each.
-    let big = extra * (per + 1);
-    let s = if j < big { j / (per + 1) } else { extra + (j - big) / per.max(1) };
-    left + s.min(k - 1)
+/// An RGBA picture `w` wide as an `Icon`.
+fn icon_of(bytes: &[u8], w: i32) -> Icon {
+    let pixels: Vec<u32> = bytes.chunks(4).map(|p| u32::from(p[3]) << 24 | u32::from(p[0]) << 16 | u32::from(p[1]) << 8 | u32::from(p[2])).collect();
+    Icon { width: w, height: pixels.len() as i32 / w.max(1), pixels }
 }
 
-/// Paints `pic` over `r` (as tall as the picture), its `left` and `right` columns as they are and
-/// the columns between stretched to fill the width (`sliced_column`). The picture's alpha is
-/// blended as `draw_icon` blends it.
-pub fn paint_sliced(fb: &mut Framebuffer, pic: &Icon, r: Rect, left: i32, right: i32) {
-    for x in 0..r.w {
-        let sx = sliced_column(pic.width, left, right, r.w, x);
-        for y in 0..r.h.min(pic.height) {
-            let p = pic.pixels[(y * pic.width + sx) as usize];
-            blend(fb, r.x + x, r.y + y, p);
+/// Luna's own pictures from the owner's XP (brief 117; bevel-art `xp/...`).
+const TASKBAR_PIC: &[u8; 50 * 28 * 4] = art::exactly("xp/taskbar", Look::WinXp);
+const START_PIC: &[u8; 99 * 99 * 4] = art::exactly("xp/start-button", Look::WinXp);
+const WORD_PIC: &[u8; 72 * 90 * 4] = art::exactly("xp/start-word", Look::WinXp);
+const TASK_PIC: &[u8; 26 * 168 * 4] = art::exactly("xp/task-button", Look::WinXp);
+const FLASH_PIC: &[u8; 26 * 28 * 4] = art::exactly("xp/task-flash", Look::WinXp);
+const TRAY_PIC: &[u8; 110 * 28 * 4] = art::exactly("xp/tray", Look::WinXp);
+
+/// A Luna picture by its bytes and width (counted, as `picture`).
+fn luna(bytes: &[u8], w: i32) -> Icon {
+    READ.with(|r| r.set(r.get() + 1));
+    icon_of(bytes, w)
+}
+
+/// The source column (or row) that column `d` of a part `dn` wide takes from a picture `sn` wide,
+/// its first `a` and last `b` kept and the rest stretched or tiled, as XP's theme engine does it
+/// (brief 117; `private/probes/xp-pc/render.ps1`, found on the owner's XP): nearest, sampled at
+/// `(d·sn + min(sn, dn)/2) / dn` inside the middle; tiled, `d mod sn`.
+pub fn theme_index(d: i32, dn: i32, sn: i32, a: i32, b: i32, tile: bool) -> i32 {
+    if d < a {
+        return d.min(sn - 1);
+    }
+    if d >= dn - b {
+        return (sn - (dn - d)).max(0);
+    }
+    let (d, dn, sn) = (d - a, dn - a - b, sn - a - b);
+    if sn <= 0 || dn <= 0 {
+        return a.min(sn + a - 1).max(0);
+    }
+    let s = if tile { d % sn } else { ((d * sn + sn.min(dn) / 2) / dn).min(sn - 1) };
+    a + s
+}
+
+/// `theme_index` for rows: the middle sampled at `d·sn / dn` (the owner's XP: the notification
+/// area's 4 middle rows over 6 are 12, 12, 13, 14, 14, 15).
+pub fn theme_row(d: i32, dn: i32, sn: i32, a: i32, b: i32, tile: bool) -> i32 {
+    if tile || d < a || d >= dn - b || sn - a - b <= 0 || dn - a - b <= 0 {
+        return theme_index(d, dn, sn, a, b, tile);
+    }
+    let (sm, dm) = (sn - a - b, dn - a - b);
+    a + (((d - a) * sm + (sm - 1) / 2) / dm).min(sm - 1)
+}
+
+/// Paints state `state` (0-based, of `states` stacked top to bottom) of a Luna picture over `r`,
+/// with the theme's sizing margins (left, right, top, bottom) kept and the rest stretched or tiled
+/// (`theme_index`): XP's theme engine, the one rule every Luna part is drawn by. The picture's
+/// see-through colour is alpha 0 (made so when it was cut); other alpha is premultiplied rounded
+/// and laid as Windows' AlphaBlend does.
+pub fn paint_part(fb: &mut Framebuffer, pic: &Icon, states: i32, state: i32, margins: (i32, i32, i32, i32), r: Rect, tile: bool) {
+    let sh = pic.height / states.max(1);
+    let (l, rt, t, b) = margins;
+    for y in 0..r.h {
+        let sy = state * sh + theme_row(y, r.h, sh, t, b, tile);
+        for x in 0..r.w {
+            let sx = theme_index(x, r.w, pic.width, l, rt, tile);
+            blend(fb, r.x + x, r.y + y, pic.pixels[(sy * pic.width + sx) as usize]);
         }
     }
 }
 
-/// One pixel of straight alpha over the framebuffer.
+/// One pixel of straight alpha over the framebuffer: premultiplied (rounded), then laid over
+/// (`dst·(255 − a)/255 + src`, rounded), as uxtheme and AlphaBlend do.
 fn blend(fb: &mut Framebuffer, x: i32, y: i32, p: u32) {
     let a = p >> 24;
     if a == 0 || x < 0 || y < 0 || x >= fb.width || y >= fb.height {
@@ -87,12 +114,8 @@ fn blend(fb: &mut Framebuffer, x: i32, y: i32, p: u32) {
         fb.set(x, y, p);
         return;
     }
-    let under = fb.get(x, y);
-    let mix = |s: u32| {
-        let (f, b) = ((p >> s) & 255, (under >> s) & 255);
-        ((f * a + b * (255 - a) + 127) / 255) << s
-    };
-    fb.set(x, y, 0xFF00_0000 | mix(16) | mix(8) | mix(0));
+    let pm = |s: u32| ((p >> s) & 255) * a / 255 + u32::from(((p >> s) & 255) * a % 255 >= 128);
+    fb.over_premultiplied(x, y, (a << 24) | (pm(16) << 16) | (pm(8) << 8) | pm(0));
 }
 
 /// The Start button: x 0 to 97, the bar's whole height (its picture is 100 wide with two columns
@@ -104,6 +127,8 @@ pub const TRAY_ICON_X: i32 = 11;
 pub const TRAY_ICON_Y: i32 = 7;
 pub const TRAY_STEP: i32 = 18;
 pub const CLOCK_EXTRA: i32 = 18;
+/// TaskbarTray's see-through columns before the area's dark line.
+const TRAY_LEFT: i32 = 9;
 /// The labels' and the clock's baseline (bar rows; the survey: the clock's digits on rows 11-18).
 pub const BASELINE: i32 = 19;
 /// A task button's icon 10 in and 4 down, its label 30 in (the survey's).
@@ -162,12 +187,19 @@ pub fn bar_layout(theme: &Theme, fonts: &Fonts, width: i32, bar: &Bar) -> BarLay
 /// Paints the XP bar (the framebuffer 30 tall) and returns where everything went.
 pub fn paint_bar(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, bar: &Bar) -> BarLayout {
     let layout = bar_layout(theme, fonts, fb.width, bar);
-    if let Some(column) = picture("column") {
-        paint_sliced(fb, &column, Rect::new(0, 0, fb.width, column.height), 0, 0);
-    }
-    if let Some(start) = picture(if bar.start_pressed { "start_pressed" } else { "start_normal" }) {
-        fb.draw_icon(&start, 0, 0);
-    }
+    let h = theme.bar.height;
+    // The band: TaskbarBackground tiled, its rows 15 and 16 repeated to the height.
+    paint_part(fb, &luna(TASKBAR_PIC, 50), 1, 0, (0, 0, 15, 11), Rect::new(0, 0, fb.width, h), true);
+    // The Start button: StartButton's state (normal, under the pointer, pressed: also while the
+    // menu is open), 99 wide and 32 tall from the bar's top (its last 2 rows below the bar), the
+    // flag and the word as Windows drew them on that state (cut from the owner's captures).
+    let start = match (bar.start_pressed, bar.pointer == Some(PointerPart::Start), bar.pointer_down) {
+        (true, ..) | (false, true, true) => 2,
+        (false, true, false) => 1,
+        _ => 0,
+    };
+    paint_part(fb, &luna(START_PIC, 99), 3, start, (6, 52, 13, 14), Rect::new(0, 0, 99, 32), false);
+    paint_part(fb, &luna(WORD_PIC, 72), 3, start, (0, 0, 0, 0), Rect::new(8, 0, 72, 30), false);
     let shown: Vec<(usize, &crate::paint::Task, Rect)> = bar
         .tasks
         .iter()
@@ -179,8 +211,10 @@ pub fn paint_bar(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, bar: &Bar) 
     let on_top = |i: usize| bar.task_on_top == Some(i);
     for &(i, task, r) in shown.iter().filter(|s| !on_top(s.0)).chain(shown.iter().filter(|s| on_top(s.0))) {
         // A picture the caller draws at the final size is left out (`Bar::drawn_later`).
-        let later = bar.drawn_later.contains(&LiveIcon::Task(layout.first_task + i));
-        paint_task(fb, fonts, r, task, later);
+        let index = layout.first_task + i;
+        let later = bar.drawn_later.contains(&LiveIcon::Task(index));
+        let hot = bar.pointer == Some(PointerPart::Task(index));
+        paint_task(fb, fonts, r, task, later, hot, hot && bar.pointer_down, h);
     }
     if let Some(s) = layout.scroll {
         crate::paint::paint_scroll_arrows(fb, theme, s, bar.scroll_pressed);
@@ -206,21 +240,30 @@ pub fn live_icon_boxes(theme: &Theme, fonts: &Fonts, width: i32, bar: &Bar) -> V
         .collect()
 }
 
-/// A task button: plain, or in front (also for a flashing one: `TaskState::Flashing` is the half
-/// of its flashing that shows in front), the icon and the white label.
-fn paint_task(fb: &mut Framebuffer, fonts: &Fonts, r: Rect, task: &crate::paint::Task, icon_later: bool) {
-    let front = task.state != TaskState::Normal;
-    let names = if front { ["task_front_left", "task_front_mid", "task_front_right"] } else { ["task_plain_left", "task_plain_mid", "task_plain_right"] };
-    let parts: Vec<Icon> = names.iter().filter_map(|n| picture(n)).collect();
-    if let [left, mid, right] = parts.as_slice() {
-        // One picture of the three side by side, sliced: 15 left, the middle stretched, 4 right.
-        let mut whole = Icon { width: left.width + mid.width + right.width, height: left.height, pixels: Vec::new() };
-        for y in 0..left.height {
-            for p in [left, mid, right] {
-                whole.pixels.extend_from_slice(&p.pixels[(y * p.width) as usize..((y + 1) * p.width) as usize]);
-            }
-        }
-        paint_sliced(fb, &whole, r, left.width, right.width);
+/// The task button's state in TaskBandButton (0-based: normal, under the pointer, pressed, -,
+/// in front, in front under the pointer); a button held down shows pressed, in front or not.
+pub fn task_state(front: bool, hot: bool, pressed: bool) -> i32 {
+    match (front, hot, pressed) {
+        (_, _, true) => 2,
+        (true, true, false) => 5,
+        (true, false, false) => 4,
+        (false, true, false) => 1,
+        (false, false, false) => 0,
+    }
+}
+
+/// A task button over the bar's whole height `h` (TaskBandButton, margins 17, 5, 15, 8: found
+/// exact on the owner's XP): plain, under the pointer, held, in front, in front under the pointer;
+/// a flashing one in the half of its flashing that shows, TaskBandFlashButton (margins 4:
+/// PROVISIONAL, never seen flashing); the icon and the white label.
+#[allow(clippy::too_many_arguments)]
+fn paint_task(fb: &mut Framebuffer, fonts: &Fonts, r: Rect, task: &crate::paint::Task, icon_later: bool, hot: bool, pressed: bool, h: i32) {
+    let whole = Rect::new(r.x, 0, r.w, h);
+    if task.state == TaskState::Flashing && !hot && !pressed {
+        paint_part(fb, &luna(FLASH_PIC, 26), 1, 0, (4, 4, 4, 4), whole, false);
+    } else {
+        let state = task_state(task.state != TaskState::Normal, hot, pressed);
+        paint_part(fb, &luna(TASK_PIC, 26), 6, state, (17, 5, 15, 8), whole, false);
     }
     let x = match &task.icon {
         Some(icon) => {
@@ -246,17 +289,10 @@ fn paint_tray(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, layout: &BarLa
     if layout.well.w == 0 {
         return;
     }
-    let parts: Vec<Icon> = ["tray_left", "tray_fill", "tray_right"].iter().filter_map(|n| picture(n)).collect();
-    if let [left, fill, right] = parts.as_slice() {
-        let mut whole = Icon { width: left.width + fill.width + right.width, height: left.height, pixels: Vec::new() };
-        for y in 0..left.height {
-            for p in [left, fill, right] {
-                whole.pixels.extend_from_slice(&p.pixels[(y * p.width) as usize..((y + 1) * p.width) as usize]);
-            }
-        }
-        let w = layout.well.w.max(left.width + right.width);
-        paint_sliced(fb, &whole, Rect::new(layout.well.x, layout.well.y, w, layout.well.h), left.width, right.width);
-    }
+    // TaskbarTray (margins 34, 10, 12, 12; red see-through): its first 9 columns see-through, so
+    // it is laid from 9 columns left of the area's dark line (found on the owner's XP: exact).
+    let r = Rect::new(layout.well.x - TRAY_LEFT, 0, layout.well.w + TRAY_LEFT, theme.bar.height);
+    paint_part(fb, &luna(TRAY_PIC, 110), 1, 0, (34, 10, 12, 12), r, false);
     for (icon, r) in bar.tray.iter().zip(&layout.tray) {
         if let Some(icon) = icon {
             fb.draw_icon(icon, r.x, r.y);
@@ -275,27 +311,28 @@ fn paint_tray(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, layout: &BarLa
 mod tests {
     use super::*;
 
-    /// The slicing: the left and right columns as they are, the middle shared out, the first
-    /// source columns taking the larger shares; a part exactly as wide as the picture is the
-    /// picture.
+    /// XP's theme engine (brief 117): the margins as they are, the middle stretched nearest with
+    /// centre sampling or tiled; a part as wide as the picture is the picture.
     #[test]
-    fn slicing_keeps_the_ends_and_shares_the_middle() {
-        // A task button: 15 + 2 + 4 source columns.
-        let col = |w, x| sliced_column(21, 15, 4, w, x);
-        assert_eq!((0..15).map(|x| col(160, x)).collect::<Vec<_>>(), (0..15).collect::<Vec<_>>());
-        assert_eq!((156..160).map(|x| col(160, x)).collect::<Vec<_>>(), vec![17, 18, 19, 20]);
-        // 160 wide: 141 middle columns, 71 of the first source column and 70 of the second.
-        let mid: Vec<i32> = (15..156).map(|x| col(160, x)).collect();
-        assert_eq!(mid.iter().filter(|&&s| s == 15).count(), 71);
-        assert_eq!(mid.iter().filter(|&&s| s == 16).count(), 70);
-        assert!(mid.windows(2).all(|w| w[0] <= w[1]), "in order");
-        // 147 wide (four buttons at 800×600): 64 and 64.
-        let mid: Vec<i32> = (15..143).map(|x| col(147, x)).collect();
-        assert_eq!((mid.iter().filter(|&&s| s == 15).count(), mid.iter().filter(|&&s| s == 16).count()), (64, 64));
+    fn the_theme_engine_keeps_the_margins_and_stretches_the_middle() {
+        // A task button: 26 wide, margins 17 and 5: the middle 4 columns over 138 at 160.
+        let col = |x| theme_index(x, 160, 26, 17, 5, false);
+        assert_eq!((0..17).map(col).collect::<Vec<_>>(), (0..17).collect::<Vec<_>>());
+        assert_eq!((155..160).map(col).collect::<Vec<_>>(), vec![21, 22, 23, 24, 25]);
+        let mid: Vec<i32> = (17..155).map(col).collect();
+        assert!(mid.windows(2).all(|w| w[0] <= w[1]) && mid.iter().all(|s| (17..21).contains(s)), "in order, inside");
+        // (d·4 + 2) / 138: the first source column for d 0..=33 (34 columns).
+        assert_eq!(mid.iter().filter(|&&s| s == 17).count(), 34);
         // As wide as the picture: the picture.
-        assert_eq!((0..21).map(|x| col(21, x)).collect::<Vec<_>>(), (0..21).collect::<Vec<_>>());
-        // One column stretched (the bar's column): always it.
-        assert!((0..800).all(|x| sliced_column(1, 0, 0, 800, x) == 0));
+        assert_eq!((0..26).map(|x| theme_index(x, 26, 26, 17, 5, false)).collect::<Vec<_>>(), (0..26).collect::<Vec<_>>());
+        // Tiled: the band's 50 columns again and again; its rows 15 and 16 repeated to 30.
+        assert_eq!(theme_index(123, 800, 50, 0, 0, true), 23);
+        let rows: Vec<i32> = (0..30).map(|y| theme_index(y, 30, 28, 15, 11, true)).collect();
+        assert_eq!(&rows[13..20], &[13, 14, 15, 16, 15, 16, 17]);
+        assert_eq!(rows[29], 27);
+        // The states: a held button shows pressed, in front or not.
+        assert_eq!((task_state(false, false, false), task_state(false, true, false), task_state(true, false, false), task_state(true, true, false)), (0, 1, 4, 5));
+        assert_eq!((task_state(false, true, true), task_state(true, true, true)), (2, 2));
     }
 
     fn fonts_and<R>(f: impl FnOnce(&Fonts) -> R) -> R {
@@ -392,15 +429,16 @@ mod tests {
         assert_eq!(look_chosen((Era::Win95, BarStyle::Classic), BarStyle::Classic, (Era::Win95, BarStyle::Classic)), (false, false));
     }
 
+    /// Luna's pictures as cut: the band opaque, the button's and the tray's see-through colour
+    /// alpha 0 (the button's right end, the tray's first columns).
     #[test]
-    fn every_xp_picture_is_there() {
-        for name in [
-            "column", "start_normal", "start_pressed", "task_plain_left", "task_plain_mid", "task_plain_right", "task_front_left",
-            "task_front_mid", "task_front_right", "tray_left", "tray_fill", "tray_right",
-        ] {
-            let p = picture(name).unwrap_or_else(|| panic!("{name}"));
-            assert_eq!(p.pixels.len() as i32, p.width * p.height, "{name}");
-        }
-        assert_eq!(picture("column").unwrap().height, 30);
+    fn lunas_pictures_keep_their_see_through_parts() {
+        let band = icon_of(TASKBAR_PIC, 50);
+        assert!(band.pixels.iter().all(|p| p >> 24 == 255));
+        let tray = icon_of(TRAY_PIC, 110);
+        assert!((0..28).all(|y| tray.pixels[(y * 110) as usize] >> 24 == 0), "the tray's first column see-through");
+        let task = icon_of(TASK_PIC, 26);
+        assert!(task.pixels.iter().any(|p| p >> 24 == 0) && task.pixels.iter().any(|p| p >> 24 == 255));
+        assert_eq!(icon_of(WORD_PIC, 72).height, 90);
     }
 }

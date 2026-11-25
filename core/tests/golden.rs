@@ -2443,7 +2443,25 @@ fn xp_bar(tasks: Vec<Task>, start_pressed: bool, clock: &str) -> Framebuffer {
     fb
 }
 
+/// The XP bar's states (brief 117): Start or a button under the pointer, a button held; the
+/// second button in front, the third flashing.
+fn xp_bar_states(pointer: bevel_core::paint::PointerPart, down: bool) -> Framebuffer {
+    let theme = &bevel_core::theme::WINXP;
+    let (regular, bold) = (load_font(theme, false), load_font(theme, true));
+    let fonts = Fonts { regular: &regular, bold: &bold };
+    let mut fb = Framebuffer::new(800, theme.bar.height, 0);
+    let tasks = vec![
+        task("My Computer", &COMPUTER, TaskState::Normal),
+        task("Untitled - Notepad", &DOCUMENT, TaskState::Active),
+        task("Inbox - Outlook Express", &MAIL, TaskState::Flashing),
+    ];
+    let bar = Bar { tasks, tray: vec![Some(icon(&COMPUTER, 1))], clock: "10:35 AM".into(), clock_widest: WIDEST.to_string(), pointer: Some(pointer), pointer_down: down, ..Bar::default() };
+    paint::paint_bar(&mut fb, theme, &fonts, &bar);
+    fb
+}
+
 fn xp_scenes() -> Vec<Scene> {
+    use bevel_core::paint::PointerPart;
     let section = "Windows XP (bar style)";
     let three = vec![
         task("My Computer", &COMPUTER, TaskState::Normal),
@@ -2457,6 +2475,9 @@ fn xp_scenes() -> Vec<Scene> {
     vec![
         Scene { section, name: "winxp-bar-three".into(), caption: "XP bar style: three buttons, the last in front (as GUIdebook's taskbar strip)", image: xp_bar(three, false, "10:35 AM") },
         Scene { section, name: "winxp-bar-one-front".into(), caption: "XP bar style: one button, in front", image: xp_bar(vec![task("My Computer", &COMPUTER, TaskState::Active)], false, "10:35 AM") },
+        Scene { section, name: "winxp-bar-start-hot".into(), caption: "XP bar style: Start under the pointer, a button in front and one flashing (TaskBandFlashButton, PROVISIONAL)", image: xp_bar_states(PointerPart::Start, false) },
+        Scene { section, name: "winxp-bar-front-hot".into(), caption: "XP bar style: the button in front under the pointer", image: xp_bar_states(PointerPart::Task(1), false) },
+        Scene { section, name: "winxp-bar-held".into(), caption: "XP bar style: a button held down", image: xp_bar_states(PointerPart::Task(0), true) },
         Scene { section, name: "winxp-bar-full".into(), caption: "XP bar style: four buttons sharing the room (147 each, as desktop-full)", image: xp_bar(full, false, "10:58 AM") },
         Scene { section, name: "winxp-bar-overfull".into(), caption: "XP bar style: more buttons than fit, the 2000 look's arrows (PROVISIONAL)", image: xp_bar(overfull(), true, "10:58 AM") },
         Scene { section, name: "winxp-start-menu".into(), caption: "XP bar style: the Start menu (made-up names), as Toasty Tech's default desktop", image: xp_start_scene(None) },
