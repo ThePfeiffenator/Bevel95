@@ -1,56 +1,12 @@
 //! Windows XP's taskbar and Start menu (Luna, blue), for Bevel95's XP bar style (brief 112).
 //!
-//! A FIRST PASS FROM PUBLISHED SCREENSHOTS, not yet from the owner's own Windows: GUIdebook's and
-//! Toasty Tech's pictures of XP's first release at 800x600 (`private/probes/xp/survey.md`,
-//! `cuts/index.md`; each cut there was checked against a second installation, "confirmed" or
-//! "single" as marked). The owner's own XP replaces them under the same names. Cut into one sheet
-//! by `private/probes/xp/tools/to-art.ps1`, which also says what was cleaned (the network icon and
-//! the clock's last letter under the notification area's pieces, painted over with the row's
-//! colors between; the wallpaper in the Start menu's rounded corners made see-through).
-//!
-//! The sheet (`assets/xp/luna.rgba`) holds each picture's pixels one after the other, 4 bytes each
-//! (red, green, blue, alpha); the table says where each begins and how big it is.
+//! Since brief 117 every picture here is from the owner's own Windows XP (the Reference PC made
+//! from the owner's disc, XP Professional SP3): Luna's bitmaps from its luna.msstyles, and cuts
+//! from the PC's captures where Windows draws in code. The cutting tool is `core/tests/xp_pc.rs`
+//! (`cut_xp_art`); the private list of where each came from is `private/art-inventory.md`. The
+//! first pass from published screenshots (one sheet, `luna.rgba`) is gone.
 
-use crate::{Art, Depth, Entry, Look, Place};
-
-#[rustfmt::skip]
-const TABLE: &[Place] = &[
-    ("column", 0, 1, 30),
-    ("start_normal", 120, 100, 30),
-    ("start_pressed", 12120, 100, 30),
-    ("task_plain_left", 24120, 15, 25),
-    ("task_plain_mid", 25620, 2, 25),
-    ("task_plain_right", 25820, 4, 25),
-    ("task_front_left", 26220, 15, 25),
-    ("task_front_mid", 27720, 2, 25),
-    ("task_front_right", 27920, 4, 25),
-    ("tray_left", 28320, 23, 30),
-    ("tray_fill", 31080, 1, 30),
-    ("tray_right", 31200, 20, 30),
-    ("menu_corner_left", 33600, 12, 12),
-    ("menu_corner_right", 34176, 12, 12),
-    ("menu_band_left", 34752, 10, 67),
-    ("menu_band_column", 37432, 1, 67),
-    ("menu_band_right", 37700, 35, 67),
-    ("menu_lines", 47080, 380, 3),
-    ("menu_body_row", 51640, 380, 1),
-    ("menu_bottom", 53160, 380, 41),
-    ("menu_sep_left", 115480, 191, 3),
-    ("menu_sep_right", 117772, 190, 3),
-    ("menu_all_programs", 120052, 188, 35),
-    ("menu_all_programs_arrow", 146372, 18, 18),
-    ("menu_user_frame", 147668, 60, 61),
-    ("icon_my_documents", 162308, 24, 24),
-    ("icon_my_recent_documents", 164612, 24, 24),
-    ("icon_my_pictures", 166916, 24, 24),
-    ("icon_my_music", 169220, 24, 24),
-    ("icon_my_computer", 171524, 24, 24),
-    ("icon_control_panel", 173828, 24, 24),
-    ("icon_printers", 176132, 24, 24),
-    ("icon_help", 178436, 24, 24),
-    ("icon_search", 180740, 24, 24),
-    ("icon_run", 183044, 24, 24),
-];
+use crate::{Art, Depth, Entry, Look};
 
 const XP: &[Look] = &[Look::WinXp];
 
@@ -60,8 +16,6 @@ const fn xp(what: &'static str, bytes: &'static [u8]) -> Entry {
 }
 
 pub(crate) const ENTRIES: &[Entry] = &[
-    Entry { what: "xp/sheet", looks: &[Look::WinXp], depth: Depth::TrueColor, art: Art::Bytes(include_bytes!("../assets/xp/luna.rgba")) },
-    Entry { what: "xp/places", looks: &[Look::WinXp], depth: Depth::TrueColor, art: Art::Places(TABLE) },
     // From the owner's own Windows XP (brief 117; `core/tests/xp_pc.rs`, `cut_xp_art`): Luna's
     // bitmaps from its luna.msstyles as stored (straight alpha; the theme's see-through colour,
     // magenta or red, made alpha 0), drawn by XP's theme engine with their sizing margins.
@@ -81,4 +35,29 @@ pub(crate) const ENTRIES: &[Entry] = &[
     xp("xp/task-flash", include_bytes!("../assets/xp/task-flash.rgba")),
     // 110x28: TrayNotifyHoriz's background (margins 34, 10, 12, 12; red see-through).
     xp("xp/tray", include_bytes!("../assets/xp/tray.rgba")),
+    // The Start menu. 120x63: StartPanel.UserPane (margins 59, 60, 62, 0; magenta see-through: the
+    // rounded corners).
+    xp("xp/menu-band", include_bytes!("../assets/xp/menu-band.rgba")),
+    // 156x4: StartPanel.ProgList, the left column (margins 2, 153, 3, 0).
+    xp("xp/menu-left", include_bytes!("../assets/xp/menu-left.rgba")),
+    // 180x6: StartPanel.PlacesList, the right column (margins 172, 7, 3, 1).
+    xp("xp/menu-right", include_bytes!("../assets/xp/menu-right.rgba")),
+    // 97x39: StartPanel.Logoff, the bottom band (margins 49, 47, 0, 38).
+    xp("xp/menu-logoff", include_bytes!("../assets/xp/menu-logoff.rgba")),
+    // 72x48: StartPanel.LogoffButtons, normal then under the pointer (24x24 each: undock, log off,
+    // turn off; alpha).
+    xp("xp/menu-logoff-buttons", include_bytes!("../assets/xp/menu-logoff-buttons.rgba")),
+    // 55x55: StartPanel.UserPicture, the user picture's frame (margins 6, 10, 6, 10; alpha).
+    xp("xp/menu-user-frame", include_bytes!("../assets/xp/menu-user-frame.rgba")),
+    // 4x2: StartPanel.MorePrograms, All Programs' part (margins 3, 0, 0, 1).
+    xp("xp/menu-more", include_bytes!("../assets/xp/menu-more.rgba")),
+    // 16x48: StartPanel.MoreProgramsArrow, normal then under the pointer (alpha).
+    xp("xp/menu-more-arrow", include_bytes!("../assets/xp/menu-more-arrow.rgba")),
+    // 48x48: the user picture, chess (one of XP's stock pictures, from the owner's XP).
+    xp("xp/menu-user-picture", include_bytes!("../assets/xp/menu-user-picture.rgba")),
+    // Cuts from the owner's start-open: the left separator (160x2), the right one (134x2), the
+    // right column's ten icons (24x24 each, on the column's blue, stacked).
+    xp("xp/menu-separator-left", include_bytes!("../assets/xp/menu-separator-left.rgba")),
+    xp("xp/menu-separator-right", include_bytes!("../assets/xp/menu-separator-right.rgba")),
+    xp("xp/menu-right-icons", include_bytes!("../assets/xp/menu-right-icons.rgba")),
 ];

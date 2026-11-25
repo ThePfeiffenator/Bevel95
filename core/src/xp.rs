@@ -16,8 +16,6 @@ use crate::paint::{Bar, LiveIcon, PointerPart, TaskState};
 use crate::text::{Font, Fonts};
 use crate::theme::{Theme, WINXP};
 
-const SHEET: &[u8] = art::bytes("xp/sheet", Look::WinXp);
-const TABLE: &[(&str, usize, i32, i32)] = art::places("xp/places", Look::WinXp);
 
 thread_local! {
     /// How many XP pictures this thread has read (a test proves the classic bar reads none).
@@ -27,14 +25,6 @@ thread_local! {
 /// How many XP pictures this thread has read so far.
 pub fn pictures_read() -> usize {
     READ.with(Cell::get)
-}
-
-/// The XP picture called `name` (`None`: no such picture).
-pub fn picture(name: &str) -> Option<Icon> {
-    READ.with(|r| r.set(r.get() + 1));
-    let &(_, at, w, h) = TABLE.iter().find(|(n, ..)| *n == name)?;
-    let bytes = SHEET.get(at..at + (w * h * 4) as usize)?;
-    Some(icon_of(bytes, w))
 }
 
 /// An RGBA picture `w` wide as an `Icon`.
@@ -114,7 +104,7 @@ fn blend(fb: &mut Framebuffer, x: i32, y: i32, p: u32) {
         fb.set(x, y, p);
         return;
     }
-    let pm = |s: u32| ((p >> s) & 255) * a / 255 + u32::from(((p >> s) & 255) * a % 255 >= 128);
+    let pm = |s: u32| ((p >> s) & 255) * a / 255;
     fb.over_premultiplied(x, y, (a << 24) | (pm(16) << 16) | (pm(8) << 8) | pm(0));
 }
 

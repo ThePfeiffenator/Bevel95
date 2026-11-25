@@ -65,6 +65,25 @@ fn luna(name: &str, key: Option<u32>) -> Framebuffer {
     img
 }
 
+/// A 24-bit bottom-up BMP as opaque pixels.
+fn read_bmp24(path: &Path) -> Framebuffer {
+    let b = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let at = u32::from_le_bytes([b[10], b[11], b[12], b[13]]) as usize;
+    let w = i32::from_le_bytes([b[18], b[19], b[20], b[21]]);
+    let h = i32::from_le_bytes([b[22], b[23], b[24], b[25]]);
+    let (hh, bottom_up) = (h.abs(), h > 0);
+    let stride = ((w * 3 + 3) / 4 * 4) as usize;
+    let mut fb = Framebuffer::new(w, hh, 0);
+    for y in 0..hh {
+        let row = if bottom_up { hh - 1 - y } else { y } as usize;
+        for x in 0..w {
+            let i = at + row * stride + x as usize * 3;
+            fb.set(x, y, 0xFF00_0000 | (u32::from(b[i + 2]) << 16) | (u32::from(b[i + 1]) << 8) | u32::from(b[i]));
+        }
+    }
+    fb
+}
+
 fn rgb(p: u32) -> u32 {
     p & 0xFF_FFFF
 }
@@ -202,6 +221,251 @@ fn xp_bar_matches_the_owners_pc() {
     assert!(wrong.is_empty(), "\n{}\n", wrong.join("\n"));
 }
 
+const MENU_TOP: i32 = 92;
+
+/// The Start menu against the owner's start-open (a fresh account: two pinned programs, five used
+/// ones, the user "User"), by part, outside the letters, the programs' pictures and the user
+/// picture (the owner's PC shows the flower, Bevel95 the chess picture: masked).
+#[test]
+#[ignore = "reads the owner's private Windows XP captures (BEVEL95_PRIVATE or private/)"]
+fn xp_menu_matches_the_owners_pc() {
+    use bevel_core::xp_start::{self, Item};
+    let names = |n: usize| (0..n).map(|i| (format!("Program {i}"), None)).collect::<Vec<(String, Option<Icon>)>>();
+    let base = xp_start::menu("User", &names(2), &names(5));
+    let index = |item: Item| (0..base.entries.len()).find(|&i| xp_start::item_at(&base, i) == Some(item));
+    // The menu as it opens: counted. The states under the pointer: reported, not counted (in those
+    // captures an infotip and its shadow, and the pointer, lie over parts of the menu).
+    let wrong = compare_menu("start-open", &base);
+    let mut reported = Vec::new();
+    for (name, hover) in [("menu-hot-allprograms", index(Item::AllPrograms)), ("menu-hot-logoff", index(Item::LogOff)), ("menu-hot-turnoff", index(Item::TurnOff))] {
+        reported.extend(compare_menu(name, &bevel_core::paint::Menu { hover, ..base.clone() }));
+    }
+    println!("reported, not counted: {reported:?}");
+    assert!(wrong.is_empty(), "\n{}\n", wrong.join("\n"));
+}
+
+fn compare_menu(name: &str, menu: &bevel_core::paint::Menu) -> Vec<String> {
+    use bevel_core::xp_start;
+    let shot = capture(name);
+    let menu = menu.clone();
+    let layout = xp_start::layout(&menu);
+    let mut fb = Framebuffer::new(xp_start::WIDTH, layout.height, 0xFF00_0000);
+    fonts_and(|fonts| xp_start::paint(&mut fb, fonts, &menu, &layout));
+    let mut rows = Counts::new();
+    for y in 0..layout.height {
+        for x in 0..xp_start::WIDTH {
+            let in_entry = layout.rects.iter().enumerate().find(|(_, r)| r.contains(x, y) && r.h > 3).map(|(i, _)| i);
+            let item = in_entry.and_then(|i| xp_start::item_at(&menu, i));
+            let masked = match item {
+                Some(xp_start::Item::Pinned(_) | xp_start::Item::Often(_)) => true,
+                Some(xp_start::Item::Right(_)) => x >= 222,
+                Some(xp_start::Item::AllPrograms) => x < 125,
+                Some(xp_start::Item::LogOff | xp_start::Item::TurnOff) => true,
+                None => false,
+            } || ((9..57).contains(&x) && (9..57).contains(&y))
+                || ((60..300).contains(&x) && (10..50).contains(&y))
+                // the rounded corners (the desktop shows there on XP; the menu window is square)
+                || (y < 12 && !(12..368).contains(&x))
+                // below Control Panel: SP3's "Set Program Access and Defaults" stands there
+                || (x >= 190 && (256..437).contains(&y));
+            let part = if y < 64 {
+                "band"
+            } else if y >= layout.height - 40 {
+                "bottom band"
+            } else if item.is_some() {
+                match item {
+                    Some(xp_start::Item::Right(_)) => "right entries (icons)",
+                    Some(xp_start::Item::AllPrograms) => "all programs",
+                    _ => "left entries",
+                }
+            } else if x < 190 {
+                "left column"
+            } else {
+                "right column"
+            };
+            let e = rows.entry(part.to_string()).or_default();
+            if masked {
+                e.2 += 1;
+            } else if rgb(fb.get(x, y)) == rgb(shot.get(x, MENU_TOP + y)) {
+                e.0 += 1;
+            } else {
+                e.1 += 1;
+                if part == "bottom band" && std::env::var_os("XP_DUMP").is_some() {
+                    println!("all programs differs at {x},{y}: {:06X} / {:06X}", rgb(fb.get(x, y)), rgb(shot.get(x, MENU_TOP + y)));
+                }
+            }
+        }
+    }
+    print_counts(name, &rows)
+}
+
+/// The Start menu's background parts from the theme against start-open, and where the parts
+/// laid true size stand (the best place near the expected one).
+#[test]
+#[ignore = "a probe: the XP Start menu's parts"]
+fn probe_menu_parts() {
+    let shot = capture("start-open");
+    let menu = |x: i32, y: i32| shot.get(x, MENU_TOP + y);
+    let mut fb = Framebuffer::new(380, 478, 0xFF00_0000);
+    let mfu = icon_of(&luna("STARTPANELMFUBACKGROUND", None));
+    let places = icon_of(&luna("STARTPANELPLACESBACKGROUND", None));
+    let band = icon_of(&luna("STARTUSERPANEL", Some(0xFF00FF)));
+    let logoff = icon_of(&luna("STARTPANELLOGOFFBACKGROUND", None));
+    for (body_x, body_w) in [(0, 190), (0, 191), (0, 189)] {
+        let mut f = fb.clone();
+        xp::paint_part(&mut f, &mfu, 1, 0, (2, 153, 3, 0), Rect::new(body_x, 64, body_w, 374), false);
+        xp::paint_part(&mut f, &places, 1, 0, (172, 7, 3, 1), Rect::new(body_w, 64, 380 - body_w, 374), false);
+        let differ: Vec<(i32, i32)> = (64..438).flat_map(|y| (0..380).map(move |x| (x, y))).filter(|&(x, y)| rgb(f.get(x, y)) != rgb(menu(x, y))).collect();
+        let cols: std::collections::BTreeSet<i32> = differ.iter().map(|p| p.0).collect();
+        println!("body split at {body_w}: {} differ, columns {:?}", differ.len(), cols.iter().take(40).collect::<Vec<_>>());
+    }
+    xp::paint_part(&mut fb, &mfu, 1, 0, (2, 153, 3, 0), Rect::new(0, 64, 190, 374), false);
+    xp::paint_part(&mut fb, &places, 1, 0, (172, 7, 3, 1), Rect::new(190, 64, 190, 374), false);
+    xp::paint_part(&mut fb, &band, 1, 0, (59, 60, 62, 0), Rect::new(0, 0, 380, 64), false);
+    xp::paint_part(&mut fb, &logoff, 1, 0, (49, 47, 0, 38), Rect::new(0, 438, 380, 40), false);
+    // Rows where the capture differs from the background over most of a column's width (lines).
+    for (x0, x1) in [(0, 190), (190, 380)] {
+        let lines: Vec<(i32, usize, i32, i32)> = (64..438)
+            .filter_map(|y| {
+                let xs: Vec<i32> = (x0..x1).filter(|&x| rgb(fb.get(x, y)) != rgb(menu(x, y))).collect();
+                (xs.len() > 100).then(|| (y, xs.len(), xs[0], *xs.last().unwrap()))
+            })
+            .collect();
+        println!("lines in {x0}..{x1}: {lines:?}");
+    }
+    // The user picture (48x48, the account's own, as stored) and its frame around it.
+    let flower = read_bmp24(&private().join("probes").join("xp-pc").join("cuts").join("user-picture-User.bmp"));
+    let mut at = None;
+    'find: for y in 0..20 {
+        for x in 0..20 {
+            if (0..48).all(|yy| (0..48).all(|xx| rgb(flower.get(xx, yy)) == rgb(menu(x + xx, y + yy)))) {
+                at = Some((x, y));
+                break 'find;
+            }
+        }
+    }
+    println!("user picture at {at:?}");
+    if let Some((px, py)) = at {
+        let frame = icon_of(&luna("USERTILEBACKGROUND", None));
+        let mut best = (usize::MAX, 0, 0);
+        for side in 55..66 {
+        for fy in (py - 10).max(0)..py {
+            for fx in (px - 10).max(0)..px {
+                let mut f = fb.clone();
+                xp::paint_part(&mut f, &frame, 1, 0, (6, 10, 6, 10), Rect::new(fx, fy, side, side), false);
+                let d = (fy..fy + side)
+                    .flat_map(|y| (fx..fx + side).map(move |x| (x, y)))
+                    .filter(|&(x, y)| !((px..px + 48).contains(&x) && (py..py + 48).contains(&y)))
+                    .filter(|&(x, y)| rgb(f.get(x, y)) != rgb(menu(x, y)))
+                    .count();
+                if d < best.0 {
+                    best = (d, fx, fy);
+                    println!("  frame {side} at {fx},{fy}: {d}");
+                }
+            }
+        }
+        }
+        println!("frame best at {},{}: {} differ (outside the picture)", best.1, best.2, best.0);
+    }
+    // The right column's icons: runs of rows where x 196..226 differs from the background.
+    let mut runs = Vec::new();
+    let mut start = None;
+    for y in 64..438 {
+        let any = (196..226).any(|x| rgb(fb.get(x, y)) != rgb(menu(x, y)));
+        match (any, start) {
+            (true, None) => start = Some(y),
+            (false, Some(s)) => {
+                let xs: Vec<i32> = (190..240).filter(|&x| (s..y).any(|yy| rgb(fb.get(x, yy)) != rgb(menu(x, yy)))).collect();
+                runs.push((s, y - s, xs.first().copied(), xs.iter().take_while(|&&x| x < 228).last().copied()));
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    println!("right icons (row, rows, first x, last x before 228): {runs:?}");
+    // The separators at their measured places, straight or as premultiplied, true size or (left)
+    // stretched to 160.
+    for (name, pic, x, y, w) in [
+        ("left", luna("STARTPROGRAMSSEPARATOR", None), 18, 156, 160),
+        ("left true", luna("STARTPROGRAMSSEPARATOR", None), 18, 156, 172),
+        ("right", luna("STARTPLACESSEPARATOR", None), 219, 226, 134),
+    ] {
+        for premult in [false, true] {
+            let mut d = 0;
+            for yy in 0..2 {
+                for xx in 0..w.min(380 - x) {
+                    let sx = xp::theme_index(xx, w, pic.width, 0, 0, false);
+                    let s = pic.get(sx, yy);
+                    let u = fb.get(x + xx, y + yy);
+                    let a = s >> 24;
+                    let f = |sh: u32| {
+                        let (c, b) = ((s >> sh) & 255, (u >> sh) & 255);
+                        if premult { (c + (b * (255 - a) + 127) / 255).min(255) } else { (c * a + b * (255 - a) + 127) / 255 }
+                    };
+                    if ((f(16) << 16) | (f(8) << 8) | f(0)) != rgb(menu(x + xx, y + yy)) {
+                        d += 1;
+                    }
+                }
+            }
+            println!("separator {name} premultiplied {premult}: {d} differ");
+        }
+    }
+    for (name, y0, y1) in [("band", 0, 64), ("logoff", 438, 478)] {
+        let d = (y0..y1).flat_map(|y| (0..380).map(move |x| (x, y))).filter(|&(x, y)| rgb(fb.get(x, y)) != rgb(menu(x, y))).count();
+        println!("{name}: {d} differ");
+    }
+    // True-size parts: the best place in a window around the guess.
+    let parts: Vec<(&str, Framebuffer, i32, i32, i32)> = vec![
+        ("left separator", luna("STARTPROGRAMSSEPARATOR", None), 0, 210, 30),
+        ("left separator 2", luna("STARTPROGRAMSSEPARATOR", None), 0, 400, 30),
+        ("right separator", luna("STARTPLACESSEPARATOR", None), 190, 270, 60),
+        ("all programs arrow", luna("STARTPANELMOREPROGARROW", None), 110, 400, 40),
+        ("user frame", luna("USERTILEBACKGROUND", None), 0, 0, 20),
+    ];
+    for (name, pic, gx, gy, span) in parts {
+        let p = icon_of(&pic);
+        let mut best = (usize::MAX, 0, 0);
+        for y in (gy - span).max(0)..gy + span {
+            for x in (gx - 20).max(0)..(gx + 60).min(380 - p.width) {
+                let mut f = Framebuffer::new(p.width, p.height, 0);
+                for yy in 0..p.height {
+                    for xx in 0..p.width {
+                        f.set(xx, yy, fb.get(x + xx, y + yy));
+                    }
+                }
+                xp::paint_part(&mut f, &p, 1, 0, (0, 0, 0, 0), Rect::new(0, 0, p.width, p.height), false);
+                let d = (0..p.height).flat_map(|yy| (0..p.width).map(move |xx| (xx, yy))).filter(|&(xx, yy)| rgb(f.get(xx, yy)) != rgb(menu(x + xx, y + yy))).count();
+                if d < best.0 {
+                    best = (d, x, y);
+                }
+            }
+        }
+        println!("{name}: best at {},{}: {} of {} differ", best.1, best.2, best.0, p.width * p.height);
+    }
+    // The log off buttons: 24x24 each of 72 (undock, log off, turn off), opaque search over the band.
+    let btn = luna("STARTPANELLOGOFFBUTTONS", None);
+    for k in 1..3 {
+        let p = Icon { width: 24, height: 24, pixels: (0..24 * 24).map(|i| btn.get(k * 24 + i % 24, i / 24)).collect() };
+        let mut best = (usize::MAX, 0, 0);
+        for y in 440..460 {
+            for x in 150..300 {
+                let mut f = Framebuffer::new(24, 24, 0);
+                for yy in 0..24 {
+                    for xx in 0..24 {
+                        f.set(xx, yy, fb.get(x + xx, y + yy));
+                    }
+                }
+                xp::paint_part(&mut f, &p, 1, 0, (0, 0, 0, 0), Rect::new(0, 0, 24, 24), false);
+                let d = (0..24).flat_map(|yy| (0..24).map(move |xx| (xx, yy))).filter(|&(xx, yy)| rgb(f.get(xx, yy)) != rgb(menu(x + xx, y + yy))).count();
+                if d < best.0 {
+                    best = (d, x, y);
+                }
+            }
+        }
+        println!("log off button {k}: best at {},{}: {} differ", best.1, best.2, best.0);
+    }
+}
+
 /// DIFF="capture,x0,x1": a map of where the painted bar differs from the capture.
 #[test]
 #[ignore = "a probe: where the XP bar differs (DIFF=capture,x0,x1)"]
@@ -304,6 +568,33 @@ fn cut_xp_art() {
     write_rgba("task-button", &luna("TASKBANDBUTTON", MAGENTA));
     write_rgba("task-flash", &luna("TASKBANDFLASHBUTTON", MAGENTA));
     write_rgba("tray", &luna("TASKBARTRAY", Some(0xFF0000)));
+    // The Start menu (step 3): Luna's user band, the two columns' backgrounds, the bottom band,
+    // its buttons (undock, log off, turn off; normal and under the pointer), the user picture's
+    // frame, All Programs' arrow (normal, under the pointer); the user picture (chess, one of XP's
+    // stock pictures on the owner's PC); cuts from start-open: the separators (left 160x2 at 18,
+    // 156; right 134x2 at 219, 226: Luna's separator bitmaps laid there differ in half their
+    // pixels by every blend tried) and the right column's ten icons (24x24 at x 198 on the column's
+    // own blue), stacked.
+    write_rgba("menu-band", &luna("STARTUSERPANEL", MAGENTA));
+    write_rgba("menu-left", &luna("STARTPANELMFUBACKGROUND", None));
+    write_rgba("menu-right", &luna("STARTPANELPLACESBACKGROUND", None));
+    write_rgba("menu-logoff", &luna("STARTPANELLOGOFFBACKGROUND", None));
+    let buttons = luna("STARTPANELLOGOFFBUTTONS", None);
+    let hot = luna("STARTPANELLOGOFFBUTTONSHOT", None);
+    write_rgba("menu-logoff-buttons", &Framebuffer { width: 72, height: 48, pixels: [buttons.pixels, hot.pixels].concat() });
+    write_rgba("menu-user-frame", &luna("USERTILEBACKGROUND", None));
+    write_rgba("menu-more", &luna("STARTPANELMOREPROGBACKGROUND", None));
+    let arrow = luna("STARTPANELMOREPROGARROW", None);
+    let arrow_hot = luna("STARTPANELMOREPROGARROWHOT", None);
+    write_rgba("menu-more-arrow", &Framebuffer { width: 16, height: 48, pixels: [arrow.pixels, arrow_hot.pixels].concat() });
+    let chess = read_bmp24(&private().join("probes").join("xp-pc").join("files").join("installed").join("Documents and Settings").join("All Users").join("Application Data").join("Microsoft").join("User Account Pictures").join("Default Pictures").join("chess.bmp"));
+    write_rgba("menu-user-picture", &chess);
+    let open = capture("start-open");
+    let cut = |x: i32, y: i32, w: i32, h: i32| Framebuffer { width: w, height: h, pixels: (0..h).flat_map(|yy| (0..w).map(move |xx| (xx, yy))).map(|(xx, yy)| open.get(x + xx, MENU_TOP + y + yy)).collect() };
+    write_rgba("menu-separator-left", &cut(18, 156, 160, 2));
+    write_rgba("menu-separator-right", &cut(219, 226, 134, 2));
+    let icons: Vec<u32> = [74, 104, 134, 164, 194, 232, 292, 330, 360, 390].iter().flat_map(|&y| cut(198, y, 24, 24).pixels).collect();
+    write_rgba("menu-right-icons", &Framebuffer { width: 24, height: 240, pixels: icons });
     let flag = read_png(&private().join("probes").join("xp-pc").join("files").join("res-explorer").join("png").join("143.png"));
     // The flag and the word "start" (Franklin Gothic Medium 14 italic with its shadow) as Windows
     // drew them: for each state, the capture's pixels that differ from the button painted from the
