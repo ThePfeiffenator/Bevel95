@@ -65,6 +65,15 @@ pub(crate) const ENTRIES: &[Entry] = &[
     // 100x104: the Shut down button (x 264, 45 rows above the menu's bottom), 26 rows each: normal,
     // under the pointer, pressed, its arrow under the pointer; letters out.
     seven("seven/menu-shutdown", include_bytes!("../assets/seven/menu-shutdown.rgba")),
+    // 250x38: a program row under the pointer (x 9, from 3 rows above its picture), its picture
+    // and name taken out.
+    seven("seven/menu-row-hot", include_bytes!("../assets/seven/menu-row-hot.rgba")),
+    // 261x30: the left part's 30 rows from 84 above the bottom with All Programs under the
+    // pointer, letters out.
+    seven("seven/menu-all-programs-hot", include_bytes!("../assets/seven/menu-all-programs-hot.rgba")),
+    // 73x30 premultiplied (StartPanelPriv part 36, picture 803): a right-column entry under the
+    // pointer, stretched with margins of 3 (PROVISIONAL: 94% of its pixels found exact).
+    seven("seven/menu-right-hot-pm", include_bytes!("../assets/seven/menu-right-hot-pm.rgba")),
     // 124x2 premultiplied: a right-column separator, a black of 0x26 over a white of 0x1A, solved
     // from the owner's menu (its two rows over the column's known colours).
     seven("seven/menu-separator-pm", include_bytes!("../assets/seven/menu-separator-pm.rgba")),

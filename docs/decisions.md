@@ -7274,6 +7274,22 @@ written by another worker on the branch `seven-bar` (`core::seven`, `core::seven
   and the right edge are exact at both heights. The menu's own height is Windows' room for ten
   programs (96 + 38 per row: 476) or the right column's if taller (its last entry's top + 77: the
   screenshot's Games line made 485); Bevel95's right column never needs more than 476.
+- **The states** (brief 116, step 2): the bar knows the part under the pointer and whether the
+  left button holds it, under XP and 7 only (`paint::PointerPart`, `Bar::pointer`,
+  `pointer_part_at` in the bar; the classic looks track no such thing): the orb under the pointer
+  and pressed; a pinned slot under the pointer and pressed (1014's states 9 and 10); a running
+  button under the pointer, pressed, in front under the pointer and pressed (2, 3, 5, 6);
+  flashing (7, at the classic rate: PROVISIONAL, never seen live); two and three or more windows
+  as a stack (`Bar::task_windows`: the frame 5 or 8 narrower, the edge 1022 or, for the program in
+  front, 1023); Show desktop and the hidden-icons arrow's button under the pointer and pressed; in
+  the Start menu a program row (its light blue frame), All Programs, a right-column entry (the
+  theme's 803 stretched: PROVISIONAL, 144 pixels of its frame still differ) and Shut down
+  (normal, under the pointer, the arrow under the pointer; pressed in the core's data, the menu's
+  window has no pressed state yet). Left out, said plainly: the coloured light Windows 7 draws in
+  code from the icon's colours over a slot under the pointer or pressed (its rule was not found:
+  the captures differ there by about 1100 pixels per slot, all inside the light), the dark list a
+  stack opens (Bevel95 opens its 2000-look list), the user's tile showing the hovered entry's
+  picture, the search box's own state.
 - Proof: `core/tests/seven_pc.rs` (ignored: the captures are private): `seven_bar_matches_the_owners_pc`
   and `seven_menu_matches_the_owners_pc` report every part's equal, differing and masked pixels
   (masked: the stand-in letters, the live program pictures, the menu's rounded corners where the

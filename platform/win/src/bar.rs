@@ -380,6 +380,10 @@ pub struct App {
     hover: Option<Hover>,
     tracking: bool,
     tip_showing: bool,
+    /// Under XP's and 7's styles only (brief 116): the bar's part under the pointer, and whether
+    /// the left button is held on it (their buttons have states under the pointer and pressed).
+    pointer: Option<bevel_core::paint::PointerPart>,
+    pointer_down: bool,
     /// The notification icon a mouse button went down on (its release goes to it too).
     tray_pressed: Option<(tray::Key, tray::Button)>,
     /// MS Sans Serif, the old dialog font, which the volume control uses in every look.
@@ -785,6 +789,8 @@ pub fn run() -> u32 {
             hover: None,
             tracking: false,
             tip_showing: false,
+            pointer: None,
+            pointer_down: false,
             tray_pressed: None,
             shell_font,
             volume_muted,
@@ -1380,6 +1386,63 @@ fn pinned_start_due(link: &str, now: std::time::Instant) -> bool {
         }
         due
     })
+}
+
+/// The part of the bar under a point (screen pixels from its corner) for XP's and 7's states
+/// under the pointer (brief 116); nothing under the classic looks, which track no such thing.
+fn pointer_part_at(x: i32, y: i32) -> Option<bevel_core::paint::PointerPart> {
+    use bevel_core::paint::PointerPart;
+    with_app(|app| {
+        if !app.bar_style.is_later() {
+            return None;
+        }
+        let layout = app.layout.as_ref()?;
+        let (x, y) = (app.scale.old(x), app.scale.old(y));
+        if layout.start.contains(x, y) {
+            return Some(PointerPart::Start);
+        }
+        if let Some(i) = layout.tasks.iter().position(|r| r.w > 0 && r.contains(x, y)) {
+            return Some(PointerPart::Task(layout.first_task + i));
+        }
+        if let Some(k) = layout.pinned.iter().position(|r| r.w > 0 && r.contains(x, y)) {
+            return Some(PointerPart::Pinned(k));
+        }
+        if layout.show_desktop.is_some_and(|r| r.contains(x, y)) {
+            return Some(PointerPart::ShowDesktop);
+        }
+        layout.tray_arrow.filter(|r| r.contains(x, y)).map(|_| PointerPart::TrayArrow)
+    })
+    .flatten()
+}
+
+/// The part under the pointer changed (XP and 7): repainted.
+fn set_pointer(bar: HWND, now: Option<bevel_core::paint::PointerPart>) {
+    let changed = with_app(|app| {
+        let changed = app.pointer != now;
+        app.pointer = now;
+        if now.is_none() {
+            app.pointer_down = false;
+        }
+        changed
+    })
+    .unwrap_or(false);
+    if changed {
+        // SAFETY: our own window.
+        unsafe { InvalidateRect(bar, null(), 0) };
+    }
+}
+
+/// The left button went down or up on the part under the pointer (XP and 7): repainted.
+fn set_pointer_down(bar: HWND, down: bool) {
+    let changed = with_app(|app| {
+        let down = down && app.pointer.is_some();
+        std::mem::replace(&mut app.pointer_down, down) != down
+    })
+    .unwrap_or(false);
+    if changed {
+        // SAFETY: our own window.
+        unsafe { InvalidateRect(bar, null(), 0) };
+    }
 }
 
 /// What a press on Windows 7's bar that is not on a running program's slot does (brief 114).
@@ -2880,6 +2943,10 @@ fn paint_bar(bar: HWND) {
                 })
                 .collect();
             state.date = if app.options.show_clock { short_date(app.clock_offset) } else { String::new() };
+            // Brief 116: the part under the pointer, and each program's windows (a stack).
+            state.pointer = app.pointer;
+            state.pointer_down = app.pointer_down;
+            state.task_windows = app.groups.iter().map(|g| g.windows.len()).collect();
         }
         if let Some((_, frames, _)) = app.motion_on.as_mut() {
             *frames += 1;
@@ -3659,6 +3726,7 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
         }
         WM_LBUTTONDOWN => {
             forget_tray_press();
+            set_pointer_down(bar, true);
             // The window in front at the press, read before anything closes (closing Quick
             // Search, a flyout, a menu or the volume control hands the front to the program under
             // it): what a task button's click decides from (brief 90, the review's R1).
@@ -3792,6 +3860,7 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
                 return 0;
             }
             set_hover(bar, hover_at(x, y));
+            set_pointer(bar, pointer_part_at(x, y));
             set_quick_hot(bar, quick_at(x, y));
             set_quick_hot_control(bar, match quick_part_at(x, y) {
                 Some(bevel_core::quick_launch::Part::Control(c)) => Some(c),
@@ -3822,12 +3891,14 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
         WM_MOUSELEAVE => {
             with_app(|app| app.tracking = false);
             set_hover(bar, None);
+            set_pointer(bar, None);
             set_quick_hot(bar, None);
             set_quick_hot_control(bar, None);
             return 0;
         }
         WM_LBUTTONUP => {
             let (x, y) = point(lparam);
+            set_pointer_down(bar, false);
             // A pinned program of Windows 7's bar: started only at the release over its own slot,
             // and once for a double click (the review of brief 114, finding 4).
             if let Some(link) = PINNED_PRESS.with(|p| p.borrow_mut().take()) {

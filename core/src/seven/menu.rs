@@ -84,6 +84,12 @@ pub const ENTRY_X: i32 = 276;
 pub const SEPARATOR_X: i32 = 276;
 pub const SEPARATOR_W: i32 = 124;
 pub const SEPARATOR_H: i32 = 2;
+/// A program row under the pointer: its picture's height (from 3 rows above the row's picture);
+/// All Programs' row under the pointer: the rows of the left part's bottom it covers; a right
+/// entry under the pointer: x, rows from its letters' top, width and height of the frame.
+pub const ROW_HOT_H: i32 = 38;
+pub const ALL_HOT_H: i32 = 30;
+pub const RIGHT_HOT: (i32, i32, i32, i32) = (268, -12, 137, 33);
 /// The Shut down button's picture: x, rows above the bottom, size (states stacked).
 pub const SHUT_PIC_X: i32 = 264;
 pub const SHUT_PIC_UP: i32 = 45;
@@ -242,6 +248,9 @@ const BOTTOM_RIGHT_PIC: &[u8; 150 * 54 * 4] = crate::art::exactly("seven/menu-bo
 const SHUT_PIC: &[u8; 100 * 104 * 4] = crate::art::exactly("seven/menu-shutdown", Look::Win7);
 const SEPARATOR_PIC: &[u8; 124 * 2 * 4] = crate::art::exactly("seven/menu-separator-pm", Look::Win7);
 const TILE_PIC: &[u8; 72 * 70 * 4] = crate::art::exactly("seven/menu-user-tile", Look::Win7);
+const ROW_HOT_PIC: &[u8; 250 * 38 * 4] = crate::art::exactly("seven/menu-row-hot", Look::Win7);
+const ALL_HOT_PIC: &[u8; 261 * 30 * 4] = crate::art::exactly("seven/menu-all-programs-hot", Look::Win7);
+const RIGHT_HOT_PIC: &[u8; 73 * 30 * 4] = crate::art::exactly("seven/menu-right-hot-pm", Look::Win7);
 const SUBMENU_PIC: &[u8; 4 * 7 * 4] = crate::art::exactly("seven/menu-submenu-arrow", Look::Win7);
 const ALL_ARROW_PIC: &[u8; 7 * 11 * 4] = crate::art::exactly("seven/menu-all-programs-arrow", Look::Win7);
 
@@ -315,6 +324,47 @@ pub fn paint(fb: &mut Framebuffer, menu: &SevenMenu, l: &MenuLayout, font: &Font
         }
     }
     fb.draw_icon(&picture(TILE_PIC, 72, 70), l.tile.x, l.tile.y);
+    // The part under the pointer (brief 116, from the owner's PC): a program row's light blue
+    // frame, All Programs' row, a right-column entry's frame (the theme's 803 stretched over the
+    // column: PROVISIONAL, 94% of its pixels exact).
+    match menu.hot {
+        Some(Hot::Program(i)) if i < l.program_icons.len() => {
+            let top = l.program_icons[i].y - 3;
+            for y in 0..ROW_HOT_H {
+                for x in 0..PANE_W {
+                    fb.set(PANE_X + x, top + y, px(ROW_HOT_PIC, PANE_W, x, y));
+                }
+            }
+        }
+        Some(Hot::AllPrograms) => {
+            for y in 0..ALL_HOT_H {
+                for x in 0..RIGHT_X {
+                    fb.set(x, h - LEFT_FIXED + y, px(ALL_HOT_PIC, RIGHT_X, x, y));
+                }
+            }
+        }
+        Some(Hot::Right(k)) => {
+            // Entry k counts the user's name as 0 and the separators; its letters' top is the
+            // `entry_tops` of the items before it.
+            let items_before = std::iter::once(true)
+                .chain(menu.right.iter().map(|e| matches!(e, RightEntry::Item(_))))
+                .take(k + 1)
+                .filter(|&item| item)
+                .count();
+            if let Some(&top) = items_before.checked_sub(1).and_then(|i| l.entry_tops.get(i)) {
+                for y in 0..RIGHT_HOT.3 {
+                    for x in 0..RIGHT_HOT.2 {
+                        let sx = super::stretch_index(x, RIGHT_HOT.2, 73, 3, 3);
+                        let sy = super::stretch_index(y, RIGHT_HOT.3, 30, 3, 3);
+                        let (dx, dy) = (RIGHT_HOT.0 + x, top + RIGHT_HOT.1 + y);
+                        let d = fb.get(dx, dy);
+                        fb.set(dx, dy, over(d, px(RIGHT_HOT_PIC, 73, sx, sy)));
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
     let cap = capital_top(font);
     let text = |fb: &mut Framebuffer, x: i32, top: i32, s: &str, color: u32| {
         font.draw(fb, x, top - cap, s, color);
@@ -329,7 +379,10 @@ pub fn paint(fb: &mut Framebuffer, menu: &SevenMenu, l: &MenuLayout, font: &Font
             fb.draw_icon(&submenu, SUBMENU_ARROW_X, r.y + SUBMENU_ARROW_DOWN);
         }
     }
-    fb.draw_icon(&picture(ALL_ARROW_PIC, 7, 11), ALL_ARROW_X, h - ALL_ARROW_UP);
+    // (Under the pointer its row's picture holds the arrow already.)
+    if menu.hot != Some(Hot::AllPrograms) {
+        fb.draw_icon(&picture(ALL_ARROW_PIC, 7, 11), ALL_ARROW_X, h - ALL_ARROW_UP);
+    }
     text(fb, ALL_NAME_X, h - ALL_NAME_UP, &menu.all_programs, PANE_TEXT);
     text(fb, HINT_X, h - HINT_UP, &menu.search_hint, HINT_TEXT);
     let names = std::iter::once(menu.user.as_str()).chain(menu.right.iter().filter_map(|e| match e {

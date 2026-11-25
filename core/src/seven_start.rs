@@ -138,7 +138,18 @@ fn seven_of(menu: &Menu) -> SevenMenu {
     let (h, r) = shape(menu);
     let p = programs_of(menu);
     let programs = menu.entries[..p].iter().map(|e| ProgramRow { name: e.label.clone(), icon: e.icon.clone(), submenu: false }).collect();
-    SevenMenu { programs, user: menu.user.clone(), right: right_entries(r), height: h, ..SevenMenu::default() }
+    let n = menu.entries.len();
+    // The entry under the pointer or chosen by keys, as Windows 7 draws it (brief 116).
+    let hot = menu.hover.and_then(|i| match i {
+        i if i < p => Some(sm::Hot::Program(i)),
+        i if i == p + 1 => Some(sm::Hot::AllPrograms),
+        i if i == p + 2 => Some(sm::Hot::Search),
+        i if i + 2 == n => Some(sm::Hot::ShutDown),
+        i if i + 1 == n => Some(sm::Hot::ShutDownArrow),
+        i if i >= p + 3 => Some(sm::Hot::Right(i - (p + 3))),
+        _ => None,
+    });
+    SevenMenu { programs, user: menu.user.clone(), right: right_entries(r), height: h, hot, ..SevenMenu::default() }
 }
 
 /// Where each entry goes (one rectangle per entry, the part for pointing; a separator's empty).
@@ -175,7 +186,10 @@ pub fn paint(fb: &mut Framebuffer, fonts: &Fonts, menu: &Menu, layout: &MenuLayo
     let seven = seven_of(menu);
     let l = sm::layout(&seven, seven.height);
     sm::paint(fb, &seven, &l, fonts.regular);
-    if let Some(r) = menu.hover.and_then(|i| layout.rects.get(i)).copied().filter(|r| r.w > 0) {
+    // The search box chosen by keys has no picture of its own in the captures: the old frame.
+    if seven.hot == Some(sm::Hot::Search)
+        && let Some(r) = menu.hover.and_then(|i| layout.rects.get(i)).copied().filter(|r| r.w > 0)
+    {
         fb.frame(r, HOT_FRAME, HOT_FRAME);
     }
 }

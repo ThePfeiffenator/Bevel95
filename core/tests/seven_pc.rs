@@ -300,7 +300,12 @@ fn compare_menu(shot: &Framebuffer, top: i32, menu: &SevenMenu) -> Counts {
             } else {
                 "right column"
             };
-            count(&mut rows, part, icon || names || entries || bottom_letters || corner, rgb(fb.get(x, y)) == rgb(shot.get(x, top + y)));
+            let masked = icon || names || entries || bottom_letters || corner;
+            let equal = rgb(fb.get(x, y)) == rgb(shot.get(x, top + y));
+            if !masked && !equal && std::env::var_os("DIFFS").is_some() {
+                println!("    differ at {x},{y}: mine {:06X} shot {:06X}", rgb(fb.get(x, y)), rgb(shot.get(x, top + y)));
+            }
+            count(&mut rows, part, masked, equal);
         }
     }
     rows
@@ -310,13 +315,22 @@ fn compare_menu(shot: &Framebuffer, top: i32, menu: &SevenMenu) -> Counts {
 #[ignore = "reads the owner's private Windows 7 captures (BEVEL95_PRIVATE or private/)"]
 fn seven_menu_matches_the_owners_pc() {
     let mut wrong = Vec::new();
+    let mut known = Vec::new();
     for (name, hot, pressed) in [
         ("startmenu", None, false),
         ("sm-shutdown-hot", Some(Hot::ShutDown), false),
         ("sm-shutdown-pressed", Some(Hot::ShutDown), true),
+        ("sm-left-hot-calculator", Some(Hot::Program(2)), false),
+        ("sm-allprograms-hot", Some(Hot::AllPrograms), false),
     ] {
         let rows = compare_menu(&capture(name), MENU_TOP, &owners_menu(hot, pressed));
         print_counts(name, &rows, &mut wrong);
+    }
+    // A right-column entry under the pointer: the frame PROVISIONAL (the theme's 803, 94% found),
+    // and Windows shows the entry's own picture in the user's tile (not done): reported only.
+    for (name, k) in [("sm-right-hot-documents", 1), ("sm-right-hot-user", 0)] {
+        let rows = compare_menu(&capture(name), MENU_TOP, &owners_menu(Some(Hot::Right(k)), false));
+        print_counts(&format!("{name} (PROVISIONAL: the frame, the tile's picture)"), &rows, &mut known);
     }
     // The other height: the published screenshot's 485-row menu (nine programs and a Games line),
     // only to prove the stretching rule (its pictures are not used).
@@ -332,6 +346,91 @@ fn seven_menu_matches_the_owners_pc() {
     let rows = compare_menu(&shot, 860 - 485, &other);
     print_counts("the screenshot at 485 rows (the frame and gradients only count)", &rows, &mut Vec::new());
     assert!(wrong.is_empty(), "\n{}\n", wrong.join("\n"));
+}
+
+#[test]
+#[ignore = "a probe: the left pane's row under the pointer from 803"]
+fn probe_left_hot() {
+    let shot = capture("sm-left-hot-calculator");
+    let h = 476;
+    let pic = theme_image(803);
+    let mut best = (0usize, 0, 0, 0, 0, 0);
+    for (m0, m1) in [(3, 3), (4, 4), (2, 2)] {
+        for x0 in 8..14 {
+            for w in 240..250 {
+                for y0 in 82..90 {
+                    for hh in 34..40 {
+                        let (mut m, mut total) = (0, 0);
+                        for y in 0..hh {
+                            for x in 0..w {
+                                let (mx, my) = (x0 + x, y0 + y);
+                                if (12..150).contains(&mx) && (88..123).contains(&my) {
+                                    continue;
+                                }
+                                total += 1;
+                                let sx = stretch_col(x, w, pic.width, m0, m1);
+                                let sy = stretch_col(y, hh, pic.height, 3, 3);
+                                let mine = over_premultiplied(sm::background(mx, my, h), pic.get(sx, sy));
+                                if rgb(mine) == rgb(shot.get(mx, MENU_TOP + my)) {
+                                    m += 1;
+                                }
+                            }
+                        }
+                        let score = m * 1000 / total.max(1);
+                        if score > best.0 {
+                            best = (score, m0, x0, w, y0, hh);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!("best {}/1000: margins {} at x {} w {} y {} h {}", best.0, best.1, best.2, best.3, best.4, best.5);
+}
+
+#[test]
+#[ignore = "a probe: the right column's entry under the pointer from 769/770"]
+fn probe_right_hot() {
+    let shot = capture("sm-right-hot-documents");
+    let h = 476;
+    let mut best = (0usize, 0u32, 0, 0, 0, 0, 0);
+    for (id, states, mg) in [(756u32, 5, (2, 2, 11, 6)), (779, 1, (0, 0, 9, 9)), (803, 1, (3, 3, 3, 3)), (786, 1, (9, 9, 0, 0)), (769, 1, (0, 2, 0, 2))] {
+        let pic = theme_image(id);
+        let sh = pic.height / states;
+        for state in 0..states {
+            for x0 in 262..272 {
+                for w in 132..146 {
+                    for y0 in 104..116 {
+                        for hh in [30, 31, 32, 33, 34, 35] {
+                            let mut m = 0;
+                            for y in 0..hh {
+                                for x in 0..w {
+                                    let (mx, my) = (x0 + x, y0 + y);
+                                    let letters = (273..346).contains(&mx) && (117..137).contains(&my);
+                                    if letters {
+                                        continue;
+                                    }
+                                    let sx = stretch_col(x, w, pic.width, mg.0, mg.1);
+                                    let sy = stretch_col(y, hh, sh, mg.2, mg.3);
+                                    let mine = over_premultiplied(sm::background(mx, my, h), pic.get(sx, state * sh + sy));
+                                    if rgb(mine) == rgb(shot.get(mx, MENU_TOP + my)) {
+                                        m += 1;
+                                    }
+                                }
+                            }
+                            let total = (w * hh) as usize - 73 * 20;
+                            let score = m * 1000 / total;
+                            if score > best.0 {
+                                best = (score, id, state, x0, w, y0, hh);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        println!("{id}: {}x{} ({states} states)", pic.width, pic.height);
+    }
+    println!("best {}/1000: picture {} state {} at x {} w {} y {} h {}", best.0, best.1, best.2, best.3, best.4, best.5, best.6);
 }
 
 /// PICK="capture,x0,width": which theme picture state (ids 1014..1017, 1022, 1023) laid over the
@@ -838,6 +937,17 @@ fn cut_seven_art() {
         })
         .collect();
     write_rgba("menu-shutdown", &stack(&shut));
+    // A program row under the pointer (Calculator's, the third row: its picture at menu row 89):
+    // x 9..258, rows 86..123 of the menu; its picture and name taken out (the face's column x 200).
+    let mut row = cut(&capture("sm-left-hot-calculator"), 9, MENU_TOP + 86, 250, 38);
+    fill_from_column(&mut row, 4..160, 3..35, 200 - 9);
+    write_rgba("menu-row-hot", &row);
+    // All Programs under the pointer: the left part's rows 392..421 (x 0..260), letters out.
+    let mut all = cut(&capture("sm-allprograms-hot"), 0, MENU_TOP + MENU_H - 84, 261, 30);
+    fill_from_column(&mut all, 40..150, 0..30, 200);
+    write_rgba("menu-all-programs-hot", &all);
+    // A right-column entry under the pointer: the theme's 803 (73x30, margins 3), premultiplied.
+    write_rgba("menu-right-hot-pm", &theme_image(803));
     // The user's picture in its frame (the stock flower the owner's PC shows).
     write_rgba("menu-user-tile", &cut(&sm, 300, MENU_TOP, 72, 70));
     // The arrows on white: a program row's submenu arrow, All Programs' arrow.

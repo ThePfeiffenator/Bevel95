@@ -35,6 +35,8 @@ pub struct BarLayout {
     /// `paint::Bar::pinned`; a running one's is also its task's in `tasks`), and Show desktop.
     pub pinned: Vec<Rect>,
     pub show_desktop: Option<Rect>,
+    /// Windows 7's button with the hidden-icons arrow (brief 116).
+    pub tray_arrow: Option<Rect>,
 }
 
 impl BarLayout {
@@ -136,6 +138,7 @@ pub fn bar_with(
         task_band,
         pinned: Vec::new(),
         show_desktop: None,
+        tray_arrow: None,
     }
 }
 

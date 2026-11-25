@@ -101,30 +101,46 @@ fn golden_menu() -> SevenMenu {
     }
 }
 
-fn golden_path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests").join("golden").join("seven-start-menu.png")
+/// The golden menus: as it opens, and (brief 116) with parts under the pointer: a program row,
+/// All Programs, a right-column entry, Shut down pressed (shown in three pictures).
+fn goldens() -> Vec<(&'static str, Framebuffer)> {
+    let with = |hot, pressed| draw(&SevenMenu { hot: Some(hot), pressed, ..golden_menu() });
+    vec![
+        ("seven-start-menu", draw(&golden_menu())),
+        ("seven-start-menu-hot-row", with(menu::Hot::Program(2), false)),
+        ("seven-start-menu-hot-all-programs", with(menu::Hot::AllPrograms, false)),
+        ("seven-start-menu-hot-right", with(menu::Hot::Right(1), false)),
+        ("seven-start-menu-shutdown-pressed", with(menu::Hot::ShutDown, true)),
+    ]
+}
+
+fn golden_path(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests").join("golden").join(format!("{name}.png"))
 }
 
 #[test]
 fn seven_menu_golden_image_matches() {
-    let path = golden_path();
-    assert!(
-        path.exists(),
-        "missing; `cargo test -p bevel-core --test seven_menu -- --ignored write_seven_menu_golden` writes it"
-    );
-    let expected = read_png(&path);
-    let image = draw(&golden_menu());
-    let differ = expected.pixels.iter().zip(&image.pixels).filter(|(a, b)| (*a ^ *b) & 0xFF_FFFF != 0).count();
-    if (expected.width, expected.height) != (image.width, image.height) || differ > 0 {
-        write_png(&path.with_extension("actual.png"), &image);
-        panic!("seven-start-menu: {differ} pixels differ");
+    for (name, image) in goldens() {
+        let path = golden_path(name);
+        assert!(
+            path.exists(),
+            "{name} missing; `cargo test -p bevel-core --test seven_menu -- --ignored write_seven_menu_golden` writes it"
+        );
+        let expected = read_png(&path);
+        let differ = expected.pixels.iter().zip(&image.pixels).filter(|(a, b)| (*a ^ *b) & 0xFF_FFFF != 0).count();
+        if (expected.width, expected.height) != (image.width, image.height) || differ > 0 {
+            write_png(&path.with_extension("actual.png"), &image);
+            panic!("{name}: {differ} pixels differ");
+        }
     }
 }
 
 #[test]
-#[ignore = "writes tests/golden/seven-start-menu.png (only this); run it on request"]
+#[ignore = "writes tests/golden/seven-start-menu*.png (only these); run it on request"]
 fn write_seven_menu_golden() {
-    write_png(&golden_path(), &draw(&golden_menu()));
-    println!("wrote {}", golden_path().display());
+    for (name, image) in goldens() {
+        write_png(&golden_path(name), &image);
+        println!("wrote {}", golden_path(name).display());
+    }
 }
 

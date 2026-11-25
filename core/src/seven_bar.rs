@@ -166,6 +166,7 @@ pub fn bar_layout(fonts: &Fonts, width: i32, bar: &Bar) -> BarLayout {
         task_band: None,
         pinned,
         show_desktop: Some(l.show_desktop),
+        tray_arrow: Some(l.arrow_button),
     }
 }
 
