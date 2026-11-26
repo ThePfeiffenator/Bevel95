@@ -1224,6 +1224,219 @@ fn probe_popup_widths() {
     }
 }
 
+/// Brief 120, step 5: does any theme picture make the Start menu's search box? Each candidate
+/// (SearchBox 864/865, Edit 528..532), each of its states, laid as a nine-grid with its sizing
+/// margins over the box with its light ring and over the box alone, on the menu's own band, counted
+/// against the capture at 100% outside the hint and the magnifier.
+#[test]
+#[ignore = "a probe: the search box from theme pictures"]
+fn probe_search_box_pictures() {
+    let shot = capture("startmenu");
+    let menu = owners_menu_at(Dpi::P100, None, false);
+    let l = sm::layout(&menu, 252 + menu.height);
+    let g = l.geo;
+    let b = l.search_box;
+    let ring = Rect::new(b.x - 1, b.y - 1, b.w + 2, b.h + 2);
+    for (id, margins) in [(864u32, (3, 5, 5, 5)), (865, (3, 5, 5, 5)), (529, (2, 2, 2, 2)), (530, (2, 2, 2, 2)), (531, (2, 2, 2, 2)), (532, (2, 2, 2, 2))] {
+        let pic = theme_image(id);
+        let states = if id >= 864 { 4 } else { 1 };
+        let sh = pic.height / states;
+        for state in 0..states {
+            for (what, r) in [("with the ring", ring), ("the box", b)] {
+                let mut differ = 0;
+                let mut total = 0;
+                for y in ring.y..ring.bottom() {
+                    for x in ring.x..ring.right() {
+                        // the border only: two columns and rows in from the ring's edges
+                        let edge = x < ring.x + 3 || x >= ring.right() - 3 || y < ring.y + 3 || y >= ring.bottom() - 3;
+                        if !edge {
+                            continue;
+                        }
+                        let mut p = sm::background(&g, x, y, menu.height);
+                        if r.contains(x, y) {
+                            let sx = sm::col_of(x - r.x, r.w, pic.width, margins.0, margins.1);
+                            let sy = state * sh + sm::row_of(y - r.y, r.h, sh, margins.2, margins.3);
+                            p = over_premultiplied(p, pic.get(sx, sy));
+                        }
+                        total += 1;
+                        differ += usize::from(rgb(p) != rgb(shot.get(x, 252 + y)));
+                    }
+                }
+                println!("{id} state {state} {what}: {differ} of {total} border pixels differ");
+            }
+        }
+    }
+}
+
+/// A sheet for the owner: pictures side by side, each a part of a picture enlarged `zoom` times
+/// (nearest neighbour), each with a plain caption above it.
+struct Sheet {
+    fb: Framebuffer,
+    x: i32,
+}
+
+impl Sheet {
+    fn new(w: i32, h: i32, title: &str) -> Sheet {
+        let mut fb = Framebuffer::new(w, h, 0xFFFF_FFFF);
+        let font = bevel_core::text::stored("Tahoma", 11, true).unwrap();
+        font.draw(&mut fb, 10, 6, title, 0xFF00_0000);
+        Sheet { fb, x: 10 }
+    }
+
+    /// Adds `r` of `src` enlarged `zoom` times at the next place from the left, its caption above.
+    fn add(&mut self, src: &Framebuffer, r: Rect, zoom: i32, caption: &str) {
+        let font = bevel_core::text::stored("Tahoma", 11, false).unwrap();
+        font.draw(&mut self.fb, self.x, 28, caption, 0xFF00_0000);
+        for y in 0..r.h * zoom {
+            for x in 0..r.w * zoom {
+                self.fb.set(self.x + x, 46 + y, 0xFF00_0000 | src.get(r.x + x / zoom, r.y + y / zoom));
+            }
+        }
+        self.x += r.w * zoom + 20;
+    }
+
+    fn save(&self, name: &str) {
+        let dir = private().join("probes").join("win7-pc").join("for-owner");
+        std::fs::create_dir_all(&dir).unwrap();
+        write_png(&dir.join(name), &self.fb, 1);
+        println!("wrote {name} ({}x{})", self.fb.width, self.fb.height);
+    }
+}
+
+/// Paints the owner's Start menu as Bevel95 draws it at `dpi` (`f` changes it first).
+fn bevel_menu(dpi: Dpi, f: impl FnOnce(&mut SevenMenu)) -> Framebuffer {
+    let mut menu = owners_menu_at(dpi, None, false);
+    f(&mut menu);
+    let l = sm::layout(&menu, 768);
+    let mut fb = Framebuffer::new(l.geo.width, menu.height, 0xFF00_0000);
+    sm::paint(&mut fb, &menu, &l);
+    fb
+}
+
+/// Brief 120: the pictures for the owner in `private/probes/win7-pc/for-owner` (01-.. in viewing
+/// order): each one thing, Windows 7's capture beside Bevel95's, details enlarged.
+#[test]
+#[ignore = "writes pictures for the owner into the private folder"]
+fn make_owner_pictures() {
+    use bevel_core::seven::popup;
+    // 01: the letters at 1.5: the stand-in of before, Bevel95's Windows 7 letters now, the capture.
+    {
+        let dpi = Dpi::P150;
+        let shot = capture("dpi150-startmenu");
+        let now = bevel_menu(dpi, |_| {});
+        let mut before = bevel_menu(dpi, |m| m.programs.iter_mut().for_each(|p| p.name.clear()));
+        let menu = owners_menu_at(dpi, None, false);
+        let l = sm::layout(&menu, 768);
+        let tahoma = bevel_core::text::stored("Tahoma", dpi.letters_px(), false).unwrap();
+        let name_x = sm::PANE_X + 2 + sm::ROW_ICON_IN + l.geo.icon + 6;
+        for (p, r) in menu.programs.iter().zip(&l.program_rows) {
+            tahoma.draw(&mut before, name_x, r.y + (r.h - tahoma.height) / 2, &p.name, sm::PANE_TEXT);
+        }
+        let mut shot_menu = Framebuffer::new(now.width, now.height, 0);
+        for y in 0..now.height {
+            for x in 0..now.width {
+                shot_menu.set(x, y, shot.get(x, 34 + y));
+            }
+        }
+        let part = Rect::new(60, 10, 260, 170);
+        let mut s = Sheet::new(3 * (3 * 260 + 20) + 20, 46 + 3 * 170 + 10, "1. The letters at size 1.5, enlarged 3 times (program names in the Start menu)");
+        s.add(&before, part, 3, "Before: the Tahoma stand-in");
+        s.add(&now, part, 3, "Now: Windows 7's own Segoe UI with ClearType");
+        s.add(&shot_menu, part, 3, "Your Windows 7 (capture)");
+        s.save("01-letters-150.png");
+    }
+    // 02, 03: All Programs opened in place, at 100% with Accessories open and at 150%.
+    for (n, q, name, top, accessories) in [(2, 4, "sm-allprograms-accessories", 252, true), (3, 6, "s150-sm-allprograms", 34, false)] {
+        let dpi = Dpi::from_quarters(q).unwrap();
+        let shot = capture(name);
+        let now = bevel_menu(dpi, |m| {
+            m.programs.clear();
+            m.list = Some(owners_list(accessories));
+        });
+        let g = sm::Geo::of(dpi);
+        let r = Rect::new(0, 0, g.left_w, now.height);
+        let mut shot_menu = Framebuffer::new(now.width, now.height, 0);
+        for y in 0..now.height {
+            for x in 0..now.width {
+                shot_menu.set(x, y, shot.get(x, top + y));
+            }
+        }
+        let zoom = if q == 4 { 2 } else { 1 };
+        let mut s = Sheet::new(2 * (g.left_w * zoom + 20) + 20, 46 + now.height * zoom + 10, &format!("{n}. All Programs opened in place at size {}, enlarged {zoom} times (pictures of programs are your PC's own)", q as f32 / 4.0));
+        s.add(&now, r, zoom, "Bevel95 (pictures left out)");
+        s.add(&shot_menu, r, zoom, "Your Windows 7 (capture)");
+        s.save(&format!("0{n}-all-programs-{}.png", q * 25));
+    }
+    // 04: the bar's menu at 1.5.
+    {
+        let dpi = Dpi::P150;
+        let menu = owners_bar_menu(&[2, 3, 4]);
+        let l = popup::layout(&menu, dpi);
+        let mut fb = Framebuffer::new(l.width, l.height, 0);
+        popup::paint(&mut fb, &menu, &l, dpi);
+        let shot = capture("s150-taskbar-menu");
+        let mut s = Sheet::new(2 * (3 * l.width + 20) + 20, 46 + 3 * l.height + 10, "4. The bar's menu in Windows 7's look at size 1.5, enlarged 3 times");
+        s.add(&fb, Rect::new(0, 0, l.width, l.height), 3, "Bevel95");
+        s.add(&shot, Rect::new(600, 494, l.width, l.height), 3, "Your Windows 7 (capture)");
+        s.save("04-bar-menu-150.png");
+    }
+    // 05: a stack's list and the clock's tooltip at 100%.
+    {
+        let dpi = Dpi::P100;
+        let mut menu = bevel_core::paint::Menu::new(["Libraries", "Computer", "Computer"].iter().map(|n| bevel_core::paint::MenuEntry::item(n, None)).collect());
+        menu.hover = Some(2);
+        let l = popup::list_layout(&menu, dpi);
+        let mut list = Framebuffer::new(l.width, l.height, 0);
+        popup::list_paint(&mut list, &menu, &l, dpi);
+        let text = "Wednesday, November 25, 2026";
+        let (w, h) = popup::tooltip_size(dpi, text);
+        let mut tip = Framebuffer::new(w, h, 0);
+        popup::tooltip_paint(&mut tip, dpi, text, 0xFFFF_FFFF);
+        let mut s = Sheet::new(2 * (4 * l.width + 20) + 20, 46 + 4 * l.height + 30 + 4 * h + 10, "5. A stack's list (its last window under the pointer) and the clock's tooltip at size 1, enlarged 4 times");
+        s.add(&list, Rect::new(0, 0, l.width, l.height), 4, "Bevel95 (pictures left out)");
+        s.add(&capture("task-three-list-hot-raw"), Rect::new(79, 728 - l.height, l.width, l.height), 4, "Your Windows 7 (with the pointer)");
+        let y0 = 46 + 4 * l.height + 20;
+        for (k, src, at) in [(0, &tip, (0, 0)), (1, &capture("tray-clock-tooltip"), (1024 - w, 728 - h))] {
+            for y in 0..h * 2 {
+                for x in 0..w * 2 {
+                    s.fb.set(10 + k * (2 * w + 20) + x, y0 + y, 0xFF00_0000 | src.get(at.0 + x / 2, at.1 + y / 2));
+                }
+            }
+        }
+        s.save("05-list-and-tooltip-100.png");
+    }
+    // 06, 07: thicker lines off and on, at 1.5 and at 2: the bar's left part and the menu's foot.
+    for (n, dpi) in [(6, Dpi::P150), (7, Dpi::P200)] {
+        let mut bar = bar_scene(explorer_states(), Orb::Normal, Press::Normal, Press::Normal);
+        bar.time = "3:20 PM".into();
+        bar.date = "11/25/2026".into();
+        bar.clock_space = seven::clock_space_for(dpi.letters(false), &bar.time, &bar.date);
+        let draw_bar = |thick: bool| {
+            let mut l = seven::layout_at(dpi, 1024, bar.slots.len(), 2, bar.clock_space);
+            l.thick = seven::thick_lines(dpi, thick);
+            let mut fb = Framebuffer::new(1024, l.height, 0);
+            seven::paint(&mut fb, &bar, &l, dpi.letters(false));
+            fb
+        };
+        let (off, on) = (draw_bar(false), draw_bar(true));
+        let bw = 360.min(off.width);
+        let (moff, mon) = (bevel_menu(dpi, |_| {}), bevel_menu(dpi, |m| m.thick = true));
+        let foot = Rect::new(0, moff.height - 160 * dpi.quarters() / 4, moff.width, 160 * dpi.quarters() / 4);
+        let mut s = Sheet::new(2 * (3 * bw + 20) + 20, 46 + 3 * off.height + 40 + 2 * foot.h + 10, &format!("{n}. Thicker lines at size {}: off (as Windows 7) and on (Bevel95's own), enlarged 3 times (the menu's foot 2 times)", dpi.quarters() as f32 / 4.0));
+        s.add(&off, Rect::new(0, 0, bw, off.height), 3, "Off: one-pixel lines, as Windows 7");
+        s.add(&on, Rect::new(0, 0, bw, on.height), 3, "On: two-pixel lines");
+        let y0 = 46 + 3 * off.height + 30;
+        for (k, src) in [(0, &moff), (1, &mon)] {
+            for y in 0..foot.h * 2 {
+                for x in 0..(foot.w * 2).min(3 * bw + 10) {
+                    s.fb.set(10 + k * (3 * bw + 20) + x, y0 + y, 0xFF00_0000 | src.get(foot.x + x / 2, foot.y + y / 2));
+                }
+            }
+        }
+        s.save(&format!("0{n}-thicker-lines-{}.png", dpi.quarters() * 25));
+    }
+}
+
 /// Where Windows 7 puts All Programs' row names: the shift (from where the core draws them) that
 /// leaves the fewest differing pixels in the rows' letters, per scale.
 #[test]
@@ -2010,9 +2223,8 @@ fn cut_seven_menu_art() {
         write_rgba(name, &img);
     }
     // (The stock user picture at the tile's sizes is made by GDI+: private/probes/win7-pc/user-picture.ps1.)
-    // The search box at each measured scale: 4 columns from its left (the light ring, the border
-    // and its corner), one of its middle (above and below the border, white between), 4 from its
-    // right; and the magnifier's box (on the box's white).
+    // The search box's magnifier's box at each measured scale (on the box's white). (The box itself:
+    // the theme's SearchBox picture since brief 120, step 5: `cut_seven_more_art`.)
     for (q, name, band_top, pane_last) in
         [(4, "startmenu", 674, 258), (5, "dpi125-startmenu", 653, 323), (6, "dpi150-startmenu", 631, 388), (7, "s175-startmenu", 610, 453), (8, "s200-startmenu", 588, 519)]
     {
@@ -2020,15 +2232,6 @@ fn cut_seven_menu_art() {
         let box_h = 22 + 27 * (q - 4) / 2;
         let (x0, x1, y0) = (20, pane_last - 15, band_top + 11);
         let h = box_h + 2;
-        let mut strip = Framebuffer::new(9, h, 0);
-        for y in 0..h {
-            for x in 0..4 {
-                strip.set(x, y, shot.get(x0 + x, y0 + y));
-                strip.set(5 + x, y, shot.get(x1 - 3 + x, y0 + y));
-            }
-            strip.set(4, y, shot.get(x1 - 35, y0 + y));
-        }
-        write_rgba(&format!("menu-search-box-{q}"), &strip);
         // The magnifier: the columns with ink right of the hint, inside the border.
         let ink = |x: i32| (y0 + 2..y0 + h - 2).any(|y| rgb(shot.get(x, y)) != 0xFF_FFFF);
         let right = (x0 + 4..x1 - 3).rev().find(|&x| ink(x)).unwrap();
@@ -2091,6 +2294,8 @@ fn cut_seven_more_art() {
         (881, "tooltip-881-pm"),
         (1045, "stack-list-1045-pm"),
         (1034, "stack-list-hot-1034-pm"),
+        // The Start menu's search box (SearchBox part 1, brief 120 step 5: its fourth state).
+        (864, "menu-search-box-864-pm"),
     ] {
         write_rgba(name, &theme_image(id));
     }

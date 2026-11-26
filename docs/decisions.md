@@ -7582,6 +7582,19 @@ written by another worker on the branch `seven-bar` (`core::seven`, `core::seven
   Windows' per-DPI pictures (the orb, the arrows, the glyphs, the tile's frame) and the letters
   stay as they are; the popup menus, the list and the tooltips too (not asked). Golden pictures:
   `seven-bar-150-thick`, `seven-bar-200-thick`, `seven-menu-150-thick`, `seven-menu-200-thick`.
+- **The rest of brief 120 (step 5)**. *The search box is the theme's own*: SearchBox part 1
+  (picture 864, 9x92, four states of 23, margins 3, 5, 5, 5) laid as a nine-grid over the box with
+  its light ring is the owner's Windows 7 pixel for pixel at 100, 125, 150, 175 and 200%: its fourth
+  state as the menu opens (the caret in the box), its first while a button is held down (the box
+  has lost the focus: the capture of Shut down pressed, its 4 differing corner pixels now 0). The
+  five cuts from the captures are gone (`probe_search_box_pictures` tried every candidate: the
+  Edit pictures 529..532 and HelpSearchBox 865 do not make it). *Left, said so*: the coloured
+  light Windows draws over a slot under the pointer (drawn by Explorer in code after the icon's
+  colours; its rule not found in the time given to it: about 1100 pixels a slot in the captures,
+  the slot without it otherwise exact); the user tile showing the picture of the right-column entry
+  under the pointer (no capture shows it: the captures with Documents and the user's name under the
+  pointer both still show the flower, Windows changes it after a moment with a fade; its pictures
+  live in imageres.dll, not taken from the disc yet).
 - **7's automatic size** (the owner, 2026-11-25: "Sure"): without a `scale_7` line the 7 style
   starts at the screen's own scaling when Windows 7 had it (96, 120, 144, 192 DPI: sizes 1, 1.25,
   1.5, 2), else at the largest of those not above it (175% gives 1.5, 300% gives 2, below 100%

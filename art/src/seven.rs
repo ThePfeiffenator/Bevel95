@@ -117,14 +117,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
     seven("seven/menu-user-picture-60", include_bytes!("../assets/seven/menu-user-picture-60.rgba")),
     seven("seven/menu-user-picture-72", include_bytes!("../assets/seven/menu-user-picture-72.rgba")),
     seven("seven/menu-user-picture-96", include_bytes!("../assets/seven/menu-user-picture-96.rgba")),
-    // The search box at 100..200% (cuts: Windows draws its border's gradients in code), 9 columns:
-    // 4 of its left, 1 of its middle, 4 of its right; as high as the box with its light ring.
-    seven("seven/menu-search-box-4", include_bytes!("../assets/seven/menu-search-box-4.rgba")),
-    seven("seven/menu-search-box-5", include_bytes!("../assets/seven/menu-search-box-5.rgba")),
-    seven("seven/menu-search-box-6", include_bytes!("../assets/seven/menu-search-box-6.rgba")),
-    seven("seven/menu-search-box-7", include_bytes!("../assets/seven/menu-search-box-7.rgba")),
-    seven("seven/menu-search-box-8", include_bytes!("../assets/seven/menu-search-box-8.rgba")),
-    // Its magnifier at 96, 120 and 144 DPI (15, 18, 21 square, on the box's white; cuts).
+    // The search box's magnifier at 96, 120 and 144 DPI (15, 18, 21 square, on the box's white; cuts).
     seven("seven/menu-search-glass-4", include_bytes!("../assets/seven/menu-search-glass-4.rgba")),
     seven("seven/menu-search-glass-5", include_bytes!("../assets/seven/menu-search-glass-5.rgba")),
     seven("seven/menu-search-glass-6", include_bytes!("../assets/seven/menu-search-glass-6.rgba")),
@@ -176,4 +169,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
     // part 1), its face, margins 2; 1034 7x70 (part 3), an entry, 5 states of 14, margins 3, 3, 3, 6.
     seven("seven/stack-list-1045-pm", include_bytes!("../assets/seven/stack-list-1045-pm.rgba")),
     seven("seven/stack-list-hot-1034-pm", include_bytes!("../assets/seven/stack-list-hot-1034-pm.rgba")),
+    // 9x92 (SearchBox part 1, 864): the Start menu's search box with its light ring, 4 states of 23
+    // (the fourth: the box with the caret, as the menu opens), margins 3, 5, 5, 5 (brief 120, step 5).
+    seven("seven/menu-search-box-864-pm", include_bytes!("../assets/seven/menu-search-box-864-pm.rgba")),
 ];

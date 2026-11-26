@@ -17,8 +17,8 @@
 //!   user tile (explorer.exe's frame for the scale over the stock user picture), a program row under
 //!   the pointer (795), All Programs under the pointer (756), a right-column entry under the pointer
 //!   (803), the Shut down button (787) and its arrow part (767) with the glyph for the scale, the
-//!   search box (PROVISIONAL: a cut per measured scale, as Windows draws its border's gradients in
-//!   code) with its magnifier (a cut per DPI).
+//!   search box (the theme's SearchBox picture 864 with its light ring, since brief 120 step 5;
+//!   before, cuts per scale) with its magnifier (a cut per DPI).
 //!
 //! Columns are taken from the source column under each one's centre, rows by Windows' own rounding
 //! for rows (`(k * sn + (sn - 1) / 2) / dn`; found on the hover pictures, which shrink).
@@ -559,13 +559,8 @@ const USER_PICTURES: [Pic; 4] = [
     Pic::new(72, 72, crate::art::exactly::<{ 72 * 72 * 4 }>("seven/menu-user-picture-72", Look::Win7)),
     Pic::new(96, 96, crate::art::exactly::<{ 96 * 96 * 4 }>("seven/menu-user-picture-96", Look::Win7)),
 ];
-const SEARCH_BOXES: [Pic; 5] = [
-    Pic::new(9, 24, crate::art::exactly::<{ 9 * 24 * 4 }>("seven/menu-search-box-4", Look::Win7)),
-    Pic::new(9, 37, crate::art::exactly::<{ 9 * 37 * 4 }>("seven/menu-search-box-5", Look::Win7)),
-    Pic::new(9, 51, crate::art::exactly::<{ 9 * 51 * 4 }>("seven/menu-search-box-6", Look::Win7)),
-    Pic::new(9, 64, crate::art::exactly::<{ 9 * 64 * 4 }>("seven/menu-search-box-7", Look::Win7)),
-    Pic::new(9, 78, crate::art::exactly::<{ 9 * 78 * 4 }>("seven/menu-search-box-8", Look::Win7)),
-];
+/// The search box with its light ring (SearchBox part 1, 864: 4 states of 23; brief 120, step 5).
+const SEARCH_BOX: Pic = Pic::new(9, 23, crate::art::exactly::<{ 9 * 92 * 4 }>("seven/menu-search-box-864-pm", Look::Win7));
 // All Programs opened in place (brief 120).
 const BACK_ARROWS: [Pic; 3] = [
     Pic::new(18, 18, crate::art::exactly::<{ 18 * 18 * 4 }>("seven/menu-back-arrow-96-pm", Look::Win7)),
@@ -760,28 +755,14 @@ fn line_in(fb: &mut Framebuffer, font: &Font, line: Line, q: i32, x: i32, r: Rec
     text_in(fb, font, x + dx, Rect { y: r.y + dy, ..r }, s, color);
 }
 
-/// The search box at the scale: the cut of the measured scale (past 200% the 200% one, its middle
-/// rows stretched), 4 columns of its left, its middle column stretched, 4 of its right; then its
-/// magnifier at Windows' place for it (measured: 20, 24, 29 columns in from the ring's right edge,
+/// The search box at the scale: the theme's SearchBox picture (864) in `state` as a nine-grid over
+/// the box with its light ring (margins 3, 5, 5, 5; exact at 100..200% on the owner's captures,
+/// brief 120 step 5); then its magnifier at Windows' place for it (measured: 20, 24, 29 columns in from the ring's right edge,
 /// 5, 9, 14, 20, 27 rows below its top).
-fn paint_search_box(fb: &mut Framebuffer, g: &Geo, r: Rect) {
+fn paint_search_box(fb: &mut Framebuffer, g: &Geo, r: Rect, state: i32) {
     let q = g.dpi.quarters();
-    let pic = SEARCH_BOXES[((q - 4) as usize).min(4)];
     let (x0, y0, w, h) = (r.x - 1, r.y - 1, r.w + 2, r.h + 2);
-    for y in 0..h {
-        let sy = row_t(y, h, pic.h, 3, 3, g.thick);
-        let t = g.thick;
-        for x in 0..w {
-            let sx = if x < 4 * t {
-                x / t
-            } else if x >= w - 4 * t {
-                5 + (x - (w - 4 * t)) / t
-            } else {
-                4
-            };
-            fb.set(x0 + x, y0 + y, pic.px(sx, sy));
-        }
-    }
+    nine(fb, SEARCH_BOX, state, Rect::new(x0, y0, w, h), (3, 5, 5, 5), g.thick);
     let glass = by_dpi(g.dpi, &GLASSES);
     let right = measured(q, [20, 24, 29, 29, 29]);
     let down = measured(q, [5, 9, 14, 20, 27]);
@@ -911,7 +892,9 @@ pub fn paint(fb: &mut Framebuffer, menu: &SevenMenu, l: &MenuLayout) {
     let arrow = by_dpi(g.dpi, arrows);
     at_size(fb, arrow, 0, 13, l.all_rows.y + (g.all_h - arrow.h - 1) / 2);
     line_in(fb, font, line, q, name_x - 2, Rect::new(0, l.all_rows.y, 0, g.all_h - 1), label, ALL_TEXT);
-    paint_search_box(fb, g, l.search_box);
+    // (its fourth state, the caret in it, as the menu opens; while a button is held down the box
+    // has lost the focus: its first state, as the owner's capture of Shut down pressed shows)
+    paint_search_box(fb, g, l.search_box, if menu.pressed { 0 } else { 3 });
     line_in(fb, italic, Line::Hint, q, l.search_box.x + 9, l.search_box, &menu.search_hint, HINT_TEXT);
     let names = std::iter::once(menu.user.as_str()).chain(menu.right.iter().filter_map(|e| match e {
         RightEntry::Item(s) => Some(s.as_str()),
