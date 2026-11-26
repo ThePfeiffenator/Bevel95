@@ -37,6 +37,7 @@ fn icon_of(bytes: &[u8], w: i32) -> Icon {
 const TASKBAR_PIC: &[u8; 50 * 28 * 4] = art::exactly("xp/taskbar", Look::WinXp);
 const START_PIC: &[u8; 99 * 99 * 4] = art::exactly("xp/start-button", Look::WinXp);
 const WORD_PIC: &[u8; 72 * 90 * 4] = art::exactly("xp/start-word", Look::WinXp);
+const SHADOW_PIC: &[u8; 391 * 5 * 4] = art::exactly("xp/start-menu-shadow", Look::WinXp);
 const TASK_PIC: &[u8; 26 * 168 * 4] = art::exactly("xp/task-button", Look::WinXp);
 const FLASH_PIC: &[u8; 26 * 28 * 4] = art::exactly("xp/task-flash", Look::WinXp);
 const TRAY_PIC: &[u8; 110 * 28 * 4] = art::exactly("xp/tray", Look::WinXp);
@@ -210,6 +211,22 @@ pub fn paint_bar(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, bar: &Bar) 
         crate::paint::paint_scroll_arrows(fb, theme, s, bar.scroll_pressed);
     }
     paint_tray(fb, theme, fonts, &layout, bar);
+    // Pressed, the Start menu is open (Windows opens it at the press): its drop shadow lies over the
+    // bar's top 5 rows under it, as in every capture of the owner's (the fault of 2026-11-26: the
+    // flag's cut held it, so a band of it stood over the word alone).
+    if start == 2 {
+        let shadow = luna(SHADOW_PIC, 391);
+        let word = luna(WORD_PIC, 72);
+        for y in 0..shadow.height.min(h) {
+            for x in 0..shadow.width.min(fb.width) {
+                // (the flag's and the word's cut pixels hold it already: cut under the open menu)
+                if (8..80).contains(&x) && word.pixels[((2 * 30 + y) * 72 + x - 8) as usize] >> 24 != 0 {
+                    continue;
+                }
+                fb.over_premultiplied(x, y, shadow.pixels[(y * shadow.width + x) as usize]);
+            }
+        }
+    }
     layout
 }
 

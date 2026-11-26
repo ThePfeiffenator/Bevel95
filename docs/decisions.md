@@ -7137,9 +7137,17 @@ screenshots and the first pass, this paragraph overrides it.
   by every blend tried. The bar knows the pointer under XP (the states of brief 116). Proof:
   `core/tests/xp_pc.rs`, `xp_bar_matches_the_owners_pc` (ignored): the band, Start normal, the plain,
   front, under-the-pointer, held and front-under-the-pointer buttons and the tray exact; reported:
-  Start pressed (115 pixels, not explained) and under the pointer (5, the pointer's trace), four
-  buttons (SP3 shares the room 142, 142, 142, 143; Bevel95's rule 147: PROVISIONAL). Goldens
-  `winxp-bar-start-hot`, `-front-hot`, `-held`.
+  four buttons (SP3 shares the room 142, 142, 142, 143; Bevel95's rule 147: PROVISIONAL). Goldens
+  `winxp-bar-start-hot`, `-front-hot`, `-held`. **Start pressed** (the owner's fault, 2026-11-26:
+  "a truncated top dark shadow"; the 115 pixels once reported and left): Windows opens the Start
+  menu at the press, and the menu's drop shadow lies over the bar's top 5 rows under it (x 0..390)
+  in every capture of the button pressed; the flag's and word's cut, taken from start-open, held
+  that shadow over x 8..80 only. Now the shadow is its own picture (`xp/start-menu-shadow`, its
+  share of black per pixel, measured against the unshadowed bar) laid over the bar while the button
+  is pressed, and the word's cut leaves it out; pressed (menu open, and held) and under the pointer
+  are counted: 0 differing, outside the pointer's trace and, in the two edge captures, a faint
+  shadow of Windows' "Click here to begin" tooltip at x 99 (masked); the band with the menu open
+  counted too (0).
 - **The Start menu**: the user band (StartUserPanel, margins 59, 60, 62, 0), the left and right
   columns' backgrounds (ProgList 2, 153, 3, 0; PlacesList 172, 7, 3, 1: their first 3 rows the
   dark and orange lines), All Programs' part (MorePrograms 3, 0, 0, 1) and arrow (its lighter

@@ -28,6 +28,10 @@ pub(crate) const ENTRIES: &[Entry] = &[
     // 8..80 of the button), cut from the captures desktop, start-hot-edge and start-open: the
     // pixels that differ from the button painted from the theme, the rest see-through.
     xp("xp/start-word", include_bytes!("../assets/xp/start-word.rgba")),
+    // 391x5: the Start menu's drop shadow on the bar's top rows while the menu is open (Windows opens
+    // it at the press), its share of black per pixel (premultiplied black), measured on the owner's
+    // start-open capture against the unshadowed bar (the owner's fault of 2026-11-26).
+    xp("xp/start-menu-shadow", include_bytes!("../assets/xp/start-menu-shadow.rgba")),
     // 26x168: TaskBand::Toolbar.Button, 6 states of 28 (normal, under the pointer, pressed, -, in
     // front, in front under the pointer; margins 17, 5, 15, 8; magenta see-through).
     xp("xp/task-button", include_bytes!("../assets/xp/task-button.rgba")),

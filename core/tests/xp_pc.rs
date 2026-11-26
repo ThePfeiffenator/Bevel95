@@ -141,13 +141,16 @@ fn compare_bar(shot: &Framebuffer, bar: &Bar, mask: &dyn Fn(i32, i32) -> bool) -
                     "band".to_string()
                 };
                 let masked = in_text || mask(x, y);
-                let e = rows.entry(part).or_default();
+                let e = rows.entry(part.clone()).or_default();
                 if masked {
                     e.2 += 1;
                 } else if rgb(fb.get(x, y)) == rgb(shot.get(x, TOP + y)) {
                     e.0 += 1;
                 } else {
                     e.1 += 1;
+                    if std::env::var("XPDIFF").is_ok_and(|v| v == part) {
+                        println!("    {part} differ at {x},{y}: mine {:06X} shot {:06X}", rgb(fb.get(x, y)), rgb(shot.get(x, TOP + y)));
+                    }
                 }
             }
         }
@@ -176,7 +179,9 @@ fn xp_bar_matches_the_owners_pc() {
     let n = TaskState::Normal;
     let a = TaskState::Active;
     // The pointer left in the edge captures: x 94..99 rows 28..29 (Start), x 263.. rows 28..29.
-    let start_tip = |x: i32, y: i32| (94..100).contains(&x) && y >= 26;
+    // Also masked there: x 99, rows 0..4, a faint shadow the edge captures alone show (Windows'
+    // "Click here to begin" tooltip's, which stood above the button just before).
+    let start_tip = |x: i32, y: i32| (94..100).contains(&x) && y >= 26 || x == 99 && y < 5;
     let task_tip = |x: i32, y: i32| (258..275).contains(&x) && y >= 20;
     let none = |_: i32, _: i32| false;
     type Scene<'a> = (&'a str, Vec<(TaskState, bool)>, Option<PointerPart>, bool, bool, &'a dyn Fn(i32, i32) -> bool);
@@ -194,14 +199,12 @@ fn xp_bar_matches_the_owners_pc() {
         ("task-4", vec![(n, false), (n, false), (n, false), (a, false)], None, false, false, &none),
         ("task-5", vec![(n, false), (n, false), (n, false), (n, false), (a, false)], None, false, false, &none),
     ];
-    // Reported, not counted: the band in the captures made with other windows open (their buttons
-    // stand there: start-hot-edge, start-open, start-held-edge, the task edge captures); the Start
-    // button pressed (115 pixels: the theme's pressed state does not give Windows' picture there,
-    // not explained) and under the pointer (5: the pointer's trace); four buttons (Windows SP3
-    // shares the room as 142, 142, 142, 143; Bevel95's rule gives 147: PROVISIONAL).
+    // Reported, not counted: the band in the edge captures (other windows' buttons stand there);
+    // four buttons (Windows SP3 shares the room as 142, 142, 142, 143; Bevel95's rule gives 147:
+    // PROVISIONAL). Counted since the fault of 2026-11-26: the Start button pressed and under the
+    // pointer, and the band with the menu open (the menu's shadow over the bar's top rows).
     let not_counted = |name: &str, part: &str| {
-        (part == "band" && (name.ends_with("-edge") || name == "start-open"))
-            || (part == "start" && name != "desktop" && name.starts_with("start-"))
+        (part == "band" && name.ends_with("-edge"))
             || (name == "task-4" && part != "start" && part != "tray")
     };
     let mut wrong = Vec::new();
@@ -600,6 +603,37 @@ fn cut_xp_art() {
     // drew them: for each state, the capture's pixels that differ from the button painted from the
     // theme, in x 8..80, the rest see-through. (explorer.exe's bitmap 143 laid at 10, 5 differs in
     // 343 of its 500 pixels by every blend tried, so the flag is cut too.)
+    // The Start menu's shadow on the bar (the owner's fault of 2026-11-26): Windows opens the menu
+    // at the press, and its drop shadow lies over the bar's top 5 rows under the menu (x 0..390), in
+    // every capture of the button pressed. Its share of black per pixel, the one that turns the
+    // unshadowed bar into the capture with Windows' rounding: from the band (the desktop capture)
+    // right of the button, from the button drawn from the theme left of the word and right of it,
+    // and over the word (x 8..80) the band's own (the shadow is even there).
+    let open_bar = capture("start-open");
+    let desk = capture("desktop");
+    let bar_pic = icon_of(&luna("TASKBARBACKGROUND", None));
+    let mut pressed = Framebuffer::new(99, 30, 0);
+    xp::paint_part(&mut pressed, &bar_pic, 1, 0, (0, 0, 15, 11), Rect::new(0, 0, 99, 30), true);
+    xp::paint_part(&mut pressed, &icon_of(&luna("STARTBUTTON", MAGENTA)), 3, 2, (6, 52, 13, 14), Rect::new(0, 0, 99, 32), false);
+    let share = |base: u32, shot: u32| {
+        (0..=255u32)
+            .min_by_key(|&a| {
+                let ch = |s: u32| ((((base >> s) & 0xFF) * (255 - a) + 127) / 255).abs_diff((shot >> s) & 0xFF);
+                (ch(16) + ch(8) + ch(0), a)
+            })
+            .unwrap()
+    };
+    let shadow_w = 391;
+    let mut shadow = Framebuffer::new(shadow_w, 5, 0);
+    for y in 0..5 {
+        for x in 0..shadow_w {
+            let at = if (8..80).contains(&x) { 100 } else { x };
+            let base = if at < 99 { pressed.get(at, y) } else { desk.get(at, TOP + y) };
+            let a = share(rgb(base), rgb(open_bar.get(at, TOP + y)));
+            shadow.set(x, y, a << 24);
+        }
+    }
+    write_rgba("start-menu-shadow", &shadow);
     let mut words = Vec::new();
     for (state, name) in [(0, "desktop"), (1, "start-hot-edge"), (2, "start-open")] {
         let shot = capture(name);
@@ -611,9 +645,16 @@ fn cut_xp_art() {
         }
         let mut drawn = fb.clone();
         // the bar under the button, then the button and the flag
-        let bar_pic = icon_of(&luna("TASKBARBACKGROUND", None));
         xp::paint_part(&mut drawn, &bar_pic, 1, 0, (0, 0, 15, 11), Rect::new(0, 0, 99, 30), true);
         xp::paint_part(&mut drawn, &icon_of(&luna("STARTBUTTON", MAGENTA)), 3, state, (6, 52, 13, 14), Rect::new(0, 0, 99, 32), false);
+        // pressed: the menu's shadow over it, so that only the flag and the word are cut
+        if state == 2 {
+            for y in 0..5 {
+                for x in 0..99 {
+                    drawn.over_premultiplied(x, y, shadow.get(x, y));
+                }
+            }
+        }
         let mut word = Framebuffer::new(72, 30, 0);
         for y in 0..30 {
             for x in 8..80 {
