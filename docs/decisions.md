@@ -7364,6 +7364,19 @@ written by another worker on the branch `seven-bar` (`core::seven`, `core::seven
   `seven_bar::tests::a_full_bar_narrows_then_pages` (every scale, rooms from 1810 to none), the
   goldens `seven-bar-narrow` and `seven-bar-paged`. PROVISIONAL: pressed page arrows (shown as
   under the pointer; no capture holds them).
+- **Where the size warning shows under 7** (the owner, 2026-11-25: "have the 1, 1.25, and 1.5 be
+  faithful and for the others show the warning"; 2 decided by the main session): every size stays
+  in every list; `bar_menu::faithful` says which need no warning: under the classic looks and XP
+  the whole sizes (as before), under 7 its own 1, 1.25, 1.5 and 2. Any other size under 7 (1.75,
+  2.25 and up, 3 and 4 too) asks the size question in words true there
+  (`Question::KeepSizeSeven`: "Windows 7 had no such scale: here its 100% picture is enlarged. Do
+  you want to keep this size?"), and in Bevel95 Settings stands behind the box, which under 7
+  reads "Allow sizes Windows 7 lacked" (without it the list offers 1, 1.25, 1.5, 2). The way a
+  quarter size is drawn ("Drawn as") still acts under 7 at 1.25 and 1.5 for the Start menu, the
+  other popups and Bevel95's own windows (they keep the size in force), not for the bar (drawn in
+  the screen's pixels); at 2 it acts nowhere, as at every whole size. Proof: `bar_menu::tests`
+  (the sizes that ask under each style), `properties::tests` (the lists under each style, the box
+  under 7), the golden `win2000-keep-size-question-seven`.
 - **125%, 150% and 200%** (brief 116, step 5): under the 7 style at Bevel95's sizes 1.25, 1.5 and
   2 the bar is drawn as Windows 7 drew those scales, in the screen's own pixels, not enlarged
   (`seven::Dpi`, `layout_at`, `Bar::seven_dpi`; in the bar `App::seven_native`, and the bar
