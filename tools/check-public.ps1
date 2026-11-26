@@ -10,7 +10,9 @@
 #      list (export-private-words.txt in the private folder: BEVEL95_PRIVATE, default this
 #      checkout's untracked private\; kind|regex per line). A hit names the kind, the file and the
 #      line, never the text itself. Without the list it stops: the list is never tracked, so that
-#      it is never published.
+#      it is never published. One exemption: binary picture data in art\assets is not searched
+#      for the general shape of an e-mail address (chance bytes fall into it), only for the rest
+#      of the list (see `$pictureData` below).
 #   3. The commits not yet pushed (those that no remote branch known here holds): every author
 #      and committer must be the public identity, and no message may hold a private word or a
 #      note about an AI helper (Co-Authored-By, "Generated with").
@@ -44,9 +46,20 @@ foreach ($w in $wrong) { Write-Host "  PRIVATE FILE TRACKED: $w" -ForegroundColo
 
 # 2. The tracked files' contents (and their paths).
 $latin = [Text.Encoding]::GetEncoding(28591)
-function Scan([string]$text, [string]$where) {
+# The one exemption (brief 120): binary picture data in art\assets (Windows' pictures and letters as
+# raw pixels: .rgba, .png, .glyphs, .i4, .palrle) is not searched for the SHAPE of an e-mail
+# address, because a few random bytes (a digit, the at sign, a letter, a dot, two letters) fall into
+# that shape by chance (six did, in art/assets/seven/orb-150-pm.rgba). The shape is the list's
+# e-mail kind that matches any address (a made-up one, built below so that this file holds none);
+# every other kind of the list, the owner's own addresses included, is still searched in those
+# files, and every text or source file is searched for everything, the shape included.
+$pictureData = '^art/assets/.*\.(rgba|png|glyphs|i4|palrle)$'
+$madeUp = 'someone' + [char]64 + 'example.org'
+$shapeOnly = @($kinds | Where-Object { $_.Kind -ieq 'e-mail' -and $_.Regex.IsMatch($madeUp) })
+function Scan([string]$text, [string]$where, [bool]$pixels = $false) {
     $n = 0
     foreach ($k in $kinds) {
+        if ($pixels -and $shapeOnly -contains $k) { continue }
         # The public identity's own no-reply address is public (it is on every commit).
         $found = @($k.Regex.Matches($text) | Where-Object { $_.Value -ine $Email })
         if ($found.Count -eq 0) { continue }
@@ -60,7 +73,7 @@ $scanned = 0
 foreach ($rel in $tracked) {
     $path = Join-Path $root ($rel -replace '/', '\')
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
-    $failed += Scan $latin.GetString([IO.File]::ReadAllBytes($path)) $rel
+    $failed += Scan $latin.GetString([IO.File]::ReadAllBytes($path)) $rel ($rel -match $pictureData)
     $failed += Scan $rel "the name of $rel"
     $scanned++
 }

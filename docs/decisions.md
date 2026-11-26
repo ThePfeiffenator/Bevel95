@@ -6768,7 +6768,16 @@ sharable").
   keys, emulator command lines with discs, an AI app's private folders) and lists every author and
   committer of the commits not yet pushed; it fails on a private word (kind, file, line; never the
   text) and on any name or address but the public identity's. It changes nothing and contacts
-  nothing. Without the word list it stops.
+  nothing. Without the word list it stops. **One exemption** (brief 120, 2026-11-26): binary
+  picture data in `art/assets` (`.rgba`, `.png`, `.glyphs`, `.i4`, `.palrle`: raw pixels) is not
+  searched for the general shape of an e-mail address, the list's e-mail kind that matches any
+  address (it is recognised by matching a made-up one); a few random bytes fall into that shape:
+  bytes 42177..42182 of `art/assets/seven/orb-150-pm.rgba`, inside pixels 10544 and 10545 (x 14
+  and 15, row 130 of the 81-column picture: the orb under the pointer, explorer.exe's bitmap 6807
+  premultiplied), read as Latin-1 a digit, the at sign, a letter, a dot and two letters. Every
+  other kind of the list, the maintainer's own addresses included, is still searched in those
+  files, and every text and source file for everything (tried: a made-up address in a `.rs` and a
+  `.txt` file staged for the run was found, the same in a staged `.rgba` was not).
 - **Antivirus programs** (2026-11-24): one user's Kaspersky Standard stopped the released 0.1.5
   one file while it ran, as "PDM:Trojan.Win32.Generic" (System Watcher: a judgment by behaviour,
   not by the file's contents). Both 0.1.5 files were then uploaded to VirusTotal with the owner's
