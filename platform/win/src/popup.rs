@@ -31,13 +31,13 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT,
+    GetKeyState, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT,
     VK_SHIFT, VK_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetForegroundWindow, IsWindow, KillTimer, MA_NOACTIVATE,
     PostMessageW, SW_SHOW, SW_SHOWNA, SetTimer, ShowWindow, WA_INACTIVE, WM_ACTIVATE, WM_CHAR,
-    WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_PAINT, WM_TIMER, WS_EX_NOACTIVATE,
+    WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_TIMER, WS_EX_NOACTIVATE,
     WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
@@ -185,6 +185,9 @@ enum At {
     Above(i32, i32),
     /// Windows 2000's Quick Launch list, above its "»" (screen pixels: `quick_launch::place_list`).
     Chevron(Rect),
+    /// Windows 7's list of a stack's windows: on the bar, centred over the slot (screen pixels;
+    /// brief 120, the owner's capture at 100%).
+    SevenSlot(Rect),
 }
 
 /// Opens the bar's right-click menu for a click at screen point (x, y); `clock`: the click was
@@ -255,7 +258,7 @@ pub fn quick_list_open() -> bool {
 
 /// Opens the list of windows of task button `index`, above the button.
 pub fn open_window_list(bar: HWND, index: usize) {
-    let Some((windows, menu, (x, y))) = with_app(|app| {
+    let Some((windows, menu, at)) = with_app(|app| {
         let group = app.groups.get(index)?;
         let entries = group
             .windows
@@ -263,12 +266,20 @@ pub fn open_window_list(bar: HWND, index: usize) {
             .filter_map(|id| app.windows.iter().find(|w| w.id == *id))
             .map(|w| MenuEntry::item(&escape_access_keys(&w.title), app.window_icon(w.id)))
             .collect();
-        Some((group.windows.clone(), Menu::new(entries), app.button_position(index)?))
+        // Under the 7 style the list stands on the bar, centred over the slot (brief 120).
+        let at = match app.seven_menu_dpi().and(app.button_rect(index)) {
+            Some(slot) => At::SevenSlot(slot),
+            None => {
+                let (x, y) = app.button_position(index)?;
+                At::TaskButton(x, y)
+            }
+        };
+        Some((group.windows.clone(), Menu::new(entries), at))
     })
     .flatten() else {
         return;
     };
-    open_root(bar, Kind::Windows(windows), menu, MenuStyle::Cascade, At::TaskButton(x, y));
+    open_root(bar, Kind::Windows(windows), menu, MenuStyle::Cascade, at);
 }
 
 /// Opens the right-click menu of task button `index` at screen point (x, y): its window's
@@ -482,11 +493,29 @@ fn start_menu_shown(era: Era, opts: bevel_core::config::StartOptions, small: boo
 /// and drawn at the scale in the screen's own pixels), the size in force for every other menu (its
 /// cascades, the bar's menus: their look is enlarged as before).
 fn popup_scale(app: &crate::bar::App, style: MenuStyle) -> Scale {
-    if style == MenuStyle::SevenStart { Scale::ONE } else { app.scale }
+    if matches!(style, MenuStyle::SevenStart | MenuStyle::SevenPopup | MenuStyle::SevenList) { Scale::ONE } else { app.scale }
+}
+
+/// Under the 7 style (brief 120): Windows' own popup menus in Windows 7's look, and a stack's list
+/// of windows as Windows 7 Basic's dark list, both at the scale in the screen's own pixels. Every
+/// other menu, and every menu under the other styles, keeps its style.
+fn seven_look(kind: &Kind, style: MenuStyle, menu: &mut Menu) -> MenuStyle {
+    let Some(dpi) = with_app(|app| app.seven_menu_dpi()).flatten() else {
+        return style;
+    };
+    let seven = match (kind, style) {
+        (Kind::Windows(_), _) => MenuStyle::SevenList,
+        (_, MenuStyle::Popup) => MenuStyle::SevenPopup,
+        _ => return style,
+    };
+    menu.seven_dpi = Some(dpi);
+    seven
 }
 
 fn open_root(bar: HWND, kind: Kind, menu: Menu, style: MenuStyle, at: At) {
     close(false);
+    let mut menu = menu;
+    let style = seven_look(&kind, style, &mut menu);
     // SAFETY: a plain query.
     let previous = unsafe { GetForegroundWindow() };
     let (long, offset) = long_of(&kind);
@@ -526,6 +555,10 @@ fn open_root(bar: HWND, kind: Kind, menu: Menu, style: MenuStyle, at: At) {
         At::StartButton(button) => place_start_menu(button, w, h, room),
         At::Above(x, y) => bevel_core::tray_icon::place_menu(x, y, w, h, screen),
         At::Chevron(chevron) => bevel_core::quick_launch::place_list(chevron, w, h, room),
+        At::SevenSlot(slot) => {
+            let x = (slot.x + (slot.w - w) / 2).clamp(screen.x, (screen.right() - w).max(screen.x));
+            (x, room.bottom() - h)
+        }
     };
     show_root(bar, kind, menu, style, layout, Rect::new(left, top, w, h), previous);
 }
@@ -766,15 +799,160 @@ fn submenu_of(level: usize, index: usize) -> Option<(Kind, Menu, MenuStyle)> {
     Some((kind, menu, style))
 }
 
+/// Windows 7's All Programs' rows (brief 120) for the open folders `open`: each program's picture
+/// of the scale's small size `side` as far as the store has read it (else the shell's 16×16 one,
+/// centred), every folder's the shell's own folder picture; the store is asked for the ones wanted.
+fn seven_list_rows(tree: &Folder, open: &[Vec<usize>], era: Era, side: i32) -> Vec<bevel_core::seven::menu::ListRow> {
+    use crate::seven_store::{self, Asker};
+    let mut wanted: Vec<(String, i32)> = Vec::new();
+    let mut picture = |file: &str| {
+        wanted.push((file.to_string(), side));
+        seven_store::picture_at(file, side).or_else(|| start_menu::file_icon(era, file))
+    };
+    let folder = start_menu::programs_folder().and_then(|dir| picture(&dir.display().to_string()));
+    let rows = bevel_core::seven_start::list_rows(tree, open, &mut |item| picture(&item.target), &folder);
+    seven_store::want_sized(Asker::MenuSized, &wanted);
+    rows
+}
+
+/// Changes Windows 7's Start menu at `level` by `change` (All Programs opened, a folder opened or
+/// closed, the rows scrolled, Back) and lays it out and paints it anew; its window keeps its size.
+fn seven_change(level: usize, change: impl FnOnce(&mut Menu)) {
+    let hwnd = with_app(|app| {
+        let popup = app.menus.get_mut(level).filter(|p| matches!(p.kind, Kind::SevenStart(..)))?;
+        change(&mut popup.menu);
+        popup.layout = bevel_core::seven_start::layout(&popup.menu);
+        Some(popup.hwnd)
+    })
+    .flatten();
+    if let Some(hwnd) = hwnd {
+        // SAFETY: our own window.
+        unsafe { InvalidateRect(hwnd, null(), 0) };
+    }
+}
+
+/// All Programs opened in place of the programs (Windows 7, brief 120): the program pictures drawn
+/// at their final size go with the programs (`finals`), Back stands in All Programs' row.
+fn seven_open_all(level: usize, highlight_first: bool) {
+    close_from(level + 1);
+    let Some((tree, era, side)) = with_app(|app| {
+        let popup = app.menus.get(level)?;
+        let q = popup.menu.seven.map_or(4, |s| s.quarters);
+        Some((app.start_programs.clone(), app.era, 4 * q))
+    })
+    .flatten() else {
+        return;
+    };
+    let rows = seven_list_rows(&tree, &[], era, side);
+    seven_change(level, |menu| {
+        bevel_core::seven_start::open_list(menu, bevel_core::seven::menu::List { rows, top: 0, open: Vec::new() });
+        if highlight_first {
+            let empty = menu.seven_list.as_ref().is_none_or(|l| l.rows.is_empty());
+            menu.hover = (!empty).then_some(0);
+        }
+    });
+    with_app(|app| {
+        if let Some(popup) = app.menus.get_mut(level) {
+            popup.finals.clear();
+        }
+    });
+}
+
+/// Back (Windows 7, brief 120): the programs again, their pictures at their final size.
+fn seven_back(level: usize) {
+    seven_change(level, bevel_core::seven_start::close_list);
+    with_app(|app| {
+        if let Some(popup) = app.menus.get_mut(level) {
+            let Popup { kind, menu, layout, style, finals, .. } = popup;
+            *finals = start_finals(kind, menu, layout, *style);
+        }
+    });
+}
+
+/// A folder row of All Programs opened or closed (Windows 7, brief 120): opened, the rows scroll
+/// to show as many of its rows as fit with the folder still in view.
+fn seven_toggle(level: usize, row: usize, open: Option<bool>) {
+    let Some((tree, era, side, list, page)) = with_app(|app| {
+        let popup = app.menus.get(level)?;
+        let (list, page, _) = bevel_core::seven_start::list_scroll(&popup.menu)?;
+        let q = popup.menu.seven.map_or(4, |s| s.quarters);
+        Some((app.start_programs.clone(), app.era, 4 * q, list, page))
+    })
+    .flatten() else {
+        return;
+    };
+    let Some(r) = list.rows.get(row).filter(|r| r.folder) else {
+        return;
+    };
+    let is_open = list.open.contains(&r.path);
+    let want = open.unwrap_or(!is_open);
+    if want == is_open {
+        return;
+    }
+    let mut open_folders = list.open.clone();
+    if want {
+        open_folders.push(r.path.clone());
+    } else {
+        // Closing a folder closes those inside it too.
+        open_folders.retain(|p| !p.starts_with(&r.path));
+    }
+    let rows = seven_list_rows(&tree, &open_folders, era, side);
+    let mut next = bevel_core::seven::menu::List { rows, top: list.top, open: open_folders };
+    if want {
+        next.top = bevel_core::seven::menu::top_after_opening(&next, row, page);
+    } else {
+        next.top = bevel_core::seven::menu::clamp_top(next.top, next.rows.len(), page);
+    }
+    seven_change(level, |menu| {
+        bevel_core::seven_start::set_list(menu, next);
+        menu.hover = Some(row);
+    });
+}
+
+/// All Programs' rows scrolled to `top` (Windows 7, brief 120).
+fn seven_scroll_to(level: usize, top: impl FnOnce(usize, usize, usize) -> usize) {
+    seven_change(level, |menu| {
+        let Some((mut list, page, _)) = bevel_core::seven_start::list_scroll(menu) else {
+            return;
+        };
+        list.top = bevel_core::seven::menu::clamp_top(top(list.top, list.rows.len(), page), list.rows.len(), page);
+        bevel_core::seven_start::set_list(menu, list);
+    });
+}
+
+/// The row chosen by a key shows whole (Windows 7's All Programs, brief 120).
+fn seven_reveal(level: usize) {
+    let Some(i) = with_app(|app| {
+        let popup = app.menus.get(level)?;
+        popup.menu.seven_list.as_ref()?;
+        popup.menu.hover.filter(|&h| h < popup.menu.seven_list.as_ref().map_or(0, |l| l.rows.len()))
+    })
+    .flatten() else {
+        return;
+    };
+    seven_scroll_to(level, |top, _, page| bevel_core::seven::menu::top_showing(top, i, page));
+}
+
 /// Opens the submenu of entry `index` of the menu at `level` (closing deeper ones). An entry that
 /// a scrolling menu shows not, or not whole (a key chose it, or the strips scrolled it away
 /// after the pointer did), is first brought into view, and the place remembered (brief 92).
 fn open_child(level: usize, index: usize, highlight_first: bool) {
+    // Windows 7's All Programs opens in place (brief 120).
+    let seven_all = with_app(|app| {
+        let popup = app.menus.get(level)?;
+        matches!(popup.kind, Kind::SevenStart(..)).then(|| bevel_core::seven_start::item_at(&popup.menu, index)).flatten()
+    })
+    .flatten();
+    if seven_all == Some(bevel_core::seven_start::Item::AllPrograms) {
+        seven_open_all(level, highlight_first);
+        return;
+    }
     close_from(level + 1);
     let Some((kind, mut menu, style)) = submenu_of(level, index) else {
         return;
     };
-    let moved = with_app(|app| {
+    let style = seven_look(&kind, style, &mut menu);
+    let moved =with_app(|app| {
         let parent = app.menus.get_mut(level)?;
         if !parent.layout.reveal(index) {
             return None;
@@ -811,8 +989,8 @@ fn open_child(level: usize, index: usize, highlight_first: bool) {
         let m = app.monitor;
         let screen = Rect::new(m.left, m.top, rect_w(&m), rect_h(&m));
         let (layout, x, y) =
-            start::place_cascade(app.theme, &app.fonts(), app.era, &menu, style, long, offset, app.scale, screen, parent_rect, entry_rect, in_columns);
-        (layout, x, y, app.scale)
+            start::place_cascade(app.theme, &app.fonts(), app.era, &menu, style, long, offset, popup_scale(app, style), screen, parent_rect, entry_rect, in_columns);
+        (layout, x, y, popup_scale(app, style))
     }) else {
         return;
     };
@@ -1152,6 +1330,36 @@ fn choose(level: usize, index: usize) {
                 }
                 None => return,
             },
+            // All Programs opened in place (brief 120): a folder opens or closes in the list, a
+            // program starts (and is counted); Back shows the programs again.
+            Some(bevel_core::seven_start::Item::Row(i)) => {
+                let row = with_app(|app| app.menus.get(level)?.menu.seven_list.as_ref()?.rows.get(i).cloned()).flatten();
+                match row {
+                    Some(r) if r.folder => {
+                        seven_toggle(level, i, None);
+                        return;
+                    }
+                    Some(r) => {
+                        let target = with_app(|app| {
+                            let item = app.start_programs.folder_at(&r.path)?.items.get(r.item?)?;
+                            Some((item.name.clone(), item.target.clone()))
+                        })
+                        .flatten();
+                        match target {
+                            Some((name, target)) => {
+                                crate::often::count(&name, &target);
+                                Action::Open(target)
+                            }
+                            None => return,
+                        }
+                    }
+                    None => return,
+                }
+            }
+            Some(bevel_core::seven_start::Item::Back) => {
+                seven_back(level);
+                return;
+            }
             Some(item) => match crate::bar::seven_start_place(item) {
                 Some(place) => Action::Open(place),
                 None => {
@@ -1586,6 +1794,26 @@ fn key(vk: u16) {
         })
         .flatten()
     };
+    // Windows 7's All Programs opened in place (brief 120): Right opens the folder chosen, Left
+    // closes it, or goes to the folder a row is in.
+    let seven_row = with_app(|app| {
+        let popup = &app.menus[level];
+        let list = popup.menu.seven_list.as_ref().filter(|_| matches!(popup.kind, Kind::SevenStart(..)))?;
+        let i = hover.filter(|&h| h < list.rows.len())?;
+        let r = &list.rows[i];
+        let parent = (0..i).rev().find(|&k| list.rows[k].depth < r.depth);
+        Some((i, r.folder, r.folder && list.open.contains(&r.path), parent))
+    })
+    .flatten();
+    match (vk, seven_row) {
+        (VK_RIGHT, Some((i, true, false, _))) => return seven_toggle(level, i, Some(true)),
+        (VK_LEFT, Some((i, true, true, _))) => return seven_toggle(level, i, Some(false)),
+        (VK_LEFT, Some((_, _, _, Some(parent)))) => {
+            set_hover(level, Some(parent));
+            return seven_reveal(level);
+        }
+        _ => {}
+    }
     match vk {
         VK_ESCAPE if level == 0 => close(true),
         VK_LEFT if beside(-1).is_some() => {
@@ -1624,6 +1852,7 @@ fn key(vk: u16) {
                 // A scrolling menu brings the entry into view (98: just above the bottom strip;
                 // wrapping round jumps to the other end).
                 reveal_hover(level);
+                seven_reveal(level);
             }
         }
         _ => {}
@@ -1662,8 +1891,86 @@ fn access_key(ch: char) {
             let next = matches.iter().find(|&&i| hover.is_some_and(|h| i > h)).unwrap_or(&matches[0]);
             set_hover(level, Some(*next));
             reveal_hover(level);
+            seven_reveal(level);
         }
     }
+}
+
+thread_local! {
+    /// Windows 7's All Programs: its scroll bar's thumb held by the pointer (the menu's window and
+    /// the pointer's distance from the thumb's top).
+    static SEVEN_DRAG: std::cell::Cell<Option<(HWND, i32)>> = const { std::cell::Cell::new(None) };
+}
+
+/// The scroll bar of Windows 7's All Programs (brief 120) in the window `hwnd`, when it shows.
+fn seven_scroll_bar(hwnd: HWND) -> Option<(usize, bevel_core::seven::menu::ListScroll)> {
+    with_app(|app| {
+        let level = app.menus.iter().position(|p| p.hwnd == hwnd)?;
+        let (_, _, scroll) = bevel_core::seven_start::list_scroll(&app.menus[level].menu)?;
+        Some((level, scroll?))
+    })
+    .flatten()
+}
+
+/// A press in Windows 7's All Programs' scroll bar (brief 120): an arrow steps one row, the track
+/// a page, the thumb is held (dragged until the button comes up). True if it was in the bar.
+fn seven_scroll_press(hwnd: HWND, x: i32, y: i32) -> bool {
+    let Some((level, s)) = seven_scroll_bar(hwnd) else {
+        return false;
+    };
+    if !s.bar.contains(x, y) {
+        return false;
+    }
+    let page = s.page;
+    if s.up.contains(x, y) {
+        seven_scroll_to(level, |top, _, _| top.saturating_sub(1));
+    } else if s.down.contains(x, y) {
+        seven_scroll_to(level, |top, _, _| top + 1);
+    } else if y < s.thumb.y {
+        seven_scroll_to(level, |top, _, _| top.saturating_sub(page));
+    } else if y >= s.thumb.bottom() {
+        seven_scroll_to(level, |top, _, _| top + page);
+    } else {
+        SEVEN_DRAG.with(|d| d.set(Some((hwnd, y - s.thumb.y))));
+        // SAFETY: our own window takes the pointer until the button comes up.
+        unsafe { SetCapture(hwnd) };
+    }
+    true
+}
+
+/// The held thumb follows the pointer (Windows 7's All Programs). True while it is held.
+fn seven_drag(hwnd: HWND, y: i32) -> bool {
+    let Some((held, grab)) = SEVEN_DRAG.with(|d| d.get()) else {
+        return false;
+    };
+    if held != hwnd {
+        return false;
+    }
+    if let Some((level, s)) = seven_scroll_bar(hwnd) {
+        let top = s.top_for(y - grab);
+        seven_scroll_to(level, |_, _, _| top);
+    }
+    true
+}
+
+/// The thumb let go. True if it was held.
+fn seven_release(hwnd: HWND) -> bool {
+    let held = SEVEN_DRAG.with(|d| d.take()).is_some_and(|(h, _)| h == hwnd);
+    if held {
+        // SAFETY: gives back the pointer our window took.
+        unsafe { ReleaseCapture() };
+    }
+    held
+}
+
+/// The wheel over Windows 7's Start menu with All Programs open: three rows a notch (Windows'
+/// default).
+fn seven_wheel(hwnd: HWND, delta: i16) {
+    let Some(level) = level_of(hwnd) else {
+        return;
+    };
+    let rows = -(i32::from(delta) * 3 / 120);
+    seven_scroll_to(level, |top, _, _| (top as i32 + rows).max(0) as usize);
 }
 
 fn paint_menu(hwnd: HWND) {
@@ -1699,7 +2006,20 @@ pub unsafe extern "system" fn menu_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lp
         WM_MOUSEACTIVATE if level_of(hwnd).is_some_and(|l| l > 0) => return MA_NOACTIVATE as LRESULT,
         WM_MOUSEMOVE => {
             let (x, y) = point(lparam);
+            if seven_drag(hwnd, y) {
+                return 0;
+            }
             mouse_move(hwnd, x, y);
+            return 0;
+        }
+        // Windows 7's All Programs (brief 120): its scroll bar and the wheel.
+        WM_LBUTTONDOWN => {
+            let (x, y) = point(lparam);
+            seven_scroll_press(hwnd, x, y);
+            return 0;
+        }
+        WM_MOUSEWHEEL => {
+            seven_wheel(hwnd, (wparam >> 16) as u16 as i16);
             return 0;
         }
         WM_MOUSELEAVE => {
@@ -1730,6 +2050,9 @@ pub unsafe extern "system" fn menu_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lp
         }
         WM_LBUTTONUP => {
             let (x, y) = point(lparam);
+            if seven_release(hwnd) || seven_scroll_bar(hwnd).is_some_and(|(_, s)| s.bar.contains(x, y)) {
+                return 0;
+            }
             if let (Some(level), Some(index)) = (level_of(hwnd), entry_at(hwnd, x, y)) {
                 choose(level, index);
             }

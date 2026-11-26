@@ -82,6 +82,14 @@ pub struct Geo {
     /// the search band is it and 32 (12 above, 20 below).
     pub box_h: i32,
     pub band_h: i32,
+    /// All Programs opened in place (brief 120): a row's picture (Windows' small icon: 4 per
+    /// quarter), the rows' pitch (measured: 19, 24, 29, 34, 36), how far a folder's rows stand
+    /// further in (the tree view's rule: the picture and 3; 19 at 100% measured), and
+    /// the scroll bar's width (Windows' 17 at the scale, rounded: 21, 26, 30, 34).
+    pub small: i32,
+    pub list_pitch: i32,
+    pub indent: i32,
+    pub scroll_w: i32,
 }
 
 impl Geo {
@@ -102,7 +110,18 @@ impl Geo {
             all_h: 30 + 15 * (q - 4) / 2,
             box_h,
             band_h: box_h + 32,
+            small: 4 * q,
+            // (past 200% the picture and 4, as at 200%: PROVISIONAL)
+            list_pitch: if q <= 8 { measured(q, [19, 24, 29, 34, 36]) } else { 4 * q + 4 },
+            indent: 4 * q + 3,
+            scroll_w: (17 * q + 2) / 4,
         }
+    }
+
+    /// Where a row's picture stands below the row's top: centred in the row (the upper row of an
+    /// odd remainder; the owner's captures at 100..200%).
+    pub const fn list_icon_down(&self) -> i32 {
+        (self.list_pitch - self.small) / 2
     }
 
     /// The pane's last column.
@@ -157,11 +176,37 @@ pub enum RightEntry {
     Separator,
 }
 
+/// A row of All Programs opened in place (brief 120): a program or a folder, `depth` steps in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListRow {
+    pub name: String,
+    /// Its picture (the scale's small size; a smaller one is centred).
+    pub icon: Option<Icon>,
+    pub depth: i32,
+    pub folder: bool,
+    /// Where it is in the Programs tree: the folders' indices down to its folder, and for a
+    /// program its index there (the platform's; the painting does not use it).
+    pub path: Vec<usize>,
+    pub item: Option<usize>,
+}
+
+/// All Programs opened in place: every row of its tree as far as its folders are open, the first
+/// row shown, and the open folders (by their paths).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct List {
+    pub rows: Vec<ListRow>,
+    pub top: usize,
+    pub open: Vec<Vec<usize>>,
+}
+
 /// The part under the pointer or chosen by keys.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hot {
     Program(usize),
+    /// All Programs, or Back while All Programs is open.
     AllPrograms,
+    /// A row of All Programs opened in place, by its index in `List::rows`.
+    ListRow(usize),
     Search,
     /// The user's name is entry 0; the right column's entries follow, separators counted.
     Right(usize),
@@ -174,8 +219,10 @@ pub enum Hot {
 pub struct SevenMenu {
     pub programs: Vec<ProgramRow>,
     pub all_programs: String,
-    /// All Programs opened in the left pane (not painted in this version).
-    pub all_programs_open: bool,
+    /// All Programs opened in the left pane, in place of the programs (brief 120), with "Back"
+    /// (`back`) in All Programs' row.
+    pub list: Option<List>,
+    pub back: String,
     pub search_hint: String,
     pub user: String,
     pub right: Vec<RightEntry>,
@@ -197,7 +244,8 @@ impl Default for SevenMenu {
         SevenMenu {
             programs: Vec::new(),
             all_programs: "All Programs".into(),
-            all_programs_open: false,
+            list: None,
+            back: "Back".into(),
             search_hint: "Search programs and files".into(),
             user: String::new(),
             right: Vec::new(),
@@ -239,6 +287,107 @@ pub struct MenuLayout {
     /// (767), as tall as the search box and its ring.
     pub shut_down: Rect,
     pub shut_down_arrow: Rect,
+    /// All Programs opened in place: the rows' area (the pane above the line), each row shown (its
+    /// index in `List::rows` and its row, cut to the area), its picture's box, and the scroll bar
+    /// when the rows do not all fit.
+    pub list_area: Rect,
+    pub list_rows: Vec<(usize, Rect)>,
+    pub list_icons: Vec<Rect>,
+    pub scroll: Option<ListScroll>,
+}
+
+/// The scroll bar of All Programs opened in place: the whole bar, its two arrow buttons, its
+/// thumb; how many rows show whole and how many there are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ListScroll {
+    pub bar: Rect,
+    pub up: Rect,
+    pub down: Rect,
+    pub thumb: Rect,
+    pub page: usize,
+    pub total: usize,
+}
+
+impl ListScroll {
+    /// The first row shown for the thumb's top at `y` (dragging it).
+    pub fn top_for(&self, y: i32) -> usize {
+        let range = (self.down.y - self.up.bottom() - self.thumb.h).max(1);
+        let rows = self.total.saturating_sub(self.page) as i32;
+        let k = (y - self.up.bottom()).clamp(0, range);
+        ((k * rows + range / 2) / range) as usize
+    }
+}
+
+/// How many rows of All Programs show whole in a menu `h` rows high at scale `g`.
+pub fn list_page(g: &Geo, h: i32) -> usize {
+    let line_row = h - g.band_h - g.all_h - 1;
+    ((line_row - FIRST_ROW) / g.list_pitch).max(1) as usize
+}
+
+/// `top` kept so that a page of rows never runs past the last row.
+pub fn clamp_top(top: usize, total: usize, page: usize) -> usize {
+    top.min(total.saturating_sub(page))
+}
+
+/// The first row shown so that row `i` shows whole, moving as little as needed.
+pub fn top_showing(top: usize, i: usize, page: usize) -> usize {
+    if i < top {
+        i
+    } else if i >= top + page {
+        i + 1 - page
+    } else {
+        top
+    }
+}
+
+/// The first row shown after folder `i` opened: as far down as needed to show its last row, but
+/// never past the folder itself (Windows' tree view, as the owner's capture of Accessories shows).
+pub fn top_after_opening(list: &List, i: usize, page: usize) -> usize {
+    let depth = list.rows.get(i).map_or(0, |r| r.depth);
+    let last = (i + 1..list.rows.len()).take_while(|&k| list.rows[k].depth > depth).last().unwrap_or(i);
+    let top = if last >= list.top + page { (last + 1 - page).min(i) } else { list.top };
+    clamp_top(top, list.rows.len(), page)
+}
+
+/// All Programs' rows' area, each row shown (its index and its row), its pictures' boxes and its
+/// scroll bar.
+type ListParts = (Rect, Vec<(usize, Rect)>, Vec<Rect>, Option<ListScroll>);
+
+/// The rows of All Programs opened in place, its pictures' boxes and its scroll bar, for `list`
+/// in a menu whose line above Back is `line_row`.
+fn list_layout(g: &Geo, list: &List, line_row: i32) -> ListParts {
+    let area = Rect::new(PANE_X, FIRST_ROW, g.pane_w, line_row - FIRST_ROW);
+    let page = ((area.h / g.list_pitch).max(1)) as usize;
+    let total = list.rows.len();
+    let top = clamp_top(list.top, total, page);
+    let scroll = (total > page).then(|| {
+        let bar = Rect::new(area.right() - g.scroll_w, area.y, g.scroll_w, area.h);
+        let button = g.scroll_w;
+        let up = Rect::new(bar.x, bar.y, bar.w, button);
+        let down = Rect::new(bar.x, bar.bottom() - button, bar.w, button);
+        let track = (down.y - up.bottom()).max(0);
+        // Windows' rule for the thumb (its MulDiv rounding to the nearest): the track's share of a
+        // page (at least 8 per quarter: PROVISIONAL), its place the rows above it.
+        let mul_div = |a: i32, b: i32, c: i32| ((2 * a as i64 * b as i64 + c as i64) / (2 * c as i64)) as i32;
+        let len = mul_div(track, page as i32, total as i32).max(2 * g.dpi.quarters()).min(track);
+        let rows = (total - page) as i32;
+        let at = up.bottom() + mul_div(track - len, top as i32, rows);
+        ListScroll { bar, up, down, thumb: Rect::new(bar.x, at, bar.w, len), page, total }
+    });
+    let w = area.w - scroll.map_or(0, |s| s.bar.w);
+    let mut rows = Vec::new();
+    let mut icons = Vec::new();
+    for (k, i) in (top..total).enumerate() {
+        let y = area.y + k as i32 * g.list_pitch;
+        if y >= area.bottom() {
+            break;
+        }
+        let r = Rect::new(area.x, y, w, g.list_pitch.min(area.bottom() - y));
+        let depth = list.rows[i].depth;
+        icons.push(Rect::new(area.x + 3 + depth * g.indent, y + g.list_icon_down(), g.small, g.small));
+        rows.push((i, r));
+    }
+    (area, rows, icons, scroll)
 }
 
 /// The rows an entry list of the right column takes: each entry's row and each separator's first
@@ -279,7 +428,15 @@ pub fn layout(menu: &SevenMenu, bar_top: i32) -> MenuLayout {
     let tile = if menu.tile { Rect::new(g.left_w + (g.right_w - t) / 2, (70 * menu.dpi.quarters() / 4 - t) / 2, t, t) } else { Rect::default() };
     let (shut_w, arrow_w) = g.shut_widths();
     let shut_x = g.left_w + 5;
+    let (list_area, list_rows, list_icons, scroll) = match &menu.list {
+        Some(list) => list_layout(&g, list, line_row),
+        None => (Rect::default(), Vec::new(), Vec::new(), None),
+    };
     MenuLayout {
+        list_area,
+        list_rows,
+        list_icons,
+        scroll,
         place: Rect::new(0, bar_top - h, g.width, h),
         geo: g,
         program_icons,
@@ -401,6 +558,31 @@ const SEARCH_BOXES: [Pic; 5] = [
     Pic::new(9, 64, crate::art::exactly::<{ 9 * 64 * 4 }>("seven/menu-search-box-7", Look::Win7)),
     Pic::new(9, 78, crate::art::exactly::<{ 9 * 78 * 4 }>("seven/menu-search-box-8", Look::Win7)),
 ];
+// All Programs opened in place (brief 120).
+const BACK_ARROWS: [Pic; 3] = [
+    Pic::new(18, 18, crate::art::exactly::<{ 18 * 18 * 4 }>("seven/menu-back-arrow-96-pm", Look::Win7)),
+    Pic::new(23, 23, crate::art::exactly::<{ 23 * 23 * 4 }>("seven/menu-back-arrow-120-pm", Look::Win7)),
+    Pic::new(29, 29, crate::art::exactly::<{ 29 * 29 * 4 }>("seven/menu-back-arrow-144-pm", Look::Win7)),
+];
+const LIST_HOT: Pic = Pic::new(7, 74, crate::art::exactly::<{ 7 * 74 * 4 }>("seven/menu-list-hot-603-pm", Look::Win7));
+const SCROLL_TRACK: Pic = Pic::new(14, 1, crate::art::exactly::<{ 14 * 5 * 4 }>("seven/scroll-track-728-pm", Look::Win7));
+const SCROLL_BUTTON: Pic = Pic::new(17, 17, crate::art::exactly::<{ 17 * 340 * 4 }>("seven/scroll-button-717-pm", Look::Win7));
+const SCROLL_THUMB: Pic = Pic::new(17, 22, crate::art::exactly::<{ 17 * 110 * 4 }>("seven/scroll-thumb-733-pm", Look::Win7));
+/// The arrow glyphs (13, 16, 20 square; 20 states: up 0..3, down 4..7), chosen by the button's
+/// side (Windows' least sizes 17, 21, 26).
+const SCROLL_GLYPHS: [(i32, Pic); 3] = [
+    (17, Pic::new(13, 13, crate::art::exactly::<{ 13 * 260 * 4 }>("seven/scroll-glyph-13-pm", Look::Win7))),
+    (21, Pic::new(16, 16, crate::art::exactly::<{ 16 * 320 * 4 }>("seven/scroll-glyph-16-pm", Look::Win7))),
+    (26, Pic::new(20, 20, crate::art::exactly::<{ 20 * 400 * 4 }>("seven/scroll-glyph-20-pm", Look::Win7))),
+];
+const GRIPPERS: [Pic; 3] = [
+    Pic::new(9, 10, crate::art::exactly::<{ 9 * 50 * 4 }>("seven/scroll-gripper-96-pm", Look::Win7)),
+    Pic::new(11, 12, crate::art::exactly::<{ 11 * 60 * 4 }>("seven/scroll-gripper-120-pm", Look::Win7)),
+    Pic::new(14, 16, crate::art::exactly::<{ 14 * 80 * 4 }>("seven/scroll-gripper-144-pm", Look::Win7)),
+];
+/// The rows' letters (the tree's: the window text, black).
+pub const LIST_TEXT: u32 = 0xFF00_0000;
+
 const GLASSES: [Pic; 3] = [
     Pic::new(15, 15, crate::art::exactly::<{ 15 * 15 * 4 }>("seven/menu-search-glass-4", Look::Win7)),
     Pic::new(18, 18, crate::art::exactly::<{ 18 * 18 * 4 }>("seven/menu-search-glass-5", Look::Win7)),
@@ -514,11 +696,16 @@ enum Line {
     Hint,
     Entry,
     ShutDown,
+    /// All Programs opened in place: a row's name and Back (brief 120).
+    List,
+    Back,
 }
 
 fn shift(line: Line, q: i32) -> (i32, i32) {
     let at = |t: [i32; 5]| t[((q - 4).clamp(0, 4)) as usize];
     match line {
+        Line::List => (0, at([1, 1, 2, 2, 2])),
+        Line::Back => (0, at([1, 1, 1, 2, 2])),
         Line::Program => (0, at([0, 1, 1, 2, 2])),
         Line::AllPrograms => (0, at([1, 1, 1, 2, 2])),
         Line::Hint => (at([0, 1, 2, 3, 4]), at([0, 1, 2, 2, 2])),
@@ -565,6 +752,59 @@ fn paint_search_box(fb: &mut Framebuffer, g: &Geo, r: Rect) {
     }
 }
 
+/// All Programs opened in place (brief 120): its rows (a row under the pointer: the tree's own
+/// hot picture, PROVISIONAL across the row), their pictures and names, and the scroll bar (the
+/// theme's track, thumb with its gripper, and arrow glyphs; the arrow buttons' faces show only
+/// under the pointer, which this version does not draw: PROVISIONAL). Drawn inside the rows' area
+/// only (a row cut by the area's foot shows its top).
+fn paint_list(fb: &mut Framebuffer, menu: &SevenMenu, list: &List, l: &MenuLayout) {
+    let g = &l.geo;
+    let a = l.list_area;
+    if a.w <= 0 || a.h <= 0 {
+        return;
+    }
+    // The tree is a window of its own: white over the whole area (the pane's rounded top corners
+    // too, as the owner's captures show).
+    let mut sub = Framebuffer::new(a.w, a.h, 0xFFFF_FFFF);
+    let at = |r: Rect| Rect::new(r.x - a.x, r.y - a.y, r.w, r.h);
+    let font = menu.dpi.letters(false);
+    let q = g.dpi.quarters();
+    for ((i, r), icon_box) in l.list_rows.iter().zip(&l.list_icons) {
+        let row = &list.rows[*i];
+        if menu.hot == Some(Hot::ListRow(*i)) {
+            let full = Rect::new(r.x + 2, r.y, r.w - 4, g.list_pitch);
+            nine(&mut sub, LIST_HOT, 0, at(full), (3, 3, 3, 3));
+        }
+        let b = at(*icon_box);
+        if let Some(icon) = &row.icon {
+            sub.draw_icon(icon, b.x + (b.w - icon.width) / 2, b.y + (b.h - icon.height) / 2);
+        }
+        // (5 columns after the picture at every measured scale)
+        let name_x = b.right() + 5;
+        line_in(&mut sub, font, Line::List, q, name_x, at(Rect::new(r.x, r.y, r.w, g.list_pitch)), &row.name, LIST_TEXT);
+    }
+    if let Some(s) = l.scroll {
+        nine(&mut sub, SCROLL_TRACK, 0, at(s.bar), (10, 3, 0, 0));
+        let t = at(s.thumb);
+        nine(&mut sub, SCROLL_THUMB, 0, t, (8, 8, 5, 5));
+        let grip = by_dpi(g.dpi, &GRIPPERS);
+        if t.h >= grip.h + 10 {
+            at_size(&mut sub, grip, 0, t.x + (t.w - grip.w) / 2, t.y + (t.h - grip.h) / 2);
+        }
+        let glyph = SCROLL_GLYPHS.iter().rev().find(|(least, _)| s.up.w >= *least).map_or(SCROLL_GLYPHS[0].1, |(_, p)| *p);
+        for (button, state) in [(s.up, 0), (s.down, 4)] {
+            let b = at(button);
+            nine(&mut sub, SCROLL_BUTTON, state, b, (8, 8, 8, 8));
+            at_size(&mut sub, glyph, state, b.x + (b.w - glyph.w) / 2, b.y + (b.h - glyph.h) / 2);
+        }
+    }
+    for y in 0..a.h {
+        for x in 0..a.w {
+            fb.set(a.x + x, a.y + y, sub.get(x, y));
+        }
+    }
+}
+
 /// Paints the menu into `fb` (at least the layout's width x `menu.height`) with its top left at
 /// (0, 0), its letters Windows 7's own at the menu's scale (`Dpi::letters`).
 pub fn paint(fb: &mut Framebuffer, menu: &SevenMenu, l: &MenuLayout) {
@@ -575,6 +815,9 @@ pub fn paint(fb: &mut Framebuffer, menu: &SevenMenu, l: &MenuLayout) {
         for x in 0..g.width {
             fb.set(x, y, background(g, x, y, h));
         }
+    }
+    if let Some(list) = &menu.list {
+        paint_list(fb, menu, list, l);
     }
     at_size(fb, LINE, 0, PANE_X + 2 + (g.pane_w - LINE.w) / 2, l.line_row);
     for &row in &l.separators {
@@ -621,9 +864,13 @@ pub fn paint(fb: &mut Framebuffer, menu: &SevenMenu, l: &MenuLayout) {
             at_size(fb, submenu, 0, x, r.y + (r.h - submenu.h) / 2);
         }
     }
-    let arrow = by_dpi(g.dpi, &ALL_ARROWS);
+    let (arrows, line, label) = match menu.list {
+        Some(_) => (&BACK_ARROWS, Line::Back, &menu.back),
+        None => (&ALL_ARROWS, Line::AllPrograms, &menu.all_programs),
+    };
+    let arrow = by_dpi(g.dpi, arrows);
     at_size(fb, arrow, 0, 13, l.all_rows.y + (g.all_h - arrow.h - 1) / 2);
-    line_in(fb, font, Line::AllPrograms, q, name_x - 2, Rect::new(0, l.all_rows.y, 0, g.all_h - 1), &menu.all_programs, ALL_TEXT);
+    line_in(fb, font, line, q, name_x - 2, Rect::new(0, l.all_rows.y, 0, g.all_h - 1), label, ALL_TEXT);
     paint_search_box(fb, g, l.search_box);
     line_in(fb, italic, Line::Hint, q, l.search_box.x + 9, l.search_box, &menu.search_hint, HINT_TEXT);
     let names = std::iter::once(menu.user.as_str()).chain(menu.right.iter().filter_map(|e| match e {

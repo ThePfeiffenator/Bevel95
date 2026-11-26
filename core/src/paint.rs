@@ -659,6 +659,12 @@ pub struct Menu {
     /// Windows 7's Start menu (`seven_start::menu`, brief 119): its scale, height, the right
     /// column's lines kept and whether the user tile shows.
     pub seven: Option<crate::seven_start::Shape>,
+    /// Windows 7's Start menu with All Programs opened in place (brief 120): its rows, and the
+    /// program entries it stands in for (put back by Back).
+    pub seven_list: Option<crate::seven::menu::List>,
+    pub seven_saved: Vec<MenuEntry>,
+    /// The scale Windows 7's popup menus and list are drawn at (`MenuStyle::SevenPopup`, `SevenList`).
+    pub seven_dpi: Option<crate::seven::Dpi>,
 }
 
 /// Runs `f` with the fonts `menu` is drawn with: Explorer's bold for an Explorer menu.
@@ -680,7 +686,7 @@ impl Menu {
     /// Start menu skips them.
     pub fn selectable(&self, i: usize, style: MenuStyle) -> bool {
         self.entries.get(i).is_some_and(|e| {
-            e.kind != EntryKind::Separator && (!e.disabled || style == MenuStyle::Popup)
+            e.kind != EntryKind::Separator && (!e.disabled || matches!(style, MenuStyle::Popup | MenuStyle::SevenPopup))
         })
     }
 }
@@ -700,6 +706,10 @@ pub enum MenuStyle {
     XpStart,
     /// Windows 7's Start menu (brief 114): laid out and painted by `seven_start`.
     SevenStart,
+    /// Windows 7's own popup menus and its list of a stack's windows (brief 120): laid out and
+    /// painted by `seven::popup` at the menu's `seven_dpi`, in the screen's own pixels.
+    SevenPopup,
+    SevenList,
 }
 
 /// Where a menu's entries go, and its size, at 1×.
@@ -743,7 +753,8 @@ fn frame_of(theme: &Theme, style: MenuStyle) -> i32 {
     match style {
         MenuStyle::Popup => theme.popup.frame,
         MenuStyle::Start | MenuStyle::StartSmall | MenuStyle::Cascade => theme.start_menu.frame,
-        MenuStyle::XpStart | MenuStyle::SevenStart => 0,
+        MenuStyle::XpStart | MenuStyle::SevenStart | MenuStyle::SevenList => 0,
+        MenuStyle::SevenPopup => 3,
     }
 }
 
@@ -812,6 +823,8 @@ fn item_width(theme: &Theme, fonts: &Fonts, menu: &Menu, style: MenuStyle) -> i3
         }
         MenuStyle::XpStart => crate::xp_start::WIDTH,
         MenuStyle::SevenStart => crate::seven_start::layout(menu).width,
+        MenuStyle::SevenPopup => crate::seven::popup::layout(menu, menu.seven_dpi.unwrap_or_default()).width,
+        MenuStyle::SevenList => crate::seven::popup::list_layout(menu, menu.seven_dpi.unwrap_or_default()).width,
     }
 }
 
@@ -1125,6 +1138,9 @@ fn paint_scrolled(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, menu: &Men
         user: String::new(),
         xp_fit: None,
         seven: None,
+        seven_list: None,
+        seven_saved: Vec::new(),
+        seven_dpi: menu.seven_dpi,
     };
     let part_layout = MenuLayout {
         rects: showing.iter().filter_map(|&i| layout.rects.get(i)).map(|r| Rect::new(r.x, r.y - scroll.offset, r.w, r.h)).collect(),
@@ -1282,6 +1298,14 @@ pub fn paint_menu(
 fn paint_menu_with(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, menu: &Menu, style: MenuStyle, layout: &MenuLayout) {
     if style == MenuStyle::SevenStart {
         crate::seven_start::paint(fb, fonts, menu, layout);
+        return;
+    }
+    if style == MenuStyle::SevenPopup {
+        crate::seven::popup::paint(fb, menu, layout, menu.seven_dpi.unwrap_or_default());
+        return;
+    }
+    if style == MenuStyle::SevenList {
+        crate::seven::popup::list_paint(fb, menu, layout, menu.seven_dpi.unwrap_or_default());
         return;
     }
     if style == MenuStyle::XpStart {

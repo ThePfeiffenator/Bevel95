@@ -7517,6 +7517,54 @@ written by another worker on the branch `seven-bar` (`core::seven`, `core::seven
   with greyscale smoothing, not ClearType: captured as ClearType italic, PROVISIONAL); one earlier
   session at 125% (`dpi125-*`) drew ClearType with another contrast (its levels 58, 102, 144, 182,
   219): reported only. Tooltips and the bar's menus get the letters with step 3 below.
+- **What the 7 Start menu opens, and the bar's menus, in Windows 7's look** (brief 120, step 3).
+  All at the scale in the screen's own pixels (like the Start menu: `popup_scale` 1), with Windows
+  7's letters, every part a theme picture of the owner's Windows 7 (`cut_seven_more_art`).
+  - **All Programs opens in place** (no more 2000-look cascade under 7): its rows stand where the
+    programs stood, Back (StartPanelPriv part 21's arrow, 759/760/774 by DPI) in All Programs' row;
+    hovering All Programs a moment, a click, Right or Enter opens it; Back, a click, puts the
+    programs back. The rows are Windows 7's tree: a folder's programs, then its folders (each the
+    shell's folder picture), a folder opening in the list on a click (Right opens, Left closes or
+    goes to the folder a row is in), the list then scrolled as far as needed to show its rows with
+    the folder still in view (Windows' tree view: the owner's Accessories capture). The tree is a
+    window of its own: white over the pane's area (its rounded top corners too). Measured: the rows
+    19, 24, 29, 34, 36 apart at 100..200% from row 11, the picture (4 a quarter) centred in its row,
+    12 in, a folder's rows 19 further in at 100% (the tree view's rule: the picture and 3), the name
+    5 after the picture. The scroll bar when the rows do not fit (`seven::menu::ListScroll`): 17 a
+    quarter wide rounded (Windows' SM_CXVSCROLL), the theme's track (728), arrow buttons (717) and
+    glyphs (718..720 by the button's size), thumb (733) and gripper (724..726 by DPI); the thumb's
+    length and place by Windows' MulDiv rounding (exact on the capture). The wheel scrolls three rows
+    a notch, the arrows a row, the track a page, the thumb follows the pointer. Against the captures
+    (`seven_all_programs_match_the_owners_pc`): everything but the letters and the live pictures
+    exact at 100% (as it opens and with Accessories open, scrolled), 125, 150, 175 and 200%; the
+    rows' letters 3 to 10 pixels off, Back's 0. PROVISIONAL: a row under the pointer (the theme's 603
+    across the row; no capture), the scroll bar's pictures under the pointer (normal states only),
+    the folder indent past 100%, Back by hovering (Windows may do it; not done).
+  - **Windows' own popup menus** (`MenuStyle::SevenPopup`, `seven::popup`: the bar's right-click
+    menu and its submenus, a slot's window menu, the notification icons' menus): the Menu class's
+    border (975), face (974), gutter (979), entry under the pointer (980), separator (981), check and
+    its background (976/977 by DPI, 978: a square of the check and 6, centred), submenu arrow (982),
+    the window menu's pictures (983..986). Measured at 100..200%: border 3, gutter 28 (30 from 125%),
+    entries 22, 24, 27, 32, 34 high, separators 8 (the line 4 down), the letters 4 after the gutter
+    and their capitals centred (0, 1, 2, 2, 2 rows lower), the arrow's right edge 13 from the menu's,
+    the width the longest line and 90, 94, 98, 102, 104. Against the captures
+    (`seven_popups_match_the_owners_pc`): every part exact at the five scales, the letters 2 to 5
+    pixels off. PROVISIONAL: the entry under the pointer across the whole entry, the access keys'
+    underline, a bold entry in the regular letters, shortcut texts' place, Windows' shadow (drawn
+    outside the menu's window by Windows) not drawn.
+  - **A stack's list of windows** (`MenuStyle::SevenList`): Windows 7 Basic's dark list
+    (BasicMenuMode::TaskbandExtendedUI: face 1045, an entry under the pointer 1034's fourth state),
+    on the bar centred over the slot, white letters. Measured at 100% (the only capture): 9 above and
+    below, 33 a row, the entry under the pointer 34 high, 13 in and 12 from the right, the picture 7
+    in, the letters 5 after it, at least 119 wide; exact but the letters (Windows draws them with
+    greyscale smoothing: 604 to 715 pixels off, PROVISIONAL) and the close button Windows shows on
+    the entry under the pointer (not drawn, its click not done: PROVISIONAL). Other scales: the 100%
+    lengths times the scale (PROVISIONAL).
+  - **Tooltips**: the theme's Tooltip face (881) with letters in 575757 (TooltipStyle), 12 wider
+    than the letters and 21 high at 100% (other scales times the scale: PROVISIONAL), placed as
+    before; exact against the clock's tooltip at 100% but its see-through corners (they stand over
+    white: PROVISIONAL, Windows shows what is under them).
+  - Bevel95's own windows (Settings, Shut Down, Run, Quick Search) stay 2000's.
 - **7's automatic size** (the owner, 2026-11-25: "Sure"): without a `scale_7` line the 7 style
   starts at the screen's own scaling when Windows 7 had it (96, 120, 144, 192 DPI: sizes 1, 1.25,
   1.5, 2), else at the largest of those not above it (175% gives 1.5, 300% gives 2, below 100%

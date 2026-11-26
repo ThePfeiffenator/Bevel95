@@ -19,7 +19,8 @@
 use crate::fb::{Framebuffer, Icon, Rect};
 use crate::paint::{EntryKind, Menu, MenuEntry, MenuLayout};
 use crate::seven::Dpi;
-use crate::seven::menu::{self as sm, ProgramRow, RightEntry, SevenMenu};
+use crate::programs::{Folder, Item as ProgramItem};
+use crate::seven::menu::{self as sm, List, ListRow, ProgramRow, RightEntry, SevenMenu};
 use crate::text::Fonts;
 
 /// The right column's entries below the user's name, top to bottom (`None`: a separator).
@@ -53,6 +54,9 @@ const RIGHT: [Option<(Right, &str)>; 10] = [
 pub enum Item {
     Program(usize),
     AllPrograms,
+    /// All Programs opened in place: a row (its index in `Menu::seven_list`), and Back.
+    Row(usize),
+    Back,
     Search,
     User,
     Right(Right),
@@ -122,10 +126,12 @@ fn programs_of(menu: &Menu) -> usize {
 /// What entry `index` of a menu made by `menu` is (`None`: a separator).
 pub fn item_at(menu: &Menu, index: usize) -> Option<Item> {
     let p = programs_of(menu);
+    let open = menu.seven_list.is_some();
     if index < p {
-        return Some(Item::Program(index));
+        return Some(if open { Item::Row(index) } else { Item::Program(index) });
     }
-    let mut tail: Vec<Option<Item>> = vec![None, Some(Item::AllPrograms), Some(Item::Search), Some(Item::User)];
+    let all = if open { Item::Back } else { Item::AllPrograms };
+    let mut tail: Vec<Option<Item>> = vec![None, Some(all), Some(Item::Search), Some(Item::User)];
     // The right column's entries are `RIGHT`'s first ones, in its order (only trailing lines left out).
     let shown = sm::trimmed(&right_list(), shape(menu).right).len();
     tail.extend(RIGHT.iter().take(shown).map(|e| e.map(|(r, _)| Item::Right(r))));
@@ -137,10 +143,15 @@ pub fn item_at(menu: &Menu, index: usize) -> Option<Item> {
 fn seven_of(menu: &Menu) -> SevenMenu {
     let s = shape(menu);
     let p = programs_of(menu);
-    let programs = menu.entries[..p].iter().map(|e| ProgramRow { name: e.label.clone(), icon: e.icon.clone(), submenu: false }).collect();
+    let list = menu.seven_list.clone();
+    let programs = match list {
+        Some(_) => Vec::new(),
+        None => menu.entries[..p].iter().map(|e| ProgramRow { name: e.label.clone(), icon: e.icon.clone(), submenu: false }).collect(),
+    };
     let n = menu.entries.len();
     // The entry under the pointer or chosen by keys, as Windows 7 draws it (brief 116).
     let hot = menu.hover.and_then(|i| match i {
+        i if i < p && list.is_some() => Some(sm::Hot::ListRow(i)),
         i if i < p => Some(sm::Hot::Program(i)),
         i if i == p + 1 => Some(sm::Hot::AllPrograms),
         i if i == p + 2 => Some(sm::Hot::Search),
@@ -157,8 +168,98 @@ fn seven_of(menu: &Menu) -> SevenMenu {
         hot,
         dpi: s.dpi(),
         tile: s.tile,
+        list,
         ..SevenMenu::default()
     }
+}
+
+/// All Programs' rows for the Programs tree `tree` (Windows 7's order: a folder's programs, then
+/// its folders, each open folder's rows after it, one step further in), with the open folders
+/// `open` (by their paths), each program's picture from `picture` and every folder's `folder`.
+pub fn list_rows(tree: &Folder, open: &[Vec<usize>], picture: &mut impl FnMut(&ProgramItem) -> Option<Icon>, folder: &Option<Icon>) -> Vec<ListRow> {
+    fn add(rows: &mut Vec<ListRow>, f: &Folder, path: &mut Vec<usize>, open: &[Vec<usize>], picture: &mut impl FnMut(&ProgramItem) -> Option<Icon>, folder: &Option<Icon>) {
+        let depth = path.len() as i32;
+        for (i, item) in f.items.iter().enumerate() {
+            rows.push(ListRow { name: item.name.clone(), icon: picture(item), depth, folder: false, path: path.clone(), item: Some(i) });
+        }
+        for (j, inner) in f.folders.iter().enumerate() {
+            path.push(j);
+            rows.push(ListRow { name: inner.name.clone(), icon: folder.clone(), depth, folder: true, path: path.clone(), item: None });
+            if open.contains(path) {
+                add(rows, inner, path, open, picture, folder);
+            }
+            path.pop();
+        }
+    }
+    let mut rows = Vec::new();
+    add(&mut rows, tree, &mut Vec::new(), open, picture, folder);
+    rows
+}
+
+/// Opens All Programs in place of the programs (brief 120): the rows of `list` stand where the
+/// programs stood (kept for Back), All Programs' row becomes Back (under the pointer if All
+/// Programs was).
+pub fn open_list(menu: &mut Menu, list: List) {
+    if menu.seven_list.is_some() {
+        return set_list(menu, list);
+    }
+    let p = programs_of(menu);
+    let was_hot = menu.hover == Some(p + 1);
+    menu.seven_saved = menu.entries.drain(..p).collect();
+    let rows: Vec<MenuEntry> = list.rows.iter().map(|r| MenuEntry::item(&r.name, None)).collect();
+    let n = rows.len();
+    menu.entries.splice(0..0, rows);
+    menu.entries[n + 1] = MenuEntry::item("Back", None);
+    menu.seven_list = Some(list);
+    menu.hover = was_hot.then_some(n + 1);
+}
+
+/// All Programs' rows anew (a folder opened or closed, the rows scrolled): the entries follow.
+pub fn set_list(menu: &mut Menu, list: List) {
+    let Some(old) = &menu.seven_list else {
+        return;
+    };
+    let p = old.rows.len();
+    let hover_tail = menu.hover.filter(|&h| h >= p).map(|h| h - p);
+    let rows: Vec<MenuEntry> = list.rows.iter().map(|r| MenuEntry::item(&r.name, None)).collect();
+    let n = rows.len();
+    menu.entries.splice(0..p, rows);
+    menu.hover = match hover_tail {
+        Some(t) => Some(n + t),
+        None => menu.hover.map(|h| h.min(n.saturating_sub(1))).filter(|_| n > 0),
+    };
+    menu.seven_list = Some(list);
+}
+
+/// Back: the programs stand again where All Programs' rows stood; Back is All Programs again.
+pub fn close_list(menu: &mut Menu) {
+    let Some(list) = menu.seven_list.take() else {
+        return;
+    };
+    let p = list.rows.len();
+    let was_back = menu.hover == Some(p + 1);
+    let saved = std::mem::take(&mut menu.seven_saved);
+    let k = saved.len();
+    menu.entries.splice(0..p, saved);
+    menu.entries[k + 1] = MenuEntry::submenu("All Programs", None);
+    menu.hover = was_back.then_some(k + 1);
+}
+
+/// All Programs' list of a menu with it open, and its layout's row page and scroll bar.
+pub fn list_scroll(menu: &Menu) -> Option<(List, usize, Option<sm::ListScroll>)> {
+    let list = menu.seven_list.clone()?;
+    let seven = seven_of(menu);
+    let l = sm::layout(&seven, seven.height);
+    let page = sm::list_page(&l.geo, seven.height);
+    Some((list, page, l.scroll))
+}
+
+/// The row of All Programs (opened in place) whose picture `index` is: its box, for the caller's
+/// true pictures of the scale's small size.
+pub fn list_icon_boxes(menu: &Menu) -> Vec<(usize, Rect)> {
+    let seven = seven_of(menu);
+    let l = sm::layout(&seven, seven.height);
+    l.list_rows.iter().map(|(i, _)| *i).zip(l.list_icons).collect()
 }
 
 /// Where each entry goes (one rectangle per entry, the part for pointing; a separator's empty), in
@@ -168,7 +269,17 @@ pub fn layout(menu: &Menu) -> MenuLayout {
     let l = sm::layout(&seven, seven.height);
     let p = seven.programs.len();
     let none = Rect::new(0, 0, 0, 0);
-    let mut rects: Vec<Rect> = l.program_rows.clone();
+    let mut rects: Vec<Rect> = match &seven.list {
+        // All Programs opened in place: the rows shown (cut to the rows' area), the others none.
+        Some(list) => {
+            let mut rects = vec![none; list.rows.len()];
+            for (i, r) in &l.list_rows {
+                rects[*i] = Rect::new(r.x + 2, r.y, r.w - 4, r.h);
+            }
+            rects
+        }
+        None => l.program_rows.clone(),
+    };
     rects.extend([none, l.all_programs, l.search_box]);
     let mut rows = l.entry_rows.iter();
     rects.push(rows.next().copied().unwrap_or(none));
@@ -243,6 +354,50 @@ mod tests {
         assert_eq!(item_at(&m, 6), Some(Item::Right(Right::Documents)));
         assert_eq!(item_at(&m, 9), None, "the separator after Music");
         assert_eq!(item_at(&m, 10), Some(Item::Right(Right::Computer)));
+    }
+
+    /// All Programs opened in place (brief 120): its rows stand where the programs stood, a folder's
+    /// rows follow it when open, Back stands in All Programs' row; Back puts the programs back. Every
+    /// row shown is found by the pointer; rows scrolled away are not.
+    #[test]
+    fn all_programs_opens_in_place_and_back_returns() {
+        use crate::paint::MenuStyle;
+        use crate::programs::{Folder, Item as P};
+        let item = |n: &str| P { name: n.into(), target: format!("{n}.lnk") };
+        let inner = Folder { name: "Accessories".into(), folders: Vec::new(), items: (0..30).map(|i| item(&format!("Tool {i}"))).collect() };
+        let tree = Folder { name: String::new(), folders: vec![inner], items: vec![item("Alpha"), item("Beta")] };
+        let mut m = menu("User", &names(3), 2000, Dpi::P100);
+        let n = m.entries.len();
+        m.hover = Some(4);
+        let rows = list_rows(&tree, &[], &mut |_| None, &None);
+        assert_eq!(rows.iter().map(|r| (r.name.as_str(), r.folder)).collect::<Vec<_>>(), [("Alpha", false), ("Beta", false), ("Accessories", true)]);
+        open_list(&mut m, sm::List { rows, ..Default::default() });
+        assert_eq!(item_at(&m, 0), Some(Item::Row(0)));
+        assert_eq!(item_at(&m, 4), Some(Item::Back));
+        assert_eq!(m.hover, Some(4), "Back under the pointer where All Programs was");
+        assert_eq!(m.entries.len(), n);
+        // Accessories opened: its 30 rows follow it; the list scrolls.
+        let open = vec![vec![0]];
+        let rows = list_rows(&tree, &open, &mut |_| None, &None);
+        assert_eq!(rows.len(), 33);
+        assert_eq!((rows[3].depth, rows[3].path.clone(), rows[3].item), (1, vec![0], Some(0)));
+        let list = sm::List { rows, top: 0, open };
+        let page = list_scroll(&m).unwrap().1;
+        let top = sm::top_after_opening(&list, 2, page);
+        assert_eq!(top, 2, "the folder at the top, as many of its rows as fit below it");
+        set_list(&mut m, sm::List { top, ..list });
+        assert_eq!(m.entries.len(), n + 30);
+        assert_eq!(item_at(&m, 34), Some(Item::Back));
+        let l = layout(&m);
+        assert!(l.rects[0].w == 0 && l.rects[2].w > 0, "row 0 scrolled away, the folder at the top");
+        assert!(list_scroll(&m).unwrap().2.is_some(), "a scroll bar");
+        let r = l.rects[5];
+        assert_eq!(l.hit(&m, MenuStyle::SevenStart, r.x + 3, r.y + 3), Some(5));
+        close_list(&mut m);
+        assert_eq!(m.entries.len(), n);
+        assert_eq!(item_at(&m, 0), Some(Item::Program(0)));
+        assert_eq!(item_at(&m, 4), Some(Item::AllPrograms));
+        assert_eq!(m.entries[4].kind, EntryKind::Submenu);
     }
 
     /// A short screen: the menu shortens to its room, programs first, then the tile, then the right

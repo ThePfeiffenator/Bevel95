@@ -27,6 +27,7 @@
 //! The Start menu is in [`menu`].
 
 pub mod menu;
+pub mod popup;
 
 use crate::art::Look;
 use crate::fb::{Framebuffer, Icon, Rect};

@@ -374,6 +374,12 @@ pub fn layout_root(
     if style == MenuStyle::SevenStart {
         return crate::seven_start::layout(menu);
     }
+    if style == MenuStyle::SevenPopup {
+        return crate::seven::popup::layout(menu, menu.seven_dpi.unwrap_or_default());
+    }
+    if style == MenuStyle::SevenList {
+        return crate::seven::popup::list_layout(menu, menu.seven_dpi.unwrap_or_default());
+    }
     if style == MenuStyle::Popup {
         return paint::layout_menu(theme, fonts, menu, style, screen_h);
     }

@@ -53,11 +53,19 @@ type Placer<'a> = dyn Fn(i32, i32, Rect, Rect, bevel_core::theme::Era, i32, Scal
 
 fn show_placed(owner: HWND, text: &str, place: &Placer) {
     let Some((w, h, screen, work, era, bar_top, scale)) = with_app(|app| {
-        let (w, h) = tooltip::size(app.fonts().regular, text);
+        // Under the 7 style Windows 7's own tooltip, at the scale in the screen's own pixels
+        // (brief 120); else the look's, enlarged.
+        let (w, h) = match app.seven_menu_dpi() {
+            Some(dpi) => bevel_core::seven::popup::tooltip_size(dpi, text),
+            None => {
+                let (w, h) = tooltip::size(app.fonts().regular, text);
+                (app.scale.len(w), app.scale.len(h))
+            }
+        };
         let m = app.monitor;
         let screen = Rect::new(m.left, m.top, rect_w(&m), rect_h(&m));
         let work = Rect::new(m.left, m.top, rect_w(&m), app.bar_top_on_screen() - m.top);
-        (app.scale.len(w), app.scale.len(h), screen, work, app.era, app.bar_top_on_screen(), app.scale)
+        (w, h, screen, work, app.era, app.bar_top_on_screen(), app.scale)
     }) else {
         return;
     };
@@ -130,6 +138,15 @@ fn paint(hwnd: HWND) {
     let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
     let text = TEXT.with(|t| t.borrow().clone());
     with_app(|app| {
+        if let Some(dpi) = app.seven_menu_dpi() {
+            // Windows 7's tooltip: its see-through corners over white (PROVISIONAL: Windows shows
+            // what is under them).
+            let (w, h) = bevel_core::seven::popup::tooltip_size(dpi, &text);
+            let mut fb = Framebuffer::new(w, h, 0);
+            bevel_core::seven::popup::tooltip_paint(&mut fb, dpi, &text, 0xFFFF_FFFF);
+            blit(hdc, &fb, fb.width);
+            return;
+        }
         let font = app.fonts().regular;
         let (w, h) = tooltip::size(font, &text);
         let mut fb = Framebuffer::new(w, h, 0);

@@ -873,6 +873,404 @@ fn seven_menu_matches_the_owners_pc() {
     println!("reported, not counted: {known:?}");
     assert!(wrong.is_empty(), "\n{}\n", wrong.join("\n"));
 }
+/// The owner's All Programs (Windows 7 Professional's own): ten programs and four folders, and
+/// with Accessories open its 16 programs and 4 folders.
+fn owners_list(accessories: bool) -> sm::List {
+    let row = |name: &str, depth: i32, folder: bool| sm::ListRow { name: name.into(), icon: None, depth, folder, path: Vec::new(), item: None };
+    let mut rows: Vec<sm::ListRow> = [
+        "Default Programs",
+        "Desktop Gadget Gallery",
+        "Internet Explorer",
+        "Windows Anytime Upgrade",
+        "Windows DVD Maker",
+        "Windows Fax and Scan",
+        "Windows Media Center",
+        "Windows Media Player",
+        "Windows Update",
+        "XPS Viewer",
+    ]
+    .iter()
+    .map(|n| row(n, 0, false))
+    .collect();
+    rows.push(row("Accessories", 0, true));
+    if accessories {
+        for n in [
+            "Calculator",
+            "Command Prompt",
+            "Connect to a Network Projector",
+            "Connect to a Projector",
+            "Getting Started",
+            "Math Input Panel",
+            "Notepad",
+            "Paint",
+            "Remote Desktop Connection",
+            "Run",
+            "Snipping Tool",
+            "Sound Recorder",
+            "Sticky Notes",
+            "Sync Center",
+            "Windows Explorer",
+            "WordPad",
+        ] {
+            rows.push(row(n, 1, false));
+        }
+        for n in ["Ease of Access", "System Tools", "Tablet PC", "Windows PowerShell"] {
+            rows.push(row(n, 1, true));
+        }
+    }
+    for n in ["Games", "Maintenance", "Startup"] {
+        rows.push(row(n, 0, true));
+    }
+    sm::List { top: if accessories { 10 } else { 0 }, rows, open: Vec::new() }
+}
+
+/// Paints the owner's menu with All Programs open in place and counts the left part (above the
+/// search band) by part against the capture: the rows (their pictures masked: live pictures),
+/// their letters, the scroll bar, Back's row and its letters.
+fn compare_all_programs(shot: &Framebuffer, top: i32, menu: &SevenMenu) -> Counts {
+    let h = menu.height;
+    let l = sm::layout(menu, top + h);
+    let g = l.geo;
+    let mut fb = Framebuffer::new(g.width, h, 0xFF00_0000);
+    sm::paint(&mut fb, menu, &l);
+    let font = menu.dpi.letters(false);
+    let px = menu.dpi.segoe_px();
+    let list = menu.list.as_ref().unwrap();
+    let name_x = sm::PANE_X + 2 + sm::ROW_ICON_IN + g.icon + 6;
+    let mut rows = Counts::new();
+    for y in 0..l.band_top {
+        for x in 0..g.left_w {
+            // (a live picture's own extent: its box and a pixel round it)
+            let icon = l.list_icons.iter().any(|r| r.inset(-1, -1, -1, -1).contains(x, y));
+            let in_row = l.list_rows.iter().zip(&l.list_icons).find(|((_, r), _)| (r.y..r.y + g.list_pitch).contains(&y) && y < l.list_area.bottom());
+            let letters = in_row.is_some_and(|((i, _), b)| {
+                let w = font.measure(&list.rows[*i].name);
+                (b.right()..b.right() + 8 + w * 6 / 5).contains(&x)
+            });
+            let back_letters = y > l.line_row && (name_x - 4..name_x + 8 + font.measure(&menu.back) * 6 / 5).contains(&x) && ((l.all_rows.y + g.all_h / 2 - px)..(l.all_rows.y + g.all_h / 2 + px)).contains(&y);
+            let corner = !(6..g.width - 6).contains(&x) && y < 6;
+            let part = if l.scroll.is_some_and(|s| s.bar.contains(x, y)) {
+                "scroll bar"
+            } else if letters {
+                "letters: list"
+            } else if back_letters {
+                "letters: Back"
+            } else if y > l.line_row {
+                "Back"
+            } else if l.list_area.contains(x, y) {
+                "list"
+            } else {
+                "left frame"
+            };
+            let masked = icon || corner;
+            let equal = rgb(fb.get(x, y)) == rgb(shot.get(x, top + y));
+            if !masked && !equal && std::env::var_os("DIFFS").is_some_and(|v| v.to_string_lossy() == part || v == "all") {
+                println!("    {part} differ at {x},{y}: mine {:06X} shot {:06X}", rgb(fb.get(x, y)), rgb(shot.get(x, top + y)));
+            }
+            count(&mut rows, part, masked, equal);
+        }
+    }
+    rows
+}
+
+/// All Programs opened in place (brief 120) against the owner's captures: at 100% as it opens and
+/// with Accessories open (scrolled, the scroll bar showing), and as it opens at 125..200%. The
+/// letters are reported, everything else counted: 0 differing wanted.
+#[test]
+#[ignore = "reads the owner's private Windows 7 captures (BEVEL95_PRIVATE or private/)"]
+fn seven_all_programs_match_the_owners_pc() {
+    let mut wrong = Vec::new();
+    let mut letters = Vec::new();
+    for (q, name, top, accessories) in [
+        (4, "sm-allprograms", 252, false),
+        (4, "sm-allprograms-accessories", 252, true),
+        (5, "s125-sm-allprograms", 144, false),
+        (6, "s150-sm-allprograms", 34, false),
+        (7, "s175-sm-allprograms", 0, false),
+        (8, "s200-sm-allprograms", 0, false),
+    ] {
+        let dpi = Dpi::from_quarters(q).unwrap();
+        let mut menu = owners_menu_at(dpi, None, false);
+        menu.programs.clear();
+        menu.list = Some(owners_list(accessories));
+        let rows = compare_all_programs(&capture(name), top, &menu);
+        let (counted, reported): (Counts, Counts) = rows.into_iter().partition(|(part, _)| !part.contains("letters"));
+        print_counts(&format!("{} {name}", q * 25), &counted, &mut wrong);
+        print_counts(&format!("{} {name}", q * 25), &reported, &mut letters);
+    }
+    assert!(wrong.is_empty(), "\n{}\n", wrong.join("\n"));
+}
+
+/// The bar's own menu on the owner's Windows 7 (brief 120): Toolbars, the window arrangements,
+/// Start Task Manager, Lock the taskbar (ticked), Properties; `off` the entries shown unavailable.
+fn owners_bar_menu(off: &[usize]) -> bevel_core::paint::Menu {
+    use bevel_core::paint::{Mark, Menu, MenuEntry};
+    let mut entries = vec![
+        MenuEntry::submenu("Toolbars", None),
+        MenuEntry::separator(),
+        MenuEntry::item("Cascade windows", None),
+        MenuEntry::item("Show windows stacked", None),
+        MenuEntry::item("Show windows side by side", None),
+        MenuEntry::item("Show the desktop", None),
+        MenuEntry::separator(),
+        MenuEntry::item("Start Task Manager", None),
+        MenuEntry::separator(),
+        MenuEntry::item("Lock the taskbar", None),
+        MenuEntry::item("Properties", None),
+    ];
+    entries[9].mark = Some(Mark::Check);
+    for &i in off {
+        entries[i].disabled = true;
+    }
+    Menu::new(entries)
+}
+
+/// Counts `fb` (drawn at `at` on the screen) against `shot` by part, each pixel's part from
+/// `part_of` (`None`: masked).
+fn count_parts(fb: &Framebuffer, shot: &Framebuffer, at: (i32, i32), part_of: impl Fn(i32, i32) -> Option<&'static str>) -> Counts {
+    let mut rows = Counts::new();
+    for y in 0..fb.height {
+        for x in 0..fb.width {
+            let part = part_of(x, y);
+            let equal = rgb(fb.get(x, y)) == rgb(shot.get(at.0 + x, at.1 + y));
+            if let Some(p) = part
+                && !equal
+                && std::env::var_os("DIFFS").is_some_and(|v| v.to_string_lossy() == p || v == "all")
+            {
+                println!("    {p} differ at {x},{y}: mine {:06X} shot {:06X}", rgb(fb.get(x, y)), rgb(shot.get(at.0 + x, at.1 + y)));
+            }
+            count(&mut rows, part.unwrap_or("masked"), part.is_none(), equal);
+        }
+    }
+    rows
+}
+
+/// Windows 7's own popup menu, its list of a stack's windows and its tooltip (brief 120) against
+/// the owner's captures: the bar's menu at 100..200%, the list of the Explorer stack's three
+/// windows at 100% (as it opens and with its last entry under the pointer), the clock's tooltip at
+/// 100%. The letters are reported apart; everything else counted (0 differing wanted).
+#[test]
+#[ignore = "reads the owner's private Windows 7 captures (BEVEL95_PRIVATE or private/)"]
+fn seven_popups_match_the_owners_pc() {
+    use bevel_core::paint::EntryKind;
+    use bevel_core::seven::popup;
+    let mut wrong = Vec::new();
+    let mut letters = Vec::new();
+    for (q, name, top, off) in [
+        (4, "taskbar-menu", 542, vec![]),
+        (5, "s125-taskbar-menu", 522, vec![2, 3, 4]),
+        (6, "s150-taskbar-menu", 494, vec![2, 3, 4]),
+        (7, "s175-taskbar-menu", 450, vec![2, 3, 4]),
+        (8, "s200-taskbar-menu", 430, vec![2, 3, 4]),
+    ] {
+        let dpi = Dpi::from_quarters(q).unwrap();
+        let menu = owners_bar_menu(&off);
+        let l = popup::layout(&menu, dpi);
+        let mut fb = Framebuffer::new(l.width, l.height, 0);
+        popup::paint(&mut fb, &menu, &l, dpi);
+        let g = popup::Geo::of(dpi);
+        let font = dpi.letters(false);
+        let rows = count_parts(&fb, &capture(name), (600, top), |x, y| {
+            let i = l.rects.iter().position(|r| r.contains(x, y));
+            let e = i.map(|i| &menu.entries[i]);
+            if e.is_some_and(|e| e.kind != EntryKind::Separator && (g.text_x - 2..g.text_x + font.measure(&e.label) * 6 / 5 + 6).contains(&x)) {
+                return Some("letters: menu");
+            }
+            Some(match e.map(|e| e.kind) {
+                Some(EntryKind::Separator) => "separators",
+                Some(EntryKind::Submenu) if x >= l.width - 24 => "submenu arrow",
+                Some(_) if x < g.border + g.gutter && e.is_some_and(|e| e.mark.is_some()) => "check",
+                Some(_) => "entries",
+                None => "border",
+            })
+        });
+        let (counted, reported): (Counts, Counts) = rows.into_iter().partition(|(part, _)| !part.contains("letters"));
+        print_counts(&format!("{} {name} ({}x{})", q * 25, l.width, l.height), &counted, &mut wrong);
+        print_counts(&format!("{} {name}", q * 25), &reported, &mut letters);
+    }
+    // The list of the Explorer stack's windows (pictures masked: live ones).
+    for (name, hot) in [("task-three-list", None), ("task-three-list-hot-raw", Some(2))] {
+        let dpi = Dpi::P100;
+        let mut menu = bevel_core::paint::Menu::new(["Libraries", "Computer", "Computer"].iter().map(|n| bevel_core::paint::MenuEntry::item(n, None)).collect());
+        menu.hover = hot;
+        let l = popup::list_layout(&menu, dpi);
+        let mut fb = Framebuffer::new(l.width, l.height, 0);
+        popup::list_paint(&mut fb, &menu, &l, dpi);
+        let g = popup::ListGeo::of(dpi);
+        let font = dpi.letters(false);
+        let at = (79, 728 - l.height);
+        let rows = count_parts(&fb, &capture(name), at, |x, y| {
+            let i = l.rects.iter().position(|r| (r.y..r.y + g.pitch).contains(&y) && (r.x..r.right()).contains(&x));
+            let Some(i) = i else { return Some("list face") };
+            let r = l.rects[i];
+            let icon_x = r.x + g.icon_x;
+            let row = Rect::new(r.x, r.y, r.w, g.pitch);
+            if (icon_x - 1..icon_x + g.icon + 1).contains(&x) && (row.y + (row.h - g.icon) / 2 - 1..row.y + (row.h + g.icon) / 2 + 1).contains(&y) {
+                return None;
+            }
+            // The pointer and Windows' close button over the entry under the pointer (not drawn).
+            if hot == Some(i) && (x >= r.right() - 24 || (70..95).contains(&x)) {
+                return Some("pointer, close button (reported)");
+            }
+            let tx = icon_x + g.icon + g.gap;
+            if (tx - 2..tx + font.measure(&menu.entries[i].label) * 6 / 5 + 6).contains(&x) {
+                return Some("letters: list");
+            }
+            Some("list entries")
+        });
+        let (counted, reported): (Counts, Counts) = rows.into_iter().partition(|(part, _)| !part.contains("letters") && !part.contains("reported"));
+        print_counts(&format!("100 {name} ({}x{} at {at:?})", l.width, l.height), &counted, &mut wrong);
+        print_counts(&format!("100 {name}"), &reported, &mut letters);
+    }
+    // The clock's tooltip.
+    let text = "Wednesday, November 25, 2026";
+    let (w, h) = popup::tooltip_size(Dpi::P100, text);
+    let mut fb = Framebuffer::new(w, h, 0);
+    popup::tooltip_paint(&mut fb, Dpi::P100, text, 0xFF00_0000);
+    let at = (1024 - w, 728 - h);
+    let rows = count_parts(&fb, &capture("tray-clock-tooltip"), at, |x, y| {
+        // (the rounded corners: see-through over what the capture shows there)
+        if (x < 4 || x >= w - 4) && (y < 4 || y >= h - 4) {
+            None
+        } else if (5..w - 5).contains(&x) && (3..h - 3).contains(&y) {
+            Some("letters: tooltip")
+        } else {
+            Some("tooltip face")
+        }
+    });
+    let (counted, reported): (Counts, Counts) = rows.into_iter().partition(|(part, _)| !part.contains("letters"));
+    print_counts(&format!("100 tray-clock-tooltip ({w}x{h} at {at:?})"), &counted, &mut wrong);
+    print_counts("100 tray-clock-tooltip", &reported, &mut letters);
+    assert!(wrong.is_empty(), "\n{}\n", wrong.join("\n"));
+}
+
+/// The shift of the letters (`full` less `base`) that leaves the fewest differing pixels against
+/// `shot` (the pictures drawn at `at`), with how many.
+fn best_shift(full: &Framebuffer, base: &Framebuffer, shot: &Framebuffer, at: (i32, i32), skip: impl Fn(i32, i32) -> bool) -> (usize, i32, i32) {
+    let mut best = (usize::MAX, 0, 0);
+    for dy in -4..=4 {
+        for dx in -4..=4 {
+            let mut ne = 0;
+            for y in 0..full.height {
+                for x in 0..full.width {
+                    if skip(x, y) {
+                        continue;
+                    }
+                    let (sx, sy) = (x - dx, y - dy);
+                    let inside = (0..full.width).contains(&sx) && (0..full.height).contains(&sy);
+                    let mine = if inside && full.get(sx, sy) != base.get(sx, sy) { full.get(sx, sy) } else { base.get(x, y) };
+                    if rgb(mine) != rgb(shot.get(at.0 + x, at.1 + y)) {
+                        ne += 1;
+                    }
+                }
+            }
+            best = best.min((ne, dx, dy));
+        }
+    }
+    best
+}
+
+/// Where Windows 7 puts the letters of its popup menu, its list and its tooltip: the shift from
+/// where `seven::popup` draws them, per scale.
+#[test]
+#[ignore = "a probe: the popup letters' places"]
+fn probe_popup_letters() {
+    use bevel_core::seven::popup;
+    for (q, name, top, off) in [(4, "taskbar-menu", 542, vec![]), (5, "s125-taskbar-menu", 522, vec![]), (6, "s150-taskbar-menu", 494, vec![2, 3, 4]), (7, "s175-taskbar-menu", 450, vec![2, 3, 4]), (8, "s200-taskbar-menu", 430, vec![2, 3, 4])] {
+        let dpi = Dpi::from_quarters(q).unwrap();
+        let menu = owners_bar_menu(&off);
+        let mut blank = menu.clone();
+        for e in &mut blank.entries {
+            e.label = String::new();
+        }
+        let l = popup::layout(&menu, dpi);
+        let (mut full, mut base) = (Framebuffer::new(l.width, l.height, 0), Framebuffer::new(l.width, l.height, 0));
+        popup::paint(&mut full, &menu, &l, dpi);
+        popup::paint(&mut base, &blank, &l, dpi);
+        let (n, dx, dy) = best_shift(&full, &base, &capture(name), (600, top), |_, _| false);
+        println!("{} menu: shift {dx},{dy} leaves {n}", q * 25);
+    }
+    let dpi = Dpi::P100;
+    let menu = bevel_core::paint::Menu::new(["Libraries", "Computer", "Computer"].iter().map(|n| bevel_core::paint::MenuEntry::item(n, None)).collect());
+    let mut blank = menu.clone();
+    for e in &mut blank.entries {
+        e.label = String::new();
+    }
+    let l = popup::list_layout(&menu, dpi);
+    let (mut full, mut base) = (Framebuffer::new(l.width, l.height, 0), Framebuffer::new(l.width, l.height, 0));
+    popup::list_paint(&mut full, &menu, &l, dpi);
+    popup::list_paint(&mut base, &blank, &l, dpi);
+    let g = popup::ListGeo::of(dpi);
+    let (n, dx, dy) = best_shift(&full, &base, &capture("task-three-list"), (79, 728 - l.height), |x, _| x < l.rects[0].x + g.icon_x + g.icon + 1);
+    println!("100 list: shift {dx},{dy} leaves {n}");
+    let text = "Wednesday, November 25, 2026";
+    let (w, h) = popup::tooltip_size(dpi, text);
+    let (mut full, mut base) = (Framebuffer::new(w, h, 0), Framebuffer::new(w, h, 0));
+    popup::tooltip_paint(&mut full, dpi, text, 0xFF00_0000);
+    popup::tooltip_paint(&mut base, dpi, "", 0xFF00_0000);
+    let (n, dx, dy) = best_shift(&full, &base, &capture("tray-clock-tooltip"), (1024 - w, 728 - h), |x, y| (x < 4 || x >= w - 4) && (y < 4 || y >= h - 4));
+    println!("100 tooltip: shift {dx},{dy} leaves {n}");
+}
+
+/// The widths of the bar's menu's longest line in Windows 7's letters at each scale (a probe for
+/// the popup menus' width rule).
+#[test]
+#[ignore = "a probe: the popup menu's widths"]
+fn probe_popup_widths() {
+    for q in 4..=8 {
+        let dpi = Dpi::from_quarters(q).unwrap();
+        let f = dpi.letters(false);
+        println!("{} px {}: side by side {} toolbars {} lock {}", q * 25, dpi.segoe_px(), f.measure("Show windows side by side"), f.measure("Toolbars"), f.measure("Lock the taskbar"));
+    }
+}
+
+/// Where Windows 7 puts All Programs' row names: the shift (from where the core draws them) that
+/// leaves the fewest differing pixels in the rows' letters, per scale.
+#[test]
+#[ignore = "a probe: the list's letters"]
+fn probe_list_letters() {
+    for (q, name, top) in [(4, "sm-allprograms", 252), (5, "s125-sm-allprograms", 144), (6, "s150-sm-allprograms", 34), (7, "s175-sm-allprograms", 0), (8, "s200-sm-allprograms", 0)] {
+        let dpi = Dpi::from_quarters(q).unwrap();
+        let shot = capture(name);
+        let mut menu = owners_menu_at(dpi, None, false);
+        menu.programs.clear();
+        menu.list = Some(owners_list(false));
+        let h = menu.height;
+        let l = sm::layout(&menu, top + h);
+        let mut blank = menu.clone();
+        for r in &mut blank.list.as_mut().unwrap().rows {
+            r.name.clear();
+        }
+        let mut base = Framebuffer::new(l.geo.width, h, 0);
+        sm::paint(&mut base, &blank, &l);
+        let mut full = Framebuffer::new(l.geo.width, h, 0);
+        sm::paint(&mut full, &menu, &l);
+        let a = l.list_area;
+        let icons = |x: i32, y: i32| l.list_icons.iter().any(|r| r.inset(-1, -1, -1, -1).contains(x, y));
+        let mut best = (usize::MAX, 0, 0);
+        for dy in -4..=4 {
+            for dx in -4..=4 {
+                let mut ne = 0;
+                for y in a.y..a.bottom() {
+                    for x in a.x..a.right() {
+                        if icons(x, y) {
+                            continue;
+                        }
+                        let (sx, sy) = (x - dx, y - dy);
+                        let moved = a.contains(sx, sy) && full.get(sx, sy) != base.get(sx, sy);
+                        let mine = if moved { full.get(sx, sy) } else { base.get(x, y) };
+                        if rgb(mine) != rgb(shot.get(x, top + y)) {
+                            ne += 1;
+                        }
+                    }
+                }
+                best = best.min((ne, dx, dy));
+            }
+        }
+        println!("{} list names: shift {},{} leaves {} differing", q * 25, best.1, best.2, best.0);
+    }
+}
+
 #[test]
 #[ignore = "a probe: where the full bar's buttons stand"]
 fn probe_full_bar() {
@@ -1650,6 +2048,53 @@ fn cut_seven_menu_art() {
     }
 }
 
+/// What the Start menu opens and the bar's other menus at every size (brief 120, step 3): the
+/// theme's own pictures, premultiplied as stored.
+#[test]
+#[ignore = "writes art/assets/seven from the owner's Windows 7; run on request"]
+fn cut_seven_more_art() {
+    for (id, name) in [
+        // All Programs opened in place: Back's arrow per DPI, a row under the pointer (the
+        // tree's hot picture), the scroll bar (arrow buttons, their glyphs per size, the track,
+        // the thumb, its gripper per DPI).
+        (759u32, "menu-back-arrow-96-pm"),
+        (760, "menu-back-arrow-120-pm"),
+        (774, "menu-back-arrow-144-pm"),
+        (603, "menu-list-hot-603-pm"),
+        (717, "scroll-button-717-pm"),
+        (718, "scroll-glyph-13-pm"),
+        (719, "scroll-glyph-16-pm"),
+        (720, "scroll-glyph-20-pm"),
+        (728, "scroll-track-728-pm"),
+        (733, "scroll-thumb-733-pm"),
+        (724, "scroll-gripper-96-pm"),
+        (725, "scroll-gripper-120-pm"),
+        (726, "scroll-gripper-144-pm"),
+        // Windows' own popup menus (the Menu class): background, borders, the check and its
+        // background per DPI, the gutter, an entry under the pointer, the separator, the
+        // submenu arrow.
+        (974, "popup-background-974-pm"),
+        (975, "popup-border-975-pm"),
+        (976, "popup-check-96-pm"),
+        (977, "popup-check-120-pm"),
+        (978, "popup-check-back-978-pm"),
+        (979, "popup-gutter-979-pm"),
+        (980, "popup-item-980-pm"),
+        (981, "popup-separator-981-pm"),
+        (982, "popup-arrow-982-pm"),
+        (983, "popup-close-983-pm"),
+        (984, "popup-maximize-984-pm"),
+        (985, "popup-minimize-985-pm"),
+        (986, "popup-restore-986-pm"),
+        // A tooltip's face (Tooltip part 1) and Windows 7 Basic's list of a stack's windows
+        // (BasicMenuMode::TaskbandExtendedUI part 1) with its entry under the pointer (part 3).
+        (881, "tooltip-881-pm"),
+        (1045, "stack-list-1045-pm"),
+        (1034, "stack-list-hot-1034-pm"),
+    ] {
+        write_rgba(name, &theme_image(id));
+    }
+}
 
 fn write_png(path: &Path, fb: &Framebuffer, zoom: i32) {
     let (w, h) = (fb.width * zoom, fb.height * zoom);

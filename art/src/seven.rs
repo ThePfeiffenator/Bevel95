@@ -128,4 +128,52 @@ pub(crate) const ENTRIES: &[Entry] = &[
     seven("seven/menu-search-glass-4", include_bytes!("../assets/seven/menu-search-glass-4.rgba")),
     seven("seven/menu-search-glass-5", include_bytes!("../assets/seven/menu-search-glass-5.rgba")),
     seven("seven/menu-search-glass-6", include_bytes!("../assets/seven/menu-search-glass-6.rgba")),
+    // What the Start menu opens and the bar's other menus (brief 120, step 3; `cut_seven_more_art`),
+    // the theme's own, premultiplied as stored.
+    // Back's arrow at 96, 120 and 144 DPI (StartPanelPriv part 21: 759 18x18, 760 23x23, 774 29x29).
+    seven("seven/menu-back-arrow-96-pm", include_bytes!("../assets/seven/menu-back-arrow-96-pm.rgba")),
+    seven("seven/menu-back-arrow-120-pm", include_bytes!("../assets/seven/menu-back-arrow-120-pm.rgba")),
+    seven("seven/menu-back-arrow-144-pm", include_bytes!("../assets/seven/menu-back-arrow-144-pm.rgba")),
+    // 7x74 (StartMenuHover::TreeView part 1, 603): an All Programs row under the pointer, one
+    // picture, margins 3.
+    seven("seven/menu-list-hot-603-pm", include_bytes!("../assets/seven/menu-list-hot-603-pm.rgba")),
+    // The scroll bar (ScrollBar): 717 17x340, the arrow buttons' faces, 20 states of 17, margins 8;
+    // 718, 719, 720: their glyphs, 13, 16 and 20 square, 20 states; 728 14x5, the vertical track,
+    // 5 states of 1, margins 10, 3; 733 17x110, the vertical thumb, 5 states of 22, margins 8, 8,
+    // 5, 5; 724, 725, 726: its gripper at 96, 120 and 144 DPI (9x10, 11x12, 14x16; 5 states).
+    seven("seven/scroll-button-717-pm", include_bytes!("../assets/seven/scroll-button-717-pm.rgba")),
+    seven("seven/scroll-glyph-13-pm", include_bytes!("../assets/seven/scroll-glyph-13-pm.rgba")),
+    seven("seven/scroll-glyph-16-pm", include_bytes!("../assets/seven/scroll-glyph-16-pm.rgba")),
+    seven("seven/scroll-glyph-20-pm", include_bytes!("../assets/seven/scroll-glyph-20-pm.rgba")),
+    seven("seven/scroll-track-728-pm", include_bytes!("../assets/seven/scroll-track-728-pm.rgba")),
+    seven("seven/scroll-thumb-733-pm", include_bytes!("../assets/seven/scroll-thumb-733-pm.rgba")),
+    seven("seven/scroll-gripper-96-pm", include_bytes!("../assets/seven/scroll-gripper-96-pm.rgba")),
+    seven("seven/scroll-gripper-120-pm", include_bytes!("../assets/seven/scroll-gripper-120-pm.rgba")),
+    seven("seven/scroll-gripper-144-pm", include_bytes!("../assets/seven/scroll-gripper-144-pm.rgba")),
+    // Windows' own popup menus (Menu): 974 1x1 the background; 975 3x3 the border, margins 1;
+    // 976 16x64 and 977 18x72 the check at 96 and 120 DPI, 4 states; 978 7x21 the check's
+    // background, 3 states, margins 3; 979 3x1 the gutter, margins 0, 2; 980 7x84 an entry, 4
+    // states of 21 (2: under the pointer), margins 3; 981 1x6 the separator, margins 0, 0, 3, 1;
+    // 982 9x18 the submenu arrow, 2 states.
+    seven("seven/popup-background-974-pm", include_bytes!("../assets/seven/popup-background-974-pm.rgba")),
+    seven("seven/popup-border-975-pm", include_bytes!("../assets/seven/popup-border-975-pm.rgba")),
+    seven("seven/popup-check-96-pm", include_bytes!("../assets/seven/popup-check-96-pm.rgba")),
+    seven("seven/popup-check-120-pm", include_bytes!("../assets/seven/popup-check-120-pm.rgba")),
+    seven("seven/popup-check-back-978-pm", include_bytes!("../assets/seven/popup-check-back-978-pm.rgba")),
+    seven("seven/popup-gutter-979-pm", include_bytes!("../assets/seven/popup-gutter-979-pm.rgba")),
+    seven("seven/popup-item-980-pm", include_bytes!("../assets/seven/popup-item-980-pm.rgba")),
+    seven("seven/popup-separator-981-pm", include_bytes!("../assets/seven/popup-separator-981-pm.rgba")),
+    seven("seven/popup-arrow-982-pm", include_bytes!("../assets/seven/popup-arrow-982-pm.rgba")),
+    // The window menu's pictures (Menu parts 17..20: 983 Close, 984 Maximize, 985 Minimize, 986
+    // Restore; 11x20, 2 states of 10: normal, unavailable).
+    seven("seven/popup-close-983-pm", include_bytes!("../assets/seven/popup-close-983-pm.rgba")),
+    seven("seven/popup-maximize-984-pm", include_bytes!("../assets/seven/popup-maximize-984-pm.rgba")),
+    seven("seven/popup-minimize-985-pm", include_bytes!("../assets/seven/popup-minimize-985-pm.rgba")),
+    seven("seven/popup-restore-986-pm", include_bytes!("../assets/seven/popup-restore-986-pm.rgba")),
+    // 9x22 (Tooltip part 1, 881): a tooltip's face, margins 4.
+    seven("seven/tooltip-881-pm", include_bytes!("../assets/seven/tooltip-881-pm.rgba")),
+    // Windows 7 Basic's list of a stack's windows: 1045 5x5 (BasicMenuMode::TaskbandExtendedUI
+    // part 1), its face, margins 2; 1034 7x70 (part 3), an entry, 5 states of 14, margins 3, 3, 3, 6.
+    seven("seven/stack-list-1045-pm", include_bytes!("../assets/seven/stack-list-1045-pm.rgba")),
+    seven("seven/stack-list-hot-1034-pm", include_bytes!("../assets/seven/stack-list-hot-1034-pm.rgba")),
 ];

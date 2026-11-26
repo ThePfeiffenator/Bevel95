@@ -522,6 +522,13 @@ impl App {
         Some((self.placed.left + s.at(button.x), self.placed.top + s.at(button.y)))
     }
 
+    /// Task button (or 7's slot) `index` on the screen (if it is on the row shown).
+    pub fn button_rect(&self, index: usize) -> Option<Rect> {
+        let layout = self.layout.as_ref()?;
+        let button = layout.tasks.get(index.checked_sub(layout.first_task)?)?;
+        Some(self.on_screen(*button))
+    }
+
     /// A window's picture: the classic one Bevel95 has for it (Notepad's, Explorer's), else
     /// its own icon.
     pub fn window_icon(&self, id: u64) -> Option<Icon> {
