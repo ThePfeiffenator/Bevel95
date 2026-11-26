@@ -7364,6 +7364,33 @@ written by another worker on the branch `seven-bar` (`core::seven`, `core::seven
   `seven_bar::tests::a_full_bar_narrows_then_pages` (every scale, rooms from 1810 to none), the
   goldens `seven-bar-narrow` and `seven-bar-paged`. PROVISIONAL: pressed page arrows (shown as
   under the pointer; no capture holds them).
+- **Every size by Windows 7's own rule** (brief 118, 2026-11-25; the owner asked what Windows 7
+  really did: their bar at 1.5 "awesome", the Start menu "clearly scaled and pixelated", the
+  clock small, 1.75 "immediately looks pretty bad"). The PC's answer, measured at 100, 125, 150,
+  175 and 200% (`private/probes/win7-pc/scales.md`): Windows 7 lays out and draws letters anew at
+  the screen's DPI, asks programs for true icons at the larger size, swaps in its own picture
+  where one exists per DPI (the largest not above the screen's), and draws everything else from
+  the one 100% theme picture as a nine-grid (margins 1:1, the middle nearest), so one-pixel lines
+  stay one pixel, the fades 39 px, Show desktop 15 px. The bar now follows that at every size
+  Bevel95 offers (`seven::Dpi`, quarters 4 to 32): formulas for the height (icon + 8), the slots
+  (icon + 28), the program icons (8 per quarter) and notification icons (4 per quarter, 1.5 icons
+  apart); the orb (54/66/81/106) and the arrow (1062/1063/1064) the largest not above the scale;
+  tables of the five measures for the tray's first place (27, 38, 52, 60, 68), the arrow's place,
+  the icons' row (13, 15, 17, 19, 22) and the clock's rows, carried on past 200% by their last step
+  (PROVISIONAL: 3 and 4 follow those lines; nothing looks odd at 3, the orb stays 106 and so looks
+  small at 4). The stack edges stretch with their own theme margins (top 4, bottom 35). The
+  clock's letters are drawn anew at the scale's size: stored Tahoma regular 13 to 25 px (made by
+  `cargo regen-letters` from this PC's Tahoma, as every stored face; the stand-in for Segoe UI
+  9 pt at the DPI, unsmoothed; the owner's Windows 7 Segoe UI not copied: it would have to come out
+  of the disc's install image and be drawn by Windows here beside Windows 11's own Segoe UI of the
+  same name; smoothed letters stay a separate decision); 2.75 and up keep 25 px (Windows' letter
+  maker here refused a taller Tahoma). With every size drawn by the rule, the size warning is gone
+  under 7 (`bar_menu::faithful`), the 7-specific question with it, and Bevel95 Settings greys its
+  quarter box and "Drawn as" there. Proof: `seven_bar_matches_the_owners_pc_at_every_scale` (10
+  captures at 125 to 200%: the bar, the slots and stacks, Show desktop, the arrow and the tray
+  exact; reported: the orb 4 pixels at 125%, the pointer's trace under the pointer). NOT YET
+  BUILT: the Start menu by the rule (still the 100% menu enlarged at other sizes), and the 7
+  style's popups (Bevel95's 2000-look menus) at the scale.
 - **7's automatic size** (the owner, 2026-11-25: "Sure"): without a `scale_7` line the 7 style
   starts at the screen's own scaling when Windows 7 had it (96, 120, 144, 192 DPI: sizes 1, 1.25,
   1.5, 2), else at the largest of those not above it (175% gives 1.5, 300% gives 2, below 100%
