@@ -40,6 +40,9 @@ pub enum Question {
     /// already; Yes keeps it, No goes back. The one-item window with the look's warning picture
     /// and Bevel95's own words (PROVISIONAL).
     KeepSize,
+    /// The same under the Windows 7 style, for a size Windows 7 had no scale for (all but 1,
+    /// 1.25, 1.5 and 2: `bar_menu::faithful`), in words true there.
+    KeepSizeSeven,
 }
 
 impl Question {
@@ -48,7 +51,7 @@ impl Question {
             Question::File(_) | Question::EmptyOne(_) | Question::RemoveFromBand(_) => "Confirm File Delete",
             Question::Folder(_) => "Confirm Folder Delete",
             Question::Several(_) | Question::EmptySeveral(_) => "Confirm Multiple File Delete",
-            Question::KeepSize => crate::about::NAME,
+            Question::KeepSize | Question::KeepSizeSeven => crate::about::NAME,
         }
     }
 
@@ -68,6 +71,9 @@ impl Question {
             Question::KeepSize => {
                 "A size between whole numbers is not as sharp as a whole size. Do you want to keep this size?".into()
             }
+            Question::KeepSizeSeven => {
+                "Windows 7 had no such scale: here its 100% picture is enlarged. Do you want to keep this size?".into()
+            }
         }
     }
 
@@ -79,13 +85,13 @@ impl Question {
             Question::Folder(_) => Some(1),
             Question::Several(_) => Some(2),
             Question::EmptyOne(_) | Question::EmptySeveral(_) => Some(3),
-            Question::KeepSize => None,
+            Question::KeepSize | Question::KeepSizeSeven => None,
         }
     }
 
     fn layout(&self) -> &'static Layout {
         match self {
-            Question::File(_) | Question::EmptyOne(_) | Question::RemoveFromBand(_) | Question::KeepSize => &ONE,
+            Question::File(_) | Question::EmptyOne(_) | Question::RemoveFromBand(_) | Question::KeepSize | Question::KeepSizeSeven => &ONE,
             Question::Folder(_) => &FOLDER,
             Question::Several(_) | Question::EmptySeveral(_) => &SEVERAL,
         }

@@ -26,7 +26,7 @@ use crate::scale::{Scale, Way};
 use crate::scroll::ScrollBar;
 use crate::text::{Font, Fonts, split_access_key};
 use crate::monitor_lines::Strength;
-use crate::theme::{Colors, Depth, Era, Theme, rgb};
+use crate::theme::{BarStyle, Colors, Depth, Era, Theme, rgb};
 use crate::tree::{self, TreeRow, TreeStyle, Zone};
 
 /// Everything the two windows set (each puts only its own part into effect: `Sheet::merge`).
@@ -367,17 +367,22 @@ fn is_list(part: Part) -> bool {
     matches!(part, Part::SizeList | Part::WayList | Part::TabsList | Part::TabsCloseList)
 }
 
+/// The Size group's box under the Windows 7 style (ours, PROVISIONAL; its access key k, free on
+/// the page).
+const SEVEN_SIZES_LABEL: &str = "Allow sizes Windows 7 lac&ked";
+
 /// The sizes the Size list offers: every size the menus offer with "Allow quarter sizes" ticked
-/// (`quarters`), the whole ones only without.
-fn size_choices(quarters: bool) -> Vec<Scale> {
-    MENU_SCALES.into_iter().filter(|s| quarters || s.is_whole()).collect()
+/// (`quarters`), without it only the faithful ones of the bar style `style`
+/// (`bar_menu::faithful`: the whole sizes; under 7 its own 1, 1.25, 1.5 and 2).
+fn size_choices(quarters: bool, style: BarStyle) -> Vec<Scale> {
+    MENU_SCALES.into_iter().filter(|&s| quarters || crate::bar_menu::faithful(style, s)).collect()
 }
 
-/// The choices of drop-down list `list` (`Part::SizeList` or `Part::WayList`); `quarters` as for
-/// `size_choices`.
-fn list_choices(list: Part, quarters: bool) -> Vec<String> {
+/// The choices of drop-down list `list` (`Part::SizeList` or `Part::WayList`); `quarters` and
+/// `style` as for `size_choices`.
+fn list_choices(list: Part, quarters: bool, style: BarStyle) -> Vec<String> {
     match list {
-        Part::SizeList => size_choices(quarters).into_iter().map(size_text).collect(),
+        Part::SizeList => size_choices(quarters, style).into_iter().map(size_text).collect(),
         Part::WayList => Way::ALL.iter().map(|w| w.title().to_string()).collect(),
         Part::TabsList => crate::folder::tabs::Place::ALL.iter().map(|p| p.label().to_string()).collect(),
         Part::TabsCloseList => crate::folder::tabs::CloseAt::ALL.iter().map(|c| c.label().to_string()).collect(),
@@ -422,9 +427,13 @@ fn button_label(era: Era, part: Part) -> &'static str {
     }
 }
 
-/// The label of `part` (with its access key marked by "&"), if it has one.
-fn label_of(era: Era, part: Part) -> Option<String> {
+/// The label of `part` (with its access key marked by "&"), if it has one; `seven`: under the
+/// Windows 7 style, where the Size group's box guards the sizes Windows 7 did not have.
+fn label_of(era: Era, part: Part, seven: bool) -> Option<String> {
     match part {
+        // Under 7 the sizes behind the box are those Windows 7 had no scale for (the 100%
+        // picture enlarged), whole ones too.
+        Part::Check(Check::QuarterSizes) if seven => Some(SEVEN_SIZES_LABEL.to_string()),
         Part::Check(c) => Some(check_label(c).to_string()),
         Part::Look(e) => Some(look_label(e).to_string()),
         Part::LookXp => Some("Windows &XP".to_string()),
@@ -531,8 +540,8 @@ impl Properties {
             programs: ProgramList::default(),
             screen: (0, 0),
             drop: None,
-            quarters: !values.scale.is_whole(),
-            quarters_followed: !values.scale.is_whole(),
+            quarters: !crate::bar_menu::faithful(values.bar_style, values.scale),
+            quarters_followed: !crate::bar_menu::faithful(values.bar_style, values.scale),
             quarter_before: None,
             later_looks: values.bar_style.is_later(),
         }
@@ -551,7 +560,7 @@ impl Properties {
     /// the person ticked stays ticked).
     pub fn follow_size(&mut self) {
         self.quarter_before = None;
-        if !self.values.scale.is_whole() {
+        if !self.faithful(self.values.scale) {
             if !self.quarters {
                 self.quarters = true;
                 self.quarters_followed = true;
@@ -562,16 +571,26 @@ impl Properties {
         }
     }
 
+    /// Whether `scale` is faithful under the bar style shown (`bar_menu::faithful`).
+    fn faithful(&self, scale: Scale) -> bool {
+        crate::bar_menu::faithful(self.values.bar_style, scale)
+    }
+
+    /// Whether the Size group's box speaks of Windows 7's sizes (the 7 style shown).
+    fn seven(&self) -> bool {
+        self.values.bar_style == BarStyle::Seven
+    }
+
     /// The choices of drop-down list `list` as it offers them now.
     pub fn choices(&self, list: Part) -> Vec<String> {
-        list_choices(list, self.quarters)
+        list_choices(list, self.quarters, self.values.bar_style)
     }
 
     /// The entry of drop-down list `list` that is chosen now, if the list has it (a size set in
     /// settings.txt that the list does not offer has none).
     pub fn list_chosen(&self, list: Part) -> Option<usize> {
         match list {
-            Part::SizeList => size_choices(self.quarters).iter().position(|s| s.quarters() == self.values.scale.quarters()),
+            Part::SizeList => size_choices(self.quarters, self.values.bar_style).iter().position(|s| s.quarters() == self.values.scale.quarters()),
             Part::WayList => Way::ALL.iter().position(|&w| w == self.values.scale.way),
             Part::TabsList => crate::folder::tabs::Place::ALL.iter().position(|&p| p == self.values.folder_tabs),
             Part::TabsCloseList => crate::folder::tabs::CloseAt::ALL.iter().position(|&c| c == self.values.folder_tabs_close),
@@ -584,7 +603,7 @@ impl Properties {
     fn list_near(&self, list: Part) -> usize {
         self.list_chosen(list).unwrap_or_else(|| match list {
             Part::SizeList => {
-                let (q, sizes) = (self.values.scale.quarters(), size_choices(self.quarters));
+                let (q, sizes) = (self.values.scale.quarters(), size_choices(self.quarters, self.values.bar_style));
                 (0..sizes.len()).min_by_key(|&i| (sizes[i].quarters() - q).abs()).unwrap_or(0)
             }
             _ => 0,
@@ -604,7 +623,7 @@ impl Properties {
 
     /// Entry `i` of drop-down list `list` is chosen. False if it does not have one.
     pub fn choose_entry(&mut self, list: Part, i: usize) -> bool {
-        let sizes = size_choices(self.quarters);
+        let sizes = size_choices(self.quarters, self.values.bar_style);
         let v = &mut self.values;
         match list {
             Part::SizeList => match sizes.get(i) {
@@ -803,9 +822,14 @@ impl Properties {
             self.quarters_followed = false;
             self.drop = None;
             let s = self.values.scale;
-            if !self.quarters && !s.is_whole() {
-                let whole = ((s.quarters() + 2) / 4).clamp(1, 4);
-                self.values.scale = Scale::whole(whole).with_way(s.way);
+            if !self.quarters && !self.faithful(s) {
+                // The nearest size the list offers without the box (halfway: the larger, as the
+                // whole sizes always were).
+                let near = size_choices(false, self.values.bar_style)
+                    .into_iter()
+                    .min_by_key(|f| ((f.quarters() - s.quarters()).abs(), -f.quarters()))
+                    .unwrap_or(Scale::ONE);
+                self.values.scale = near.with_way(s.way);
                 self.quarter_before = Some((self.values, s, self.changed));
                 self.changed = true;
             } else if self.quarters
@@ -934,7 +958,7 @@ impl Properties {
         let ch = ch.to_ascii_lowercase();
         let parts = controls(self.era, self.current_page(), self.later_looks).into_iter().chain([Part::Apply]);
         parts.filter(|&p| self.enabled(p)).find(|&p| {
-            label_of(self.era, p).is_some_and(|label| {
+            label_of(self.era, p, self.seven()).is_some_and(|label| {
                 let (text, key) = split_access_key(&label);
                 key.and_then(|k| text.chars().nth(k)).is_some_and(|c| c.to_ascii_lowercase() == ch)
             })
@@ -1471,7 +1495,7 @@ pub fn layout(p: &Properties, fonts: &Fonts) -> PropertiesLayout {
         tabs.push(Rect::new(x, TAB_Y, w, TAB_H));
         x += w;
     }
-    let label_w = |part: Part| label_of(p.era, part).map_or(0, |l| font.measure_label(&l));
+    let label_w = |part: Part| label_of(p.era, part, p.seven()).map_or(0, |l| font.measure_label(&l));
     let check = |part: Part, x: i32, y: i32| (part, Rect::new(x, y - 1, CHECK_TEXT_X + label_w(part) + 1, 16));
     let mut parts: Vec<(Part, Rect)> = Vec::new();
     match p.current_page() {
@@ -1796,7 +1820,8 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, p: &Properties,
         let Part::Check(ch) = part else { return };
         let enabled = p.enabled(part);
         check_box(fb, c, x, y, p.is_checked(ch) && enabled, held(part), enabled);
-        let label = check_label(ch);
+        let label = label_of(p.era, part, p.seven()).unwrap_or_default();
+        let label = label.as_str();
         let tx = x + CHECK_TEXT_X;
         if enabled {
             font.draw_label(fb, (tx, y), label, i32::MAX, c.text, keys);
@@ -1818,7 +1843,7 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, p: &Properties,
             b'l' => Some(c.light),
             _ => None,
         });
-        let label = label_of(era, part).unwrap_or_default();
+        let label = label_of(era, part, p.seven()).unwrap_or_default();
         let (tx, ty) = (x + 17, y + 2);
         if p.enabled(part) {
             font.draw_label(fb, (tx, ty), &label, i32::MAX, c.text, keys);
@@ -1906,7 +1931,7 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, p: &Properties,
             group_box(fb, c, font, g.size_group, "Size", false);
             for (list, label_x, field) in [(Part::SizeList, SIZE_LABEL_X, g.size_field), (Part::WayList, WAY_LABEL_X, g.way_field)] {
                 let enabled = p.enabled(list);
-                let label = label_of(era, list).unwrap_or_default();
+                let label = label_of(era, list, p.seven()).unwrap_or_default();
                 if enabled {
                     font.draw_label(fb, (label_x, g.size_text_y), &label, i32::MAX, c.text, keys);
                 } else {
@@ -1961,7 +1986,7 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, p: &Properties,
             group_box(fb, c, font, TABS_GROUP, "Tabs in folder windows", false);
             for (list, field) in [(Part::TabsList, TABS_FIELD), (Part::TabsCloseList, TABS_CLOSE_FIELD)] {
                 let enabled = p.enabled(list);
-                let label = label_of(era, list).unwrap_or_default();
+                let label = label_of(era, list, p.seven()).unwrap_or_default();
                 let at = (TABS_LABEL_X, field.y + 4);
                 if enabled {
                     font.draw_label(fb, at, &label, i32::MAX, c.text, keys);
@@ -2610,7 +2635,7 @@ mod tests {
         let mut p = Properties::new(Sheet::Bevel95, Era::Win2000, values());
         p.show_page(1);
         for era in Era::ALL {
-            assert_eq!(label_of(era, Part::WinKey(WindowsKey::Find)).as_deref(), Some("Opens &Quick Search"));
+            assert_eq!(label_of(era, Part::WinKey(WindowsKey::Find), false).as_deref(), Some("Opens &Quick Search"));
         }
         assert_eq!(p.access_key('q'), Some(Part::WinKey(WindowsKey::Find)));
         // Bevel95 Settings puts it into effect; Taskbar Properties leaves it as it is.
@@ -2720,8 +2745,21 @@ mod tests {
         let fonts = Fonts { regular: &font, bold: &font };
         let mut w = PropertiesWindow::new(Properties::new(Sheet::Bevel95, Era::Win98, values()), &fonts);
         // Every size the menus offer, 1 to 4 in quarter steps; the size in use chosen.
-        assert_eq!(list_choices(Part::SizeList, true).len(), MENU_SCALES.len());
-        assert_eq!(list_choices(Part::SizeList, false), ["1\u{d7}", "2\u{d7}", "3\u{d7}", "4\u{d7}"]);
+        assert_eq!(list_choices(Part::SizeList, true, BarStyle::Classic).len(), MENU_SCALES.len());
+        assert_eq!(list_choices(Part::SizeList, false, BarStyle::Classic), ["1\u{d7}", "2\u{d7}", "3\u{d7}", "4\u{d7}"]);
+        assert_eq!(list_choices(Part::SizeList, false, BarStyle::Xp), ["1\u{d7}", "2\u{d7}", "3\u{d7}", "4\u{d7}"]);
+        // Under 7 (2026-11-25): Windows 7's own 100%, 125%, 150% and 200% without the box, every
+        // size with it; the box's words say Windows 7 lacked the others.
+        assert_eq!(list_choices(Part::SizeList, false, BarStyle::Seven), ["1\u{d7}", "1.25\u{d7}", "1.5\u{d7}", "2\u{d7}"]);
+        assert_eq!(list_choices(Part::SizeList, true, BarStyle::Seven).len(), MENU_SCALES.len());
+        assert_eq!(label_of(Era::Win2000, Part::Check(Check::QuarterSizes), true).as_deref(), Some(SEVEN_SIZES_LABEL));
+        let seven = |scale: Scale| Properties::new(Sheet::Bevel95, Era::Win2000, Values { bar_style: BarStyle::Seven, scale, ..values() });
+        assert!(!seven(Scale::from_quarters(6)).quarters, "1.5 under 7 needs no box");
+        assert!(seven(Scale::whole(3)).quarters, "3 under 7 is behind the box");
+        // Unticking at 3 under 7 goes to the nearest faithful size, 2.
+        let mut s = seven(Scale::whole(3));
+        assert!(s.choose(Part::Check(Check::QuarterSizes)));
+        assert_eq!(s.values.scale.quarters(), 8);
         // At a whole size the quarter sizes are not allowed until the box is ticked.
         assert!(!w.props.quarters && !w.props.is_checked(Check::QuarterSizes));
         assert!(w.props.choose(Part::Check(Check::QuarterSizes)));
