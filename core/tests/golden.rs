@@ -2589,7 +2589,7 @@ fn seven_start_scene() -> Framebuffer {
     let mut screen = Framebuffer::new(800, 600, rgb(0x3A6EA5));
     screen.blit(&seven_bar_scene_at(800), 0, 560);
     let programs: Vec<(String, Option<Icon>)> = [("Notes", &DOCUMENT), ("Mail", &MAIL), ("Calculator", &COMPUTER)].iter().map(|(n, a)| (n.to_string(), Some(icon(a, 2)))).collect();
-    let menu = bevel_core::seven_start::menu("User", &programs, 560);
+    let menu = bevel_core::seven_start::menu("User", &programs, 560, bevel_core::seven::Dpi::P100);
     let layout = bevel_core::seven_start::layout(&menu);
     let mut fb = Framebuffer::new(layout.width, layout.height, 0);
     paint::paint_menu(&mut fb, theme, &fonts, &menu, MenuStyle::SevenStart, &layout);

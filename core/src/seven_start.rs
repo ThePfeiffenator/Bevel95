@@ -1,7 +1,9 @@
 //! Windows 7 Basic's Start menu in the bar (brief 114): an ordinary `Menu` of the bar's menu
 //! machinery (`MenuStyle::SevenStart`), its entries in a fixed order (`menu`), laid out from
 //! `seven::menu::layout` and painted by `seven::menu::paint`, so the pointer, the keys and the
-//! cascades work as the classic Start menu's do.
+//! cascades work as the classic Start menu's do. Since brief 119 it is laid out and drawn at the
+//! scale in force, in the screen's own pixels (`seven::Dpi`): the platform shows its window
+//! unenlarged.
 //!
 //! The entries, in order: the programs started most often (often.txt), a separator, All Programs
 //! (the Programs cascade, 2000's look: PROVISIONAL), the search box (a click opens Quick Search:
@@ -11,11 +13,12 @@
 //! today's Windows has no such place. A separator stands where it belongs also after an empty
 //! list: `item_at` counts on it.
 //!
-//! The item under the pointer or chosen by the keys: no picture exists; a one-pixel frame in
-//! `HOT_FRAME` (PROVISIONAL, Bevel95's choice) marks it so the menu can be used with the keys.
+//! The search box chosen by the keys: no picture exists; a one-pixel frame in `HOT_FRAME`
+//! (PROVISIONAL, Bevel95's choice) marks it so the menu can be used with the keys.
 
 use crate::fb::{Framebuffer, Icon, Rect};
 use crate::paint::{EntryKind, Menu, MenuEntry, MenuLayout};
+use crate::seven::Dpi;
 use crate::seven::menu::{self as sm, ProgramRow, RightEntry, SevenMenu};
 use crate::text::Fonts;
 
@@ -56,51 +59,48 @@ pub enum Item {
     ShutDown,
 }
 
-/// The mark of the entry under the pointer (PROVISIONAL: no picture exists).
+/// The mark of the search box chosen by the keys (PROVISIONAL: no picture exists).
 pub const HOT_FRAME: u32 = 0xFF7D_A2CE;
 
-/// The menu's height and how many programs and right-column lines it keeps in a room `max_h`
-/// rows high (the screen above the bar, in the look's pixels): the owner's 476 (room for Windows'
-/// ten programs: 96 + 38 per program row; brief 116) while it fits;
-/// shorter, the programs go first, then the right column's lines from its bottom; All Programs,
-/// the search box and Shut down always stay (the XP menu's rule, brief 112's review).
-pub fn fit(programs: usize, max_h: i32) -> (i32, usize, usize) {
-    let h = max_h.clamp(sm::FIRST_ENTRY + sm::LINE_UP + 10, sm::MEASURED_H);
-    // A row needs 38 from 3 above its picture; the last one's end stays above the line.
-    let room = h - sm::LINE_UP - sm::FIRST_ROW + 3;
-    let p = programs.min((room.max(0) / sm::ROW_STEP) as usize);
-    // The right column's lines: each item's row ends 23 below its top; they stay above Shut down.
-    let limit = h - sm::SHUT_UP - 6;
-    let mut r = RIGHT.len();
-    while r > 0 {
-        let probe = SevenMenu { right: right_entries(r), height: h, ..SevenMenu::default() };
-        let l = sm::layout(&probe, h);
-        if l.entry_rows.last().is_none_or(|e| e.bottom() <= limit) {
-            break;
-        }
-        r -= 1;
-    }
-    (h, p, r)
+/// A 7 Start menu's shape (`Menu::seven`): the scale in quarters, its height, how many of the
+/// right column's lines it keeps, and whether the user tile shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shape {
+    pub quarters: i32,
+    pub height: i32,
+    pub right: usize,
+    pub tile: bool,
 }
 
-fn right_entries(r: usize) -> Vec<RightEntry> {
-    let mut list: Vec<RightEntry> = RIGHT.iter().take(r).map(|e| e.map_or(RightEntry::Separator, |(_, l)| RightEntry::Item(l.into()))).collect();
-    while list.last() == Some(&RightEntry::Separator) {
-        list.pop();
+impl Shape {
+    fn dpi(self) -> Dpi {
+        Dpi::from_quarters(self.quarters).unwrap_or_default()
     }
-    list
+}
+
+fn right_list() -> Vec<RightEntry> {
+    RIGHT.iter().map(|e| e.map_or(RightEntry::Separator, |(_, l)| RightEntry::Item(l.into()))).collect()
+}
+
+/// The menu's shape and how many programs it keeps in a room `max_h` rows high (the screen above
+/// the bar, in the screen's own pixels) at `dpi`: Windows' own height (room for ten programs) while
+/// it fits; shorter, the programs go first, then the user tile, then the right column's lines from
+/// its bottom (`seven::menu::fit`); All Programs, the search box and Shut down always stay.
+pub fn fit(dpi: Dpi, programs: usize, max_h: i32) -> (Shape, usize) {
+    let (height, p, right, tile) = sm::fit(dpi, programs, &right_list(), max_h);
+    (Shape { quarters: dpi.quarters(), height, right, tile }, p)
 }
 
 /// The 7 Start menu for the Windows user `user` and the programs started most often (names,
-/// 32×32 pictures), for a room `max_h` rows high.
-pub fn menu(user: &str, programs: &[(String, Option<Icon>)], max_h: i32) -> Menu {
-    let (h, p, r) = fit(programs.len(), max_h);
+/// pictures of the scale's size), for a room `max_h` rows high at `dpi`.
+pub fn menu(user: &str, programs: &[(String, Option<Icon>)], max_h: i32, dpi: Dpi) -> Menu {
+    let (shape, p) = fit(dpi, programs.len(), max_h);
     let mut entries: Vec<MenuEntry> = programs[..p].iter().map(|(n, i)| MenuEntry::item(n, i.clone())).collect();
     entries.push(MenuEntry::separator());
     entries.push(MenuEntry::submenu("All Programs", None));
     entries.push(MenuEntry::item("Search programs and files", None));
     entries.push(MenuEntry::item(user, None));
-    for e in right_entries(r) {
+    for e in sm::trimmed(&right_list(), shape.right) {
         entries.push(match e {
             RightEntry::Item(label) => MenuEntry::item(&label, None),
             RightEntry::Separator => MenuEntry::separator(),
@@ -108,11 +108,11 @@ pub fn menu(user: &str, programs: &[(String, Option<Icon>)], max_h: i32) -> Menu
     }
     entries.push(MenuEntry::item("Shut down", None));
     entries.push(MenuEntry::item("Shut down options", None));
-    Menu { entries, user: user.to_string(), xp_fit: Some((h, r)), ..Menu::default() }
+    Menu { entries, user: user.to_string(), seven: Some(shape), ..Menu::default() }
 }
 
-fn shape(menu: &Menu) -> (i32, usize) {
-    menu.xp_fit.unwrap_or((sm::MEASURED_H, RIGHT.len()))
+fn shape(menu: &Menu) -> Shape {
+    menu.seven.unwrap_or(Shape { quarters: 4, height: sm::MEASURED_H, right: RIGHT.len(), tile: true })
 }
 
 fn programs_of(menu: &Menu) -> usize {
@@ -127,7 +127,7 @@ pub fn item_at(menu: &Menu, index: usize) -> Option<Item> {
     }
     let mut tail: Vec<Option<Item>> = vec![None, Some(Item::AllPrograms), Some(Item::Search), Some(Item::User)];
     // The right column's entries are `RIGHT`'s first ones, in its order (only trailing lines left out).
-    let shown = right_entries(shape(menu).1).len();
+    let shown = sm::trimmed(&right_list(), shape(menu).right).len();
     tail.extend(RIGHT.iter().take(shown).map(|e| e.map(|(r, _)| Item::Right(r))));
     tail.extend([Some(Item::ShutDown), Some(Item::ShutDown)]);
     tail.get(index - p).copied().flatten()
@@ -135,7 +135,7 @@ pub fn item_at(menu: &Menu, index: usize) -> Option<Item> {
 
 /// The `SevenMenu` the core paints for `menu`.
 fn seven_of(menu: &Menu) -> SevenMenu {
-    let (h, r) = shape(menu);
+    let s = shape(menu);
     let p = programs_of(menu);
     let programs = menu.entries[..p].iter().map(|e| ProgramRow { name: e.label.clone(), icon: e.icon.clone(), submenu: false }).collect();
     let n = menu.entries.len();
@@ -149,10 +149,20 @@ fn seven_of(menu: &Menu) -> SevenMenu {
         i if i >= p + 3 => Some(sm::Hot::Right(i - (p + 3))),
         _ => None,
     });
-    SevenMenu { programs, user: menu.user.clone(), right: right_entries(r), height: h, hot, ..SevenMenu::default() }
+    SevenMenu {
+        programs,
+        user: menu.user.clone(),
+        right: sm::trimmed(&right_list(), s.right),
+        height: s.height,
+        hot,
+        dpi: s.dpi(),
+        tile: s.tile,
+        ..SevenMenu::default()
+    }
 }
 
-/// Where each entry goes (one rectangle per entry, the part for pointing; a separator's empty).
+/// Where each entry goes (one rectangle per entry, the part for pointing; a separator's empty), in
+/// the screen's own pixels at the menu's scale.
 pub fn layout(menu: &Menu) -> MenuLayout {
     let seven = seven_of(menu);
     let l = sm::layout(&seven, seven.height);
@@ -168,24 +178,33 @@ pub fn layout(menu: &Menu) -> MenuLayout {
             RightEntry::Separator => none,
         });
     }
-    let shut = Rect { w: l.shut_down_arrow.x - l.shut_down.x, ..l.shut_down };
-    rects.extend([shut, l.shut_down_arrow]);
+    // For pointing: the button's and the arrow's faces inside their light rings.
+    rects.extend([l.shut_down.inset(1, 1, 0, 1), l.shut_down_arrow.inset(0, 1, 1, 1)]);
     debug_assert_eq!(rects.len(), menu.entries.len(), "{p} programs");
-    MenuLayout { width: sm::W, height: seven.height, rects, shortcut_x: 0, frame: 0, columns: vec![(0, sm::W)], lines: Vec::new(), scroll: None }
+    let w = l.geo.width;
+    MenuLayout { width: w, height: seven.height, rects, shortcut_x: 0, frame: 0, columns: vec![(0, w)], lines: Vec::new(), scroll: None }
 }
 
-/// The 1x boxes of the program rows' pictures (32×32), by entry index: above size 1 the caller
-/// draws a true picture of the final size there (the owner, 2026-11-25).
+/// The boxes of the program rows' pictures (the scale's icon size), by entry index: the caller
+/// draws a true picture of that size there (the owner, 2026-11-25).
 pub fn live_icon_boxes(menu: &Menu) -> Vec<(usize, Rect)> {
     let seven = seven_of(menu);
     sm::layout(&seven, seven.height).program_icons.into_iter().enumerate().collect()
+}
+
+/// The letters the menu is drawn with at its scale: the stand-in Tahoma at `Dpi::letters_px`
+/// (drawn anew at their size, never enlarged), or `None` for the caller's own at 100%.
+pub fn letters(menu: &Menu) -> Option<crate::text::Font> {
+    let px = shape(menu).dpi().letters_px();
+    if px == 11 { None } else { crate::text::stored("Tahoma", px, false) }
 }
 
 /// Paints the 7 Start menu (`fb` as `layout` makes it).
 pub fn paint(fb: &mut Framebuffer, fonts: &Fonts, menu: &Menu, layout: &MenuLayout) {
     let seven = seven_of(menu);
     let l = sm::layout(&seven, seven.height);
-    sm::paint(fb, &seven, &l, fonts.regular);
+    let scaled = letters(menu);
+    sm::paint(fb, &seven, &l, scaled.as_ref().unwrap_or(fonts.regular));
     // The search box chosen by keys has no picture of its own in the captures: the old frame.
     if seven.hot == Some(sm::Hot::Search)
         && let Some(r) = menu.hover.and_then(|i| layout.rects.get(i)).copied().filter(|r| r.w > 0)
@@ -202,27 +221,30 @@ mod tests {
         (0..n).map(|i| (format!("Program {i}"), None)).collect()
     }
 
-    /// Every entry by its place, with and without programs; the layout gives each a place inside
-    /// the menu, found again by the pointer; separators are none.
+    /// Every entry by its place, with and without programs, at every measured scale; the layout
+    /// gives each a place inside the menu, found again by the pointer; separators are none.
     #[test]
     fn every_entry_is_known_and_found() {
         use crate::paint::MenuStyle;
-        for n in [0, 3, 9] {
-            let m = menu("User", &names(n), 485);
-            let l = layout(&m);
-            assert_eq!(l.rects.len(), m.entries.len());
-            let kinds: Vec<Option<Item>> = (0..m.entries.len()).map(|i| item_at(&m, i)).collect();
-            assert!(kinds.contains(&Some(Item::AllPrograms)) && kinds.contains(&Some(Item::Search)) && kinds.contains(&Some(Item::User)));
-            assert!(kinds.contains(&Some(Item::Right(Right::Help))) && kinds.contains(&Some(Item::ShutDown)));
-            for (i, e) in m.entries.iter().enumerate() {
-                if m.selectable(i, MenuStyle::SevenStart) {
-                    let r = l.rects[i];
-                    assert!(r.w > 0 && r.bottom() <= l.height && r.right() <= l.width, "{n} {i} {:?}", e.label);
-                    assert_eq!(l.hit(&m, MenuStyle::SevenStart, r.x + 3, r.y + 3), Some(i), "{n} {i}");
+        for q in 4..=8 {
+            let dpi = Dpi::from_quarters(q).unwrap();
+            for n in [0, 3, 9] {
+                let m = menu("User", &names(n), 2000, dpi);
+                let l = layout(&m);
+                assert_eq!(l.rects.len(), m.entries.len());
+                let kinds: Vec<Option<Item>> = (0..m.entries.len()).map(|i| item_at(&m, i)).collect();
+                assert!(kinds.contains(&Some(Item::AllPrograms)) && kinds.contains(&Some(Item::Search)) && kinds.contains(&Some(Item::User)));
+                assert!(kinds.contains(&Some(Item::Right(Right::Help))) && kinds.contains(&Some(Item::ShutDown)));
+                for (i, e) in m.entries.iter().enumerate() {
+                    if m.selectable(i, MenuStyle::SevenStart) {
+                        let r = l.rects[i];
+                        assert!(r.w > 0 && r.bottom() <= l.height && r.right() <= l.width, "{q} {n} {i} {:?}", e.label);
+                        assert_eq!(l.hit(&m, MenuStyle::SevenStart, r.x + 3, r.y + 3), Some(i), "{q} {n} {i}");
+                    }
                 }
             }
         }
-        let m = menu("User", &names(2), 485);
+        let m = menu("User", &names(2), 485, Dpi::P100);
         assert_eq!(item_at(&m, 0), Some(Item::Program(0)));
         assert_eq!(item_at(&m, 2), None);
         assert_eq!(item_at(&m, 6), Some(Item::Right(Right::Documents)));
@@ -230,22 +252,25 @@ mod tests {
         assert_eq!(item_at(&m, 10), Some(Item::Right(Right::Computer)));
     }
 
-    /// A short screen: the menu shortens to its room, programs first, then the right column's
-    /// lines from its bottom; All Programs, the search box and Shut down stay.
+    /// A short screen: the menu shortens to its room, programs first, then the tile, then the right
+    /// column's lines from its bottom; All Programs, the search box and Shut down stay.
     #[test]
     fn the_menu_shortens_to_a_short_screen() {
-        // The owner's PC: 476 rows (room for Windows' ten programs; brief 116).
-        assert_eq!(fit(10, 900), (476, 10, 10));
-        assert_eq!(fit(9, 900), (476, 9, 10));
-        let mut last = (usize::MAX, usize::MAX);
-        for room in [476, 420, 354, 300, 250] {
-            let (h, p, r) = fit(9, room);
-            assert!(h <= room.max(sm::FIRST_ENTRY + sm::LINE_UP + 10));
-            assert!(p <= last.0 && r <= last.1);
-            last = (p, r);
-            let m = menu("User", &names(9), room);
-            let kinds: Vec<Option<Item>> = (0..m.entries.len()).map(|i| item_at(&m, i)).collect();
-            assert!(kinds.contains(&Some(Item::AllPrograms)) && kinds.contains(&Some(Item::ShutDown)), "{room}");
+        // The owner's PC: 476 rows at 100% (room for Windows' ten programs; brief 116).
+        let (s, p) = fit(Dpi::P100, 10, 900);
+        assert_eq!((s.height, p, s.right, s.tile), (476, 10, 10, true));
+        for dpi in [Dpi::P100, Dpi::P150, Dpi::P200, Dpi::from_quarters(12).unwrap()] {
+            let mut last = (usize::MAX, usize::MAX);
+            for room in [1400, 900, 700, 476, 420, 354, 300, 250] {
+                let (s, p) = fit(dpi, 9, room);
+                assert!(p <= last.0 && s.right <= last.1, "{dpi:?} {room}");
+                last = (p, s.right);
+                let m = menu("User", &names(9), room, dpi);
+                let l = layout(&m);
+                assert!(l.height <= room.max(l.height.min(room + 400)), "{dpi:?} {room}");
+                let kinds: Vec<Option<Item>> = (0..m.entries.len()).map(|i| item_at(&m, i)).collect();
+                assert!(kinds.contains(&Some(Item::AllPrograms)) && kinds.contains(&Some(Item::ShutDown)), "{room}");
+            }
         }
     }
 }

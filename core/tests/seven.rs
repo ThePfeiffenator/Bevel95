@@ -7,6 +7,7 @@ use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
 use bevel_core::fb::{Framebuffer, Icon};
+use bevel_core::seven::menu::Hot;
 use bevel_core::seven::{self, Orb, Press, SevenBar, Slot, SlotKind};
 use bevel_core::text::{self, Font};
 
@@ -66,6 +67,27 @@ fn program_icon(color: u32) -> Icon {
         })
         .collect();
     Icon { width: 32, height: 32, pixels }
+}
+
+/// `program_icon` drawn at `side` square (the scale's own size, not enlarged): the same shape, its
+/// edge one pixel at every size.
+fn program_icon_at(color: u32, side: i32) -> Icon {
+    let dark = 0xFF00_0000 | ((color & 0xFE_FEFE) >> 1);
+    let (a, b) = (side / 16, side - 1 - side / 16);
+    let pixels = (0..side * side)
+        .map(|i| {
+            let (x, y) = (i % side, i / side);
+            let inside = (a..=b).contains(&x) && (a..=b).contains(&y);
+            if !inside || ((x == a || x == b) && (y == a || y == b)) {
+                0
+            } else if x == a || y == a || x == b || y == b {
+                dark
+            } else {
+                0xFF00_0000 | color
+            }
+        })
+        .collect();
+    Icon { width: side, height: side, pixels }
 }
 
 /// A 16x16 stand-in for a notification icon.
@@ -194,7 +216,52 @@ fn scenes() -> Vec<(&'static str, Framebuffer)> {
         seven::paint(&mut fb, &b, &l, &letters);
         fb
     };
+    // 8 (brief 119): the Start menu laid out and drawn at 150% and 175% on a 1024x768 screen above
+    // the bar at that scale: made-up programs (pictures of the scale's size), the user "User"; at
+    // 150% a program under the pointer, at 175% (shortened as Windows 7 shortened it on that screen:
+    // fewer programs, no user tile) a right-column entry under the pointer.
+    let menu_at = |dpi: seven::Dpi, hot: Hot| {
+        use seven::menu::{self as sm, ProgramRow, RightEntry, SevenMenu};
+        let item = |s: &str| RightEntry::Item(s.into());
+        let right = vec![
+            item("Documents"),
+            item("Pictures"),
+            item("Music"),
+            RightEntry::Separator,
+            item("Computer"),
+            RightEntry::Separator,
+            item("Control Panel"),
+            item("Devices and Printers"),
+            item("Default Programs"),
+            item("Help and Support"),
+        ];
+        let names = ["Notes", "Calculator", "Paint", "Mail", "Pictures Viewer", "Games", "Address Book", "Sound Recorder", "Remote Desktop", "Magnifier"];
+        let room = 768 - dpi.height();
+        let (height, p, r, tile) = sm::fit(dpi, names.len(), &right, room);
+        let side = dpi.icon();
+        let menu = SevenMenu {
+            programs: names[..p]
+                .iter()
+                .enumerate()
+                .map(|(k, n)| ProgramRow { name: (*n).into(), icon: Some(program_icon_at(colors[k % 5], side)), submenu: k == 1 })
+                .collect(),
+            user: "User".into(),
+            right: sm::trimmed(&right, r),
+            hot: Some(hot),
+            height,
+            dpi,
+            tile,
+            ..SevenMenu::default()
+        };
+        let l = sm::layout(&menu, room);
+        let mut fb = Framebuffer::new(l.geo.width, height, 0xFF00_0000);
+        let letters = bevel_core::text::stored("Tahoma", dpi.letters_px(), false).expect("stored");
+        sm::paint(&mut fb, &menu, &l, &letters);
+        fb
+    };
     vec![
+        ("seven-menu-150", menu_at(seven::Dpi::P150, Hot::Program(1))),
+        ("seven-menu-175", menu_at(seven::Dpi::P175, Hot::Right(1))),
         ("seven-bar-125", at(seven::Dpi::P125)),
         ("seven-bar-150", at(seven::Dpi::P150)),
         ("seven-bar-175", at(seven::Dpi::P175)),

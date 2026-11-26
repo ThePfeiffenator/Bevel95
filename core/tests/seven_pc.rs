@@ -504,64 +504,139 @@ fn seven_full_bar_matches_the_owners_pc() {
     assert!(wrong.is_empty(), "\n{}\n", wrong.join("\n"));
 }
 
+use bevel_core::seven::Dpi;
 use bevel_core::seven::menu::{self as sm, Hot, ProgramRow, RightEntry, SevenMenu};
 
-/// The owner's Start menu: ten programs (the first with a submenu), the right column without a
-/// Games line, the user "User".
-fn owners_menu(hot: Option<Hot>, pressed: bool) -> SevenMenu {
+/// The owner's right column (no Games line).
+fn owners_right() -> Vec<RightEntry> {
     let item = |s: &str| RightEntry::Item(s.into());
+    vec![
+        item("Documents"),
+        item("Pictures"),
+        item("Music"),
+        RightEntry::Separator,
+        item("Computer"),
+        RightEntry::Separator,
+        item("Control Panel"),
+        item("Devices and Printers"),
+        item("Default Programs"),
+        item("Help and Support"),
+    ]
+}
+
+/// The owner's Start menu at a scale on the owner's 1024x768 screen above its bar (the bar's top:
+/// 728, 720, 712, 704, 696): ten programs (the first with a submenu) as many as fit, the user
+/// "User", shortened as Bevel95 shortens it (`seven::menu::fit`: at 175 and 200% Windows too left
+/// out programs and the user tile).
+const OWNERS_PROGRAMS: [&str; 10] = [
+    "Getting Started",
+    "Connect to a Projector",
+    "Calculator",
+    "Sticky Notes",
+    "Snipping Tool",
+    "Paint",
+    "XPS Viewer",
+    "Windows Fax and Scan",
+    "Remote Desktop Connection",
+    "Magnifier",
+];
+
+fn owners_menu_at(dpi: Dpi, hot: Option<Hot>, pressed: bool) -> SevenMenu {
+    let room = 728 - 8 * (dpi.quarters() - 4);
+    let (height, p, r, tile) = sm::fit(dpi, 10, &owners_right(), room);
     SevenMenu {
-        programs: (0..10).map(|k| ProgramRow { name: format!("P{k}"), icon: None, submenu: k == 0 }).collect(),
+        programs: OWNERS_PROGRAMS[..p].iter().enumerate().map(|(k, n)| ProgramRow { name: (*n).into(), icon: None, submenu: k == 0 }).collect(),
         user: "User".into(),
-        right: vec![
-            item("Documents"),
-            item("Pictures"),
-            item("Music"),
-            RightEntry::Separator,
-            item("Computer"),
-            RightEntry::Separator,
-            item("Control Panel"),
-            item("Devices and Printers"),
-            item("Default Programs"),
-            item("Help and Support"),
-        ],
+        right: sm::trimmed(&owners_right(), r),
         hot,
         pressed,
+        height,
+        dpi,
+        tile,
         ..Default::default()
     }
 }
 
-/// Paints `menu` (its height `menu.height`) and counts by part against the capture's menu, its top
-/// at `top`; letters, program pictures and the rounded corners (the desktop shows there) masked.
+/// Paints `menu` and counts by part against the capture's menu, its top at `top`. Masked: the
+/// letters (the stand-in face; masked from where they start to well inside each row), the program
+/// pictures (live pictures), the rounded corners (the desktop shows there), and at 200% the row of
+/// the tenth right-column line (Windows shows it cut by the search band; Bevel95 leaves it out).
+/// The user's picture inside its frame is counted apart (a stand-in shrunk by averaging).
 fn compare_menu(shot: &Framebuffer, top: i32, menu: &SevenMenu) -> Counts {
+    compare_menu_known(shot, top, menu, &[])
+}
+
+/// `compare_menu` with places of a capture known to hold something else (the pointer's trace, a
+/// state the menu does not draw), reported as `(rectangle, what)` and not counted.
+fn compare_menu_known(shot: &Framebuffer, top: i32, menu: &SevenMenu, known: &[(Rect, &str)]) -> Counts {
     let h = menu.height;
     let l = sm::layout(menu, top + h);
-    let mut fb = Framebuffer::new(sm::W, h, 0xFF00_0000);
-    let font = bevel_core::text::stored("Tahoma", 11, false).unwrap();
+    let g = l.geo;
+    let mut fb = Framebuffer::new(g.width, h, 0xFF00_0000);
+    let px = menu.dpi.letters_px();
+    let font = bevel_core::text::stored("Tahoma", px, false).unwrap();
     sm::paint(&mut fb, menu, &l, &font);
+    // Windows' own entry rows with every line (the masks for its letters).
+    let full = sm::layout(&SevenMenu { right: owners_right(), ..menu.clone() }, top + h);
+    let name_x = sm::PANE_X + 2 + sm::ROW_ICON_IN + g.icon + 6;
+    // A line of letters: from its first column as wide as the stand-in's and three fifths more
+    // (Segoe UI runs wider than Tahoma, and its ClearType fringes further), the rows of three
+    // quarters of the letters' size above and below the row's middle (descenders, accents).
+    let spread = |w: i32| w * 8 / 5 + 6;
+    let letters = |x: i32, y: i32, x0: i32, r: Rect, s: &str| {
+        let rows = px * 3 / 4 + 2;
+        let mid = r.y + r.h / 2;
+        (x0 - 2..x0 + spread(font.measure(s))).contains(&x) && (mid - rows..mid + rows).contains(&y)
+    };
+    let entry_names: Vec<String> = std::iter::once(menu.user.clone())
+        .chain(owners_right().iter().filter_map(|e| match e {
+            RightEntry::Item(s) => Some(s.clone()),
+            RightEntry::Separator => None,
+        }))
+        .collect();
     let mut rows = Counts::new();
+    let t = l.tile;
+    let picture = Rect::new(t.x + t.w / 8, t.y + t.w / 8, t.w * 3 / 4, t.w * 3 / 4);
     for y in 0..h {
-        for x in 0..sm::W {
+        for x in 0..g.width {
             let icon = l.program_icons.iter().any(|r| r.contains(x, y));
-            let names = l.program_icons.iter().any(|r| (sm::ROW_NAME_X..240).contains(&x) && (r.y + 5..r.y + 27).contains(&y));
-            let entries = l.entry_tops.iter().any(|&t| (sm::ENTRY_X - 2..405).contains(&x) && (t - 4..t + 14).contains(&y));
-            let bottom_letters = (45..150).contains(&x) && (h - 80..h - 62).contains(&y)
-                || (26..200).contains(&x) && (h - 40..h - 22).contains(&y)
-                || (270..335).contains(&x) && (h - 40..h - 24).contains(&y);
-            let corner = !(6..sm::W - 6).contains(&x) && !(6..h - 2).contains(&y);
-            let part = if x < sm::RIGHT_X {
-                if y >= h - sm::LEFT_FIXED { "left bottom" } else if !(9..259).contains(&x) { "left frame" } else { "left pane" }
-            } else if y >= h - sm::RIGHT_FIXED {
-                "right bottom (Shut down)"
-            } else if l.tile.contains(x, y) {
+            let names = l.program_rows.iter().zip(&menu.programs).any(|(r, p)| letters(x, y, name_x, *r, &p.name));
+            let entries = full.entry_rows.iter().zip(&entry_names).any(|(r, s)| letters(x, y, g.left_w + 15, *r, s));
+            let all = letters(x, y, name_x - 2, Rect::new(0, l.all_rows.y, 0, g.all_h - 1), &menu.all_programs);
+            let b = l.search_box;
+            // (from the caret's column: some captures show it blinking at the box's left)
+            let hint = letters(x, y, b.x + 5, b, &menu.search_hint) || (b.x + 4..b.x + 9).contains(&x) && (b.y + 1..b.bottom() - 1).contains(&y);
+            let shut = letters(x, y, l.shut_down.x + 8, l.shut_down.inset(1, 2, 1, 1), &menu.shut_down);
+            let tenth = menu.dpi == Dpi::P200 && full.entry_rows.last().is_some_and(|r| x >= g.left_w && (r.y..l.band_top).contains(&y));
+            let corner = !(6..g.width - 6).contains(&x) && !(6..h - 2).contains(&y);
+            let trace = known.iter().find(|(r, _)| r.contains(x, top + y)).map(|(_, what)| *what);
+            let part = if let Some(what) = trace {
+                what
+            } else if picture.w > 0 && picture.contains(x, y) {
+                "user picture (GDI+'s shrinking, reported)"
+            } else if x < g.left_w {
+                if y >= l.band_top {
+                    if (b.x - 1..b.right() + 1).contains(&x) && (b.y - 1..b.bottom() + 1).contains(&y) { "search box" } else { "search band" }
+                } else if y > l.line_row {
+                    "All Programs"
+                } else if !(sm::PANE_X..sm::PANE_X + g.pane_w).contains(&x) {
+                    "left frame"
+                } else {
+                    "left pane"
+                }
+            } else if l.shut_down.contains(x, y) || l.shut_down_arrow.contains(x, y) {
+                "Shut down"
+            } else if y >= l.band_top {
+                "right bottom"
+            } else if t.contains(x, y) {
                 "user tile"
             } else {
                 "right column"
             };
-            let masked = icon || names || entries || bottom_letters || corner;
+            let masked = icon || names || entries || all || hint || shut || tenth || corner;
             let equal = rgb(fb.get(x, y)) == rgb(shot.get(x, top + y));
-            if !masked && !equal && std::env::var_os("DIFFS").is_some() {
-                println!("    differ at {x},{y}: mine {:06X} shot {:06X}", rgb(fb.get(x, y)), rgb(shot.get(x, top + y)));
+            if !masked && !equal && std::env::var_os("DIFFS").is_some_and(|v| v.to_string_lossy() == part || v == "all") {
+                println!("    {part} differ at {x},{y}: mine {:06X} shot {:06X}", rgb(fb.get(x, y)), rgb(shot.get(x, top + y)));
             }
             count(&mut rows, part, masked, equal);
         }
@@ -569,29 +644,69 @@ fn compare_menu(shot: &Framebuffer, top: i32, menu: &SevenMenu) -> Counts {
     rows
 }
 
+/// The Start menu at every scale against the owner's captures (brief 119): 100% as it opens, with
+/// a program, All Programs, a right entry under the pointer and Shut down's states; 125, 150, 175
+/// and 200% as it opens, with a program (Calculator) and a right entry (Documents) under the
+/// pointer. Every part outside the masks (`compare_menu`) is counted: 0 differing wanted. Reported
+/// only, not counted: the user's picture (a stand-in), Shut down's arrow under the pointer (the
+/// capture's pointer left in it), the right entry with the user's name under the pointer at 100%
+/// (Windows also shows that entry's picture in the tile: not done).
 #[test]
 #[ignore = "reads the owner's private Windows 7 captures (BEVEL95_PRIVATE or private/)"]
 fn seven_menu_matches_the_owners_pc() {
     let mut wrong = Vec::new();
     let mut known = Vec::new();
-    for (name, hot, pressed) in [
-        ("startmenu", None, false),
-        ("sm-shutdown-hot", Some(Hot::ShutDown), false),
-        ("sm-shutdown-pressed", Some(Hot::ShutDown), true),
-        ("sm-left-hot-calculator", Some(Hot::Program(2)), false),
-        ("sm-allprograms-hot", Some(Hot::AllPrograms), false),
-    ] {
-        let rows = compare_menu(&capture(name), MENU_TOP, &owners_menu(hot, pressed));
-        print_counts(name, &rows, &mut wrong);
+    let top_of = |q: i32| match q {
+        4 => 252,
+        5 => 144,
+        6 => 34,
+        _ => 0,
+    };
+    let cases: Vec<(i32, &str, Option<Hot>, bool)> = vec![
+        (4, "startmenu", None, false),
+        (4, "sm-shutdown-hot", Some(Hot::ShutDown), false),
+        (4, "sm-shutdown-pressed", Some(Hot::ShutDown), true),
+        (4, "sm-left-hot-calculator", Some(Hot::Program(2)), false),
+        (4, "sm-allprograms-hot", Some(Hot::AllPrograms), false),
+        (4, "sm-right-hot-documents", Some(Hot::Right(1)), false),
+        (5, "dpi125-startmenu", None, false),
+        (5, "s125-sm-left-hot", Some(Hot::Program(2)), false),
+        (5, "s125-sm-right-hot", Some(Hot::Right(1)), false),
+        (6, "dpi150-startmenu", None, false),
+        (6, "s150-sm-left-hot", Some(Hot::Program(2)), false),
+        (6, "s150-sm-right-hot", Some(Hot::Right(1)), false),
+        (7, "s175-startmenu", None, false),
+        (7, "s175-sm-left-hot", Some(Hot::Program(2)), false),
+        (7, "s175-sm-right-hot", Some(Hot::Right(1)), false),
+        (8, "s200-startmenu", None, false),
+        (8, "s200-sm-left-hot", Some(Hot::Program(2)), false),
+        (8, "s200-sm-right-hot", Some(Hot::Right(1)), false),
+    ];
+    for (q, name, hot, pressed) in cases {
+        let dpi = Dpi::from_quarters(q).unwrap();
+        // Known in four captures: the pointer's trace left by taking it out (the right entry under the
+        // pointer at 150, 175 and 200%), and
+        // the search box's inner corners while Shut down is pressed (its focus shown otherwise:
+        // the menu draws no such state).
+        let places: Vec<(Rect, &str)> = match name {
+            "s150-sm-right-hot" => vec![(Rect::new(452, 252, 14, 26), "the pointer's trace (reported)")],
+            "s175-sm-right-hot" => vec![(Rect::new(520, 110, 14, 28), "the pointer's trace (reported)")],
+            "s200-sm-right-hot" => vec![(Rect::new(593, 122, 14, 30), "the pointer's trace (reported)")],
+            "sm-shutdown-pressed" => vec![(Rect::new(21, 686, 2, 22), "search box, Shut down pressed (reported)"), (Rect::new(241, 686, 2, 22), "search box, Shut down pressed (reported)")],
+            _ => Vec::new(),
+        };
+        let rows = compare_menu_known(&capture(name), top_of(q), &owners_menu_at(dpi, hot, pressed), &places);
+        let (counted, reported): (Counts, Counts) = rows.into_iter().partition(|(part, _)| !part.contains("reported"));
+        print_counts(&format!("{} {name}", q * 25), &counted, &mut wrong);
+        print_counts(&format!("{} {name}", q * 25), &reported, &mut known);
     }
-    // A right-column entry under the pointer: the frame PROVISIONAL (the theme's 803, 94% found),
-    // and Windows shows the entry's own picture in the user's tile (not done): reported only.
-    for (name, k) in [("sm-right-hot-documents", 1), ("sm-right-hot-user", 0)] {
-        let rows = compare_menu(&capture(name), MENU_TOP, &owners_menu(Some(Hot::Right(k)), false));
-        print_counts(&format!("{name} (PROVISIONAL: the frame, the tile's picture)"), &rows, &mut known);
+    for (name, hot) in [("sm-shutdown-arrow-hot (the pointer left in)", Hot::ShutDownArrow), ("sm-right-hot-user (the tile's picture)", Hot::Right(0))] {
+        let file = name.split(' ').next().unwrap();
+        let rows = compare_menu(&capture(file), 252, &owners_menu_at(Dpi::P100, Some(hot), false));
+        print_counts(&format!("100 {name}, reported"), &rows, &mut known);
     }
-    // The other height: the published screenshot's 485-row menu (nine programs and a Games line),
-    // only to prove the stretching rule (its pictures are not used).
+    // The other height at 100%: the published screenshot's 485-row menu (nine programs and a Games
+    // line), only to prove the stretching rule (its pictures are not used).
     let shot = read_png(&private().join("probes").join("win7").join("shots").join("betawiki").join("7601-ThemeBasic.png"));
     let item = |s: &str| RightEntry::Item(s.into());
     let other = SevenMenu {
@@ -603,94 +718,9 @@ fn seven_menu_matches_the_owners_pc() {
     };
     let rows = compare_menu(&shot, 860 - 485, &other);
     print_counts("the screenshot at 485 rows (the frame and gradients only count)", &rows, &mut Vec::new());
+    println!("reported, not counted: {known:?}");
     assert!(wrong.is_empty(), "\n{}\n", wrong.join("\n"));
 }
-
-#[test]
-#[ignore = "a probe: the left pane's row under the pointer from 803"]
-fn probe_left_hot() {
-    let shot = capture("sm-left-hot-calculator");
-    let h = 476;
-    let pic = theme_image(803);
-    let mut best = (0usize, 0, 0, 0, 0, 0);
-    for (m0, m1) in [(3, 3), (4, 4), (2, 2)] {
-        for x0 in 8..14 {
-            for w in 240..250 {
-                for y0 in 82..90 {
-                    for hh in 34..40 {
-                        let (mut m, mut total) = (0, 0);
-                        for y in 0..hh {
-                            for x in 0..w {
-                                let (mx, my) = (x0 + x, y0 + y);
-                                if (12..150).contains(&mx) && (88..123).contains(&my) {
-                                    continue;
-                                }
-                                total += 1;
-                                let sx = stretch_col(x, w, pic.width, m0, m1);
-                                let sy = stretch_col(y, hh, pic.height, 3, 3);
-                                let mine = over_premultiplied(sm::background(mx, my, h), pic.get(sx, sy));
-                                if rgb(mine) == rgb(shot.get(mx, MENU_TOP + my)) {
-                                    m += 1;
-                                }
-                            }
-                        }
-                        let score = m * 1000 / total.max(1);
-                        if score > best.0 {
-                            best = (score, m0, x0, w, y0, hh);
-                        }
-                    }
-                }
-            }
-        }
-    }
-    println!("best {}/1000: margins {} at x {} w {} y {} h {}", best.0, best.1, best.2, best.3, best.4, best.5);
-}
-
-#[test]
-#[ignore = "a probe: the right column's entry under the pointer from 769/770"]
-fn probe_right_hot() {
-    let shot = capture("sm-right-hot-documents");
-    let h = 476;
-    let mut best = (0usize, 0u32, 0, 0, 0, 0, 0);
-    for (id, states, mg) in [(756u32, 5, (2, 2, 11, 6)), (779, 1, (0, 0, 9, 9)), (803, 1, (3, 3, 3, 3)), (786, 1, (9, 9, 0, 0)), (769, 1, (0, 2, 0, 2))] {
-        let pic = theme_image(id);
-        let sh = pic.height / states;
-        for state in 0..states {
-            for x0 in 262..272 {
-                for w in 132..146 {
-                    for y0 in 104..116 {
-                        for hh in [30, 31, 32, 33, 34, 35] {
-                            let mut m = 0;
-                            for y in 0..hh {
-                                for x in 0..w {
-                                    let (mx, my) = (x0 + x, y0 + y);
-                                    let letters = (273..346).contains(&mx) && (117..137).contains(&my);
-                                    if letters {
-                                        continue;
-                                    }
-                                    let sx = stretch_col(x, w, pic.width, mg.0, mg.1);
-                                    let sy = stretch_col(y, hh, sh, mg.2, mg.3);
-                                    let mine = over_premultiplied(sm::background(mx, my, h), pic.get(sx, state * sh + sy));
-                                    if rgb(mine) == rgb(shot.get(mx, MENU_TOP + my)) {
-                                        m += 1;
-                                    }
-                                }
-                            }
-                            let total = (w * hh) as usize - 73 * 20;
-                            let score = m * 1000 / total;
-                            if score > best.0 {
-                                best = (score, id, state, x0, w, y0, hh);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        println!("{id}: {}x{} ({states} states)", pic.width, pic.height);
-    }
-    println!("best {}/1000: picture {} state {} at x {} w {} y {} h {}", best.0, best.1, best.2, best.3, best.4, best.5, best.6);
-}
-
 #[test]
 #[ignore = "a probe: where the full bar's buttons stand"]
 fn probe_full_bar() {
@@ -1327,21 +1357,6 @@ fn stack(parts: &[Framebuffer]) -> Framebuffer {
     Framebuffer { width: w, height: parts.iter().map(|p| p.height).sum(), pixels: parts.iter().flat_map(|p| p.pixels.clone()).collect() }
 }
 
-/// Every pixel of rows `ys` in columns `xs` of `img` becomes the pixel of column `from` in its row
-/// (a button's or a band's face is the same across its middle: letters taken out).
-fn fill_from_column(img: &mut Framebuffer, xs: std::ops::Range<i32>, ys: std::ops::Range<i32>, from: i32) {
-    for y in ys {
-        let p = img.get(from, y);
-        for x in xs.clone() {
-            img.set(x, y, p);
-        }
-    }
-}
-
-/// The Start menu's height on the owner's PC and its top in the captures.
-const MENU_H: i32 = 476;
-const MENU_TOP: i32 = 252;
-
 /// Writes Windows 7's pictures into art/assets/seven from the owner's own Windows (brief 116):
 /// the theme's pictures as stored (premultiplied: `-pm`), cuts from the Reference PC's captures
 /// where Explorer draws in code or the theme's picture is laid over something only the capture
@@ -1398,54 +1413,91 @@ fn cut_seven_art() {
     write_rgba("task-button-pm", &theme_image(1014));
     write_rgba("stack-edge-pm", &theme_image(1022));
     write_rgba("stack-edge-front-pm", &theme_image(1023));
-    // The Start menu: the left part's frame and pane (781) and the right column (777), stretched
-    // with the menu's height; the fixed bottom parts cut from the owner's menu (476 rows), their
-    // letters taken out.
+    // The Start menu (brief 119): the left part's frame and pane (781) and the right column (777);
+    // the rest of the menu: `cut_seven_menu_art`.
     write_rgba("menu-left-pm", &theme_image(781));
     write_rgba("menu-right-pm", &theme_image(777));
-    let sm = capture("startmenu");
-    let mut left = cut(&sm, 0, MENU_TOP + MENU_H - 84, 261, 84);
-    // "All Programs": the pane's white; the search box's hint: the box's own colour beside it.
-    fill_from_column(&mut left, 40..150, 0..30, 200);
-    fill_from_column(&mut left, 26..200, 36..60, 215);
-    write_rgba("menu-bottom-left", &left);
-    let mut right = cut(&sm, 261, MENU_TOP + MENU_H - 54, 150, 54);
-    // The Shut down button's letters: the face's column right of them.
-    fill_from_column(&mut right, 270 - 261..335 - 261, 8..30, 335 - 261);
-    write_rgba("menu-bottom-right", &right);
-    // The Shut down button (x 264..364, 26 rows from h - 45): normal, under the pointer, pressed,
-    // its arrow under the pointer; letters out.
-    let shut: Vec<Framebuffer> = ["startmenu", "sm-shutdown-hot", "sm-shutdown-pressed", "sm-shutdown-arrow-hot"]
-        .iter()
-        .map(|n| {
-            let mut b = cut(&capture(n), 264, MENU_TOP + MENU_H - 45, 100, 26);
-            fill_from_column(&mut b, 270 - 264..335 - 264, 5..21, 335 - 264);
-            b
-        })
-        .collect();
-    write_rgba("menu-shutdown", &stack(&shut));
-    // A program row under the pointer (Calculator's, the third row: its picture at menu row 89):
-    // x 9..258, rows 86..123 of the menu; its picture and name taken out (the face's column x 200).
-    let mut row = cut(&capture("sm-left-hot-calculator"), 9, MENU_TOP + 86, 250, 38);
-    fill_from_column(&mut row, 4..160, 3..35, 200 - 9);
-    write_rgba("menu-row-hot", &row);
-    // All Programs under the pointer: the left part's rows 392..421 (x 0..260), letters out.
-    let mut all = cut(&capture("sm-allprograms-hot"), 0, MENU_TOP + MENU_H - 84, 261, 30);
-    fill_from_column(&mut all, 40..150, 0..30, 200);
-    write_rgba("menu-all-programs-hot", &all);
     // A right-column entry under the pointer: the theme's 803 (73x30, margins 3), premultiplied.
     write_rgba("menu-right-hot-pm", &theme_image(803));
-    // The user's picture in its frame (the stock flower the owner's PC shows).
-    write_rgba("menu-user-tile", &cut(&sm, 300, MENU_TOP, 72, 70));
-    // The arrows on white: a program row's submenu arrow, All Programs' arrow.
-    write_rgba("menu-submenu-arrow", &cut(&sm, 242, MENU_TOP + 13 + 12, 4, 7));
-    write_rgba("menu-all-programs-arrow", &cut(&sm, 19, MENU_TOP + MENU_H - 76, 7, 11));
-    // The right column's separator, 124x2, premultiplied: on the owner's menu a black of 0x26 over
-    // the column, then a white of 0x1A (solved from its two rows over the column's known colours,
-    // 434E59 -> 39424C and 434D58 -> 565F69, at x 276..399).
-    let sep = Framebuffer { width: 124, height: 2, pixels: [vec![0x2600_0000; 124], vec![0x1A1A_1A1A; 124]].concat() };
-    write_rgba("menu-separator-pm", &sep);
+    cut_seven_menu_art();
 }
+
+/// The Start menu at every size (brief 119): Windows' own pictures from the theme (premultiplied
+/// as stored) and explorer.exe's user tile frames (premultiplied here),
+/// and the search box cut per measured scale (its border's gradients are drawn by Windows in code:
+/// no theme picture holds them) with its magnifier.
+#[test]
+#[ignore = "writes art/assets/seven from the owner's Windows 7; run on request"]
+fn cut_seven_menu_art() {
+    for (id, name) in [
+        (771u32, "menu-all-programs-771-pm"),
+        (783, "menu-band-783-pm"),
+        (769, "menu-band-right-769-pm"),
+        (766, "menu-line-766-pm"),
+        (762, "menu-separator-762-pm"),
+        (795, "menu-row-hot-795-pm"),
+        (756, "menu-all-programs-hot-756-pm"),
+        (787, "menu-shutdown-787-pm"),
+        (767, "menu-shutdown-arrow-767-pm"),
+        (768, "menu-shutdown-glyph-96-pm"),
+        (789, "menu-shutdown-glyph-120-pm"),
+        (790, "menu-shutdown-glyph-144-pm"),
+        (757, "menu-all-programs-arrow-96-pm"),
+        (758, "menu-all-programs-arrow-120-pm"),
+        (773, "menu-all-programs-arrow-144-pm"),
+        (775, "menu-submenu-arrow-96-pm"),
+        (776, "menu-submenu-arrow-120-pm"),
+    ] {
+        write_rgba(name, &theme_image(id));
+    }
+    for (id, name) in [(7013u32, "menu-tile-64-pm"), (7014, "menu-tile-80-pm"), (7015, "menu-tile-96-pm"), (7016, "menu-tile-128-pm")] {
+        let mut img = explorer_png(id);
+        for p in &mut img.pixels {
+            let a = *p >> 24;
+            let f = |c: u32| (c * a + 127) / 255;
+            *p = (a << 24) | (f((*p >> 16) & 0xFF) << 16) | (f((*p >> 8) & 0xFF) << 8) | f(*p & 0xFF);
+        }
+        write_rgba(name, &img);
+    }
+    // (The stock user picture at the tile's sizes is made by GDI+: private/probes/win7-pc/user-picture.ps1.)
+    // The search box at each measured scale: 4 columns from its left (the light ring, the border
+    // and its corner), one of its middle (above and below the border, white between), 4 from its
+    // right; and the magnifier's box (on the box's white).
+    for (q, name, band_top, pane_last) in
+        [(4, "startmenu", 674, 258), (5, "dpi125-startmenu", 653, 323), (6, "dpi150-startmenu", 631, 388), (7, "s175-startmenu", 610, 453), (8, "s200-startmenu", 588, 519)]
+    {
+        let shot = capture(name);
+        let box_h = 22 + 27 * (q - 4) / 2;
+        let (x0, x1, y0) = (20, pane_last - 15, band_top + 11);
+        let h = box_h + 2;
+        let mut strip = Framebuffer::new(9, h, 0);
+        for y in 0..h {
+            for x in 0..4 {
+                strip.set(x, y, shot.get(x0 + x, y0 + y));
+                strip.set(5 + x, y, shot.get(x1 - 3 + x, y0 + y));
+            }
+            strip.set(4, y, shot.get(x1 - 35, y0 + y));
+        }
+        write_rgba(&format!("menu-search-box-{q}"), &strip);
+        // The magnifier: the columns with ink right of the hint, inside the border.
+        let ink = |x: i32| (y0 + 2..y0 + h - 2).any(|y| rgb(shot.get(x, y)) != 0xFF_FFFF);
+        let right = (x0 + 4..x1 - 3).rev().find(|&x| ink(x)).unwrap();
+        let mut left = right;
+        while ink(left - 1) || ink(left - 2) {
+            left -= 1;
+        }
+        let rows = |y: i32| (left..=right).any(|x| rgb(shot.get(x, y)) != 0xFF_FFFF);
+        let top = (y0 + 2..y0 + h - 2).find(|&y| rows(y)).unwrap();
+        let bottom = (y0 + 2..y0 + h - 2).rev().find(|&y| rows(y)).unwrap();
+        let glass = cut(&shot, left, top, right - left + 1, bottom - top + 1);
+        println!("magnifier {q}: {}x{}, {} from the box's right edge, {} below its top", glass.width, glass.height, x1 - left, top - y0);
+        // Windows' own picture per DPI: 96, 120 and 144 (175% and 200% show the 144 one, unscaled).
+        if q <= 6 {
+            write_rgba(&format!("menu-search-glass-{q}"), &glass);
+        }
+    }
+}
+
 
 fn write_png(path: &Path, fb: &Framebuffer, zoom: i32) {
     let (w, h) = (fb.width * zoom, fb.height * zoom);

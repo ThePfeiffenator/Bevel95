@@ -8,9 +8,9 @@
 //!   the bar.
 //! - **Cuts from the PC's captures** (straight alpha, opaque) where Explorer draws in code, or a
 //!   picture stands only on a background the capture shows: the bar's fade and end zone, the orb's
-//!   states, Show desktop's and the hidden-icons arrow's states, the Start menu's fixed bottom parts
-//!   (letters taken out: the face's own column carried across them), its Shut down button's states,
-//!   the user's picture, the two arrows.
+//!   states, Show desktop's and the hidden-icons arrow's states, the Start menu's search box and
+//!   its magnifier (since brief 119 everything else of the menu is the theme's and explorer.exe's
+//!   own pictures, at every scale).
 //!
 //! The cutting tool is `core/tests/seven_pc.rs` (`cut_seven_art`); the private list of where each
 //! one came from is `private/art-inventory.md`. Until brief 116 a first pass from published
@@ -70,30 +70,62 @@ pub(crate) const ENTRIES: &[Entry] = &[
     // 9x373 premultiplied (StartPanelPriv part 9, picture 777): the right column with the right
     // edge, sizing margins 0, 8, 8, 0.
     seven("seven/menu-right-pm", include_bytes!("../assets/seven/menu-right-pm.rgba")),
-    // 261x84: the left part's bottom (the line, All Programs' row, the search band and box, the
-    // frame's bottom), letters out.
-    seven("seven/menu-bottom-left", include_bytes!("../assets/seven/menu-bottom-left.rgba")),
-    // 150x54: the right column's bottom with the Shut down button, letters out.
-    seven("seven/menu-bottom-right", include_bytes!("../assets/seven/menu-bottom-right.rgba")),
-    // 100x104: the Shut down button (x 264, 45 rows above the menu's bottom), 26 rows each: normal,
-    // under the pointer, pressed, its arrow under the pointer; letters out.
-    seven("seven/menu-shutdown", include_bytes!("../assets/seven/menu-shutdown.rgba")),
-    // 250x38: a program row under the pointer (x 9, from 3 rows above its picture), its picture
-    // and name taken out.
-    seven("seven/menu-row-hot", include_bytes!("../assets/seven/menu-row-hot.rgba")),
-    // 261x30: the left part's 30 rows from 84 above the bottom with All Programs under the
-    // pointer, letters out.
-    seven("seven/menu-all-programs-hot", include_bytes!("../assets/seven/menu-all-programs-hot.rgba")),
     // 73x30 premultiplied (StartPanelPriv part 36, picture 803): a right-column entry under the
-    // pointer, stretched with margins of 3 (PROVISIONAL: 94% of its pixels found exact).
+    // pointer, stretched with margins of 3 (exact at every scale with Windows' rounding for rows).
     seven("seven/menu-right-hot-pm", include_bytes!("../assets/seven/menu-right-hot-pm.rgba")),
-    // 124x2 premultiplied: a right-column separator, a black of 0x26 over a white of 0x1A, solved
-    // from the owner's menu (its two rows over the column's known colours).
-    seven("seven/menu-separator-pm", include_bytes!("../assets/seven/menu-separator-pm.rgba")),
-    // 72x70: the user's picture in its frame (the stock flower the owner's PC shows).
-    seven("seven/menu-user-tile", include_bytes!("../assets/seven/menu-user-tile.rgba")),
-    // 4x7: the arrow of a program row with a submenu, on white.
-    seven("seven/menu-submenu-arrow", include_bytes!("../assets/seven/menu-submenu-arrow.rgba")),
-    // 7x11: All Programs' arrow, on white.
-    seven("seven/menu-all-programs-arrow", include_bytes!("../assets/seven/menu-all-programs-arrow.rgba")),
+    // The Start menu at every size (brief 119): the theme's own pictures, premultiplied as stored,
+    // drawn as nine-grids by `core::seven::menu` (their sizing margins kept, the middles nearest).
+    // 12x31 (StartPanelPriv part 2, 771): the left part's rows with All Programs, margins 9, 2, 30, 0.
+    seven("seven/menu-all-programs-771-pm", include_bytes!("../assets/seven/menu-all-programs-771-pm.rgba")),
+    // 44x54 (part 18, 783): the left part's bottom (the search band), margins 24, 19, 23, 29.
+    seven("seven/menu-band-783-pm", include_bytes!("../assets/seven/menu-band-783-pm.rgba")),
+    // 3x54 (part 14, 769): the right column's bottom, margins 0, 2, 0, 2.
+    seven("seven/menu-band-right-769-pm", include_bytes!("../assets/seven/menu-band-right-769-pm.rgba")),
+    // 232x1 (part 8, 766): the line above All Programs, drawn at its size.
+    seven("seven/menu-line-766-pm", include_bytes!("../assets/seven/menu-line-766-pm.rgba")),
+    // 133x2 (part 11, 762): a right-column separator, drawn at its size.
+    seven("seven/menu-separator-762-pm", include_bytes!("../assets/seven/menu-separator-762-pm.rgba")),
+    // 7x296 (part 29, 795): a program row under the pointer, 4 states of 74, margins 3.
+    seven("seven/menu-row-hot-795-pm", include_bytes!("../assets/seven/menu-row-hot-795-pm.rgba")),
+    // 5x115 (part 16, 756): All Programs' row, 5 states of 23 (1: under the pointer), margins 2, 2, 11, 6.
+    seven("seven/menu-all-programs-hot-756-pm", include_bytes!("../assets/seven/menu-all-programs-hot-756-pm.rgba")),
+    // 24x72 (part 37, 787): the Shut down button, 3 states of 24, margins 4, 3, 4, 4.
+    seven("seven/menu-shutdown-787-pm", include_bytes!("../assets/seven/menu-shutdown-787-pm.rgba")),
+    // 23x72 (part 23, 767): its arrow part, 3 states of 24, margins 1, 4, 4, 4.
+    seven("seven/menu-shutdown-arrow-767-pm", include_bytes!("../assets/seven/menu-shutdown-arrow-767-pm.rgba")),
+    // The arrow part's glyph at 96, 120 and 144 DPI (768 6x27, 789 7x33, 790 8x39; 3 states each).
+    seven("seven/menu-shutdown-glyph-96-pm", include_bytes!("../assets/seven/menu-shutdown-glyph-96-pm.rgba")),
+    seven("seven/menu-shutdown-glyph-120-pm", include_bytes!("../assets/seven/menu-shutdown-glyph-120-pm.rgba")),
+    seven("seven/menu-shutdown-glyph-144-pm", include_bytes!("../assets/seven/menu-shutdown-glyph-144-pm.rgba")),
+    // All Programs' arrow at 96, 120 and 144 DPI (part 4: 757 18x18, 758 23x23, 773 29x29).
+    seven("seven/menu-all-programs-arrow-96-pm", include_bytes!("../assets/seven/menu-all-programs-arrow-96-pm.rgba")),
+    seven("seven/menu-all-programs-arrow-120-pm", include_bytes!("../assets/seven/menu-all-programs-arrow-120-pm.rgba")),
+    seven("seven/menu-all-programs-arrow-144-pm", include_bytes!("../assets/seven/menu-all-programs-arrow-144-pm.rgba")),
+    // A program row's submenu arrow at 96 and 120 DPI (part 5: 775 4x7, 776 5x9).
+    seven("seven/menu-submenu-arrow-96-pm", include_bytes!("../assets/seven/menu-submenu-arrow-96-pm.rgba")),
+    seven("seven/menu-submenu-arrow-120-pm", include_bytes!("../assets/seven/menu-submenu-arrow-120-pm.rgba")),
+    // The user tile's frame (explorer.exe's bitmaps 7013..7016: 64, 80, 96, 128 square),
+    // premultiplied when cut; the user's picture shows through its middle.
+    seven("seven/menu-tile-64-pm", include_bytes!("../assets/seven/menu-tile-64-pm.rgba")),
+    seven("seven/menu-tile-80-pm", include_bytes!("../assets/seven/menu-tile-80-pm.rgba")),
+    seven("seven/menu-tile-96-pm", include_bytes!("../assets/seven/menu-tile-96-pm.rgba")),
+    seven("seven/menu-tile-128-pm", include_bytes!("../assets/seven/menu-tile-128-pm.rgba")),
+    // The stock user picture of the owner's PC (user.bmp, the flower) at the tile's four sizes,
+    // 48, 60, 72 and 96 square, shrunk by GDI+'s HighQualityBilinear (the nearest to the captures:
+    // `private/probes/win7-pc/user-picture.ps1`), opaque.
+    seven("seven/menu-user-picture-48", include_bytes!("../assets/seven/menu-user-picture-48.rgba")),
+    seven("seven/menu-user-picture-60", include_bytes!("../assets/seven/menu-user-picture-60.rgba")),
+    seven("seven/menu-user-picture-72", include_bytes!("../assets/seven/menu-user-picture-72.rgba")),
+    seven("seven/menu-user-picture-96", include_bytes!("../assets/seven/menu-user-picture-96.rgba")),
+    // The search box at 100..200% (cuts: Windows draws its border's gradients in code), 9 columns:
+    // 4 of its left, 1 of its middle, 4 of its right; as high as the box with its light ring.
+    seven("seven/menu-search-box-4", include_bytes!("../assets/seven/menu-search-box-4.rgba")),
+    seven("seven/menu-search-box-5", include_bytes!("../assets/seven/menu-search-box-5.rgba")),
+    seven("seven/menu-search-box-6", include_bytes!("../assets/seven/menu-search-box-6.rgba")),
+    seven("seven/menu-search-box-7", include_bytes!("../assets/seven/menu-search-box-7.rgba")),
+    seven("seven/menu-search-box-8", include_bytes!("../assets/seven/menu-search-box-8.rgba")),
+    // Its magnifier at 96, 120 and 144 DPI (15, 18, 21 square, on the box's white; cuts).
+    seven("seven/menu-search-glass-4", include_bytes!("../assets/seven/menu-search-glass-4.rgba")),
+    seven("seven/menu-search-glass-5", include_bytes!("../assets/seven/menu-search-glass-5.rgba")),
+    seven("seven/menu-search-glass-6", include_bytes!("../assets/seven/menu-search-glass-6.rgba")),
 ];

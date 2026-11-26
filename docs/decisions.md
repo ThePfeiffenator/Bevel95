@@ -7316,7 +7316,9 @@ written by another worker on the branch `seven-bar` (`core::seven`, `core::seven
   button in three states, the Start menu's fixed bottoms (letters taken out by carrying the
   face's own column across them), its Shut down button in four states (normal, under the pointer,
   pressed, the arrow under the pointer), the user's picture (the stock flower), the two arrows; the
-  right column's separator solved from its two rows (a black of 0x26 over a white of 0x1A).
+  right column's separator solved from its two rows (a black of 0x26 over a white of 0x1A). Since
+  brief 119 the menu's cuts are gone but the search box's (the theme's own pictures replaced them:
+  "The Start menu at every size" below).
 - **The Start menu at any height** (brief 116, step 4: solved): the left part is 781 stretched to
   261 columns (margins 12 and 6) and to the rows above its fixed 84-row bottom (the first 11 rows
   kept), the right column 777 stretched to 150 columns (margins 0 and 8) and to the rows above its
@@ -7388,9 +7390,85 @@ written by another worker on the branch `seven-bar` (`core::seven`, `core::seven
   under 7 (`bar_menu::faithful`), the 7-specific question with it, and Bevel95 Settings greys its
   quarter box and "Drawn as" there. Proof: `seven_bar_matches_the_owners_pc_at_every_scale` (10
   captures at 125 to 200%: the bar, the slots and stacks, Show desktop, the arrow and the tray
-  exact; reported: the orb 4 pixels at 125%, the pointer's trace under the pointer). NOT YET
-  BUILT: the Start menu by the rule (still the 100% menu enlarged at other sizes), and the 7
-  style's popups (Bevel95's 2000-look menus) at the scale.
+  exact; reported: the orb 4 pixels at 125%, the pointer's trace under the pointer). The Start
+  menu followed in brief 119 (next point). NOT YET BUILT: the 7 style's other popups (Bevel95's
+  2000-look menus) at the scale.
+- **The Start menu at every size by Windows 7's own rule** (brief 119, 2026-11-25; the owner at 150%:
+  "the start menu is clearly scaled and pixelated"). The menu is laid out and drawn at the scale in
+  force in the screen's own pixels (`seven::menu::Geo`, `SevenMenu::dpi`), its window not enlarged
+  (`popup::popup_scale`: `Scale::ONE` for `MenuStyle::SevenStart`; `App::seven_menu_dpi`; the room it
+  shortens to is the screen's rows above the button). Its assembly, found on the owner's captures at
+  100, 125, 150, 175 and 200% (`startmenu`, `dpi125-`, `dpi150-`, `s175-`, `s200-startmenu` and the
+  hovers) and at both heights seen at 100% (476, and the published 485), every part a theme picture
+  as a nine-grid unless said:
+  - the left part (frame, pane, the two columns between the panes) 261 × the scale wide (rounded
+    down: 261, 326, 391, 456, 522), the right part 150 × the scale (150 ... 300): the menu 411, 513,
+    616, 718, 822;
+  - left: 781 (margins 12, 6, 11, 0) down to the line above All Programs (its last row is the line's
+    row), 771 (9, 2, 30, 0) for All Programs' rows (30 + 7.5 per quarter, rounded down: 30, 37, 45,
+    52, 60), 783 (24, 19, 23, 29) for the search band (the box and 32: 12 above, 20 below); right:
+    777 (0, 8, 8, 0) down to the band, 769 (0, 2, 0, 2) beside it. So the 1+1+5+1+1 frame, the
+    2-column divider, the 12-row band gradient and the 19-row bottom stay as they are at 100%;
+  - the line 766 and the separators 762 at their own size (232 and 124 wide at every scale; the
+    line centred in the pane at 11 + (pane − 232) / 2, a separator at the column's
+    (width − 128) / 2, its entry's place, the next entry 3 lower);
+  - program rows from row 11, the pitch the icon + 6 (38, 46, 54, 62, 70), a row's frame 2 in from
+    the pane's sides and 2 shorter than the pitch, its picture the scale's (32 + 8 per quarter) 2 in;
+    under the pointer 795 (state 2, margins 3); the submenu arrow 775 / 776 (96 and 120 DPI only),
+    centred in the row, 16 + 3.5 per quarter (rounded) from the pane's last column;
+  - All Programs' arrow 757 / 758 / 773 at x 13, centred in its rows (the odd row above); under the
+    pointer 756 (state 1, margins 2, 2, 11, 6) from 3 below the line, 7 shorter than its rows
+    (exact at 100%, the only capture: PROVISIONAL at other scales);
+  - right entries the icon + 3 apart (35, 43, 51, 59, 67), 7 in from the column, 13 narrower, 2
+    shorter than the pitch; under the pointer 803 (margins 3); the first entry at 75, 93, 112
+    (+18.5 per quarter) under the user tile; the tile explorer.exe's frame for the DPI (7013..7016:
+    64, 80, 96, 128) centred in the column, (70 × the scale − frame) / 2 from the top, over the user's
+    picture (three quarters of the frame, an eighth in);
+  - Shut down 787 (margins 4, 3, 4, 4) at the column + 5 over the search box's rows and its light
+    ring, 73, 87, 105, 120, 138 wide (Windows fits it to "Shut down" in Segoe UI: measured; on past
+    200% by the last step, PROVISIONAL), its arrow part 767 (1, 4, 4, 4) right after it (23, 29, 35,
+    40, 46) with the glyph 768 / 789 / 790 at (width − 3 − glyph) / 2; states normal, under the
+    pointer (both 1), pressed (both 2), the arrow under the pointer (both 1: the capture's pointer
+    hides the rest; the arrow pressed 1 and 2, PROVISIONAL);
+  - the search box (x 21 to the pane's end − 16, 12 below the band's top, 22 + 13.5 per quarter
+    high, rounded down: 22, 35, 49, 62, 76) is a CUT per measured scale, PROVISIONAL: its border's
+    left and right columns are a gradient that changes at every scale with values no theme picture
+    holds (every picture and state tried as a nine-grid; Windows draws it in code); stored as 4 left
+    columns, one middle column and 4 right ones; past 200% the 200% one with its middle rows
+    stretched. Its magnifier is a cut per DPI too (15, 18, 21 square at 96, 120, 144 DPI; 175% and
+    200% show the 144 one pixel for pixel; not found in explorer.exe's or the theme's pictures),
+    20 / 24 / 29 columns in from the ring's right edge, 5, 9, 14, 20, 27 rows below its top;
+  - columns are taken from the source column under each one's centre, rows by Windows' rounding for
+    rows, `(k · sn + (sn − 1) / 2) / dn` (`seven::menu::row_of`; found on the hover pictures, which
+    shrink at 100%: the centre rule put one row of 795 and of 803 a row off; it is XP's row rule).
+  The menu's own height is room for ten programs (11 + 10 × pitch + 1 + All Programs' rows + the
+  band: 476, 576, 678, 778, 880); at 175 and 200% that is taller than the owner's screen above the
+  bar, and Windows 7 shortened it its own way, which Bevel95 now follows (`seven::menu::fit`): the
+  programs that do not fit go (8 and 7 there), then the user tile goes when the right column does not
+  fit with it (Windows' entries then start at row 11, as the left pane's), and only then the right
+  column's lines from the bottom (Bevel95's rule: never off the screen; Windows let "Help and
+  Support" run under the search band at 200%). The letters: the stored stand-in Tahoma at the bar's
+  clock sizes (`Dpi::letters_px`: 11, 13, 15, 17, 19 px ... 25), centred in their rows (the odd row
+  below: at 100% the rows measured before); no new size was needed. Live program pictures come at the
+  scale's icon size through the store as before (`start_finals`, now at `Scale::ONE`: the box is the
+  true size). The user's picture is the disc's stock user.bmp shrunk by GDI+'s HighQualityBilinear
+  to 48, 60, 72, 96 (`private/probes/win7-pc/user-picture.ps1`): about 95% of its pixels as the
+  captures (PROVISIONAL; before brief 119 the 100% cut was exact at 100% only). The cuts of the
+  100% bottoms, Shut down, the hovers, the tile and the arrows are gone from bevel-art; 781, 777 and
+  803 stay. Proof: `core/tests/seven_pc.rs`, `seven_menu_matches_the_owners_pc` (ignored; 18
+  captures at the five scales, by part outside the letters, the program pictures and the rounded
+  corners: every part 0 differing; reported only: the user's picture, the pointer's trace in the
+  three larger right-entry hovers, the search box's inner corners while Shut down is pressed,
+  Shut down's arrow under the pointer with the pointer left in, the user entry under the pointer
+  with Windows' picture in the tile (not done)), `seven::menu::tests` (the five scales' measures,
+  the 100% places, the short screen), `seven_start::tests` (every entry found at every scale), the
+  goldens `seven-menu-150` and `seven-menu-175` (new), `win7-start-menu` redrawn (217 pixels: the
+  user's picture). Beside the menu at a scale, unchanged and NOT rebuilt (said plainly): the
+  cascades (All Programs' 2000-look Programs menu) are still the 1x classic menu enlarged by the size
+  in force, drawn the way "Drawn as" says at quarter sizes, so beside the sharp 7 menu at 1.5 they
+  look blocky and their letters coarser; they open beside the entry as before (its rectangle in the
+  7 menu's own pixels). The Shut Down window and Bevel95's other windows likewise (2000 look,
+  enlarged); the menu has no tooltips.
 - **7's automatic size** (the owner, 2026-11-25: "Sure"): without a `scale_7` line the 7 style
   starts at the screen's own scaling when Windows 7 had it (96, 120, 144, 192 DPI: sizes 1, 1.25,
   1.5, 2), else at the largest of those not above it (175% gives 1.5, 300% gives 2, below 100%

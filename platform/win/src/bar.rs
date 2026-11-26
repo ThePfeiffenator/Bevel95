@@ -453,6 +453,13 @@ impl App {
             .filter(|&d| d != Dpi::P100)
     }
 
+    /// The scale Windows 7's Start menu is laid out and drawn for in the screen's own pixels
+    /// (brief 119): under the 7 style at every size, 100% included (its window is then not enlarged:
+    /// `popup::popup_scale`); none under the other styles.
+    pub fn seven_menu_dpi(&self) -> Option<bevel_core::seven::Dpi> {
+        (self.bar_style == bevel_core::theme::BarStyle::Seven).then(|| bevel_core::seven::Dpi::from_quarters(self.scale.quarters())).flatten()
+    }
+
     /// The bar window's own scale: 1 while Windows 7's bar is drawn at the screen's pixels
     /// (`seven_native`), else the size in force (popups and other windows always use `scale`).
     pub fn bar_scale(&self) -> Scale {

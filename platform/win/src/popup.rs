@@ -396,8 +396,11 @@ pub fn open_start(bar: HWND, by_keyboard: bool) {
     // The room above the Start button, in the look's pixels (the later Windows' menus shorten to
     // it: the review of brief 112, finding 3).
     let room = with_app(|app| app.scale.old_fit(button.y - app.monitor.top)).unwrap_or(bevel_core::xp_start::HEIGHT);
-    if with_app(|app| app.bar_style == bevel_core::theme::BarStyle::Seven).unwrap_or(false) {
-        let (kind, mut menu) = seven_start_menu(room);
+    if let Some(dpi) = with_app(|app| app.seven_menu_dpi()).flatten() {
+        // Windows 7's menu is laid out and drawn at the scale, in the screen's own pixels (brief
+        // 119): its room is the screen's rows above the button.
+        let room = with_app(|app| button.y - app.monitor.top).unwrap_or(room);
+        let (kind, mut menu) = seven_start_menu(room, dpi);
         menu.show_keys = by_keyboard;
         open_root(bar, kind, menu, MenuStyle::SevenStart, At::StartButton(button));
         return;
@@ -440,18 +443,19 @@ fn xp_start_menu(room: i32) -> (Kind, Menu) {
 }
 
 /// Windows 7's Start menu (brief 114): the Windows user's name, the programs started most often
-/// (their shell's 32×32 pictures), for a room `room` rows high.
-fn seven_start_menu(room: i32) -> (Kind, Menu) {
+/// (their shell's 32×32 pictures; the true ones of the scale's size come as `finals`), for a room
+/// `room` rows high at `dpi` (brief 119).
+fn seven_start_menu(room: i32, dpi: bevel_core::seven::Dpi) -> (Kind, Menu) {
     use bevel_core::seven_start;
     let often: Vec<(String, String)> = crate::often::top(12);
-    let (_, p, _) = seven_start::fit(often.len(), room);
+    let (_, p) = seven_start::fit(dpi, often.len(), room);
     let often: Vec<(String, String)> = often.into_iter().take(p).collect();
     // The pictures as far as the store has read them (never read here, on the bar's thread: the
     // review of brief 114, finding 2); the ones wanted now are there at the next opening.
     let files: Vec<String> = often.iter().map(|(_, t)| t.clone()).collect();
     crate::seven_store::want(crate::seven_store::Asker::Menu, &files);
     let rows: Vec<(String, Option<bevel_core::fb::Icon>)> = often.iter().map(|(n, t)| (n.clone(), crate::seven_store::picture(t))).collect();
-    let menu = seven_start::menu(&start_menu::user_name(), &rows, room);
+    let menu = seven_start::menu(&start_menu::user_name(), &rows, room, dpi);
     (Kind::SevenStart(often.into_iter().map(|(_, t)| t).collect()), menu)
 }
 
@@ -474,6 +478,13 @@ fn start_menu_shown(era: Era, opts: bevel_core::config::StartOptions, small: boo
     }
 }
 
+/// The scale a menu's window is enlarged by: none for Windows 7's Start menu (brief 119: laid out
+/// and drawn at the scale in the screen's own pixels), the size in force for every other menu (its
+/// cascades, the bar's menus: their look is enlarged as before).
+fn popup_scale(app: &crate::bar::App, style: MenuStyle) -> Scale {
+    if style == MenuStyle::SevenStart { Scale::ONE } else { app.scale }
+}
+
 fn open_root(bar: HWND, kind: Kind, menu: Menu, style: MenuStyle, at: At) {
     close(false);
     // SAFETY: a plain query.
@@ -484,6 +495,8 @@ fn open_root(bar: HWND, kind: Kind, menu: Menu, style: MenuStyle, at: At) {
     // family that open from the bar get the room above it, never the bar's rows (brief 94): the
     // Start menu (`start::place_start`), a task button's list and 2000's Quick Launch list.
     let Some((layout, scale, screen, room)) = with_app(|app| {
+        // Windows 7's Start menu is laid out in the screen's own pixels: its window is not enlarged.
+        let scale = popup_scale(app, style);
         let m = app.monitor;
         let screen = Rect::new(m.left, m.top, rect_w(&m), rect_h(&m));
         let room = match at {
@@ -494,11 +507,11 @@ fn open_root(bar: HWND, kind: Kind, menu: Menu, style: MenuStyle, at: At) {
         };
         let layout = match at {
             At::StartButton(button) => {
-                start::place_start(app.theme, &app.fonts(), app.era, &menu, style, long, offset, app.scale, screen, button).0
+                start::place_start(app.theme, &app.fonts(), app.era, &menu, style, long, offset, scale, screen, button).0
             }
-            _ => start::layout_root(app.theme, &app.fonts(), app.era, &menu, style, long, offset, app.scale, room),
+            _ => start::layout_root(app.theme, &app.fonts(), app.era, &menu, style, long, offset, scale, room),
         };
-        (layout, app.scale, screen, room)
+        (layout, scale, screen, room)
     }) else {
         return;
     };
@@ -523,9 +536,9 @@ fn open_root(bar: HWND, kind: Kind, menu: Menu, style: MenuStyle, at: At) {
 /// store has read it (never read here, on the bar's thread); those found are taken out of `menu`,
 /// so the 1x painting leaves their boxes empty. The ones not read yet keep their 1x picture this
 /// time; the next opening has them. The classic menus and the submenus never get here.
-fn start_finals(kind: &Kind, menu: &mut Menu, layout: &MenuLayout) -> Vec<(Rect, bevel_core::fb::Icon)> {
+fn start_finals(kind: &Kind, menu: &mut Menu, layout: &MenuLayout, style: MenuStyle) -> Vec<(Rect, bevel_core::fb::Icon)> {
     use crate::seven_store::{self, Asker};
-    let Some(scale) = with_app(|app| app.scale) else {
+    let Some(scale) = with_app(|app| popup_scale(app, style)) else {
         return Vec::new();
     };
     let boxes: Vec<(usize, Rect, String)> = match kind {
@@ -569,7 +582,7 @@ fn show_root(bar: HWND, kind: Kind, menu: Menu, style: MenuStyle, layout: MenuLa
     };
     let start = matches!(kind, Kind::Start | Kind::XpStart(..) | Kind::SevenStart(..) | Kind::QuickList(_));
     let mut menu = menu;
-    let finals = start_finals(&kind, &mut menu, &layout);
+    let finals = start_finals(&kind, &mut menu, &layout, style);
     let popup = Popup { hwnd, kind, menu, style, layout, rect, parent_entry: None, previous, tracking: false, finals };
     with_app(|app| app.menus.push(popup));
     // SAFETY: our own windows.
@@ -782,7 +795,7 @@ fn open_child(level: usize, index: usize, highlight_first: bool) {
         // Beside the entry's own column only in a menu of the Start menu's family (Windows' own
         // popup menus keep their old placement: brief 92).
         let in_columns = parent.layout.columns.len() > 1 && parent.style != MenuStyle::Popup;
-        let r = app.scale.rect(e);
+        let r = popup_scale(app, parent.style).rect(e);
         let entry = Rect::new(parent.rect.x + r.x, parent.rect.y + r.y, r.w, r.h);
         Some((parent.rect, entry, in_columns, BAR_HWND.load(Ordering::SeqCst) as HWND))
     })
@@ -1347,7 +1360,7 @@ fn first_entry(menu: &Menu, style: MenuStyle, from_top: bool) -> Option<usize> {
 fn entry_at(hwnd: HWND, x: i32, y: i32) -> Option<usize> {
     with_app(|app| {
         let popup = app.menus.iter().find(|p| p.hwnd == hwnd)?;
-        let (s, l) = (app.scale, &popup.layout);
+        let (s, l) = (popup_scale(app, popup.style), &popup.layout);
         l.hit(&popup.menu, popup.style, s.old_in(x, l.width), s.old_in(y, l.height))
     })
     .flatten()
@@ -1419,7 +1432,7 @@ fn mouse_move(hwnd: HWND, x: i32, y: i32) {
 fn strip_at(hwnd: HWND, x: i32, y: i32) -> Option<Strip> {
     with_app(|app| {
         let popup = app.menus.iter().find(|p| p.hwnd == hwnd)?;
-        let (s, l) = (app.scale, &popup.layout);
+        let (s, l) = (popup_scale(app, popup.style), &popup.layout);
         l.strip_at(s.old_in(x, l.width), s.old_in(y, l.height))
     })
     .flatten()
@@ -1663,10 +1676,11 @@ fn paint_menu(hwnd: HWND) {
         };
         let mut fb = Framebuffer::new(popup.layout.width, popup.layout.height, 0);
         paint::paint_menu(&mut fb, app.theme, &app.fonts(), &popup.menu, popup.style, &popup.layout);
-        let mut big = app.scale.enlarge(&fb);
+        let scale = popup_scale(app, popup.style);
+        let mut big = scale.enlarge(&fb);
         // XP's and 7's program pictures at their final size (the owner, 2026-11-25).
         for (r, icon) in &popup.finals {
-            paint::draw_final_icon(&mut big, app.scale, *r, icon);
+            paint::draw_final_icon(&mut big, scale, *r, icon);
         }
         blit(hdc, &big, big.width);
     });

@@ -656,6 +656,9 @@ pub struct Menu {
     /// Windows XP's Start menu shortened for a short screen (`xp_start::fit`): its body's height
     /// and how many right-column entries it keeps; `None`: as the screenshots.
     pub xp_fit: Option<(i32, usize)>,
+    /// Windows 7's Start menu (`seven_start::menu`, brief 119): its scale, height, the right
+    /// column's lines kept and whether the user tile shows.
+    pub seven: Option<crate::seven_start::Shape>,
 }
 
 /// Runs `f` with the fonts `menu` is drawn with: Explorer's bold for an Explorer menu.
@@ -808,7 +811,7 @@ fn item_width(theme: &Theme, fonts: &Fonts, menu: &Menu, style: MenuStyle) -> i3
             items.icon_x + items.icon + items.text_gap + widest + pad
         }
         MenuStyle::XpStart => crate::xp_start::WIDTH,
-        MenuStyle::SevenStart => crate::seven::menu::W,
+        MenuStyle::SevenStart => crate::seven_start::layout(menu).width,
     }
 }
 
@@ -1121,6 +1124,7 @@ fn paint_scrolled(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, menu: &Men
         width_labels: Vec::new(),
         user: String::new(),
         xp_fit: None,
+        seven: None,
     };
     let part_layout = MenuLayout {
         rects: showing.iter().filter_map(|&i| layout.rects.get(i)).map(|r| Rect::new(r.x, r.y - scroll.offset, r.w, r.h)).collect(),
