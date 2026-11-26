@@ -35,7 +35,21 @@ pub(crate) const ENTRIES: &[Entry] = &[
     file!("letters/tahoma-19px", EVERY_LOOK, TrueColor, "fonts/tahoma-19px.glyphs"),
     file!("letters/tahoma-21px", EVERY_LOOK, TrueColor, "fonts/tahoma-21px.glyphs"),
     file!("letters/tahoma-23px", EVERY_LOOK, TrueColor, "fonts/tahoma-23px.glyphs"),
-    file!("letters/tahoma-25px", EVERY_LOOK, TrueColor, "fonts/tahoma-25px.glyphs"),    file!("letters/verdana-11px", EVERY_LOOK, TrueColor, "fonts/verdana-11px.glyphs"),
+    file!("letters/tahoma-25px", EVERY_LOOK, TrueColor, "fonts/tahoma-25px.glyphs"),
+    // Windows 7's own letters (brief 120): Segoe UI 9 pt with ClearType at 100..200% and its italic
+    // (the search hint), drawn by the owner's Windows 7 Reference PC, with their coverage levels;
+    // and how Windows 7 lays a level of black, white, 6D6D6D and 575757 over each background value.
+    file!("letters/segoe-ui-12px-cleartype", EVERY_LOOK, TrueColor, "fonts/segoe-ui-12px-cleartype.glyphs"),
+    file!("letters/segoe-ui-15px-cleartype", EVERY_LOOK, TrueColor, "fonts/segoe-ui-15px-cleartype.glyphs"),
+    file!("letters/segoe-ui-18px-cleartype", EVERY_LOOK, TrueColor, "fonts/segoe-ui-18px-cleartype.glyphs"),
+    file!("letters/segoe-ui-21px-cleartype", EVERY_LOOK, TrueColor, "fonts/segoe-ui-21px-cleartype.glyphs"),
+    file!("letters/segoe-ui-24px-cleartype", EVERY_LOOK, TrueColor, "fonts/segoe-ui-24px-cleartype.glyphs"),
+    file!("letters/segoe-ui-italic-12px-cleartype", EVERY_LOOK, TrueColor, "fonts/segoe-ui-italic-12px-cleartype.glyphs"),
+    file!("letters/segoe-ui-italic-15px-cleartype", EVERY_LOOK, TrueColor, "fonts/segoe-ui-italic-15px-cleartype.glyphs"),
+    file!("letters/segoe-ui-italic-18px-cleartype", EVERY_LOOK, TrueColor, "fonts/segoe-ui-italic-18px-cleartype.glyphs"),
+    file!("letters/segoe-ui-italic-21px-cleartype", EVERY_LOOK, TrueColor, "fonts/segoe-ui-italic-21px-cleartype.glyphs"),
+    file!("letters/segoe-ui-italic-24px-cleartype", EVERY_LOOK, TrueColor, "fonts/segoe-ui-italic-24px-cleartype.glyphs"),
+    file!("letters/cleartype-blend", EVERY_LOOK, TrueColor, "fonts/cleartype-blend.bin"),    file!("letters/verdana-11px", EVERY_LOOK, TrueColor, "fonts/verdana-11px.glyphs"),
     file!("letters/verdana-11px-bold", EVERY_LOOK, TrueColor, "fonts/verdana-11px-bold.glyphs"),
     file!("letters/verdana-21px-bold", EVERY_LOOK, TrueColor, "fonts/verdana-21px-bold.glyphs"),
     // Calculator: CALC.EXE's 16- and 32-pixel icon (the same bytes in all three).

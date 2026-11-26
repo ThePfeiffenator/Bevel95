@@ -11,9 +11,9 @@ use bevel_core::seven::menu::Hot;
 use bevel_core::seven::{self, Orb, Press, SevenBar, Slot, SlotKind};
 use bevel_core::text::{self, Font};
 
-/// The stand-in for Windows 7's Segoe UI 9 pt (PROVISIONAL): the nearest stored face.
+/// Windows 7's own letters at 100% (brief 120): Segoe UI with ClearType.
 fn clock_font() -> Font {
-    text::stored("Tahoma", 11, false).expect("Tahoma 11 is stored")
+    text::segoe(12, false).clone()
 }
 
 fn read_png(path: &Path) -> Framebuffer {
@@ -201,8 +201,8 @@ fn scenes() -> Vec<(&'static str, Framebuffer)> {
     let at = |dpi: seven::Dpi| {
         let mut b = clock("10:05 AM", "11/25/2026", vec![tray_icon(GRAY), tray_icon(GREEN)]);
         // The clock's letters at the scale (brief 118: drawn anew, the stand-in Tahoma).
-        let letters = bevel_core::text::stored("Tahoma", dpi.letters_px(), false).expect("stored");
-        b.clock_space = seven::clock_space_for(&letters, "10:05 AM", "11/25/2026");
+        let letters = dpi.letters(false);
+        b.clock_space = seven::clock_space_for(letters, "10:05 AM", "11/25/2026");
         b.orb = Orb::Hot;
         b.slots = vec![
             state(SlotKind::Pinned, BLUE, 1, false, false, false),
@@ -213,7 +213,7 @@ fn scenes() -> Vec<(&'static str, Framebuffer)> {
         ];
         let l = seven::layout_at(dpi, 1024, b.slots.len(), 2, b.clock_space);
         let mut fb = Framebuffer::new(1024, l.height, 0xFF00_0000);
-        seven::paint(&mut fb, &b, &l, &letters);
+        seven::paint(&mut fb, &b, &l, letters);
         fb
     };
     // 8 (brief 119): the Start menu laid out and drawn at 150% and 175% on a 1024x768 screen above
@@ -255,8 +255,7 @@ fn scenes() -> Vec<(&'static str, Framebuffer)> {
         };
         let l = sm::layout(&menu, room);
         let mut fb = Framebuffer::new(l.geo.width, height, 0xFF00_0000);
-        let letters = bevel_core::text::stored("Tahoma", dpi.letters_px(), false).expect("stored");
-        sm::paint(&mut fb, &menu, &l, &letters);
+        sm::paint(&mut fb, &menu, &l);
         fb
     };
     vec![

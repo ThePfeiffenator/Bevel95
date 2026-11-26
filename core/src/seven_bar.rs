@@ -54,18 +54,15 @@ pub fn pin_tasks(targets: &[Option<String>], programs: &[String]) -> Vec<Option<
         .collect()
 }
 
-/// The clock's letters at the bar's scale (brief 118: drawn anew at their size, never enlarged;
-/// the stand-in Tahoma, `seven::Dpi::letters_px`), or `None` for the caller's own at 100%.
-fn scaled_font(bar: &Bar) -> Option<crate::text::Font> {
-    let px = bar.seven_dpi.letters_px();
-    if px == 11 { None } else { crate::text::stored("Tahoma", px, false) }
+/// The clock's letters at the bar's scale: Windows 7's own Segoe UI with ClearType (brief 120;
+/// drawn anew at their size, never enlarged).
+fn letters(bar: &Bar) -> &'static crate::text::Font {
+    bar.seven_dpi.letters(false)
 }
 
 /// The clock's space for the bar's two lines.
-fn clock_space(fonts: &Fonts, bar: &Bar) -> i32 {
-    let scaled = scaled_font(bar);
-    let font = scaled.as_ref().unwrap_or(fonts.regular);
-    if bar.clock.is_empty() { 0 } else { seven::clock_space_for(font, &bar.clock, &bar.date) }
+fn clock_space(_fonts: &Fonts, bar: &Bar) -> i32 {
+    if bar.clock.is_empty() { 0 } else { seven::clock_space_for(letters(bar), &bar.clock, &bar.date) }
 }
 
 /// What the bar shows: the slots in order, and when they do not fit the page shown, the pages and
@@ -282,8 +279,7 @@ pub fn paint_bar(fb: &mut Framebuffer, fonts: &Fonts, bar: &Bar) -> BarLayout {
         date: bar.date.clone(),
         clock_space: space,
     };
-    let scaled = scaled_font(bar);
-    seven::paint(fb, &seven_bar, &l, scaled.as_ref().unwrap_or(fonts.regular));
+    seven::paint(fb, &seven_bar, &l, letters(bar));
     bar_layout(fonts, fb.width, bar)
 }
 

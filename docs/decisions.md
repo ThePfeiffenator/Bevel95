@@ -7478,6 +7478,45 @@ written by another worker on the branch `seven-bar` (`core::seven`, `core::seven
   look blocky and their letters coarser; they open beside the entry as before (its rectangle in the
   7 menu's own pixels). The Shut Down window and Bevel95's other windows likewise (2000 look,
   enlarged); the menu has no tooltips.
+- **Windows 7's own letters** (brief 120, 2026-11-26; the owner of the Tahoma stand-in: "Fonts
+  already scale cleanly though they don't trigger memories that way for me"). The 7 style's clock,
+  Start menu names, All Programs, the search hint, Shut down and the user's name are Segoe UI 9 pt
+  with ClearType, as the owner's Windows 7 Reference PC drew it itself: a script on the PC
+  (`private/reference/vm/win7-letters/g.ps1`, run from a floppy folder in snapshot mode by
+  `private/probes/win7-pc/letters.ps1`; nothing kept) drew every letter of the stored faces' set
+  (468: code page 1252 and the other alphabets; Windows 7's Segoe UI has them all) with GDI
+  (`CLEARTYPE_QUALITY`) at 12, 15, 18, 21 and 24 px (9 pt at 100..200%), white on black and black on
+  white, and the printable ASCII again in the italic, its advances read off as coloured pixels.
+  Found: GDI gives each of a pixel's red, green and blue one of **seven levels** (sixths; white on
+  black 0, 114, 155, 186, 212, 234, 255, black on white their mirror, at every pixel of every
+  size), and lays them over the background **not** as `back + (ink − back) × coverage` in the
+  screen's values but through Windows' own tables (gamma 2.2 in linear light comes nearest, 98% of
+  channels; not exact by any table tried). So the stored letters keep the levels (`Font::new_smooth`,
+  `art/assets/fonts/segoe-ui*-<px>px-cleartype.glyphs`, 9 bits a pixel; `text::segoe`,
+  `Dpi::letters`, `Dpi::segoe_px`), a line's levels are joined per channel by the larger, and the
+  blend is a table measured on the PC (`cleartype::channel`, `art/assets/fonts/cleartype-blend.bin`):
+  for twelve ink values (black, white, the hint's 6D, the names' 28, 57, 45, 4B, 02, 15, 71, 70, C0)
+  over every background value 0..255 at every level, from 3072 patches of "WMag" over every grey
+  (`g.ps1` mode 3); it holds channel by channel on 1024 coloured backgrounds (mode 4: 712,704 of
+  712,704 channels), and on the twelve bands of mode 2 (black, white, greys, 434D58, A7C0DC, F1F5FB,
+  3A6EA5, red, green, blue) every line in four inks at five sizes is exact
+  (`core/tests/seven_letters.rs`: `make_seven_letters`, `make_blend_table`,
+  `stored_letters_make_windows_lines`). Another ink takes gamma 2.2 (PROVISIONAL; none is used).
+  Sizes between and beyond the five take the nearest lower one (PROVISIONAL). Three letters ran over
+  their grid cells (‰, and Š and ‹ after it) and were drawn again alone (mode 5).
+  Where they stand, measured on the captures: the clock's lines each centred by its pen width in
+  the clock's space less a column a quarter above 100% (`seven::paint`); the menu's lines a row or
+  two below the old place, the hint 0..4 columns right, Shut down's 0..3 (`menu::shift`, per scale;
+  past 200% the 200% shift, PROVISIONAL); the names in 282828 (the theme's ProgList colour), All
+  Programs black. The comparisons now count the letters (reported by part, not failing): **exact**:
+  the clock at 125, 150, 175, 200% (0 of 4128, 5824, 7424, 9432), All Programs (0 at every scale),
+  Shut down (0 at 100, 150, 175, 200%; s125 0), the right column 0 to 2 pixels; **not yet**: the
+  clock at 100% 3 pixels (a blue channel at the "3"'s edge); the program names 393 (100%) to 2051
+  (200%) pixels a step off (282828 fully covered shows 27 or 28 by a sub-level the seven levels do
+  not hold: two values in Windows' own patches too); the search hint 567..1438 (Windows draws it
+  with greyscale smoothing, not ClearType: captured as ClearType italic, PROVISIONAL); one earlier
+  session at 125% (`dpi125-*`) drew ClearType with another contrast (its levels 58, 102, 144, 182,
+  219): reported only. Tooltips and the bar's menus get the letters with step 3 below.
 - **7's automatic size** (the owner, 2026-11-25: "Sure"): without a `scale_7` line the 7 style
   starts at the screen's own scaling when Windows 7 had it (96, 120, 144, 192 DPI: sizes 1, 1.25,
   1.5, 2), else at the largest of those not above it (175% gives 1.5, 300% gives 2, below 100%

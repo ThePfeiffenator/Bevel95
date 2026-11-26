@@ -44,6 +44,37 @@ const STORED: [(&str, i32, bool, &[u8]); 15] = [
     ("Verdana", 21, true, crate::art::bytes("letters/verdana-21px-bold", crate::art::ANY)),
 ];
 
+/// Windows 7's own letters (brief 120): Segoe UI 9 pt with ClearType at 100, 125, 150, 175 and
+/// 200% (12, 15, 18, 21, 24 px), drawn by the owner's Windows 7 Reference PC itself and stored with
+/// their coverage levels (`Font::new_smooth`; made by `core/tests/seven_letters.rs`), and the
+/// italic of the search box's hint (printable ASCII only).
+const STORED_CLEARTYPE: [(i32, bool, &[u8]); 10] = [
+    (12, false, crate::art::bytes("letters/segoe-ui-12px-cleartype", crate::art::ANY)),
+    (15, false, crate::art::bytes("letters/segoe-ui-15px-cleartype", crate::art::ANY)),
+    (18, false, crate::art::bytes("letters/segoe-ui-18px-cleartype", crate::art::ANY)),
+    (21, false, crate::art::bytes("letters/segoe-ui-21px-cleartype", crate::art::ANY)),
+    (24, false, crate::art::bytes("letters/segoe-ui-24px-cleartype", crate::art::ANY)),
+    (12, true, crate::art::bytes("letters/segoe-ui-italic-12px-cleartype", crate::art::ANY)),
+    (15, true, crate::art::bytes("letters/segoe-ui-italic-15px-cleartype", crate::art::ANY)),
+    (18, true, crate::art::bytes("letters/segoe-ui-italic-18px-cleartype", crate::art::ANY)),
+    (21, true, crate::art::bytes("letters/segoe-ui-italic-21px-cleartype", crate::art::ANY)),
+    (24, true, crate::art::bytes("letters/segoe-ui-italic-24px-cleartype", crate::art::ANY)),
+];
+
+/// Windows 7's Segoe UI with ClearType at `px` (12, 15, 18, 21 or 24; a size between or beyond
+/// takes the nearest lower one, PROVISIONAL), regular or the italic, read once and kept.
+pub fn segoe(px: i32, italic: bool) -> &'static Font {
+    static READ: [std::sync::OnceLock<Font>; 10] = [const { std::sync::OnceLock::new() }; 10];
+    let k = STORED_CLEARTYPE.iter().rposition(|&(p, it, _)| it == italic && p <= px.max(12)).expect("12 px is stored");
+    READ[k].get_or_init(|| {
+        let (_, italic, bytes) = STORED_CLEARTYPE[k];
+        match Font::from_stored_smooth(bytes, if italic { "Segoe UI Italic" } else { "Segoe UI" }) {
+            Ok(font) => font,
+            Err(e) => panic!("Bevel95's built-in letters cannot be read (a mistake in the program): {e}"),
+        }
+    })
+}
+
 /// Every stored face, size and weight (for the checks and for making them again).
 pub fn stored_list() -> impl Iterator<Item = (&'static str, i32, bool)> {
     STORED.iter().map(|&(face, px, bold, _)| (face, px, bold))
@@ -90,6 +121,10 @@ pub struct Font {
     pub overhang: i32,
     /// Sorted by character.
     glyphs: Vec<Glyph>,
+    /// ClearType letters (brief 120, Windows 7's Segoe UI): per glyph, in `glyphs`' order, the
+    /// coverage level (0..=6, sixths) of red, green and blue for each pixel of its ink box
+    /// (`ink_w` × height × 3); empty for the plain letters of the classic looks.
+    levels: Vec<Vec<u8>>,
 }
 
 /// The regular and bold faces of one era's UI font.
@@ -241,7 +276,97 @@ impl Font {
         if glyphs.binary_search_by_key(&FALLBACK, |g| g.ch).is_err() {
             return Err(format!("{name}: needs a '{FALLBACK}' glyph"));
         }
-        Ok(Font { name, bold, height, ascent, overhang: 0, glyphs })
+        Ok(Font { name, bold, height, ascent, overhang: 0, glyphs, levels: Vec::new() })
+    }
+
+    /// ClearType letters: `glyphs` with, per glyph, its ink box's coverage levels (0..=6) of red,
+    /// green and blue, pixel by pixel row by row (`ink_w` × height × 3). A glyph's `ink` is set
+    /// where any channel is at least half covered (for measuring and finding capitals).
+    pub fn new_smooth(name: String, height: i32, ascent: i32, glyphs: Vec<(Glyph, Vec<u8>)>) -> Result<Font, String> {
+        let mut glyphs = glyphs;
+        glyphs.sort_by_key(|(g, _)| g.ch);
+        if let Some((g, _)) = glyphs.iter().find(|(g, l)| l.len() != (g.ink_w.max(0) * height * 3) as usize || l.iter().any(|&v| v > 6)) {
+            return Err(format!("{name}: coverage of {:?} has the wrong size or level", g.ch));
+        }
+        let (glyphs, levels): (Vec<Glyph>, Vec<Vec<u8>>) = glyphs
+            .into_iter()
+            .map(|(mut g, l)| {
+                g.ink = l.chunks(3).map(|p| p.iter().any(|&v| v >= 3)).collect();
+                (g, l)
+            })
+            .unzip();
+        let font = Font::new(name, false, height, ascent, glyphs)?;
+        Ok(Font { levels, ..font })
+    }
+
+    /// Whether these are ClearType letters (`new_smooth`).
+    pub fn is_smooth(&self) -> bool {
+        !self.levels.is_empty()
+    }
+
+    /// The stored form of ClearType letters: b'C', the cell's height and baseline, then per letter
+    /// its character (2 bytes, little-endian), advance, ink's start (signed) and width, and its
+    /// coverage, 9 bits a pixel (red × 49 + green × 7 + blue), the first in the highest bit, the
+    /// letter ending on a whole byte.
+    pub fn to_stored_smooth(&self) -> Result<Vec<u8>, String> {
+        let byte = |v: i32, what: &str| u8::try_from(v).map_err(|_| format!("{}: {what} {v} does not fit a byte", self.name));
+        let mut out = vec![b'C', byte(self.height, "height")?, byte(self.ascent, "ascent")?];
+        for (g, l) in self.glyphs.iter().zip(&self.levels) {
+            let code = u16::try_from(g.ch as u32).map_err(|_| format!("{}: {:?} is beyond 16 bits", self.name, g.ch))?;
+            out.extend(code.to_le_bytes());
+            out.push(byte(g.advance, "advance")?);
+            out.push(i8::try_from(g.ink_x).map_err(|_| format!("{}: ink start {} does not fit", self.name, g.ink_x))? as u8);
+            out.push(byte(g.ink_w, "ink width")?);
+            let pixels = l.len() / 3;
+            let mut bits = vec![0u8; (pixels * 9).div_ceil(8)];
+            for (p, c) in l.chunks(3).enumerate() {
+                let v = u32::from(c[0]) * 49 + u32::from(c[1]) * 7 + u32::from(c[2]);
+                for b in 0..9 {
+                    if v & (0x100 >> b) != 0 {
+                        let at = p * 9 + b;
+                        bits[at / 8] |= 0x80 >> (at % 8);
+                    }
+                }
+            }
+            out.extend(bits);
+        }
+        Ok(out)
+    }
+
+    /// ClearType letters back from `to_stored_smooth`'s bytes (an error, never a panic).
+    pub fn from_stored_smooth(bytes: &[u8], name: &str) -> Result<Font, String> {
+        let short = || format!("{name}: the stored letters end early");
+        let (height, ascent) = match bytes {
+            [b'C', h, a, ..] => (i32::from(*h), i32::from(*a)),
+            _ => return Err(format!("{name}: not stored ClearType letters")),
+        };
+        if ascent > height || height == 0 {
+            return Err(format!("{name}: a baseline of {ascent} in a cell of {height}"));
+        }
+        let mut at = 3;
+        let mut glyphs = Vec::new();
+        while at < bytes.len() {
+            let head = bytes.get(at..at + 5).ok_or_else(short)?;
+            let ch = char::from_u32(u32::from(u16::from_le_bytes([head[0], head[1]]))).ok_or_else(|| format!("{name}: not a character"))?;
+            let ink_w = i32::from(head[4]);
+            let pixels = (ink_w * height) as usize;
+            let n = (pixels * 9).div_ceil(8);
+            let bits = bytes.get(at + 5..at + 5 + n).ok_or_else(short)?;
+            let mut levels = Vec::with_capacity(pixels * 3);
+            for p in 0..pixels {
+                let v = (0..9).fold(0u32, |v, b| {
+                    let k = p * 9 + b;
+                    (v << 1) | u32::from(bits[k / 8] & (0x80 >> (k % 8)) != 0)
+                });
+                if v > 6 * 49 + 6 * 7 + 6 {
+                    return Err(format!("{name}: a coverage beyond six sixths"));
+                }
+                levels.extend([(v / 49) as u8, (v / 7 % 7) as u8, (v % 7) as u8]);
+            }
+            glyphs.push((Glyph { ch, advance: i32::from(head[2]), ink_x: i32::from(head[3] as i8), ink_w, ink: Vec::new() }, levels));
+            at += 5 + n;
+        }
+        Font::new_smooth(name.to_string(), height, ascent, glyphs)
     }
 
     pub fn glyphs(&self) -> &[Glyph] {
@@ -359,15 +484,19 @@ impl Font {
     /// '?'. Every width and every drawing goes through here, so labels, menus, tooltips and
     /// text fields all agree, one glyph for each character.
     pub fn glyph(&self, ch: char) -> &Glyph {
+        self.glyph_index(ch).map_or(&NOTHING, |i| &self.glyphs[i])
+    }
+
+    /// Where `glyph`'s choice for `ch` stands in `glyphs` (`None`: an invisible mark, nothing).
+    fn glyph_index(&self, ch: char) -> Option<usize> {
         let find = |c: char| self.glyphs.binary_search_by_key(&c, |g| g.ch).ok();
         if let Some(i) = find(ch) {
-            return &self.glyphs[i];
+            return Some(i);
         }
         if invisible(ch) {
-            return &NOTHING;
+            return None;
         }
-        let i = stand_in(ch).and_then(find).or_else(|| find(FALLBACK)).expect("Font::new checked that '?' exists");
-        &self.glyphs[i]
+        Some(stand_in(ch).and_then(find).or_else(|| find(FALLBACK)).expect("Font::new checked that '?' exists"))
     }
 
     /// Width of `text` in pixels (the sum of the advances).
@@ -377,6 +506,9 @@ impl Font {
 
     /// Draws `text` with the top of the font's cell at `y`. Returns the width drawn.
     pub fn draw(&self, fb: &mut Framebuffer, x: i32, y: i32, text: &str, color: u32) -> i32 {
+        if self.is_smooth() {
+            return self.draw_smooth(fb, x, y, text, color);
+        }
         let mut pen = x;
         for ch in text.chars() {
             let g = self.glyph(ch);
@@ -388,6 +520,38 @@ impl Font {
                 }
             }
             pen += g.advance;
+        }
+        pen - x
+    }
+
+    /// `draw` for ClearType letters: the whole line's coverage first (where two letters' boxes
+    /// meet, each channel keeps the larger level), then laid over what `fb` holds, channel by
+    /// channel (`cleartype::blend`).
+    fn draw_smooth(&self, fb: &mut Framebuffer, x: i32, y: i32, text: &str, color: u32) -> i32 {
+        let mut pen = x;
+        let mut cover: std::collections::BTreeMap<(i32, i32), [u8; 3]> = std::collections::BTreeMap::new();
+        for ch in text.chars() {
+            let Some(i) = self.glyph_index(ch) else { continue };
+            let (g, l) = (&self.glyphs[i], &self.levels[i]);
+            for row in 0..self.height {
+                for col in 0..g.ink_w {
+                    let p = ((row * g.ink_w + col) * 3) as usize;
+                    let k = [l[p], l[p + 1], l[p + 2]];
+                    if k != [0, 0, 0] {
+                        let e = cover.entry((pen + g.ink_x + col, y + row)).or_default();
+                        for c in 0..3 {
+                            e[c] = e[c].max(k[c]);
+                        }
+                    }
+                }
+            }
+            pen += g.advance;
+        }
+        for ((px, py), k) in cover {
+            if px >= 0 && py >= 0 && px < fb.width && py < fb.height {
+                let back = fb.get(px, py);
+                fb.set(px, py, crate::cleartype::blend(back, color, k));
+            }
         }
         pen - x
     }
@@ -567,6 +731,23 @@ mod stored_tests {
             assert_eq!(Font::from_stored(&font.to_stored().unwrap(), face, bold).unwrap(), font, "round trip");
         }
         assert!(stored("Arial", 11, false).is_none(), "not stored: none");
+    }
+
+    /// Windows 7's own letters read at every size (brief 120): every alphabet's 468 letters, the
+    /// italic's printable ASCII, a round trip through the stored form, and a size between or beyond
+    /// the five taking the nearest lower one.
+    #[test]
+    fn windows_7_letters_read() {
+        for px in [12, 15, 18, 21, 24] {
+            let font = segoe(px, false);
+            assert!(font.is_smooth());
+            assert_eq!(font.glyphs().len(), 468, "{px}");
+            assert_eq!(segoe(px, true).glyphs().len(), 95, "{px} italic");
+            assert_eq!(Font::from_stored_smooth(&font.to_stored_smooth().unwrap(), "Segoe UI").unwrap(), *font);
+        }
+        assert_eq!(segoe(17, false).height, segoe(15, false).height);
+        assert_eq!(segoe(40, false).height, segoe(24, false).height);
+        assert!(Font::from_stored_smooth(&[b'C', 3], "x").is_err());
     }
 
     /// Bytes that are not stored letters are an error, never a panic (the review of brief 89).

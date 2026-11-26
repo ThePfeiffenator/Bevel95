@@ -9,12 +9,6 @@ use std::path::{Path, PathBuf};
 
 use bevel_core::fb::{Framebuffer, Icon};
 use bevel_core::seven::menu::{self, ProgramRow, RightEntry, SevenMenu};
-use bevel_core::text::{self, Font};
-
-/// The stand-in for Windows 7's Segoe UI 9 pt (PROVISIONAL), as for the bar's clock.
-fn font() -> Font {
-    text::stored("Tahoma", 11, false).expect("Tahoma 11 is stored")
-}
 
 fn read_png(path: &Path) -> Framebuffer {
     let file = BufReader::new(File::open(path).unwrap_or_else(|e| panic!("{}: {e}", path.display())));
@@ -59,7 +53,7 @@ fn square(color: u32) -> Icon {
 fn draw(m: &SevenMenu) -> Framebuffer {
     let l = menu::layout(m, 860);
     let mut fb = Framebuffer::new(menu::W, m.height, 0xFF00_0000);
-    menu::paint(&mut fb, m, &l, &font());
+    menu::paint(&mut fb, m, &l);
     fb
 }
 

@@ -218,6 +218,19 @@ impl Dpi {
         let px = 11 + 2 * (self.quarters - 4);
         if px > 25 { 25 } else { px }
     }
+
+    /// Windows 7's own letters' size (brief 120): Segoe UI 9 pt at the scale, 12, 15, 18, 21, 24 px
+    /// at 100..200% (3 a quarter); past 200% the 200% one (PROVISIONAL: no capture there).
+    pub const fn segoe_px(self) -> i32 {
+        let px = 12 + 3 * (self.quarters - 4);
+        if px > 24 { 24 } else { px }
+    }
+
+    /// Windows 7's own letters at the scale: Segoe UI with ClearType as the owner's Windows 7
+    /// drew it (`text::segoe`), regular or the italic (the search box's hint).
+    pub fn letters(self, italic: bool) -> &'static Font {
+        crate::text::segoe(self.segoe_px(), italic)
+    }
 }
 
 /// What the orb shows.
@@ -708,14 +721,21 @@ pub fn paint(fb: &mut Framebuffer, bar: &SevenBar, l: &Layout, font: &Font) {
     for (icon, r) in bar.tray_icons.iter().zip(&l.tray_icons) {
         draw_centred(fb, icon, r.x, r.y, r.w);
     }
-    // The clock's two lines at their measured rows (the letters the caller's, at the scale's
-    // size: still the stand-in).
+    // The clock's two lines at their measured rows, in Windows 7's own letters (brief 120): each
+    // line's pen width (the sum of its advances, as Windows' DT_CENTER measures it) centred in the
+    // clock's space less a column a quarter above 100%, the odd column to the left; with the stand-in
+    // letters, as before, by the ink.
     let top = digit_top(font);
     let (time_top, date_top) = dpi.clock_rows();
     for (text, row) in [(&bar.time, time_top), (&bar.date, date_top)] {
-        let (ink_x, ink_w) = ink(font, text);
-        let x = clock_line_x(l.clock, ink_w);
-        font.draw(fb, x - ink_x, row - top, text, CLOCK_COLOR);
+        let x = if font.is_smooth() {
+            // (Windows keeps a column at the right per quarter above 100%: measured at 125..200%.)
+            l.clock.0 + (l.clock.1 - l.clock.0 + 1 - (dpi.quarters() - 4) - font.measure(text)).div_euclid(2)
+        } else {
+            let (ink_x, ink_w) = ink(font, text);
+            clock_line_x(l.clock, ink_w) - ink_x
+        };
+        font.draw(fb, x, row - top, text, CLOCK_COLOR);
     }
 }
 

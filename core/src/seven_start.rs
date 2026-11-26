@@ -192,19 +192,12 @@ pub fn live_icon_boxes(menu: &Menu) -> Vec<(usize, Rect)> {
     sm::layout(&seven, seven.height).program_icons.into_iter().enumerate().collect()
 }
 
-/// The letters the menu is drawn with at its scale: the stand-in Tahoma at `Dpi::letters_px`
-/// (drawn anew at their size, never enlarged), or `None` for the caller's own at 100%.
-pub fn letters(menu: &Menu) -> Option<crate::text::Font> {
-    let px = shape(menu).dpi().letters_px();
-    if px == 11 { None } else { crate::text::stored("Tahoma", px, false) }
-}
-
 /// Paints the 7 Start menu (`fb` as `layout` makes it).
 pub fn paint(fb: &mut Framebuffer, fonts: &Fonts, menu: &Menu, layout: &MenuLayout) {
     let seven = seven_of(menu);
     let l = sm::layout(&seven, seven.height);
-    let scaled = letters(menu);
-    sm::paint(fb, &seven, &l, scaled.as_ref().unwrap_or(fonts.regular));
+    let _ = fonts;
+    sm::paint(fb, &seven, &l);
     // The search box chosen by keys has no picture of its own in the captures: the old frame.
     if seven.hot == Some(sm::Hot::Search)
         && let Some(r) = menu.hover.and_then(|i| layout.rects.get(i)).copied().filter(|r| r.w > 0)

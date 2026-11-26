@@ -126,9 +126,23 @@ fn compare_bar(shot: &Framebuffer, top: i32, bar: &SevenBar) -> Counts {
 /// `compare_bar` with the layout given (a page of a full bar).
 fn compare_bar_in(shot: &Framebuffer, top: i32, bar: &SevenBar, l: &seven::Layout) -> Counts {
     let w = shot.width;
-    let mut fb = Framebuffer::new(w, l.height, 0xFF00_0000);
-    let font = bevel_core::text::stored("Tahoma", 11, false).unwrap();
-    seven::paint(&mut fb, bar, l, &font);
+    let font = l.dpi.letters(false);
+    let paint = |bar: &SevenBar| {
+        let mut fb = Framebuffer::new(w, l.height, 0xFF00_0000);
+        seven::paint(&mut fb, bar, l, font);
+        fb
+    };
+    // The clock (brief 120: Windows 7's own letters, counted): the captures' time is not written
+    // down, so the minute between 3:00 and 3:59 PM on the captures' day that fits best is taken.
+    let in_clock = |x: i32| x >= l.clock.0 && x <= l.clock.1;
+    let fb = if bar.time.is_empty() {
+        (0..60)
+            .map(|m| paint(&SevenBar { time: format!("3:{m:02} PM"), date: "11/25/2026".into(), ..bar.clone() }))
+            .max_by_key(|fb| (0..l.height).flat_map(|y| (0..w).map(move |x| (x, y))).filter(|&(x, y)| in_clock(x) && rgb(fb.get(x, y)) == rgb(shot.get(x, top + y))).count())
+            .unwrap()
+    } else {
+        paint(bar)
+    };
     let mut rows = Counts::new();
     let side = l.dpi.icon();
     for y in 0..l.height {
@@ -151,11 +165,14 @@ fn compare_bar_in(shot: &Framebuffer, top: i32, bar: &SevenBar, l: &seven::Layou
             } else if x >= l.show_desktop.x {
                 format!("show desktop {:?}", bar.show_desktop)
             } else if letters {
-                "clock".into()
+                "clock (letters)".into()
             } else {
                 "bar".into()
             };
-            count(&mut rows, &part, icon_box || letters, rgb(fb.get(x, y)) == rgb(shot.get(x, top + y)));
+            if letters && rgb(fb.get(x, y)) != rgb(shot.get(x, top + y)) && std::env::var_os("CLOCKDIFF").is_some() {
+                println!("    clock differs at {x},{y}: mine {:06X} shot {:06X}", rgb(fb.get(x, y)), rgb(shot.get(x, top + y)));
+            }
+            count(&mut rows, &part, icon_box, rgb(fb.get(x, y)) == rgb(shot.get(x, top + y)));
         }
     }
     rows
@@ -165,7 +182,10 @@ fn print_counts(name: &str, rows: &Counts, wrong: &mut Vec<String>) {
     println!("{name}: part | equal | differ | masked");
     for (part, (eq, ne, m)) in rows {
         println!("  {part:<44} {eq:>7} {ne:>7} {m:>7}");
-        if *ne > 0 {
+        // The letters (brief 120: Windows 7's own, ClearType) are reported, not counted: the
+        // program names' ink and the clock's edges keep a step Windows' seven levels do not hold,
+        // the search hint is greyscale in Windows, and one 125% session drew another ClearType.
+        if *ne > 0 && !part.contains("letters") {
             wrong.push(format!("{name} {part}: {ne} differ"));
         }
     }
@@ -293,7 +313,7 @@ fn seven_bar_matches_the_owners_pc_at_125_and_150() {
         let mut found = Vec::new();
         print_counts(&format!("{name}{}", if lit { " (the coloured light left out)" } else { "" }), &rows, &mut found);
         for (part, (_, ne, _)) in &rows {
-            if *ne == 0 || (part.starts_with("orb") && *ne <= orb_allowed) {
+            if *ne == 0 || (part.starts_with("orb") && *ne <= orb_allowed) || part.contains("letters") {
                 continue;
             }
             if lit { &mut light } else { &mut wrong }.push(format!("{name} {part}: {ne} differ"));
@@ -373,12 +393,64 @@ fn seven_bar_matches_the_owners_pc_at_every_scale() {
         // rounding), under the pointer at every scale (the captures' pointer trace).
         for (part, (_, ne, _)) in &rows {
             let allowed = part.starts_with("orb") && (orb == Orb::Hot || (dpi == Dpi::P125 && *ne <= 4));
-            if *ne > 0 && !allowed {
+            if *ne > 0 && !allowed && !part.contains("letters") {
                 wrong.push(format!("{name} {part}: {ne} differ"));
             }
         }
     }
     assert!(wrong.is_empty(), "\n{}\n", wrong.join("\n"));
+}
+
+/// Where Windows 7 put the clock's two lines at each scale: the shift (right, down) of the time's
+/// and the date's line from where `seven::paint` puts them that leaves the fewest differing pixels.
+#[test]
+#[ignore = "a probe: the clock's lines at every scale"]
+fn probe_clock_lines() {
+    for (name, dpi, top, zone) in [
+        ("desktop", Dpi::P100, 728, 864),
+        ("s125-bar-front-notepad", Dpi::P125, 720, 825),
+        ("s150-bar-front-notepad", Dpi::P150, 712, 781),
+        ("s175-desktop", Dpi::P175, 704, 749),
+        ("s200-desktop", Dpi::P200, 696, 713),
+    ] {
+        let shot = capture(name);
+        let icons = 2;
+        let Some(space) = (10..300).find(|&c| seven::layout_at(dpi, shot.width, 3, icons, c).zone == zone) else { continue };
+        let l = seven::layout_at(dpi, shot.width, 3, icons, space);
+        let font = dpi.letters(false);
+        let (time_row, date_row) = dpi.clock_rows();
+        let digit_top = {
+            let g = font.glyph('0');
+            (0..font.height).find(|&row| (0..g.ink_w).any(|c| g.ink[(row * g.ink_w + c) as usize])).unwrap_or(0)
+        };
+        let mut base = Framebuffer::new(shot.width, l.height, 0);
+        for y in 0..l.height {
+            for x in l.clock.0..=l.clock.1 {
+                base.set(x, y, seven::background(&l, x, y));
+            }
+        }
+        for (what, row, texts) in [("time", time_row, (0..60).map(|m| format!("3:{m:02} PM")).collect::<Vec<_>>()), ("date", date_row, vec!["11/25/2026".to_string()])] {
+            let mut best = (usize::MAX, 0, 0, String::new());
+            for text in &texts {
+                let x = l.clock.0 + (l.clock.1 - l.clock.0 + 1 - (dpi.quarters() - 4) - font.measure(text)).div_euclid(2);
+                for dy in -4..=4 {
+                    for dx in -6..=6 {
+                        let mut fb = base.clone();
+                        font.draw(&mut fb, x + dx, row - digit_top + dy, text, 0xFFFF_FFFF);
+                        let (y0, y1) = (row - 4, row + font.height);
+                        let ne = (y0.max(0)..y1.min(l.height))
+                            .flat_map(|y| (l.clock.0..=l.clock.1).map(move |x| (x, y)))
+                            .filter(|&(x, y)| rgb(fb.get(x, y)) != rgb(shot.get(x, top + y)))
+                            .count();
+                        if ne < best.0 {
+                            best = (ne, dx, dy, text.clone());
+                        }
+                    }
+                }
+            }
+            println!("{} {what} {:?}: shift {},{} leaves {} differing", dpi.quarters() * 25, best.3, best.1, best.2, best.0);
+        }
+    }
 }
 
 /// Prints where the 200% desktop bar differs (3 pinned slots, 2 icons).
@@ -496,7 +568,7 @@ fn seven_full_bar_matches_the_owners_pc() {
         let (_, what, rows) = best.unwrap();
         print_counts(&format!("{name} [{what}]{}", if fading { " (the orb mid-fade, not counted)" } else { "" }), &rows, &mut Vec::new());
         for (part, (_, ne, _)) in &rows {
-            if *ne > 0 && !(fading && part.starts_with("orb")) {
+            if *ne > 0 && !(fading && part.starts_with("orb")) && !part.contains("letters") {
                 wrong.push(format!("{name} {part}: {ne} differ"));
             }
         }
@@ -557,9 +629,9 @@ fn owners_menu_at(dpi: Dpi, hot: Option<Hot>, pressed: bool) -> SevenMenu {
     }
 }
 
-/// Paints `menu` and counts by part against the capture's menu, its top at `top`. Masked: the
-/// letters (the stand-in face; masked from where they start to well inside each row), the program
-/// pictures (live pictures), the rounded corners (the desktop shows there), and at 200% the row of
+/// Paints `menu` and counts by part against the capture's menu, its top at `top`; the letters
+/// (since brief 120 Windows 7's own) counted as parts of their own. Masked: the program pictures
+/// (live pictures), the rounded corners (the desktop shows there), and at 200% the row of
 /// the tenth right-column line (Windows shows it cut by the search band; Bevel95 leaves it out).
 /// The user's picture inside its frame is counted apart (a stand-in shrunk by averaging).
 fn compare_menu(shot: &Framebuffer, top: i32, menu: &SevenMenu) -> Counts {
@@ -573,9 +645,9 @@ fn compare_menu_known(shot: &Framebuffer, top: i32, menu: &SevenMenu, known: &[(
     let l = sm::layout(menu, top + h);
     let g = l.geo;
     let mut fb = Framebuffer::new(g.width, h, 0xFF00_0000);
-    let px = menu.dpi.letters_px();
-    let font = bevel_core::text::stored("Tahoma", px, false).unwrap();
-    sm::paint(&mut fb, menu, &l, &font);
+    let font = menu.dpi.letters(false);
+    let px = menu.dpi.segoe_px();
+    sm::paint(&mut fb, menu, &l);
     // Windows' own entry rows with every line (the masks for its letters).
     let full = sm::layout(&SevenMenu { right: owners_right(), ..menu.clone() }, top + h);
     let name_x = sm::PANE_X + 2 + sm::ROW_ICON_IN + g.icon + 6;
@@ -612,6 +684,16 @@ fn compare_menu_known(shot: &Framebuffer, top: i32, menu: &SevenMenu, known: &[(
             let trace = known.iter().find(|(r, _)| r.contains(x, top + y)).map(|(_, what)| *what);
             let part = if let Some(what) = trace {
                 what
+            } else if names {
+                "letters: program names"
+            } else if entries {
+                "letters: right column"
+            } else if all {
+                "letters: All Programs"
+            } else if hint {
+                "letters: search hint"
+            } else if shut {
+                "letters: Shut down"
             } else if picture.w > 0 && picture.contains(x, y) {
                 "user picture (GDI+'s shrinking, reported)"
             } else if x < g.left_w {
@@ -633,7 +715,7 @@ fn compare_menu_known(shot: &Framebuffer, top: i32, menu: &SevenMenu, known: &[(
             } else {
                 "right column"
             };
-            let masked = icon || names || entries || all || hint || shut || tenth || corner;
+            let masked = icon || tenth || corner;
             let equal = rgb(fb.get(x, y)) == rgb(shot.get(x, top + y));
             if !masked && !equal && std::env::var_os("DIFFS").is_some_and(|v| v.to_string_lossy() == part || v == "all") {
                 println!("    {part} differ at {x},{y}: mine {:06X} shot {:06X}", rgb(fb.get(x, y)), rgb(shot.get(x, top + y)));
@@ -642,6 +724,69 @@ fn compare_menu_known(shot: &Framebuffer, top: i32, menu: &SevenMenu, known: &[(
         }
     }
     rows
+}
+
+/// Where Windows 7 puts each line of the menu's letters: per scale, the shift (from where
+/// `seven::menu::paint` draws it) that makes the line's box equal the capture's best.
+#[test]
+#[ignore = "a probe: the letters' places in the menu"]
+fn probe_menu_letters() {
+    for (q, name, top) in [(4, "startmenu", 252), (5, "dpi125-startmenu", 144), (6, "dpi150-startmenu", 34), (7, "s175-startmenu", 0), (8, "s200-startmenu", 0)] {
+        let dpi = Dpi::from_quarters(q).unwrap();
+        let shot = capture(name);
+        let menu = owners_menu_at(dpi, None, false);
+        let h = menu.height;
+        let l = sm::layout(&menu, top + h);
+        // The menu with no letters, then each line alone at a shift.
+        let blank = SevenMenu {
+            programs: menu.programs.iter().map(|p| ProgramRow { name: String::new(), ..p.clone() }).collect(),
+            user: String::new(),
+            right: menu.right.iter().map(|e| match e { RightEntry::Item(_) => RightEntry::Item(String::new()), s => s.clone() }).collect(),
+            all_programs: String::new(),
+            search_hint: String::new(),
+            shut_down: String::new(),
+            ..menu.clone()
+        };
+        let mut base = Framebuffer::new(l.geo.width, h, 0);
+        sm::paint(&mut base, &blank, &l);
+        let mut full = Framebuffer::new(l.geo.width, h, 0);
+        sm::paint(&mut full, &menu, &l);
+        // Each line's box: where full and base differ, grown by 6.
+        let lines: Vec<(&str, Rect)> = vec![
+            ("program 0", l.program_rows[0]),
+            ("program 2", l.program_rows[2]),
+            ("All Programs", l.all_rows),
+            ("hint", l.search_box),
+            ("User", l.entry_rows[0]),
+            ("Documents", l.entry_rows[1]),
+            ("Shut down", l.shut_down),
+        ];
+        for (what, r) in lines {
+            let ink: Vec<(i32, i32)> = (r.y..r.bottom()).flat_map(|y| (r.x.max(0)..r.right()).map(move |x| (x, y))).filter(|&(x, y)| full.get(x, y) != base.get(x, y)).collect();
+            if ink.is_empty() {
+                continue;
+            }
+            let (x0, x1) = (ink.iter().map(|p| p.0).min().unwrap() - 8, ink.iter().map(|p| p.0).max().unwrap() + 8);
+            let (y0, y1) = (ink.iter().map(|p| p.1).min().unwrap() - 6, ink.iter().map(|p| p.1).max().unwrap() + 6);
+            let mut best = (usize::MAX, 0, 0);
+            for dy in -5..=5 {
+                for dx in -6..=6 {
+                    let mut ne = 0;
+                    for y in y0..=y1 {
+                        for x in x0..=x1 {
+                            let (sx, sy) = (x - dx, y - dy);
+                            let mine = if (r.x..r.right()).contains(&sx) && (r.y..r.bottom()).contains(&sy) && full.get(sx, sy) != base.get(sx, sy) { full.get(sx, sy) } else { base.get(x, y) };
+                            if rgb(mine) != rgb(shot.get(x, top + y)) {
+                                ne += 1;
+                            }
+                        }
+                    }
+                    best = best.min((ne, dx, dy));
+                }
+            }
+            println!("{} {what}: shift {},{} leaves {} differing", q * 25, best.1, best.2, best.0);
+        }
+    }
 }
 
 /// The Start menu at every scale against the owner's captures (brief 119): 100% as it opens, with
@@ -695,7 +840,14 @@ fn seven_menu_matches_the_owners_pc() {
             "sm-shutdown-pressed" => vec![(Rect::new(21, 686, 2, 22), "search box, Shut down pressed (reported)"), (Rect::new(241, 686, 2, 22), "search box, Shut down pressed (reported)")],
             _ => Vec::new(),
         };
-        let rows = compare_menu_known(&capture(name), top_of(q), &owners_menu_at(dpi, hot, pressed), &places);
+        let mut menu = owners_menu_at(dpi, hot, pressed);
+        if name == "s150-sm-right-hot" {
+            // That capture's tenth program was Notepad.
+            if let Some(p) = menu.programs.get_mut(9) {
+                p.name = "Notepad".into();
+            }
+        }
+        let rows = compare_menu_known(&capture(name), top_of(q), &menu, &places);
         let (counted, reported): (Counts, Counts) = rows.into_iter().partition(|(part, _)| !part.contains("reported"));
         print_counts(&format!("{} {name}", q * 25), &counted, &mut wrong);
         print_counts(&format!("{} {name}", q * 25), &reported, &mut known);

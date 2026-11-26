@@ -7,6 +7,7 @@ pub mod about;
 mod art;
 pub mod banner;
 pub mod calculator;
+pub mod cleartype;
 pub mod bar_menu;
 mod best_fit;
 pub mod bevel_icon;
