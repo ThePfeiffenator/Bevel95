@@ -98,11 +98,12 @@ fn planned(fonts: &Fonts, width: i32, bar: &Bar) -> (Plan, seven::Layout) {
     let dpi = bar.seven_dpi;
     let zone = seven::layout_at(dpi, width, 0, bar.tray.len(), space).zone;
     let p = plan(dpi, &slots(bar), zone, bar.row);
-    let l = if p.pages.is_some() {
+    let mut l = if p.pages.is_some() {
         seven::layout_paged_at(dpi, width, p.shown.len(), bar.tray.len(), space)
     } else {
         seven::layout_at(dpi, width, p.shown.len(), bar.tray.len(), space)
     };
+    l.thick = seven::thick_lines(dpi, bar.seven_thick);
     (p, l)
 }
 

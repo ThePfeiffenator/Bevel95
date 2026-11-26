@@ -74,6 +74,8 @@ pub struct Shape {
     pub height: i32,
     pub right: usize,
     pub tile: bool,
+    /// Bevel95's own "Thicker lines at larger sizes" (brief 120, step 4).
+    pub thick: bool,
 }
 
 impl Shape {
@@ -92,7 +94,7 @@ fn right_list() -> Vec<RightEntry> {
 /// its bottom (`seven::menu::fit`); All Programs, the search box and Shut down always stay.
 pub fn fit(dpi: Dpi, programs: usize, max_h: i32) -> (Shape, usize) {
     let (height, p, right, tile) = sm::fit(dpi, programs, &right_list(), max_h);
-    (Shape { quarters: dpi.quarters(), height, right, tile }, p)
+    (Shape { quarters: dpi.quarters(), height, right, tile, thick: false }, p)
 }
 
 /// The 7 Start menu for the Windows user `user` and the programs started most often (names,
@@ -116,7 +118,7 @@ pub fn menu(user: &str, programs: &[(String, Option<Icon>)], max_h: i32, dpi: Dp
 }
 
 fn shape(menu: &Menu) -> Shape {
-    menu.seven.unwrap_or(Shape { quarters: 4, height: sm::MEASURED_H, right: RIGHT.len(), tile: true })
+    menu.seven.unwrap_or(Shape { quarters: 4, height: sm::MEASURED_H, right: RIGHT.len(), tile: true, thick: false })
 }
 
 fn programs_of(menu: &Menu) -> usize {
@@ -168,6 +170,7 @@ fn seven_of(menu: &Menu) -> SevenMenu {
         hot,
         dpi: s.dpi(),
         tile: s.tile,
+        thick: s.thick,
         list,
         ..SevenMenu::default()
     }

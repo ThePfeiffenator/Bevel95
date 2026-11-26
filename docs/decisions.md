@@ -7565,6 +7565,23 @@ written by another worker on the branch `seven-bar` (`core::seven`, `core::seven
     before; exact against the clock's tooltip at 100% but its see-through corners (they stand over
     white: PROVISIONAL, Windows shows what is under them).
   - Bevel95's own windows (Settings, Shut Down, Run, Quick Search) stay 2000's.
+- **Thicker lines at larger sizes** (brief 120, step 4; the owner's idea, 2026-11-26: "The current
+  1.5 and 2 btw look good to me though the lines can start look too thin. So I could imagine making
+  the two-edges 2x for anything say 1.5x and above"). **Bevel95's own option: Windows 7 never did
+  this** (its lines stayed one pixel at every size); its Settings line says so. Bevel95 Settings,
+  General page, under the 7 style in the place of the quarter sizes' box (which 7 does not use):
+  "Thicker lines at larger sizes (not in Windows 7)", off by default, `seven_thick_lines = yes` in
+  settings.txt (written only when changed). On, from size 1.5 every theme picture laid as a
+  nine-grid on the 7 bar and in the Start menu has its sizing margins drawn twice as wide (each of
+  their columns and rows repeated, nearest neighbour), three times from size 3, the middle
+  stretched as before (`seven::stretch_thick`, `seven::thick_lines`, `menu::row_t`/`col_t`): the
+  bar's two top lines, a slot's frame, a stack's edges, Show desktop, the page arrows; the Start
+  menu's frame, panes and bands, the entries under the pointer, Shut down, the search box (a cut,
+  its 4 columns and 3 rows likewise), All Programs' list and scroll bar; also the line above All
+  Programs and the right column's separators (whole one-pixel pictures: their rows repeated).
+  Windows' per-DPI pictures (the orb, the arrows, the glyphs, the tile's frame) and the letters
+  stay as they are; the popup menus, the list and the tooltips too (not asked). Golden pictures:
+  `seven-bar-150-thick`, `seven-bar-200-thick`, `seven-menu-150-thick`, `seven-menu-200-thick`.
 - **7's automatic size** (the owner, 2026-11-25: "Sure"): without a `scale_7` line the 7 style
   starts at the screen's own scaling when Windows 7 had it (96, 120, 144, 192 DPI: sizes 1, 1.25,
   1.5, 2), else at the largest of those not above it (175% gives 1.5, 300% gives 2, below 100%

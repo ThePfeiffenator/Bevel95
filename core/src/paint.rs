@@ -81,6 +81,8 @@ pub struct Bar {
     /// The scale Windows 7's bar is drawn for in the screen's own pixels (brief 116, step 5: at
     /// Bevel95's sizes 1.25, 1.5 and 2 under the 7 style, not enlarged); 100% everywhere else.
     pub seven_dpi: crate::seven::Dpi,
+    /// Bevel95's own "Thicker lines at larger sizes" under the 7 style (brief 120, step 4).
+    pub seven_thick: bool,
 }
 
 /// A part of the bar under the pointer (XP's and 7's styles).

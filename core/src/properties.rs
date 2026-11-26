@@ -72,6 +72,9 @@ pub struct Values {
     /// How the taskbar and the Start menu are drawn (brief 112; `bar_style`): Windows XP's is the
     /// Look group's fourth choice, with `era` 2000.
     pub bar_style: crate::theme::BarStyle,
+    /// Bevel95's own "Thicker lines at larger sizes" under the 7 style (General page, in the place
+    /// of the quarter sizes' box; `seven_thick_lines`; brief 120, step 4).
+    pub seven_thick: bool,
 }
 
 /// The check boxes.
@@ -100,6 +103,8 @@ pub enum Check {
     QuarterSizes,
     /// Bevel95 Settings, Desktop page: the desktop's Properties opens Windows' own display settings.
     WindowsDisplay,
+    /// Bevel95 Settings, General page, under the 7 style only: thicker lines from size 1.5.
+    ThickLines,
 }
 
 /// The entries of Windows 2000's Start Menu Settings list (Advanced page).
@@ -320,6 +325,9 @@ fn check_label(check: Check) -> &'static str {
         Check::QuarterSizes => "Allow &quarter sizes (not as sharp)",
         // Ours (PROVISIONAL), under the group's title "Properties".
         Check::WindowsDisplay => "&Open Windows' own display settings",
+        // Ours (brief 120, step 4), in the quarter sizes' place under 7: its words say Windows 7 had
+        // no such thing.
+        Check::ThickLines => "T&hicker lines at larger sizes (not in Windows 7)",
     }
 }
 
@@ -778,6 +786,7 @@ impl Properties {
             // size drawn by Windows 7's own rule: brief 118); nor does the box there.
             Part::WayList => !self.seven() && self.quarters && !self.values.scale.is_whole(),
             Part::Check(Check::QuarterSizes) if self.seven() => false,
+            Part::Check(Check::ThickLines) => self.seven(),
             // Where the X goes matters only while there are tabs (brief 110).
             Part::TabsCloseList => self.values.folder_tabs != crate::folder::tabs::Place::Off,
             // Under Windows XP everything is True Color (the review of brief 112, finding 4).
@@ -1068,6 +1077,7 @@ fn check_value(v: &mut Values, c: Check) -> &mut bool {
         Check::BatteryPercent => &mut v.battery_percent,
         Check::QuickLaunch => &mut v.quick_launch,
         Check::WindowsDisplay => &mut v.windows_display,
+        Check::ThickLines => &mut v.seven_thick,
     }
 }
 
@@ -1107,7 +1117,7 @@ fn controls(era: Era, page: Page, later: bool) -> Vec<Part> {
         Page::Bevel95 => look_parts(later)
             .into_iter()
             .chain(Depth::ALL.iter().map(|&d| Part::Colors(d)))
-            .chain([Part::SizeList, Part::WayList, Part::Check(Check::QuarterSizes)])
+            .chain([Part::SizeList, Part::WayList, Part::Check(Check::QuarterSizes), Part::Check(Check::ThickLines)])
             .chain([Part::Check(Check::StartWithWindows), Part::UsePcTime])
             .collect(),
         Page::OwnTaskbar => {
@@ -1534,7 +1544,9 @@ pub fn layout(p: &Properties, fonts: &Fonts) -> PropertiesLayout {
             }
             parts.push((Part::SizeList, g.size_field));
             parts.push((Part::WayList, g.way_field));
-            parts.push(check(Part::Check(Check::QuarterSizes), g.quarters_check.0, g.quarters_check.1));
+            // Under 7 the thicker lines' box stands in the quarter sizes' place (brief 120, step 4).
+            let size_box = if p.seven() { Check::ThickLines } else { Check::QuarterSizes };
+            parts.push(check(Part::Check(size_box), g.quarters_check.0, g.quarters_check.1));
             parts.push(check(Part::Check(Check::StartWithWindows), g.startup_check.0, g.startup_check.1));
             parts.push((Part::UsePcTime, clock_button(font, p)));
         }
@@ -1934,7 +1946,8 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, p: &Properties,
                 }
                 paint_list_field(fb, theme, font, p, list, field, enabled, keys);
             }
-            check(fb, Part::Check(Check::QuarterSizes), g.quarters_check.0, g.quarters_check.1);
+            let size_box = if p.seven() { Check::ThickLines } else { Check::QuarterSizes };
+            check(fb, Part::Check(size_box), g.quarters_check.0, g.quarters_check.1);
             group_box(fb, c, font, g.startup_group, "Startup", false);
             check(fb, Part::Check(Check::StartWithWindows), g.startup_check.0, g.startup_check.1);
             group_box(fb, c, font, g.clock_group, "Clock", false);
@@ -2510,6 +2523,7 @@ mod tests {
             quick_search_all: false,
             battery_percent: false,
             windows_display: false,
+            seven_thick: false,
             quick_launch: false,
             monitor_lines: Strength::Off,
             folder_tabs: crate::folder::tabs::Place::Off,

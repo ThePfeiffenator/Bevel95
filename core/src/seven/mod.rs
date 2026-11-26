@@ -359,6 +359,8 @@ pub struct Layout {
     /// The scale it is laid out for, and the bar's height.
     pub dpi: Dpi,
     pub height: i32,
+    /// How wide a theme picture's one-pixel margin lines are drawn (`thick_lines`; 1 as Windows 7).
+    pub thick: i32,
 }
 
 /// The room the slots share on a bar whose zone begins at `zone`: from the first slot to a column
@@ -481,6 +483,7 @@ fn lay(dpi: Dpi, width: i32, slots: usize, icons: usize, clock_space: i32, paged
         show_desktop,
         dpi,
         height: h,
+        thick: 1,
     }
 }
 
@@ -553,20 +556,55 @@ pub fn stretch_index(dx: i32, dw: i32, w: i32, left: i32, right: i32) -> i32 {
     }
 }
 
+/// `stretch_index` with the margins drawn `t` times as wide (each of their columns repeated `t`
+/// times, nearest neighbour): Bevel95's own "Thicker lines at larger sizes" (brief 120, step 4;
+/// Windows 7 never did this). `t` 1 is `stretch_index`.
+pub fn stretch_thick(dx: i32, dw: i32, w: i32, left: i32, right: i32, t: i32) -> i32 {
+    if t <= 1 {
+        return stretch_index(dx, dw, w, left, right);
+    }
+    let (l2, r2) = (left * t, right * t);
+    if dx < l2 {
+        (dx / t).min(w - 1)
+    } else if dx >= dw - r2 {
+        (w - right + (dx - (dw - r2)) / t).clamp(0, w - 1)
+    } else {
+        let (sn, dn, k) = (i64::from(w - left - right), i64::from((dw - l2 - r2).max(1)), i64::from(dx - l2));
+        left + ((2 * k * sn + sn) / (2 * dn)).min(sn - 1) as i32
+    }
+}
+
+/// How wide a one-pixel line of a theme picture's margins is drawn at `dpi` with Bevel95's own
+/// option "Thicker lines at larger sizes" `on` (brief 120, step 4; the owner: "making the
+/// two-edges 2x for anything say 1.5x and above"): 2 from 1.5, 3 from 3; 1 below 1.5 or off.
+/// Windows 7 never did this: its lines stayed one pixel at every size.
+pub const fn thick_lines(dpi: Dpi, on: bool) -> i32 {
+    if !on {
+        return 1;
+    }
+    match dpi.quarters() {
+        12.. => 3,
+        6.. => 2,
+        _ => 1,
+    }
+}
+
 /// The 100% picture's row (of 40) that row `y` of a bar `h` high is drawn from, the picture's
-/// sizing margins `top` and `bottom` kept (the identity at 100%).
-fn row_of(y: i32, h: i32, top: i32, bottom: i32) -> i32 {
-    stretch_index(y, h, HEIGHT, top, bottom)
+/// sizing margins `top` and `bottom` kept (the identity at 100%), drawn `t` times as thick.
+fn row_of(y: i32, h: i32, top: i32, bottom: i32, t: i32) -> i32 {
+    stretch_thick(y, h, HEIGHT, top, bottom, t)
 }
 
 /// Lays state `state` (1-based, 40 rows each) of a premultiplied picture `w` wide, stretched to
 /// `dw` columns and `h` rows with margins of 3 (the theme's sizing margins: nearest, as Windows
-/// does at every scale, found exact at 125% and 150%), over `fb` at (x, 0).
-fn lay_stretched(fb: &mut Framebuffer, pic: &[u8], w: i32, state: i32, x: i32, dw: i32, h: i32) {
+/// does at every scale, found exact at 125% and 150%; `t` times as thick: `thick_lines`), over
+/// `fb` at (x, 0).
+#[allow(clippy::too_many_arguments)]
+fn lay_stretched(fb: &mut Framebuffer, pic: &[u8], w: i32, state: i32, x: i32, dw: i32, h: i32, t: i32) {
     for y in 0..h {
-        let sy = (state - 1) * HEIGHT + row_of(y, h, 3, 3);
+        let sy = (state - 1) * HEIGHT + row_of(y, h, 3, 3, t);
         for dx in 0..dw {
-            let sx = stretch_index(dx, dw, w, 3, 3);
+            let sx = stretch_thick(dx, dw, w, 3, 3, t);
             fb.over_premultiplied(x + dx, y, px(pic, w, sx, sy));
         }
     }
@@ -578,10 +616,10 @@ fn draw_centred(fb: &mut Framebuffer, icon: &Icon, x: i32, y: i32, side: i32) {
 }
 
 /// Paints a program slot in `r` (its frame, a stack's edge, its picture).
-fn paint_slot(fb: &mut Framebuffer, dpi: Dpi, slot: &Slot, r: Rect) {
+fn paint_slot(fb: &mut Framebuffer, dpi: Dpi, slot: &Slot, r: Rect, t: i32) {
     let frame_w = frame_w(r.w, slot.windows);
     if let Some(state) = slot.frame_state() {
-        lay_stretched(fb, BUTTON_PIC, SLOT_W, state, r.x, frame_w, r.h);
+        lay_stretched(fb, BUTTON_PIC, SLOT_W, state, r.x, frame_w, r.h, t);
     }
     if slot.windows >= 2 {
         let edge = if slot.windows == 2 { 2 } else { 3 };
@@ -591,7 +629,7 @@ fn paint_slot(fb: &mut Framebuffer, dpi: Dpi, slot: &Slot, r: Rect) {
         let pic = if slot.kind == SlotKind::Front || slot.hot { EDGE_FRONT_PIC } else { EDGE_PIC };
         for y in 0..r.h {
             // The theme's sizing margins for the edge (TaskBand2 parts 13, 14): top 4, bottom 35.
-            let sy = (edge - 1) * HEIGHT + row_of(y, r.h, 4, 35);
+            let sy = (edge - 1) * HEIGHT + row_of(y, r.h, 4, 35, t);
             for x in 0..STACK_EDGE_W {
                 fb.over_premultiplied(r.x + frame_w + x, y, px(pic, STACK_EDGE_W, x, sy));
             }
@@ -609,9 +647,16 @@ fn paint_slot(fb: &mut Framebuffer, dpi: Dpi, slot: &Slot, r: Rect) {
 /// stretched with its sizing margins (top 15, bottom 2).
 pub fn background(l: &Layout, x: i32, y: i32) -> u32 {
     if x >= l.show_desktop.x {
-        return px(SHOW_PIC, SHOW_DESKTOP_W, (x - l.show_desktop.x).min(SHOW_DESKTOP_W - 1), row_of(y, l.height, 15, 2));
+        return px(SHOW_PIC, SHOW_DESKTOP_W, (x - l.show_desktop.x).min(SHOW_DESKTOP_W - 1), row_of(y, l.height, 15, 2, l.thick));
     }
-    let y = if l.dpi == Dpi::P100 { y } else { y.min(2) };
+    // (the two top lines `thick` rows each with "Thicker lines at larger sizes")
+    let y = if l.dpi == Dpi::P100 {
+        y
+    } else if y < 2 * l.thick {
+        y / l.thick
+    } else {
+        2
+    };
     let left_end = l.dpi.left_zone_end();
     if x <= left_end || x >= l.zone {
         return px(ZONE_PIC, 1, 0, y);
@@ -648,7 +693,7 @@ pub fn paint(fb: &mut Framebuffer, bar: &SevenBar, l: &Layout, font: &Font) {
     let show = bar.show_desktop.index() * HEIGHT;
     for y in 0..h {
         for x in 0..SHOW_DESKTOP_W {
-            fb.set(l.show_desktop.x + x, y, px(SHOW_PIC, SHOW_DESKTOP_W, x, show + row_of(y, h, 15, 2)));
+            fb.set(l.show_desktop.x + x, y, px(SHOW_PIC, SHOW_DESKTOP_W, x, show + row_of(y, h, 15, 2, l.thick)));
         }
     }
     match orb_picture(l.dpi) {
@@ -688,14 +733,14 @@ pub fn paint(fb: &mut Framebuffer, bar: &SevenBar, l: &Layout, font: &Font) {
         }
     }
     for (slot, r) in bar.slots.iter().zip(&l.slots) {
-        paint_slot(fb, l.dpi, slot, *r);
+        paint_slot(fb, l.dpi, slot, *r, l.thick);
     }
     if let Some(p) = l.pages {
         // Above 100% stretched to the height (PROVISIONAL: no capture shows a full bar there).
         let row = if bar.pages == Press::Normal { 0 } else { HEIGHT };
         for y in 0..h {
             for x in 0..PAGE_W {
-                fb.set(p.x + x, y, px(PAGE_PIC, PAGE_W, x, row + row_of(y, h, 3, 3)));
+                fb.set(p.x + x, y, px(PAGE_PIC, PAGE_W, x, row + row_of(y, h, 3, 3, l.thick)));
             }
         }
     }
@@ -858,6 +903,19 @@ mod tests {
         // the left fade mirrors the right one
         for i in 0..FADE {
             assert_eq!(background(&l, LEFT_ZONE_END + 1 + i, 20), background(&l, l.zone - 1 - i, 20));
+        }
+    }
+
+    /// Brief 120, step 4: "Thicker lines at larger sizes" doubles a margin's columns from 1.5 and
+    /// triples them from 3, the middle stretched as before; off, or below 1.5, Windows 7's own rule.
+    #[test]
+    fn thicker_lines_double_the_margins() {
+        assert_eq!((thick_lines(Dpi::P125, true), thick_lines(Dpi::P150, true), thick_lines(Dpi::P200, true)), (1, 2, 2));
+        assert_eq!((thick_lines(Dpi::from_quarters(12).unwrap(), true), thick_lines(Dpi::P200, false)), (3, 1));
+        let cols: Vec<i32> = (0..12).map(|x| stretch_thick(x, 12, 5, 1, 1, 2)).collect();
+        assert_eq!(cols, [0, 0, 1, 1, 1, 2, 2, 3, 3, 3, 4, 4]);
+        for x in 0..20 {
+            assert_eq!(stretch_thick(x, 20, 9, 3, 2, 1), stretch_index(x, 20, 9, 3, 2));
         }
     }
 

@@ -90,6 +90,9 @@ pub struct Geo {
     pub list_pitch: i32,
     pub indent: i32,
     pub scroll_w: i32,
+    /// How wide the theme pictures' one-pixel margin lines are drawn (`seven::thick_lines`: 1 as
+    /// Windows 7; Bevel95's own option draws them 2 or 3 wide).
+    pub thick: i32,
 }
 
 impl Geo {
@@ -115,6 +118,7 @@ impl Geo {
             list_pitch: if q <= 8 { measured(q, [19, 24, 29, 34, 36]) } else { 4 * q + 4 },
             indent: 4 * q + 3,
             scroll_w: (17 * q + 2) / 4,
+            thick: 1,
         }
     }
 
@@ -237,6 +241,8 @@ pub struct SevenMenu {
     /// The user tile shows above the right column (Windows leaves it out when the column has no
     /// room for it: the owner's 175% and 200%).
     pub tile: bool,
+    /// Bevel95's own "Thicker lines at larger sizes" (brief 120, step 4; Windows 7 never did this).
+    pub thick: bool,
 }
 
 impl Default for SevenMenu {
@@ -255,6 +261,7 @@ impl Default for SevenMenu {
             height: MEASURED_H,
             dpi: Dpi::P100,
             tile: true,
+            thick: false,
         }
     }
 }
@@ -415,7 +422,8 @@ fn entries_from(g: &Geo, right: &[RightEntry], first: i32) -> (Vec<Rect>, Vec<i3
 
 /// The layout of `menu` standing on a taskbar whose top row is `bar_top`.
 pub fn layout(menu: &SevenMenu, bar_top: i32) -> MenuLayout {
-    let g = Geo::of(menu.dpi);
+    let mut g = Geo::of(menu.dpi);
+    g.thick = super::thick_lines(menu.dpi, menu.thick);
     let h = menu.height;
     let band_top = h - g.band_h;
     let line_row = band_top - g.all_h - 1;
@@ -628,12 +636,43 @@ pub fn row_of(d: i32, dn: i32, sn: i32, a: i32, b: i32) -> i32 {
     }
 }
 
-/// Lays state `state` of `pic` as a nine-grid (margins left, right, top, bottom) over `r` of `fb`.
-fn nine(fb: &mut Framebuffer, pic: Pic, state: i32, r: Rect, m: (i32, i32, i32, i32)) {
+/// `col_of` with the margins drawn `t` times as wide (Bevel95's "Thicker lines at larger sizes").
+pub fn col_t(d: i32, dn: i32, sn: i32, a: i32, b: i32, t: i32) -> i32 {
+    super::stretch_thick(d, dn, sn, a, b, t)
+}
+
+/// `row_of` with the margins drawn `t` times as tall (each of their rows repeated `t` times).
+pub fn row_t(d: i32, dn: i32, sn: i32, a: i32, b: i32, t: i32) -> i32 {
+    if t <= 1 {
+        return row_of(d, dn, sn, a, b);
+    }
+    let (a2, b2) = (a * t, b * t);
+    if d < a2 {
+        (d / t).min(sn - 1)
+    } else if d >= dn - b2 {
+        (sn - b + (d - (dn - b2)) / t).clamp(0, sn - 1)
+    } else {
+        let (sm, dm, k) = (i64::from(sn - a - b), i64::from((dn - a2 - b2).max(1)), i64::from(d - a2));
+        a + ((k * sm + (sm - 1) / 2) / dm).clamp(0, sm - 1) as i32
+    }
+}
+
+/// Lays `pic` (one state) at its own width with each of its rows `t` times (a line drawn thicker).
+fn at_size_thick(fb: &mut Framebuffer, pic: Pic, x: i32, y: i32, t: i32) {
+    for dy in 0..pic.h * t {
+        for sx in 0..pic.w {
+            fb.over_premultiplied(x + sx, y + dy, pic.px(sx, dy / t));
+        }
+    }
+}
+
+/// Lays state `state` of `pic` as a nine-grid (margins left, right, top, bottom, drawn `t` times
+/// as wide) over `r` of `fb`.
+fn nine(fb: &mut Framebuffer, pic: Pic, state: i32, r: Rect, m: (i32, i32, i32, i32), t: i32) {
     for y in 0..r.h {
-        let sy = state * pic.h + row_of(y, r.h, pic.h, m.2, m.3);
+        let sy = state * pic.h + row_t(y, r.h, pic.h, m.2, m.3, t);
         for x in 0..r.w {
-            let sx = col_of(x, r.w, pic.w, m.0, m.1);
+            let sx = col_t(x, r.w, pic.w, m.0, m.1, t);
             fb.over_premultiplied(r.x + x, r.y + y, pic.px(sx, sy));
         }
     }
@@ -668,8 +707,8 @@ pub fn background(g: &Geo, x: i32, y: i32, h: i32) -> u32 {
     } else {
         (RIGHT, (0, 8, 8, 0), g.left_w, g.right_w, 0, band_top)
     };
-    let sx = col_of(x - x0, w, pic.w, m.0, m.1);
-    let sy = row_of(y - y0, ph, pic.h, m.2, m.3);
+    let sx = col_t(x - x0, w, pic.w, m.0, m.1, g.thick);
+    let sy = row_t(y - y0, ph, pic.h, m.2, m.3, g.thick);
     over(BORDER, pic.px(sx, sy))
 }
 
@@ -730,12 +769,13 @@ fn paint_search_box(fb: &mut Framebuffer, g: &Geo, r: Rect) {
     let pic = SEARCH_BOXES[((q - 4) as usize).min(4)];
     let (x0, y0, w, h) = (r.x - 1, r.y - 1, r.w + 2, r.h + 2);
     for y in 0..h {
-        let sy = row_of(y, h, pic.h, 3, 3);
+        let sy = row_t(y, h, pic.h, 3, 3, g.thick);
+        let t = g.thick;
         for x in 0..w {
-            let sx = if x < 4 {
-                x
-            } else if x >= w - 4 {
-                5 + x - (w - 4)
+            let sx = if x < 4 * t {
+                x / t
+            } else if x >= w - 4 * t {
+                5 + (x - (w - 4 * t)) / t
             } else {
                 4
             };
@@ -773,7 +813,7 @@ fn paint_list(fb: &mut Framebuffer, menu: &SevenMenu, list: &List, l: &MenuLayou
         let row = &list.rows[*i];
         if menu.hot == Some(Hot::ListRow(*i)) {
             let full = Rect::new(r.x + 2, r.y, r.w - 4, g.list_pitch);
-            nine(&mut sub, LIST_HOT, 0, at(full), (3, 3, 3, 3));
+            nine(&mut sub, LIST_HOT, 0, at(full), (3, 3, 3, 3), g.thick);
         }
         let b = at(*icon_box);
         if let Some(icon) = &row.icon {
@@ -784,9 +824,9 @@ fn paint_list(fb: &mut Framebuffer, menu: &SevenMenu, list: &List, l: &MenuLayou
         line_in(&mut sub, font, Line::List, q, name_x, at(Rect::new(r.x, r.y, r.w, g.list_pitch)), &row.name, LIST_TEXT);
     }
     if let Some(s) = l.scroll {
-        nine(&mut sub, SCROLL_TRACK, 0, at(s.bar), (10, 3, 0, 0));
+        nine(&mut sub, SCROLL_TRACK, 0, at(s.bar), (10, 3, 0, 0), g.thick);
         let t = at(s.thumb);
-        nine(&mut sub, SCROLL_THUMB, 0, t, (8, 8, 5, 5));
+        nine(&mut sub, SCROLL_THUMB, 0, t, (8, 8, 5, 5), g.thick);
         let grip = by_dpi(g.dpi, &GRIPPERS);
         if t.h >= grip.h + 10 {
             at_size(&mut sub, grip, 0, t.x + (t.w - grip.w) / 2, t.y + (t.h - grip.h) / 2);
@@ -794,7 +834,7 @@ fn paint_list(fb: &mut Framebuffer, menu: &SevenMenu, list: &List, l: &MenuLayou
         let glyph = SCROLL_GLYPHS.iter().rev().find(|(least, _)| s.up.w >= *least).map_or(SCROLL_GLYPHS[0].1, |(_, p)| *p);
         for (button, state) in [(s.up, 0), (s.down, 4)] {
             let b = at(button);
-            nine(&mut sub, SCROLL_BUTTON, state, b, (8, 8, 8, 8));
+            nine(&mut sub, SCROLL_BUTTON, state, b, (8, 8, 8, 8), g.thick);
             at_size(&mut sub, glyph, state, b.x + (b.w - glyph.w) / 2, b.y + (b.h - glyph.h) / 2);
         }
     }
@@ -819,9 +859,9 @@ pub fn paint(fb: &mut Framebuffer, menu: &SevenMenu, l: &MenuLayout) {
     if let Some(list) = &menu.list {
         paint_list(fb, menu, list, l);
     }
-    at_size(fb, LINE, 0, PANE_X + 2 + (g.pane_w - LINE.w) / 2, l.line_row);
+    at_size_thick(fb, LINE, PANE_X + 2 + (g.pane_w - LINE.w) / 2, l.line_row, g.thick);
     for &row in &l.separators {
-        at_size(fb, SEPARATOR, 0, g.left_w + (g.right_w - 128) / 2, row);
+        at_size_thick(fb, SEPARATOR, g.left_w + (g.right_w - 128) / 2, row, g.thick);
     }
     // The user tile: the stock picture under the frame's glass (3/4 of the frame, an eighth in).
     if l.tile.w > 0 {
@@ -834,8 +874,8 @@ pub fn paint(fb: &mut Framebuffer, menu: &SevenMenu, l: &MenuLayout) {
     // The part under the pointer (from the owner's PC): a program row (795, hot), All Programs'
     // row (756, hot), a right-column entry (803).
     match menu.hot {
-        Some(Hot::Program(i)) if i < l.program_rows.len() => nine(fb, ROW_HOT, 2, l.program_rows[i], (3, 3, 3, 3)),
-        Some(Hot::AllPrograms) => nine(fb, ALL_HOT, 1, l.all_programs, (2, 2, 11, 6)),
+        Some(Hot::Program(i)) if i < l.program_rows.len() => nine(fb, ROW_HOT, 2, l.program_rows[i], (3, 3, 3, 3), g.thick),
+        Some(Hot::AllPrograms) => nine(fb, ALL_HOT, 1, l.all_programs, (2, 2, 11, 6), g.thick),
         Some(Hot::Right(k)) => {
             // Entry k counts the user's name as 0 and the separators; its row is the
             // `entry_rows` of the items before it.
@@ -845,7 +885,7 @@ pub fn paint(fb: &mut Framebuffer, menu: &SevenMenu, l: &MenuLayout) {
                 .filter(|&item| item)
                 .count();
             if let Some(&r) = items_before.checked_sub(1).and_then(|i| l.entry_rows.get(i)) {
-                nine(fb, RIGHT_HOT, 0, r, (3, 3, 3, 3));
+                nine(fb, RIGHT_HOT, 0, r, (3, 3, 3, 3), g.thick);
             }
         }
         _ => {}
@@ -889,8 +929,8 @@ pub fn paint(fb: &mut Framebuffer, menu: &SevenMenu, l: &MenuLayout) {
         Some(Hot::ShutDownArrow) => (1, 1),
         _ => (0, 0),
     };
-    nine(fb, SHUT, button, l.shut_down, (4, 3, 4, 4));
-    nine(fb, SHUT_ARROW, arrow_state, l.shut_down_arrow, (1, 4, 4, 4));
+    nine(fb, SHUT, button, l.shut_down, (4, 3, 4, 4), g.thick);
+    nine(fb, SHUT_ARROW, arrow_state, l.shut_down_arrow, (1, 4, 4, 4), g.thick);
     let glyph = by_dpi(g.dpi, &GLYPHS);
     let a = l.shut_down_arrow;
     at_size(fb, glyph, 0, a.x + (a.w - 3 - glyph.w) / 2, a.y + (a.h - glyph.h) / 2);

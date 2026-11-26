@@ -73,6 +73,11 @@ pub struct Config {
     /// their pictures are a first pass from published screenshots) or the bar is in one of those
     /// styles (`theme::later_looks_shown`). Written by nobody: a person adds it by hand.
     pub later_looks: bool,
+    /// `seven_thick_lines = yes`: Bevel95's own "Thicker lines at larger sizes" under the 7 style
+    /// (brief 120, step 4; Bevel95 Settings, General page): from 1.5 the theme pictures' one-pixel
+    /// margin lines drawn 2 wide, from 3 three wide. Windows 7 never did this. Off unless switched on;
+    /// written only when changed.
+    pub seven_thick_lines: bool,
 }
 
 /// The line of settings.txt that keeps the size of the bar style `style`.
@@ -265,6 +270,7 @@ impl Default for Config {
             scale_xp: None,
             scale_7: None,
             later_looks: false,
+            seven_thick_lines: false,
         }
     }
 }
@@ -487,6 +493,11 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
                 None => warn("scaling must be even, even-light, nearest or smooth"),
             },
             // Not among the flags `flag_settings` writes: nobody writes this line.
+            "seven_thick_lines" => match value.as_str() {
+                "yes" | "true" | "on" | "1" => config.seven_thick_lines = true,
+                "no" | "false" | "off" | "0" => config.seven_thick_lines = false,
+                _ => warn("seven_thick_lines must be yes or no"),
+            },
             "later_looks" => match value.as_str() {
                 "yes" | "true" | "on" | "1" => config.later_looks = true,
                 "no" | "false" | "off" | "0" => config.later_looks = false,

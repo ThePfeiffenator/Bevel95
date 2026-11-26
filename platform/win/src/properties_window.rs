@@ -113,6 +113,7 @@ fn current_values() -> Option<(Values, bevel_core::theme::Era)> {
             quick_search_all: app.quick_search == bevel_core::config::QuickSearch::Everything,
             battery_percent: app.battery_percent,
             windows_display: app.windows_display_settings,
+            seven_thick: app.seven_thick_lines,
             monitor_lines: app.monitor_lines,
             quick_launch: app.quick_launch_setting(),
             folder_tabs: app.folder_tabs.0,

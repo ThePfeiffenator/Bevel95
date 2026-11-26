@@ -362,6 +362,8 @@ pub struct App {
     /// Properties on the desktop's menu opens Windows' own display settings (Bevel95 Settings,
     /// Desktop page), not Display Properties.
     pub windows_display_settings: bool,
+    /// Bevel95's own "Thicker lines at larger sizes" under the 7 style (`seven_thick_lines`).
+    pub seven_thick_lines: bool,
     /// Quick Launch: whether it shows, its icons, the one under the pointer and the one held down.
     pub ql: quick_launch::State,
     /// Auto hide: how many pixels of the bar are on the screen now, how many it is sliding
@@ -816,6 +818,7 @@ pub fn run() -> u32 {
             quick_search: settings.quick_search,
             battery_percent: settings.battery_percent,
             windows_display_settings: settings.windows_display_settings,
+            seven_thick_lines: settings.seven_thick_lines,
             ql: quick_launch::State::new(settings.quick_launch),
             shown_px: 0,
             target_px: 0,
@@ -2734,6 +2737,15 @@ pub fn apply_properties(values: bevel_core::properties::Values) {
         save_setting("windows_display_settings", if windows_display { "yes" } else { "no" });
         log(&format!("the desktop's Properties now opens {}", if windows_display { "Windows' display settings" } else { "Display Properties" }));
     }
+    // Bevel95's own "Thicker lines at larger sizes" under 7 (brief 120, step 4): the bar is
+    // painted anew.
+    let thick = values.seven_thick;
+    if with_app(|app| std::mem::replace(&mut app.seven_thick_lines, thick) != thick).unwrap_or(false) {
+        save_setting("seven_thick_lines", if thick { "yes" } else { "no" });
+        log(&format!("thicker lines at larger sizes: {}", if thick { "on" } else { "off" }));
+        // SAFETY: our own window.
+        unsafe { InvalidateRect(bar, null(), 0) };
+    }
     if with_app(|app| app.clock_offset != values.clock_offset).unwrap_or(false) {
         set_clock_offset(values.clock_offset);
     }
@@ -2989,6 +3001,7 @@ fn paint_bar(bar: HWND) {
             state.task_windows = app.groups.iter().map(|g| g.windows.len()).collect();
             // Step 5: at 1.25, 1.5 and 2 the bar as Windows 7 drew those scales, not enlarged.
             state.seven_dpi = app.seven_native().unwrap_or_default();
+            state.seven_thick = app.seven_thick_lines;
         }
         if let Some((_, frames, _)) = app.motion_on.as_mut() {
             *frames += 1;

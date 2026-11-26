@@ -466,7 +466,12 @@ fn seven_start_menu(room: i32, dpi: bevel_core::seven::Dpi) -> (Kind, Menu) {
     let files: Vec<String> = often.iter().map(|(_, t)| t.clone()).collect();
     crate::seven_store::want(crate::seven_store::Asker::Menu, &files);
     let rows: Vec<(String, Option<bevel_core::fb::Icon>)> = often.iter().map(|(n, t)| (n.clone(), crate::seven_store::picture(t))).collect();
-    let menu = seven_start::menu(&start_menu::user_name(), &rows, room, dpi);
+    let mut menu = seven_start::menu(&start_menu::user_name(), &rows, room, dpi);
+    // Bevel95's own "Thicker lines at larger sizes" (brief 120, step 4).
+    let thick = with_app(|app| app.seven_thick_lines).unwrap_or(false);
+    if let Some(shape) = &mut menu.seven {
+        shape.thick = thick;
+    }
     (Kind::SevenStart(often.into_iter().map(|(_, t)| t).collect()), menu)
 }
 

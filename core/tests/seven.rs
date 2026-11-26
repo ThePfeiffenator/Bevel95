@@ -198,7 +198,7 @@ fn scenes() -> Vec<(&'static str, Framebuffer)> {
     };
     // 7 (brief 116, step 5): the bar at 125%, 150% and 200%: pinned, running, in front, under
     // the pointer, a stack; the orb under the pointer.
-    let at = |dpi: seven::Dpi| {
+    let at = |dpi: seven::Dpi, thick: bool| {
         let mut b = clock("10:05 AM", "11/25/2026", vec![tray_icon(GRAY), tray_icon(GREEN)]);
         // The clock's letters at the scale (brief 118: drawn anew, the stand-in Tahoma).
         let letters = dpi.letters(false);
@@ -211,7 +211,8 @@ fn scenes() -> Vec<(&'static str, Framebuffer)> {
             state(SlotKind::Running, YELLOW, 1, true, false, false),
             state(SlotKind::Running, BLUE, 3, false, false, false),
         ];
-        let l = seven::layout_at(dpi, 1024, b.slots.len(), 2, b.clock_space);
+        let mut l = seven::layout_at(dpi, 1024, b.slots.len(), 2, b.clock_space);
+        l.thick = seven::thick_lines(dpi, thick);
         let mut fb = Framebuffer::new(1024, l.height, 0xFF00_0000);
         seven::paint(&mut fb, &b, &l, letters);
         fb
@@ -220,7 +221,8 @@ fn scenes() -> Vec<(&'static str, Framebuffer)> {
     // the bar at that scale: made-up programs (pictures of the scale's size), the user "User"; at
     // 150% a program under the pointer, at 175% (shortened as Windows 7 shortened it on that screen:
     // fewer programs, no user tile) a right-column entry under the pointer.
-    let menu_at = |dpi: seven::Dpi, hot: Hot| {
+    // (brief 120: `thick` Bevel95's own thicker lines; `list` All Programs opened in place)
+    let menu_at = |dpi: seven::Dpi, hot: Hot, thick: bool, list: bool| {
         use seven::menu::{self as sm, ProgramRow, RightEntry, SevenMenu};
         let item = |s: &str| RightEntry::Item(s.into());
         let right = vec![
@@ -251,20 +253,40 @@ fn scenes() -> Vec<(&'static str, Framebuffer)> {
             height,
             dpi,
             tile,
+            thick,
             ..SevenMenu::default()
         };
+        let mut menu = menu;
+        if list {
+            let row = |n: &str, depth: i32, folder: bool| sm::ListRow { name: n.into(), icon: Some(program_icon_at(colors[n.len() % 5], 4 * dpi.quarters())), depth, folder, path: Vec::new(), item: None };
+            let mut rows: Vec<sm::ListRow> = names.iter().map(|n| row(n, 0, false)).collect();
+            rows.push(row("Accessories", 0, true));
+            rows.extend(["Notepad", "Run", "Snipping Tool", "Sync Center", "WordPad"].map(|n| row(n, 1, false)));
+            rows.extend(["System Tools", "Tablet PC"].map(|n| row(n, 1, true)));
+            rows.extend(["Games", "Maintenance", "Startup"].map(|n| row(n, 0, true)));
+            menu.programs.clear();
+            menu.hot = Some(Hot::ListRow(3));
+            menu.list = Some(sm::List { rows, top: 2, open: Vec::new() });
+        }
         let l = sm::layout(&menu, room);
         let mut fb = Framebuffer::new(l.geo.width, height, 0xFF00_0000);
         sm::paint(&mut fb, &menu, &l);
         fb
     };
     vec![
-        ("seven-menu-150", menu_at(seven::Dpi::P150, Hot::Program(1))),
-        ("seven-menu-175", menu_at(seven::Dpi::P175, Hot::Right(1))),
-        ("seven-bar-125", at(seven::Dpi::P125)),
-        ("seven-bar-150", at(seven::Dpi::P150)),
-        ("seven-bar-175", at(seven::Dpi::P175)),
-        ("seven-bar-200", at(seven::Dpi::P200)),
+        ("seven-menu-150", menu_at(seven::Dpi::P150, Hot::Program(1), false, false)),
+        ("seven-menu-175", menu_at(seven::Dpi::P175, Hot::Right(1), false, false)),
+        ("seven-bar-125", at(seven::Dpi::P125, false)),
+        ("seven-bar-150", at(seven::Dpi::P150, false)),
+        ("seven-bar-175", at(seven::Dpi::P175, false)),
+        ("seven-bar-200", at(seven::Dpi::P200, false)),
+        // Brief 120: All Programs opened in place (scrolled, a row under the pointer), and Bevel95's
+        // own "Thicker lines at larger sizes" at 1.5 and 2 (Windows 7 never did this).
+        ("seven-menu-150-all-programs", menu_at(seven::Dpi::P150, Hot::Program(0), false, true)),
+        ("seven-menu-150-thick", menu_at(seven::Dpi::P150, Hot::Program(1), true, false)),
+        ("seven-menu-200-thick", menu_at(seven::Dpi::P200, Hot::Right(1), true, false)),
+        ("seven-bar-150-thick", at(seven::Dpi::P150, true)),
+        ("seven-bar-200-thick", at(seven::Dpi::P200, true)),
         ("seven-bar-narrow", draw(&narrow, 1024)),
         ("seven-bar-paged", paged_fb),
         ("seven-bar-pinned", draw(&empty, 1024)),
