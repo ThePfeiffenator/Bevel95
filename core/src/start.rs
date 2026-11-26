@@ -325,6 +325,20 @@ pub fn place_cascade(
 ) -> (crate::paint::MenuLayout, i32, i32) {
     use crate::fb::Rect;
     use crate::paint::{self, MenuStyle};
+    // Windows 7's own menus (brief 120): every level laid out as the top one, at the scale in the
+    // screen's own pixels (`seven::popup`), never by the classic layout (the fault of 2026-11-26:
+    // the Bevel95 submenu came out with the classic 1x rows and Windows 7's letters at 1.5).
+    if matches!(style, MenuStyle::SevenPopup | MenuStyle::SevenList) {
+        let dpi = menu.seven_dpi.unwrap_or_default();
+        let layout = layout_root(theme, fonts, era, menu, style, long, offset, scale, screen);
+        // Its first entry level with the entry it opens from (the menu's border above it), its left
+        // edge on the parent's right edge less the border, or left of the parent if no room.
+        let b = crate::seven::popup::Geo::of(dpi).border;
+        let (w, h) = (layout.width, layout.height);
+        let x = if parent.right() - b + w <= screen.right() { parent.right() - b } else { (parent.x + b - w).max(screen.x) };
+        let y = (entry.y - b).min(screen.bottom() - h).max(screen.y);
+        return (layout, x, y);
+    }
     let (rule, frame) = match style {
         MenuStyle::Popup => (theme.popup.submenu, theme.popup.frame),
         _ => (theme.start_menu.submenu, theme.start_menu.frame),
@@ -425,6 +439,55 @@ pub fn place_start(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The fault of 2026-11-26 (the owner's bar at 1.5 under 7: the Bevel95 submenu squeezed): a
+    /// Windows 7 menu with a submenu, shortcuts, a greyed entry and separators is laid out the same
+    /// at every level, at 1, 1.5 and 2: its rows Windows 7's pitch for the scale, taller than the
+    /// letters' cell, the separators 8, as wide as its longest line needs.
+    #[test]
+    fn every_level_of_a_seven_menu_is_laid_out_at_the_scale() {
+        use crate::fb::Rect;
+        use crate::paint::{EntryKind, MenuEntry, MenuStyle};
+        use crate::scale::Scale;
+        use crate::seven::{Dpi, popup};
+        use crate::theme::WIN2000;
+        let r = crate::text::Font::parse(include_str!("../tests/fixtures/ms-sans-serif-11px.font")).unwrap();
+        let b = crate::text::Font::parse(include_str!("../tests/fixtures/ms-sans-serif-11px-bold.font")).unwrap();
+        let f = crate::text::Fonts { regular: &r, bold: &b };
+        let mut grey = MenuEntry::item("Switch to Windows &desktop\tCtrl+Win+W", None);
+        grey.disabled = true;
+        let entries = vec![
+            MenuEntry::item("Bevel95 &Settings", None),
+            MenuEntry::submenu("&Theme", None),
+            MenuEntry::submenu("&Size", None),
+            MenuEntry::separator(),
+            MenuEntry::item("Switch &back to Windows\tCtrl+Win+T", None),
+            grey,
+            MenuEntry::separator(),
+            MenuEntry::item("E&xit", None),
+        ];
+        let long = long_rule(Era::Win2000, LongKind::Other, false);
+        for dpi in [Dpi::P100, Dpi::P150, Dpi::P200] {
+            let menu = Menu { seven_dpi: Some(dpi), ..Menu::new(entries.clone()) };
+            let screen = Rect::new(0, 0, 1024 * dpi.quarters() / 4, 768 * dpi.quarters() / 4);
+            let root = layout_root(&WIN2000, &f, Era::Win2000, &menu, MenuStyle::SevenPopup, long, 0, Scale::ONE, screen);
+            let parent = Rect::new(100, 100, root.width, root.height);
+            let entry = Rect::new(103, 130, root.width - 6, 20);
+            let (child, x, y) =
+                place_cascade(&WIN2000, &f, Era::Win2000, &menu, MenuStyle::SevenPopup, long, 0, Scale::ONE, screen, parent, entry, false);
+            assert_eq!((child.width, child.height, &child.rects), (root.width, root.height, &root.rects), "{dpi:?}: a submenu as the top level");
+            assert_eq!((x, y), (parent.right() - 3, 127), "{dpi:?}: beside its entry");
+            let g = popup::Geo::of(dpi);
+            let letters = dpi.letters(false);
+            for (e, r) in menu.entries.iter().zip(&root.rects) {
+                let want = if e.kind == EntryKind::Separator { 8 } else { g.item_h };
+                assert_eq!(r.h, want, "{dpi:?} {:?}", e.label);
+            }
+            assert!(g.item_h > letters.height, "{dpi:?}: rows taller than the letters' cell");
+            let widest = letters.measure("Switch to Windows desktop") + letters.measure("Ctrl+Win+W");
+            assert!(root.width < widest + g.extra_w + 4 * dpi.quarters() + 20, "{dpi:?}: no wider than its lines need");
+        }
+    }
 
     /// The case that started brief 91: Windows 98's Start menu on a 768-row screen at Size 2 (384
     /// rows in the look's pixels). It does not fit above the Start button, so it scrolls, and it

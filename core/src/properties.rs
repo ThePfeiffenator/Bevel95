@@ -3446,6 +3446,27 @@ mod tests {
         Font::new("test".into(), false, 13, 11, vec![glyph]).unwrap()
     }
 
+    /// Brief 120, step 4: "Thicker lines at larger sizes (not in Windows 7)" stands inside the Size
+    /// group in every look's letters (MS Sans Serif for 95 and 98, Tahoma for 2000), where it takes
+    /// the quarter sizes' place under 7.
+    #[test]
+    fn the_thicker_lines_box_fits_its_group() {
+        use crate::kit::Form;
+        for (era, face) in [(Era::Win95, "MS Sans Serif"), (Era::Win98, "MS Sans Serif"), (Era::Win2000, "Tahoma")] {
+            let font = crate::text::stored(face, 11, false).unwrap();
+            let fonts = Fonts { regular: &font, bold: &font };
+            let mut v = values();
+            v.era = era;
+            v.bar_style = BarStyle::Seven;
+            let mut w = PropertiesWindow::new(Properties::new(Sheet::Bevel95, era, v), &fonts);
+            w.layout(&fonts);
+            let r = w.rect(Part::Check(Check::ThickLines)).expect("shown under 7");
+            assert!(w.rect(Part::Check(Check::QuarterSizes)).is_none(), "{era:?}: in the quarter sizes' place");
+            let group = general(&w.props).size_group;
+            assert!(r.right() <= group.right() - 4, "{era:?}: the label ends at {}, the group at {}", r.right(), group.right());
+        }
+    }
+
     #[test]
     fn ctrl_tab_turns_each_windows_own_pages() {
         use crate::kit::Form;

@@ -7551,7 +7551,12 @@ written by another worker on the branch `seven-bar` (`core::seven`, `core::seven
     (`seven_popups_match_the_owners_pc`): every part exact at the five scales, the letters 2 to 5
     pixels off. PROVISIONAL: the entry under the pointer across the whole entry, the access keys'
     underline, a bold entry in the regular letters, shortcut texts' place, Windows' shadow (drawn
-    outside the menu's window by Windows) not drawn.
+    outside the menu's window by Windows) not drawn. Every level the same (the owner's fault of
+    2026-11-26: the Bevel95 submenu at 1.5 had the classic 1x rows with Windows 7's letters, as
+    `start::place_cascade` laid submenus out by the classic rule): a submenu is laid out by
+    `seven::popup` like the top level and placed with its first entry level with the entry it opens
+    from, its left edge on the parent's right edge less the border (left of the parent without
+    room); `every_level_of_a_seven_menu_is_laid_out_at_the_scale`, golden `seven-menu-bevel95-150`.
   - **A stack's list of windows** (`MenuStyle::SevenList`): Windows 7 Basic's dark list
     (BasicMenuMode::TaskbandExtendedUI: face 1045, an entry under the pointer 1034's fourth state),
     on the bar centred over the slot, white letters. Measured at 100% (the only capture): 9 above and

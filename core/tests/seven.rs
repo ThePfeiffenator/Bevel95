@@ -287,6 +287,18 @@ fn scenes() -> Vec<(&'static str, Framebuffer)> {
         ("seven-menu-200-thick", menu_at(seven::Dpi::P200, Hot::Right(1), true, false)),
         ("seven-bar-150-thick", at(seven::Dpi::P150, true)),
         ("seven-bar-200-thick", at(seven::Dpi::P200, true)),
+        // The fault of 2026-11-26: the bar's Bevel95 submenu at 1.5, laid out as its parent.
+        ("seven-menu-bevel95-150", {
+            let dpi = seven::Dpi::P150;
+            let own = bevel_core::bar_menu::Own { desktop: true, desktop_key: true };
+            let mut menu = bevel_core::bar_menu::own_menu_in(own, true);
+            menu.seven_dpi = Some(dpi);
+            menu.hover = Some(1);
+            let l = seven::popup::layout(&menu, dpi);
+            let mut fb = Framebuffer::new(l.width, l.height, 0xFF00_0000);
+            seven::popup::paint(&mut fb, &menu, &l, dpi);
+            fb
+        }),
         ("seven-bar-narrow", draw(&narrow, 1024)),
         ("seven-bar-paged", paged_fb),
         ("seven-bar-pinned", draw(&empty, 1024)),
