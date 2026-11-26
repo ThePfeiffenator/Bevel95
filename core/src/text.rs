@@ -25,7 +25,15 @@ pub(crate) fn ms_sans_serif() -> &'static Font {
 /// (`bevel_winkit::font::gdi::charset`), as Windows 11's own fonts draw them at 96 DPI without
 /// smoothing (made again by `cargo regen-letters`, and checked letter for letter against Windows
 /// on the PC, by `bevel_winkit::font::gdi`'s tests). Kept in bevel-art (`art/assets/fonts`).
-const STORED: [(&str, i32, bool, &[u8]); 8] = [
+const STORED: [(&str, i32, bool, &[u8]); 15] = [
+    // The Windows 7 style's letters at its larger scales (brief 118; `seven::Dpi::letters_px`).
+    ("Tahoma", 13, false, crate::art::bytes("letters/tahoma-13px", crate::art::ANY)),
+    ("Tahoma", 15, false, crate::art::bytes("letters/tahoma-15px", crate::art::ANY)),
+    ("Tahoma", 17, false, crate::art::bytes("letters/tahoma-17px", crate::art::ANY)),
+    ("Tahoma", 19, false, crate::art::bytes("letters/tahoma-19px", crate::art::ANY)),
+    ("Tahoma", 21, false, crate::art::bytes("letters/tahoma-21px", crate::art::ANY)),
+    ("Tahoma", 23, false, crate::art::bytes("letters/tahoma-23px", crate::art::ANY)),
+    ("Tahoma", 25, false, crate::art::bytes("letters/tahoma-25px", crate::art::ANY)),
     ("MS Sans Serif", 11, false, crate::art::bytes("letters/ms-sans-serif-11px", crate::art::ANY)),
     ("MS Sans Serif", 11, true, crate::art::bytes("letters/ms-sans-serif-11px-bold", crate::art::ANY)),
     ("Tahoma", 11, false, crate::art::bytes("letters/tahoma-11px", crate::art::ANY)),

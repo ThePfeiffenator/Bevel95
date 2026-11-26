@@ -27,7 +27,15 @@ pub(crate) const ENTRIES: &[Entry] = &[
     file!("letters/tahoma-11px", EVERY_LOOK, TrueColor, "fonts/tahoma-11px.glyphs"),
     file!("letters/tahoma-11px-bold", EVERY_LOOK, TrueColor, "fonts/tahoma-11px-bold.glyphs"),
     file!("letters/tahoma-17px-bold", EVERY_LOOK, TrueColor, "fonts/tahoma-17px-bold.glyphs"),
-    file!("letters/verdana-11px", EVERY_LOOK, TrueColor, "fonts/verdana-11px.glyphs"),
+    // The Windows 7 style's letters at its larger scales (brief 118; the stand-in for Segoe UI 9 pt
+    // at the screen's DPI): Tahoma regular, 2 px more per quarter of 100%.
+    file!("letters/tahoma-13px", EVERY_LOOK, TrueColor, "fonts/tahoma-13px.glyphs"),
+    file!("letters/tahoma-15px", EVERY_LOOK, TrueColor, "fonts/tahoma-15px.glyphs"),
+    file!("letters/tahoma-17px", EVERY_LOOK, TrueColor, "fonts/tahoma-17px.glyphs"),
+    file!("letters/tahoma-19px", EVERY_LOOK, TrueColor, "fonts/tahoma-19px.glyphs"),
+    file!("letters/tahoma-21px", EVERY_LOOK, TrueColor, "fonts/tahoma-21px.glyphs"),
+    file!("letters/tahoma-23px", EVERY_LOOK, TrueColor, "fonts/tahoma-23px.glyphs"),
+    file!("letters/tahoma-25px", EVERY_LOOK, TrueColor, "fonts/tahoma-25px.glyphs"),    file!("letters/verdana-11px", EVERY_LOOK, TrueColor, "fonts/verdana-11px.glyphs"),
     file!("letters/verdana-11px-bold", EVERY_LOOK, TrueColor, "fonts/verdana-11px-bold.glyphs"),
     file!("letters/verdana-21px-bold", EVERY_LOOK, TrueColor, "fonts/verdana-21px-bold.glyphs"),
     // Calculator: CALC.EXE's 16- and 32-pixel icon (the same bytes in all three).

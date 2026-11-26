@@ -83,52 +83,57 @@ pub const DATE_TOP: i32 = 25;
 /// The clock's letters: white.
 pub const CLOCK_COLOR: u32 = 0xFFFF_FFFF;
 
-/// The screen scale Windows 7 draws the bar for (brief 116, step 5), measured on the owner's PC at
-/// 125% and 150%: the bar 48 and 56 high, the orb explorer.exe's own larger bitmap, the program
-/// pictures 40 and 48 square in slots 28 wider, the notification icons 20 and 24 square, the
-/// hidden-icons arrow the theme's own picture for that DPI; the bar's fills, Show desktop and the
-/// task buttons the 100% pictures stretched to the height (nearest, with their sizing margins:
-/// every button pixel exact at both scales). 200% is not measured: PROVISIONAL, from the same
-/// rules (the orb's 6808 is Windows' own; the arrow is the 144-DPI picture, there being no larger
-/// one; the notification icons' first place and the clock's gap are guesses).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum Dpi {
-    #[default]
-    P100,
-    P125,
-    P150,
-    P200,
+/// The screen scale Windows 7 draws the bar for, in quarters of 100% (brief 118: Windows 7 had
+/// custom scalings, so every size Bevel95 offers, 1 to 8, is drawn by its rule). Measured on the
+/// owner's PC at 100, 125, 150, 175 and 200% (`private/probes/win7-pc/scales.md`): laid out anew
+/// (the bar icon + 8 high, slots icon + 28, the notification icons a quarter of 64 per quarter),
+/// Windows' own picture where one exists for the scale (the largest not above it: the orb, the
+/// hidden-icons arrow), every other part the 100% picture as a nine-grid (its margins 1:1, its
+/// middle nearest: one-pixel lines stay one pixel, the fades 39, Show desktop 15). Formulas are
+/// marked; values only measured at the five scales are tables, carried on past 200% by their last
+/// step (PROVISIONAL).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Dpi {
+    quarters: i32,
+}
+
+impl Default for Dpi {
+    fn default() -> Dpi {
+        Dpi::P100
+    }
 }
 
 impl Dpi {
-    /// The scale for Bevel95's size in quarters (5, 6, 8; 4 is 100%), if Windows 7 had one.
+    pub const P100: Dpi = Dpi { quarters: 4 };
+    pub const P125: Dpi = Dpi { quarters: 5 };
+    pub const P150: Dpi = Dpi { quarters: 6 };
+    pub const P175: Dpi = Dpi { quarters: 7 };
+    pub const P200: Dpi = Dpi { quarters: 8 };
+
+    /// The scale for Bevel95's size in quarters (4 is 100%), any size it offers (4 to 32).
     pub const fn from_quarters(quarters: i32) -> Option<Dpi> {
-        match quarters {
-            4 => Some(Dpi::P100),
-            5 => Some(Dpi::P125),
-            6 => Some(Dpi::P150),
-            8 => Some(Dpi::P200),
-            _ => None,
-        }
+        if quarters >= 4 && quarters <= 32 { Some(Dpi { quarters }) } else { None }
     }
 
-    const fn index(self) -> usize {
-        match self {
-            Dpi::P100 => 0,
-            Dpi::P125 => 1,
-            Dpi::P150 => 2,
-            Dpi::P200 => 3,
-        }
+    /// The scale in quarters.
+    pub const fn quarters(self) -> i32 {
+        self.quarters
     }
 
-    /// The bar's height.
+    /// A value measured at 100..200% (`table[q - 4]`), carried on past 200% by its last step.
+    const fn measured(self, table: [i32; 5]) -> i32 {
+        let q = self.quarters;
+        if q <= 8 { table[(q - 4) as usize] } else { table[4] + (table[4] - table[3]) * (q - 8) }
+    }
+
+    /// The bar's height (formula: the icon and 8).
     pub const fn height(self) -> i32 {
-        [40, 48, 56, 72][self.index()]
+        self.icon() + 8
     }
 
-    /// A program's picture (square).
+    /// A program's picture, square (formula: 8 per quarter, Windows' large icon size).
     pub const fn icon(self) -> i32 {
-        [32, 40, 48, 64][self.index()]
+        self.quarters * 8
     }
 
     /// A slot's full width (the picture and 14 on each side).
@@ -136,9 +141,15 @@ impl Dpi {
         self.icon() + 28
     }
 
-    /// The orb's bitmap (square: 54 is 6805, whose bar part the 100% cut is).
-    const fn orb_side(self) -> i32 {
-        [54, 66, 81, 106][self.index()]
+    /// The orb's bitmap (square: 54 is 6805, whose bar part the 100% cut is): the largest of
+    /// explorer.exe's four not above the scale (175% takes the 150% one, as on the owner's PC).
+    pub const fn orb_side(self) -> i32 {
+        match self.quarters {
+            8.. => 106,
+            6 | 7 => 81,
+            5 => 66,
+            _ => 54,
+        }
     }
 
     /// The left zone's last column (the orb's width and one).
@@ -157,34 +168,55 @@ impl Dpi {
         self.slot_w() - 10
     }
 
-    /// A notification icon (square), and the step from one to the next.
+    /// A notification icon (square; formula: 4 per quarter), and the step from one to the next
+    /// (formula: one and a half icons).
     pub const fn tray_icon(self) -> i32 {
-        [16, 20, 24, 32][self.index()]
+        self.quarters * 4
     }
 
     pub const fn tray_step(self) -> i32 {
         self.tray_icon() * 3 / 2
     }
 
-    /// The first notification icon's column from the zone's first one (200%: PROVISIONAL).
+    /// The first notification icon's column from the zone's first one (table: 27, 38, 52, 60, 68).
     pub const fn tray_x(self) -> i32 {
-        [27, 38, 52, 80][self.index()]
+        self.measured([27, 38, 52, 60, 68])
     }
 
-    /// The icons' row: centred, a row lower.
+    /// The icons' row (table: 13, 15, 17, 19, 22; centred and a row lower, two at 200%: the
+    /// owner's s200-desktop shows the speaker's foot on row 53).
     pub const fn tray_y(self) -> i32 {
-        (self.height() - self.tray_icon()) / 2 + 1
+        self.measured([13, 15, 17, 19, 22])
     }
 
-    /// The gap from the last icon to the clock's space (125% and up: PROVISIONAL, scaled).
+    /// The gap from the last icon to the clock's space (formula, PROVISIONAL: 9 at 100%, scaled).
     pub const fn clock_gap(self) -> i32 {
-        [9, 11, 14, 18][self.index()]
+        9 * self.quarters / 4
     }
 
-    /// The hidden-icons arrow's theme picture at 125% and up (width, state height) and where it
-    /// stands from the zone's first column (its column; its row is centred, a row lower).
-    const fn arrow_picture(self) -> (i32, i32, i32) {
-        [(21, 20, 0), (25, 24, 3), (29, 28, 7), (29, 28, 11)][self.index()]
+    /// The hidden-icons arrow's theme picture (width, state height: the largest of 1062, 1063,
+    /// 1064 not above the scale) and its place from the zone's first column and the bar's top
+    /// (table, from the glyph's measured place: x 0, 3, 7, 11, 14; y 11, 13, 15, 19, 24).
+    const fn arrow_picture(self) -> (i32, i32, i32, i32) {
+        let (w, h) = match self.quarters {
+            6.. => (29, 28),
+            5 => (25, 24),
+            _ => (21, 20),
+        };
+        (w, h, self.measured([0, 3, 7, 11, 14]), self.measured([11, 13, 15, 19, 24]))
+    }
+
+    /// The clock's two lines' first rows (table: time 8, 9, 11, 12, 14; date 25, 31, 37, 42, 47).
+    pub const fn clock_rows(self) -> (i32, i32) {
+        (self.measured([8, 9, 11, 12, 14]), self.measured([25, 31, 37, 42, 47]))
+    }
+
+    /// The stand-in letters' size for the scale (Tahoma, regular; PROVISIONAL: Windows 7 drew
+    /// Segoe UI 9 pt at the screen's DPI): 11 px at 100%, 2 more per quarter, at most 25 (the
+    /// largest stored: Windows' letter maker here takes no taller Tahoma; 2.75 and up keep it).
+    pub const fn letters_px(self) -> i32 {
+        let px = 11 + 2 * (self.quarters - 4);
+        if px > 25 { 25 } else { px }
     }
 }
 
@@ -416,12 +448,11 @@ fn lay(dpi: Dpi, width: i32, slots: usize, icons: usize, clock_space: i32, paged
         })
         .collect();
     // The arrow: at 100% the measured 9x7 at +6, row 18; elsewhere the theme picture's own place.
-    let arrow = match dpi {
-        Dpi::P100 => Rect::new(zone + ARROW_X, ARROW_Y, ARROW_W, ARROW_H),
-        _ => {
-            let (pw, ph, px) = dpi.arrow_picture();
-            Rect::new(zone + px, (h - ph) / 2 + 1, pw, ph)
-        }
+    let arrow = if dpi == Dpi::P100 {
+        Rect::new(zone + ARROW_X, ARROW_Y, ARROW_W, ARROW_H)
+    } else {
+        let (pw, ph, px, py) = dpi.arrow_picture();
+        Rect::new(zone + px, py, pw, ph)
     };
     Layout {
         pages: paged.then(|| Rect::new(zone - PAGE_W, 0, PAGE_W, h)),
@@ -542,10 +573,11 @@ fn paint_slot(fb: &mut Framebuffer, dpi: Dpi, slot: &Slot, r: Rect) {
         let edge = if slot.windows == 2 { 2 } else { 3 };
         // The program in front has the theme's other edge (1023; found on the owner's PC); under
         // the pointer too (PROVISIONAL: the light Windows adds there hides it in the captures).
-        // Above 100% stretched as the button (PROVISIONAL: no capture shows a stack there).
+        // Above 100% stretched with its own margins, its width as it is.
         let pic = if slot.kind == SlotKind::Front || slot.hot { EDGE_FRONT_PIC } else { EDGE_PIC };
         for y in 0..r.h {
-            let sy = (edge - 1) * HEIGHT + row_of(y, r.h, 3, 3);
+            // The theme's sizing margins for the edge (TaskBand2 parts 13, 14): top 4, bottom 35.
+            let sy = (edge - 1) * HEIGHT + row_of(y, r.h, 4, 35);
             for x in 0..STACK_EDGE_W {
                 fb.over_premultiplied(r.x + frame_w + x, y, px(pic, STACK_EDGE_W, x, sy));
             }
@@ -582,11 +614,11 @@ pub fn background(l: &Layout, x: i32, y: i32) -> u32 {
 
 /// The orb's premultiplied picture above 100% (side, bytes).
 fn orb_picture(dpi: Dpi) -> Option<(i32, &'static [u8])> {
-    match dpi {
-        Dpi::P100 => None,
-        Dpi::P125 => Some((66, ORB_125_PIC)),
-        Dpi::P150 => Some((81, ORB_150_PIC)),
-        Dpi::P200 => Some((106, ORB_200_PIC)),
+    match dpi.orb_side() {
+        106 => Some((106, ORB_200_PIC)),
+        81 => Some((81, ORB_150_PIC)),
+        66 => Some((66, ORB_125_PIC)),
+        _ => None,
     }
 }
 
@@ -654,34 +686,33 @@ pub fn paint(fb: &mut Framebuffer, bar: &SevenBar, l: &Layout, font: &Font) {
         }
     }
     let arrow = bar.arrow.index();
-    match l.dpi {
-        Dpi::P100 => {
-            for y in 0..HEIGHT {
-                for x in 0..ARROW_BUTTON_W {
-                    fb.set(l.arrow_button.x + x, y, px(ARROW_BUTTON_PIC, ARROW_BUTTON_W, x, arrow * HEIGHT + y));
-                }
+    let dpi = l.dpi;
+    if dpi == Dpi::P100 {
+        for y in 0..HEIGHT {
+            for x in 0..ARROW_BUTTON_W {
+                fb.set(l.arrow_button.x + x, y, px(ARROW_BUTTON_PIC, ARROW_BUTTON_W, x, arrow * HEIGHT + y));
             }
         }
-        dpi => {
-            // The theme's own picture for the DPI (under the pointer and pressed: its own states,
-            // PROVISIONAL: no capture at these scales shows them).
-            let pic: &[u8] = if dpi == Dpi::P125 { ARROW_120_PIC } else { ARROW_144_PIC };
-            let (pw, ph, _) = dpi.arrow_picture();
-            for y in 0..ph {
-                for x in 0..pw {
-                    fb.over_premultiplied(l.arrow.x + x, l.arrow.y + y, px(pic, pw, x, arrow * ph + y));
-                }
+    } else {
+        // The theme's own picture for the DPI, unscaled (under the pointer and pressed: its own
+        // states, PROVISIONAL: no capture at these scales shows them). At 100% with no 96-DPI
+        // picture cut (1062 is the capture's button): only 125% takes 1063.
+        let (pw, ph, ..) = dpi.arrow_picture();
+        let pic: &[u8] = if pw == 25 { ARROW_120_PIC } else { ARROW_144_PIC };
+        for y in 0..ph {
+            for x in 0..pw {
+                fb.over_premultiplied(l.arrow.x + x, l.arrow.y + y, px(pic, pw, x, arrow * ph + y));
             }
         }
     }
     for (icon, r) in bar.tray_icons.iter().zip(&l.tray_icons) {
         draw_centred(fb, icon, r.x, r.y, r.w);
     }
-    // The clock's two lines, centred on the bar together above 100% (PROVISIONAL: the letters
-    // are the stand-in at every scale).
+    // The clock's two lines at their measured rows (the letters the caller's, at the scale's
+    // size: still the stand-in).
     let top = digit_top(font);
-    let down = (h - HEIGHT) / 2;
-    for (text, row) in [(&bar.time, TIME_TOP + down), (&bar.date, DATE_TOP + down)] {
+    let (time_top, date_top) = dpi.clock_rows();
+    for (text, row) in [(&bar.time, time_top), (&bar.date, date_top)] {
         let (ink_x, ink_w) = ink(font, text);
         let x = clock_line_x(l.clock, ink_w);
         font.draw(fb, x - ink_x, row - top, text, CLOCK_COLOR);
@@ -753,7 +784,11 @@ mod tests {
             assert_eq!(l.show_desktop, Rect::new(1009, 0, 15, h));
         }
         assert_eq!(Dpi::from_quarters(5), Some(Dpi::P125));
-        assert_eq!(Dpi::from_quarters(7), None);
+        // Brief 118: every size Bevel95 offers is a scale (175% takes the 150% orb).
+        assert_eq!(Dpi::from_quarters(7), Some(Dpi::P175));
+        assert_eq!((Dpi::P175.orb_side(), Dpi::P175.height(), Dpi::P175.slot_w(), Dpi::P175.tray_icon()), (81, 64, 84, 28));
+        assert_eq!((Dpi::from_quarters(3), Dpi::from_quarters(33)), (None, None));
+        assert_eq!(Dpi::from_quarters(12).map(|d| (d.height(), d.orb_side(), d.tray_x())), Some((104, 106, 100)));
         // At 100% every rule gives the measured 100% bar.
         assert_eq!(layout_at(Dpi::P100, 1024, 3, 2, 70), layout(1024, 3, 2, 70));
     }

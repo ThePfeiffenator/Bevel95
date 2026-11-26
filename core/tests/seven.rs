@@ -178,6 +178,9 @@ fn scenes() -> Vec<(&'static str, Framebuffer)> {
     // the pointer, a stack; the orb under the pointer.
     let at = |dpi: seven::Dpi| {
         let mut b = clock("10:05 AM", "11/25/2026", vec![tray_icon(GRAY), tray_icon(GREEN)]);
+        // The clock's letters at the scale (brief 118: drawn anew, the stand-in Tahoma).
+        let letters = bevel_core::text::stored("Tahoma", dpi.letters_px(), false).expect("stored");
+        b.clock_space = seven::clock_space_for(&letters, "10:05 AM", "11/25/2026");
         b.orb = Orb::Hot;
         b.slots = vec![
             state(SlotKind::Pinned, BLUE, 1, false, false, false),
@@ -188,12 +191,13 @@ fn scenes() -> Vec<(&'static str, Framebuffer)> {
         ];
         let l = seven::layout_at(dpi, 1024, b.slots.len(), 2, b.clock_space);
         let mut fb = Framebuffer::new(1024, l.height, 0xFF00_0000);
-        seven::paint(&mut fb, &b, &l, &clock_font());
+        seven::paint(&mut fb, &b, &l, &letters);
         fb
     };
     vec![
         ("seven-bar-125", at(seven::Dpi::P125)),
         ("seven-bar-150", at(seven::Dpi::P150)),
+        ("seven-bar-175", at(seven::Dpi::P175)),
         ("seven-bar-200", at(seven::Dpi::P200)),
         ("seven-bar-narrow", draw(&narrow, 1024)),
         ("seven-bar-paged", paged_fb),

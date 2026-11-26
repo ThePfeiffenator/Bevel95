@@ -385,10 +385,8 @@ pub enum SizeAnswer {
 }
 
 /// Whether `scale` is faithful under bar style `style`, so chosen without the warning: the whole
-/// sizes under the classic looks and XP; under Windows 7 its own scales, 100%, 125%, 150% and
-/// 200% (sizes 1, 1.25, 1.5, 2: the bar drawn as Windows 7 drew them, `seven::Dpi`), and no other
-/// (the owner, 2026-11-25: "have the 1, 1.25, and 1.5 be faithful and for the others show the
-/// warning"; 2 decided by the main session).
+/// sizes under the classic looks and XP; under Windows 7 every size (brief 118: Windows 7 had
+/// custom scalings and Bevel95 draws each by its rule, `seven::Dpi`).
 pub fn faithful(style: crate::theme::BarStyle, scale: Scale) -> bool {
     match style {
         crate::theme::BarStyle::Seven => crate::seven::Dpi::from_quarters(scale.quarters()).is_some(),
@@ -627,18 +625,18 @@ mod tests {
         let SizeChosen::Ask(_, t) = a.choose(Some(two), q7) else { panic!() };
         assert_eq!(a.choose(Some(q7), Scale::whole(1)), SizeChosen::Save(Scale::ONE));
         assert_eq!(a.answer(t, false), None);
-        // Where the warning shows (2026-11-25): the classic looks and XP at every size between
-        // whole numbers; under 7 at every size but its own 1, 1.25, 1.5 and 2 (3 and 4 too).
+        // Where the warning shows: the classic looks and XP at every size between whole numbers;
+        // under 7 nowhere (brief 118: every size drawn by Windows 7's rule).
         use crate::theme::BarStyle;
         for q in crate::scale::MIN_QUARTERS..=crate::scale::MAX_QUARTERS {
             let s = Scale::from_quarters(q);
             assert_eq!(faithful(BarStyle::Classic, s), s.is_whole(), "{q}");
             assert_eq!(faithful(BarStyle::Xp, s), s.is_whole(), "{q}");
-            assert_eq!(faithful(BarStyle::Seven, s), [4, 5, 6, 8].contains(&q), "{q}");
+            assert!(faithful(BarStyle::Seven, s), "{q}");
         }
         let mut b = SizeAsking::default();
-        assert_eq!(b.choose_as(Some(two), Scale::from_quarters(6), faithful(BarStyle::Seven, Scale::from_quarters(6))), SizeChosen::Save(Scale::from_quarters(6)), "1.5 under 7 saved at once");
-        assert!(matches!(b.choose_as(Some(two), Scale::whole(3), faithful(BarStyle::Seven, Scale::whole(3))), SizeChosen::Ask(..)), "3 under 7 asks");
+        let q7 = Scale::from_quarters(7);
+        assert_eq!(b.choose_as(Some(two), q7, faithful(BarStyle::Seven, q7)), SizeChosen::Save(q7), "1.75 under 7 saved at once");
     }
 
     #[test]

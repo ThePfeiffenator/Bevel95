@@ -950,8 +950,6 @@ enum ItemScene {
     ExtensionWarning,
     /// The bar's question after a size between whole numbers was chosen in its Size menu.
     KeepSize,
-    /// The same under the Windows 7 style, for a size Windows 7 lacked (its dialogs in 2000's look).
-    KeepSizeSeven,
 }
 
 /// Bevel95's desktop with some of the owner's items (test pictures) and the menu on an icon,
@@ -1002,10 +1000,10 @@ fn desktop_item_scene(theme: &Theme, era: Era, fonts: &Fonts, scene: ItemScene) 
             d.rename_paste("letter.dat");
             d.rename_asking(true);
         }
-        ItemScene::KeepSize | ItemScene::KeepSizeSeven => d.select_only(None),
+        ItemScene::KeepSize => d.select_only(None),
         ItemScene::Menu | ItemScene::Confirm => {}
     }
-    if matches!(scene, ItemScene::Confirm | ItemScene::ExtensionWarning | ItemScene::KeepSize | ItemScene::KeepSizeSeven) {
+    if matches!(scene, ItemScene::Confirm | ItemScene::ExtensionWarning | ItemScene::KeepSize) {
         d.active = false;
     }
     d.paint(&mut screen, theme, fonts, area);
@@ -1018,12 +1016,9 @@ fn desktop_item_scene(theme: &Theme, era: Era, fonts: &Fonts, scene: ItemScene) 
             let (x, y) = place_popup(r.x + 16, r.y + 16, fb.width, fb.height, Rect::new(0, 0, WIDTH, SCREEN_H));
             screen.blit(&fb, x, y);
         }
-        ItemScene::Confirm | ItemScene::KeepSize | ItemScene::KeepSizeSeven => {
-            let question = match scene {
-                ItemScene::KeepSize => Question::KeepSize,
-                ItemScene::KeepSizeSeven => Question::KeepSizeSeven,
-                _ => Question::File("letter.txt".into()),
-            };
+        ItemScene::Confirm | ItemScene::KeepSize => {
+            let question =
+                if matches!(scene, ItemScene::KeepSize) { Question::KeepSize } else { Question::File("letter.txt".into()) };
             let mut w = ConfirmWindow::new(era, question, false);
             w.layout(fonts);
             let (ww, wh) = w.size();
@@ -1998,13 +1993,6 @@ fn scenes() -> Vec<Scene> {
             "After a size between whole numbers is chosen in the bar's Size menu: the look's question whether to keep it, Yes focused (words provisional)",
             desktop_item_scene(theme, era, &fonts, ItemScene::KeepSize),
         );
-        if era == Era::Win2000 {
-            add(
-                "keep-size-question-seven",
-                "Under the Windows 7 style, after a size Windows 7 had no scale for (all but 1, 1.25, 1.5 and 2): the question in words true there (2000's look, as 7's dialogs)",
-                desktop_item_scene(theme, era, &fonts, ItemScene::KeepSizeSeven),
-            );
-        }
         add(
             "desktop-rename-extension",
             "Renaming letter.txt to letter.dat: the look's own Rename warning over the rename box, Yes focused",

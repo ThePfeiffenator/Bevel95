@@ -3238,8 +3238,8 @@ const SIZE_BACK: isize = 9;
 /// open goes back to the size before, and nothing is saved. It asks every time, also from
 /// another such size.
 fn choose_size(bar: HWND, scale: Scale) {
-    // Faithful sizes go on and are saved at once: the whole ones, under the 7 style instead
-    // Windows 7's own 1, 1.25, 1.5 and 2 (`bar_menu::faithful`; 2026-11-25).
+    // Faithful sizes go on and are saved at once: the whole ones, under the 7 style every size
+    // (`bar_menu::faithful`; brief 118).
     let style = with_app(|app| app.bar_style).unwrap_or_default();
     let faithful = bar_menu::faithful(style, Scale::from_quarters(scale.quarters()));
     if faithful {
@@ -3265,12 +3265,7 @@ fn choose_size(bar: HWND, scale: Scale) {
             unsafe { PostMessageW(bar_id as HWND, WM_BAR_SIZE.id(), ticket, if keep { SIZE_KEEP } else { SIZE_BACK }) };
         })
     };
-    let question = if style == theme::BarStyle::Seven {
-        bevel_core::delete_confirm::Question::KeepSizeSeven
-    } else {
-        bevel_core::delete_confirm::Question::KeepSize
-    };
-    crate::confirm_window::ask_choice(question, false, answer(true), answer(false));
+    crate::confirm_window::ask_choice(bevel_core::delete_confirm::Question::KeepSize, false, answer(true), answer(false));
 }
 
 /// The Size question's answer (`choose_size`); an answer of an older question does nothing.

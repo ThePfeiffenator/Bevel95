@@ -303,6 +303,105 @@ fn seven_bar_matches_the_owners_pc_at_125_and_150() {
     assert!(wrong.is_empty(), "\n{}\n", wrong.join("\n"));
 }
 
+/// The bar at 125%, 150%, 175% and 200% (brief 118: every scale by Windows 7's own rule) against
+/// the owner's captures, by part: for each capture the count of slots and each slot's state that
+/// fit it best (pinned, running or in front, one to three windows), the clock's space putting the
+/// zone where the capture has it. 0 differing pixels wanted outside the letters and icons.
+#[test]
+#[ignore = "reads the owner's private Windows 7 captures (BEVEL95_PRIVATE or private/)"]
+fn seven_bar_matches_the_owners_pc_at_every_scale() {
+    use bevel_core::seven::Dpi;
+    let mut states = vec![Slot::new(SlotKind::Pinned, None)];
+    for kind in [SlotKind::Running, SlotKind::Front] {
+        for windows in 1..=3 {
+            states.push(Slot { windows, ..Slot::new(kind, None) });
+        }
+    }
+    let scenes = [
+        ("dpi125-desktop", Dpi::P125, 720, 825, Orb::Normal),
+        ("s125-bar-front-notepad", Dpi::P125, 720, 825, Orb::Normal),
+        ("dpi150-desktop", Dpi::P150, 712, 781, Orb::Normal),
+        ("s150-bar-front-notepad", Dpi::P150, 712, 781, Orb::Normal),
+        ("s175-desktop", Dpi::P175, 704, 749, Orb::Normal),
+        ("s175-bar-front-notepad", Dpi::P175, 704, 749, Orb::Normal),
+        ("s175-orb-hot", Dpi::P175, 704, 749, Orb::Hot),
+        ("s200-desktop", Dpi::P200, 696, 713, Orb::Normal),
+        ("s200-bar-front-notepad", Dpi::P200, 696, 713, Orb::Normal),
+        ("s200-orb-hot", Dpi::P200, 696, 713, Orb::Hot),
+    ];
+    let mut wrong = Vec::new();
+    for (name, dpi, top, measured_zone, orb) in scenes {
+        let shot = capture(name);
+        // The zone where this capture has it (its tray may hold other icons than the desktop's):
+        // the first column from 300 whose row 2 is the end zone's colour for 8 columns on.
+        let zone = (300..shot.width - 30)
+            .find(|&x| (0..8).all(|k| rgb(shot.get(x + k, top + 2)) == 0x8194AA))
+            .unwrap_or(measured_zone);
+        if zone != measured_zone {
+            println!("{name}: the zone at {zone} (the desktop's at {measured_zone})");
+        }
+        let mut best: Option<(usize, String, Counts)> = None;
+        for icons in [2usize, 3] {
+            let Some(space) = (10..300).find(|&c| seven::layout_at(dpi, shot.width, 3, icons, c).zone == zone) else { continue };
+            for count in 3..=5usize {
+                let mut bar = bar_scene(vec![Slot::new(SlotKind::Pinned, None); count], orb, Press::Normal, Press::Normal);
+                bar.tray_icons.resize(icons, Icon { width: 16, height: 16, pixels: vec![0; 256] });
+                bar.clock_space = space;
+                let l = seven::layout_at(dpi, shot.width, count, icons, space);
+                for i in 0..count {
+                    let mut pick = (usize::MAX, 0);
+                    for (k, s) in states.iter().enumerate() {
+                        bar.slots[i] = s.clone();
+                        let rows = compare_bar_in(&shot, top, &bar, &l);
+                        let d: usize = rows.iter().filter(|(p, _)| p.ends_with(&format!(" x{}", l.slots[i].x))).map(|(_, r)| r.1).sum();
+                        if d < pick.0 {
+                            pick = (d, k);
+                        }
+                    }
+                    bar.slots[i] = states[pick.1].clone();
+                }
+                let rows = compare_bar_in(&shot, top, &bar, &l);
+                let differ: usize = rows.values().map(|r| r.1).sum();
+                if best.as_ref().is_none_or(|b| differ < b.0) {
+                    best = Some((differ, format!("{count} slots, {icons} icons"), rows));
+                }
+            }
+        }
+        let (_, what, rows) = best.expect("a layout for the capture");
+        print_counts(&format!("{name} [{what}]"), &rows, &mut Vec::new());
+        // Reported, not counted: the orb at 125% (4 pixels a step off: the premultiplication's
+        // rounding), under the pointer at every scale (the captures' pointer trace).
+        for (part, (_, ne, _)) in &rows {
+            let allowed = part.starts_with("orb") && (orb == Orb::Hot || (dpi == Dpi::P125 && *ne <= 4));
+            if *ne > 0 && !allowed {
+                wrong.push(format!("{name} {part}: {ne} differ"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}\n", wrong.join("\n"));
+}
+
+/// Prints where the 200% desktop bar differs (3 pinned slots, 2 icons).
+#[test]
+#[ignore = "a probe: the 200% bar's differing pixels"]
+fn probe_bar_200() {
+    use bevel_core::seven::Dpi;
+    let shot = capture("s200-desktop");
+    let space = (10..300).find(|&c| seven::layout_at(Dpi::P200, shot.width, 3, 2, c).zone == 713).unwrap();
+    let mut bar = bar_scene(vec![Slot::new(SlotKind::Pinned, None); 3], Orb::Normal, Press::Normal, Press::Normal);
+    bar.clock_space = space;
+    let l = seven::layout_at(Dpi::P200, shot.width, 3, 2, space);
+    let mut fb = Framebuffer::new(shot.width, l.height, 0);
+    seven::paint(&mut fb, &bar, &l, &bevel_core::text::stored("Tahoma", 19, false).unwrap());
+    let out: Vec<String> = (0..l.height)
+        .flat_map(|y| (0..shot.width).map(move |x| (x, y)))
+        .filter(|&(x, y)| x > 107 && !(l.clock.0..=l.clock.1).contains(&x) && !l.slots.iter().any(|r| r.contains(x, y)) && !l.tray_icons.iter().any(|r| r.contains(x, y)))
+        .filter(|&(x, y)| rgb(fb.get(x, y)) != rgb(shot.get(x, 696 + y)))
+        .map(|(x, y)| format!("({x},{y}) {:06X}/{:06X}", rgb(fb.get(x, y)), rgb(shot.get(x, 696 + y))))
+        .collect();
+    println!("{} differ: {:?}", out.len(), out);
+}
+
 /// Prints the orb's differing pixels at 125% and 150% (mine, the capture's).
 #[test]
 #[ignore = "a probe: the orb's remaining pixels at 125% and 150%"]
