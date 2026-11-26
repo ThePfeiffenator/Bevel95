@@ -26,6 +26,14 @@ pub fn icon_pixels_fitted(icon: HICON) -> Option<Icon> {
     Some(icon_pixels_at(icon, size)?.downscaled(16))
 }
 
+/// The icon drawn at its own size (16 to 256): the notification area keeps it so, each look then
+/// shrinking it to its own size (`Icon::downscaled`: 16 for the classic looks and XP, the scale's
+/// for Windows 7; brief 120, the owner's tiny icons at 1.5).
+pub fn icon_pixels_natural(icon: HICON) -> Option<Icon> {
+    let size = icon_size(icon).unwrap_or(16).clamp(16, 256);
+    icon_pixels_at(icon, size)
+}
+
 /// The icon drawn at `size` × `size`.
 pub fn icon_pixels_at(icon: HICON, size: i32) -> Option<Icon> {
     let on_black = draw_icon_on(icon, 0x0000_0000, size)?;

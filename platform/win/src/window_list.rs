@@ -490,7 +490,7 @@ fn window_icon(hwnd: HWND) -> Option<HICON> {
 
 /// Drawn on black and on white; the difference gives each pixel's transparency (shared with the
 /// folder windows: `bevel_winkit::icon`).
-pub use bevel_winkit::icon::{icon_pixels, icon_pixels_fitted};
+pub use bevel_winkit::icon::icon_pixels;
 
 /// The taskbar window that is in front: the foreground window, or the window that owns it
 /// (a dialog's main window).

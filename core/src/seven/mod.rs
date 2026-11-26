@@ -764,8 +764,15 @@ pub fn paint(fb: &mut Framebuffer, bar: &SevenBar, l: &Layout, font: &Font) {
             }
         }
     }
+    // Each notification icon at the scale's size (16, 20, 24, 28, 32: Windows 7's own, scales.md),
+    // from the program's own picture (handed at its own size: shrunk by averaging; a 16 enlarged
+    // the same way, area by area, never nearest; brief 120, the owner's tiny icons at 1.5).
     for (icon, r) in bar.tray_icons.iter().zip(&l.tray_icons) {
-        draw_centred(fb, icon, r.x, r.y, r.w);
+        if icon.width == r.w && icon.height == r.h {
+            draw_centred(fb, icon, r.x, r.y, r.w);
+        } else {
+            draw_centred(fb, &icon.downscaled(r.w), r.x, r.y, r.w);
+        }
     }
     // The clock's two lines at their measured rows, in Windows 7's own letters (brief 120): each
     // line's pen width (the sum of its advances, as Windows' DT_CENTER measures it) centred in the
@@ -903,6 +910,28 @@ mod tests {
         // the left fade mirrors the right one
         for i in 0..FADE {
             assert_eq!(background(&l, LEFT_ZONE_END + 1 + i, 20), background(&l, l.zone - 1 - i, 20));
+        }
+    }
+
+    /// The owner's fault of 2026-11-26 (tiny notification icons at 1.5): each icon fills its box,
+    /// 16, 20, 24, 28, 32 at 100..200%, whether the program handed a larger picture (shrunk) or a
+    /// 16 (enlarged), never drawn at 16 in the middle of a larger box.
+    #[test]
+    fn notification_icons_take_the_scales_size() {
+        let full = |side: i32| Icon { width: side, height: side, pixels: vec![0xFF20_6040; (side * side) as usize] };
+        for (q, want) in [(4, 16), (5, 20), (6, 24), (7, 28), (8, 32)] {
+            let dpi = Dpi::from_quarters(q).unwrap();
+            assert_eq!(dpi.tray_icon(), want);
+            for given in [16, 32, 48] {
+                let bar = SevenBar { tray_icons: vec![full(given)], clock_space: 70, ..SevenBar::default() };
+                let l = layout_at(dpi, 1024, 0, 1, 70);
+                let mut fb = Framebuffer::new(1024, l.height, 0xFF00_0000);
+                paint(&mut fb, &bar, &l, dpi.letters(false));
+                let r = l.tray_icons[0];
+                assert_eq!((r.w, r.h), (want, want));
+                let drawn = (0..l.height).flat_map(|y| (0..1024).map(move |x| (x, y))).filter(|&(x, y)| fb.get(x, y) & 0xFF_FFFF == 0x20_6040).count();
+                assert_eq!(drawn as i32, want * want, "{q} quarters, a {given} picture");
+            }
         }
     }
 

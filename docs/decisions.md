@@ -7652,8 +7652,11 @@ written by another worker on the branch `seven-bar` (`core::seven`, `core::seven
   `seven-bar-125`, `-150`, `-200`. PROVISIONAL: everything at 200% that is not Windows' own
   picture (the icons' first place, 80; the clock's gap), the clock's gap above 100% (11, 14), the
   arrow's states under the pointer and pressed above 100% (its picture's own, never seen), a stack
-  and a full bar above 100% (the 100% rules, scaled), the notification icons (Windows gives
-  Bevel95 16×16 ones: drawn centred in the larger box), the clock's letters (the stand-in at every
+  and a full bar above 100% (the 100% rules, scaled), the notification icons (until the owner's
+  fault of 2026-11-26 drawn at 16 centred in the larger box; now each program's own picture, kept
+  at its real size, drawn at the scale's 16, 20, 24, 28, 32 by area averaging, a 16 enlarged the
+  same way; Bevel95's own speaker, network and battery 2000's enlarged so, PROVISIONAL: Windows
+  7's are in DLLs not taken from the disc), the clock's letters (the stand-in at every
   scale, its two lines centred on the bar). Not built: the Start menu at these sizes (Windows 7's
   is laid out anew: rows 46 high at 125%, 513 wide; it stays the 100% menu enlarged), and the
   live test (the owner's bar is never switched by a worker).

@@ -741,7 +741,7 @@ fn send_copydata(wparam: WPARAM, kind: usize, data: &[u8]) {
 
 /// A Shell_NotifyIcon call arrived.
 fn on_notify(d: &NotifyData) -> bool {
-    let applied = ICONS.with(|icons| apply(&mut icons.borrow_mut(), d, |handle| window_list::icon_pixels_fitted(handle as _)));
+    let applied = ICONS.with(|icons| apply(&mut icons.borrow_mut(), d, |handle| bevel_winkit::icon::icon_pixels_natural(handle as _)));
     let bar = ON_CHANGE.load(Ordering::SeqCst) as HWND;
     if applied.changed {
         // SAFETY: our own window; only queues a repaint.

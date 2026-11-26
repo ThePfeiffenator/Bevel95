@@ -2940,11 +2940,19 @@ fn paint_bar(bar: HWND) {
             start_pressed,
             tasks,
             // Windows' volume icon shows the classic speaker (muted or not).
+            // The programs' icons are kept at their own size: shrunk to 16 here for the classic
+            // looks and XP; under 7 the bar draws each at the scale's size (brief 120).
             tray: own
                 .iter()
                 .map(|(_, icon)| Some(icon.clone()))
                 .chain(icons.iter().map(|i| {
-                    if i.is_volume() { Some(bevel_core::icons::speaker(app.volume_muted)) } else { i.picture.clone() }
+                    if i.is_volume() {
+                        Some(bevel_core::icons::speaker(app.volume_muted))
+                    } else if app.seven_native().is_some() {
+                        i.picture.clone()
+                    } else {
+                        i.picture.as_ref().map(|p| p.downscaled(16))
+                    }
                 }))
                 .collect(),
             // Show Clock off: no clock (and without icons, no well either).
