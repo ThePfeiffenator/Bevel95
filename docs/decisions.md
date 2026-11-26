@@ -7364,6 +7364,13 @@ written by another worker on the branch `seven-bar` (`core::seven`, `core::seven
   `seven_bar::tests::a_full_bar_narrows_then_pages` (every scale, rooms from 1810 to none), the
   goldens `seven-bar-narrow` and `seven-bar-paged`. PROVISIONAL: pressed page arrows (shown as
   under the pointer; no capture holds them).
+- **7's automatic size** (the owner, 2026-11-25: "Sure"): without a `scale_7` line the 7 style
+  starts at the screen's own scaling when Windows 7 had it (96, 120, 144, 192 DPI: sizes 1, 1.25,
+  1.5, 2), else at the largest of those not above it (175% gives 1.5, 300% gives 2, below 100%
+  gives 1: never larger than the person set in Windows), read per screen as the bar's DPI always
+  was (`config::scale_in_force_for`); nothing is written; a `scale_7` line wins; the classic looks
+  and XP keep the whole size nearest the DPI. Proof:
+  `config::tests::windows_7_starts_at_the_screens_own_scaling_when_it_had_it`.
 - **Where the size warning shows under 7** (the owner, 2026-11-25: "have the 1, 1.25, and 1.5 be
   faithful and for the others show the warning"; 2 decided by the main session): every size stays
   in every list; `bar_menu::faithful` says which need no warning: under the classic looks and XP

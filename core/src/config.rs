@@ -88,7 +88,7 @@ impl Config {
     /// The size in force on a main screen of `dpi` (the automatic size, a whole number, from
     /// it), with the way a quarter size is drawn: the size of the bar style settings.txt names.
     pub fn scale_at(&self, dpi: u32) -> Scale {
-        scale_in_force(self.scale_of(self.bar_style), self.scaling, dpi)
+        scale_in_force_for(self.bar_style, self.scale_of(self.bar_style), self.scaling, dpi)
     }
 
     /// The size set for the bar style `style` (`None`: automatic).
@@ -120,6 +120,24 @@ impl Config {
 /// main screen's `dpi`), drawn `way` when it lies between whole numbers.
 pub fn scale_in_force(set: Option<Scale>, way: Way, dpi: u32) -> Scale {
     set.unwrap_or_else(|| Scale::whole(scale_for_dpi(dpi))).with_way(way)
+}
+
+/// `scale_in_force` for bar style `style`: the classic looks and XP as above; under Windows 7 the
+/// automatic size is the screen's own scaling when Windows 7 had it (96, 120, 144, 192 DPI give
+/// 1, 1.25, 1.5, 2), else the largest of those four not above it (168 DPI, 175%, gives 1.5; 288
+/// gives 2; below 96, 1): never larger than the screen asks, so nothing grows past what the person
+/// set in Windows (the owner, 2026-11-25: "Sure"). A size set (`scale_7`) wins.
+pub fn scale_in_force_for(style: crate::theme::BarStyle, set: Option<Scale>, way: Way, dpi: u32) -> Scale {
+    if style != crate::theme::BarStyle::Seven || set.is_some() {
+        return scale_in_force(set, way, dpi);
+    }
+    Scale::from_quarters(seven_auto_quarters(dpi)).with_way(way)
+}
+
+/// Windows 7's automatic size for a screen of `dpi`, in quarters (`scale_in_force_for`).
+pub fn seven_auto_quarters(dpi: u32) -> i32 {
+    // A quarter step is 24 DPI (96 = 4 quarters).
+    [8, 6, 5, 4].into_iter().find(|&q| q as u32 * 24 <= dpi).unwrap_or(4)
 }
 
 /// What Quick Search lists of the Programs menu's entries (`quick_search` in settings.txt; the
@@ -816,6 +834,22 @@ mod tests {
     /// The owner, 2026-11-25: XP and 7 were "huge when they first come on". Each bar style keeps
     /// its own size: the classic looks `scale`, XP `scale_xp`, 7 `scale_7`; a style without its
     /// line is at the screen's own size, never the classic looks' one; each line is read back.
+    /// The owner, 2026-11-25: under 7 without a `scale_7` line, the screen's own scaling when
+    /// Windows 7 had it, else the largest of 100/125/150/200% not above it; the others whole.
+    #[test]
+    fn windows_7_starts_at_the_screens_own_scaling_when_it_had_it() {
+        use crate::theme::BarStyle;
+        let seven = |dpi| scale_in_force_for(BarStyle::Seven, None, Way::Even, dpi).quarters();
+        assert_eq!([96, 120, 144, 168, 192, 288].map(seven), [4, 5, 6, 6, 8, 8]);
+        assert_eq!(seven(72), 4, "below 100%: 1");
+        let classic = |dpi| scale_in_force_for(BarStyle::Classic, None, Way::Even, dpi).quarters();
+        assert_eq!([96, 120, 144, 168, 192, 288].map(classic), [96, 120, 144, 168, 192, 288].map(|d| Scale::whole(scale_for_dpi(d)).quarters()));
+        let xp = |dpi| scale_in_force_for(BarStyle::Xp, None, Way::Even, dpi).quarters();
+        assert_eq!(xp(120), classic(120));
+        // A size set wins.
+        assert_eq!(scale_in_force_for(BarStyle::Seven, Some(Scale::whole(3)), Way::Even, 120).quarters(), 12);
+    }
+
     #[test]
     fn each_bar_style_keeps_its_own_size() {
         use crate::theme::BarStyle;
@@ -823,9 +857,10 @@ mod tests {
         let (c, w) = parse(text);
         assert!(w.is_empty());
         assert_eq!((c.scale_of(BarStyle::Classic), c.scale_of(BarStyle::Xp), c.scale_of(BarStyle::Seven)), (Some(Scale::whole(3)), None, None));
-        // 7 without its line: the screen's own size (1 at 96 DPI, 2 at 144), not the classic 3.
+        // 7 without its line: the screen's own scaling (1 at 96 DPI, 1.5 at 144: Windows 7's
+        // 150%, 2026-11-25), not the classic 3.
         assert_eq!(c.scale_at(96).quarters(), 4);
-        assert_eq!(c.scale_at(144).quarters(), 8);
+        assert_eq!(c.scale_at(144).quarters(), 6);
         // Chosen under each style: its own line only.
         let text = with_setting(text, scale_key(BarStyle::Seven), "1.75");
         let text = with_setting(&text, scale_key(BarStyle::Xp), "2");

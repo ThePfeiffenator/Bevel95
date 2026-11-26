@@ -2485,7 +2485,7 @@ fn reposition(bar: HWND) {
     let Some((height, conceded, scale, options, shown)) = with_app(|app| {
         app.monitor = monitor;
         app.dpi = dpi;
-        app.scale = config::scale_in_force(app.scale_setting, app.scaling, dpi);
+        app.scale = config::scale_in_force_for(app.bar_style, app.scale_setting, app.scaling, dpi);
         let height = app.bar_scale().len(app.bar_rows());
         let hidden = app.bar_scale().len(HIDDEN_ROWS);
         // A new size or setting: no slide, straight to where the bar should be.
