@@ -435,6 +435,60 @@ mod tests {
         assert_eq!((w.view.items.len(), w.view.selection(), w.scroll), before);
     }
 
+    /// GitHub issue 10 ("When clicking on the [x] to close a tab nothing happens"): a click on the
+    /// X, sent as a real click is (the kit's press, a move within the X, the release, at the X's
+    /// painted place), closes the tab in front, in every look, at every place of the row, with the
+    /// X on the tab and at the row's end, with the tree and without; a press on the X let go
+    /// elsewhere does nothing; the middle click on a tab and Ctrl+W the same way.
+    #[test]
+    fn a_click_on_the_x_closes_the_tab() {
+        use crate::folder::{FolderWindow, Part};
+        use crate::kit::{Button, Controller, Effect, Form, Key, Mods};
+        let (r, b) = (font(), Font::parse(include_str!("../../tests/fixtures/ms-sans-serif-11px-bold.font")).unwrap());
+        let fonts = crate::text::Fonts { regular: &r, bold: &b };
+        let icon = crate::fb::Icon { width: 16, height: 16, pixels: vec![0; 256] };
+        let tab = |id: u64, name: &str| Tab { id, title: name.into(), tip: format!("C:\\{name}") };
+        for era in [Era::Win95, Era::Win98, Era::Win2000] {
+            let theme = crate::theme::theme(era);
+            for place in [Place::UnderAddress, Place::OverFiles, Place::UnderMenu, Place::AboveMenu] {
+                for close_at in CloseAt::ALL {
+                    for tree in [false, true] {
+                        let what = format!("{era:?} {place:?} {close_at:?} tree {tree}");
+                        let mut w = FolderWindow::new(era, "Work", icon.clone(), true, (560, 380));
+                        w.layout(&fonts);
+                        if tree {
+                            w.exploring = true;
+                            w.show_tree(true);
+                        }
+                        w.set_tabs(place, Row { tabs: vec![tab(3, "New folder"), tab(5, "hidden folder")], front: 1, close_at, close_look: 0 });
+                        let l = w.tab_layout().expect("a row");
+                        let x = l.close.expect("an X");
+                        // The X is painted where it is found: its glyph's dark pixels in its box.
+                        let mut fb = crate::fb::Framebuffer::new(560, 380, 0);
+                        w.paint(&mut fb, theme, &fonts);
+                        let ink = (x.y..x.bottom()).flat_map(|y| (x.x..x.right()).map(move |xx| (xx, y))).filter(|&(xx, y)| fb.get(xx, y) == theme.colors.text).count();
+                        assert!(ink >= 6, "{what}: the X painted in its box ({ink})");
+                        let (cx, cy) = (x.x + x.w / 2, x.y + x.h / 2);
+                        let mut c = Controller::default();
+                        assert_eq!(c.mouse_down(&mut w, cx, cy), vec![Effect::Capture], "{what}: the press holds the X");
+                        c.mouse_move(&mut w, cx + 1, cy);
+                        assert_eq!(c.mouse_up(&mut w, cx + 1, cy), vec![Effect::Release, Effect::Activate(Part::TabClose)], "{what}: the release closes");
+                        // Let go elsewhere: nothing.
+                        c.mouse_down(&mut w, cx, cy);
+                        c.mouse_move(&mut w, cx, cy + 60);
+                        assert_eq!(c.mouse_up(&mut w, cx, cy + 60), vec![Effect::Release], "{what}: let go elsewhere");
+                        // The middle click on the tab behind, Ctrl+W.
+                        let back = l.tabs[0].expect("the first tab shown");
+                        let (bx, by) = (back.x + 4, back.y + 8);
+                        assert_eq!(c.button(&mut w, Button::Middle, true, bx, by), vec![Effect::Capture]);
+                        assert_eq!(c.button(&mut w, Button::Middle, false, bx, by), vec![Effect::Release, Effect::Activate(Part::TabCloseOf(3))], "{what}");
+                        assert_eq!(c.key(&mut w, Key::Other(0x57), Mods { ctrl: true, shift: false }), vec![Effect::Activate(Part::TabClose)], "{what}: Ctrl+W");
+                    }
+                }
+            }
+        }
+    }
+
     /// The folder window with a row: its parts are found by the tab's id, a press brings a tab
     /// forward at once, the X acts at its release, Ctrl+T/W/Tab and a double-click on the row's
     /// empty part ask for a new tab, closing, the next and the previous; with `Off` none of it.

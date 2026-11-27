@@ -2334,6 +2334,10 @@ impl Form for FolderWindow {
             Part::Tool(t) => self.chrome.buttons.iter().find(|b| b.tool == t).map(|b| b.main),
             Part::Go => self.chrome.go,
             Part::TreeClose => self.pane_layout().and_then(|l| l.close),
+            // The tabs' X, held by the mouse, acts when let go on it: the kit asks for its
+            // rectangle, and without it a real click never closed a tab (GitHub issue 10: the
+            // unit tests had stopped at the press).
+            Part::TabClose => self.tab_layout().and_then(|l| l.close),
             Part::Split => self.pane_layout().map(|l| l.split),
             // Details' header buttons: held by the mouse, they act only when let go on them (the
             // kit asks for the rectangle; without it a real click never sorted).

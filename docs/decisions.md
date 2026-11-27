@@ -6956,6 +6956,14 @@ buttons was drawn as a mockup only).
   one takes it away. Ctrl+T, Ctrl+W (with one tab it closes the window), Ctrl+Tab, "Open in New
   Tab" and a middle click on a folder work without a row (`FolderWindow::tabs_on`: the setting is
   not `off`); a double-click on the row's empty part while it shows.
+- **The X, clicked** (GitHub issue 10, after 0.1.7): a real click on the X did nothing. The X is held by the mouse and
+  acts when let go on it; the kit asks the window for the held part's rectangle at the release,
+  and the folder window had none for it, so the release never acted. The unit tests had stopped
+  at the press. Now `rect(TabClose)` is the X's box; `a_click_on_the_x_closes_the_tab` sends the
+  press, a move and the release through the kit's own controller at the X's painted place in all
+  three looks, the four places, both X settings, with and without the tree; tried live with the
+  real mouse on a scratch copy (`private/probes/tabs-x/live.ps1`: 98 on the tab, 2000 at the end,
+  95 on the tab), with the middle click on a tab and Ctrl+W.
 - **The setting: where the row goes, on by default**: `folder_tabs = off | under_address |
   over_files | under_menu | above_menu` (default `over_files` since 2026-11-25; `off` = no tabs
   at all, no menu entries, no keys, no middle click: exactly as before the feature) and
