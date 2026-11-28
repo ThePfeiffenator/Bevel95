@@ -114,7 +114,8 @@ pub fn to_open(typed: &str) -> Open {
         return Open::Home;
     }
     let b = t.as_bytes();
-    let escape = |s: &str| s.replace('%', "%25").replace(' ', "%20").replace('#', "%23");
+    // A "#" stays a place on the page (long.htm#end), as IE read it.
+    let escape = |s: &str| s.replace('%', "%25").replace(' ', "%20");
     if b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/') {
         return Open::Url(format!("file:///{}", escape(&t.replace('\\', "/"))));
     }

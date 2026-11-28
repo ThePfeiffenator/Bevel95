@@ -20,16 +20,18 @@ use std::rc::Rc;
 
 use bevel_core::folder::explorer::Tool;
 use bevel_core::scale::Scale;
-use bevel_core::theme::Era;
+use bevel_core::theme::{Era, Theme};
+use bevel_core::web::context::{self, Action};
 use bevel_core::web::menus::Command;
 use bevel_core::web::nav::{Open, to_open};
+use bevel_core::web::scroll::{self, PageScroll};
 use bevel_core::web::{BrowserWindow, Part};
 use bevel_winkit::kit::{self, Hosted, Kind, Look};
 use bevel_winkit::log::{data_dir, log};
 use bevel_winkit::look;
 use bevel_winkit::menu;
 use bevel_winkit::util::wide;
-use webview::{EnvResult, Event, Page, Shared};
+use webview::{EnvResult, Event, MenuRequest, Page, Shared};
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -53,6 +55,8 @@ struct Browser {
     form: BrowserWindow,
     page: Shared,
     scale: Scale,
+    /// The look's colors (the inner scroll bars' style is made from them).
+    theme: &'static Theme,
     hwnd: HWND,
     /// Where it goes once its page view is there (`None`: the start page).
     first: Option<String>,
@@ -71,6 +75,8 @@ enum Later {
     EnvDone(EnvResult),
     Open(Option<String>),
     Close(HWND),
+    /// A right-click in a window's page: Bevel95's own menu for it.
+    Menu(HWND, MenuRequest),
 }
 
 thread_local! {
@@ -115,6 +121,36 @@ impl Browser {
         webview::navigate_to_string(&self.page, &start_page());
     }
 
+    /// The script added to every document (the classic scroll bars), on or off as View > Classic
+    /// Scroll Bars says; the page shown follows at once.
+    fn classic_script(&self) {
+        if self.form.classic {
+            let script = scroll::page_script(self.theme);
+            webview::add_script(&self.page, &script);
+            webview::execute_script(&self.page, scroll::OFF_SCRIPT);
+            webview::execute_script(&self.page, &script);
+        } else {
+            webview::remove_script(&self.page);
+            webview::execute_script(&self.page, scroll::OFF_SCRIPT);
+        }
+    }
+
+    /// Bevel95's scroll bar was used: the engine scrolls the page there.
+    fn send_scroll(&mut self) {
+        if let Some((x, y)) = self.form.take_scroll_request() {
+            webview::execute_script(&self.page, &scroll::scroll_to_script(x, y));
+        }
+    }
+
+    /// The page's scrolling as reported (the view's place follows when the across bar comes or goes).
+    fn show_scroll(&mut self, s: Option<PageScroll>) {
+        let before = self.form.view_rect();
+        self.form.set_scroll(s);
+        if self.form.view_rect() != before {
+            self.place_page();
+        }
+    }
+
     fn go(&mut self, to: Open) {
         match to {
             Open::Home => self.go_home(),
@@ -133,6 +169,9 @@ impl Browser {
                 Event::Ready => {
                     self.form.set_note(None);
                     self.place_page();
+                    if self.form.classic {
+                        webview::add_script(&self.page, &scroll::page_script(self.theme));
+                    }
                     match self.first.take() {
                         Some(url) => self.go(Open::Url(url)),
                         None => self.go_home(),
@@ -143,6 +182,14 @@ impl Browser {
                     self.form.set_note(Some(NOT_CONNECTED.into()));
                 }
                 Event::Starting(uri) => self.form.with_nav(|n| n.starting(&uri)),
+                Event::Scroll(text) => {
+                    if self.form.classic
+                        && let Some(s) = PageScroll::parse(&text)
+                    {
+                        self.show_scroll(Some(s));
+                    }
+                }
+                Event::ContextMenu(request) => later(Later::Menu(self.hwnd, request)),
                 Event::ContentLoading => self.form.with_nav(|n| n.content_loading()),
                 Event::SourceChanged => {
                     if let Some(s) = webview::source(&self.page) {
@@ -222,6 +269,8 @@ impl Hosted for Browser {
             // Not in this pass: the lists beside Back and Forward and below the address, the
             // Links band's buttons.
             Part::Arrow(_) | Part::AddressList | Part::Links => {}
+            // The scroll bars act on the press and the drag (`input_changed`).
+            Part::Bar(_) => {}
         }
     }
     fn timers() -> &'static [(usize, u32)] {
@@ -233,6 +282,7 @@ impl Hosted for Browser {
         }
         let events = self.take_events();
         let turned = self.form.tick();
+        self.send_scroll();
         if events {
             // The status bar may have come or gone with a command; the pane keeps its place.
             self.place_page();
@@ -246,6 +296,10 @@ impl Hosted for Browser {
                 waiting.retain(|(_, p)| !Rc::ptr_eq(p, &self.page));
             }
         });
+    }
+    /// A press, a drag or the wheel on Bevel95's scroll bar: the engine scrolls the page.
+    fn input_changed(&mut self) {
+        self.send_scroll();
     }
     fn minimized(&mut self, minimized: bool) {
         webview::show(&self.page, !minimized);
@@ -268,6 +322,11 @@ impl Hosted for Browser {
                 kit::with::<Browser, _>(|b| {
                     b.form.set_era(era);
                     b.scale = look.scale;
+                    b.theme = look.theme;
+                    // The inner bars' style in the new look's colors.
+                    if b.form.classic {
+                        b.classic_script();
+                    }
                 });
                 if let Some(icon) = kit::with::<Browser, _>(|b| b.form.icon().clone()) {
                     kit::set_program_icons::<Browser>(&icon, &icon);
@@ -317,6 +376,71 @@ fn run(command: Command) {
         Command::Back => tool(Tool::Back),
         Command::Forward => tool(Tool::Forward),
         Command::Home => tool(Tool::Home),
+        Command::ClassicScrollBars => kit::update::<Browser>(|b| {
+            b.form.toggle_classic();
+            b.classic_script();
+            b.place_page();
+        }),
+    }
+}
+
+/// A right-click in the page: Bevel95's own menu in the look, at the pointer; the chosen entry is
+/// the engine's own command where it has one (carried out as the request is given back), else the
+/// program's (Open: the link in this window).
+fn context_menu(hwnd: HWND, request: MenuRequest) {
+    let target = context::target_of(request.editable, request.link.is_some(), request.picture, request.selection);
+    let offered: Vec<String> = request.commands.iter().map(|(n, _)| n.clone()).collect();
+    let made = kit::scope::<Browser, _>(hwnd, || {
+        let look = kit::look_of::<Browser>()?;
+        let (menu, actions) = kit::with::<Browser, _>(|b| b.form.context_menu(target, offered, false))?;
+        Some((look, menu, actions))
+    });
+    let Some((look, menu, actions)) = made else { return };
+    let mut p = windows_sys::Win32::Foundation::POINT::default();
+    let mut wr = RECT::default();
+    // SAFETY: plain queries about the pointer and our own window.
+    unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut p);
+        GetWindowRect(hwnd, &mut wr);
+    }
+    // At the pointer when it is over the page view; else (the menu key) where the engine says.
+    if let Some(view) = kit::scope::<Browser, _>(hwnd, || kit::with::<Browser, _>(|b| (b.form.view_rect(), b.scale))) {
+        let (r, s) = view;
+        let (x0, y0) = (wr.left + s.at(r.x), wr.top + s.at(r.y));
+        let (x1, y1) = (wr.left + s.at(r.right()), wr.top + s.at(r.bottom()));
+        if !(x0..x1).contains(&p.x) || !(y0..y1).contains(&p.y) {
+            p.x = x0 + request.at.0;
+            p.y = y0 + request.at.1;
+        }
+    }
+    let req = menu::Request { owner: hwnd, menu, style: bevel_core::paint::MenuStyle::Popup, at: (p.x, p.y), above: Some(p.y), titles: &[] };
+    let ended = menu::track(&look, req);
+    let chosen = match ended.outcome {
+        menu::Outcome::Chosen(i) => actions.get(i).copied().flatten(),
+        _ => None,
+    };
+    let own = match chosen {
+        Some(a) => match a.engine_names().iter().find_map(|n| request.command(n)) {
+            Some(id) => {
+                request.choose(id);
+                None
+            }
+            None => Some(a),
+        },
+        None => None,
+    };
+    let link = request.link.clone();
+    // Given back: the engine carries out its command now (or nothing).
+    drop(request);
+    match (own, link) {
+        (Some(Action::Open), Some(link)) => kit::scope::<Browser, _>(hwnd, || kit::update::<Browser>(|b| b.go(Open::Url(link)))),
+        (Some(Action::SelectAll), _) => {
+            kit::scope::<Browser, _>(hwnd, || kit::with::<Browser, _>(|b| webview::execute_script(&b.page, context::SELECT_ALL_SCRIPT)));
+        }
+        _ => {}
+    }
+    if let Some(msg) = ended.pending {
+        menu::dispatch(&msg);
     }
 }
 
@@ -377,7 +501,7 @@ fn open_window(first: Option<String>) -> bool {
     let page: Shared = Page::new();
     let kind = Kind::ResizableProgram { small: Some(form.icon().clone()), big: None };
     let scale = look.scale;
-    let host = Browser { form, page: page.clone(), scale, hwnd: null_mut(), first };
+    let host = Browser { form, page: page.clone(), scale, theme: look.theme, hwnd: null_mut(), first };
     let Some(hwnd) = kit::open_another(kind, host, look, cascade) else {
         log("explorer-web: a browser window could not be made");
         return false;
@@ -476,6 +600,7 @@ fn main() {
                     open_window(first);
                 }
                 Later::Close(hwnd) => kit::scope::<Browser, _>(hwnd, kit::close::<Browser>),
+                Later::Menu(hwnd, request) => context_menu(hwnd, request),
             }
         }
     }

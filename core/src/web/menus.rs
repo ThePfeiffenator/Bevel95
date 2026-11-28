@@ -22,6 +22,8 @@ pub enum Command {
     Back,
     Forward,
     Home,
+    /// Bevel95's own View > Classic Scroll Bars (`web::scroll`): on unless switched off.
+    ClassicScrollBars,
 }
 
 /// One entry: a line, a submenu (grayed in this pass), or an entry and what it does (`None`:
@@ -86,6 +88,8 @@ const VIEW_98: &[Row] = &[
     Item("&Full Screen\tF11", None),
     Line,
     Item("Internet &Options...", None),
+    Line,
+    Item("Classic Scroll &Bars", Some(ClassicScrollBars)),
 ];
 
 const GO_98: &[Row] = &[
@@ -164,6 +168,8 @@ const VIEW_2000: &[Row] = &[
     Line,
     Item("Sour&ce", None),
     Item("&Full Screen\tF11", None),
+    Line,
+    Item("Classic Scroll &Bars", Some(ClassicScrollBars)),
 ];
 
 const FAVORITES_2000: &[Row] = &[Item("&Add to Favorites...", None), Item("&Organize Favorites...", None)];
@@ -210,6 +216,7 @@ pub fn command_at(era: Era, title: usize, row: usize) -> Option<Command> {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct MenuState {
     pub status_bar: bool,
+    pub classic_scroll_bars: bool,
     pub can_back: bool,
     pub can_forward: bool,
 }
@@ -230,7 +237,12 @@ pub fn menu(era: Era, title: usize, s: MenuState) -> Menu {
             Line => MenuEntry::separator(),
             Sub(label) => MenuEntry { disabled: true, ..MenuEntry::submenu(label, None) },
             Item(label, command) => {
-                let mark = (command == Some(StatusBar) && s.status_bar).then_some(Mark::Check);
+                let on = match command {
+                    Some(StatusBar) => s.status_bar,
+                    Some(ClassicScrollBars) => s.classic_scroll_bars,
+                    _ => false,
+                };
+                let mark = on.then_some(Mark::Check);
                 MenuEntry { mark, disabled: !command.is_some_and(|c| usable(c, s)), ..MenuEntry::item(label, None) }
             }
         })
@@ -244,7 +256,7 @@ mod tests {
 
     #[test]
     fn only_what_works_is_enabled() {
-        let s = MenuState { status_bar: true, can_back: false, can_forward: true };
+        let s = MenuState { status_bar: true, classic_scroll_bars: true, can_back: false, can_forward: true };
         let go = menu(Era::Win98, 3, s);
         assert!(go.entries[0].disabled, "Back with nowhere to go");
         assert!(!go.entries[1].disabled, "Forward");
@@ -259,5 +271,9 @@ mod tests {
         assert_eq!(command_at(Era::Win98, 0, 12), Some(Close));
         assert_eq!(titles(Era::Win2000)[4], "&Tools");
         assert_eq!(command_at(Era::Win98, 9, 0), None, "no such menu");
+        // Bevel95's own entry at the end of View, ticked while on.
+        let view = menu(Era::Win98, 2, s);
+        assert_eq!(view.entries.last().map(|e| (e.label.as_str(), e.mark)), Some(("Classic Scroll &Bars", Some(Mark::Check))));
+        assert_eq!(command_at(Era::Win2000, 2, 14), Some(ClassicScrollBars));
     }
 }

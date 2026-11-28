@@ -19,6 +19,7 @@ use bevel_core::folder::explorer::Tool;
 use bevel_core::kit::Form;
 use bevel_core::text::{Font, Fonts, fixture_name};
 use bevel_core::theme::{Era, Theme, WIN98, WIN2000, rgb};
+use bevel_core::web::scroll::{PageScroll, ScrollPart};
 use bevel_core::web::{BrowserWindow, Part};
 
 fn test_dir(sub: &str) -> PathBuf {
@@ -43,6 +44,9 @@ enum Shown {
     /// A page on its way: the logo part way round, the progress part half full, the pointer on
     /// Stop, Back usable.
     Loading,
+    /// A long, wide page scrolled down and across: both classic bars with their thumbs, the down
+    /// arrow held.
+    Scrolled,
 }
 
 fn scene(era: Era, shown: Shown) -> Framebuffer {
@@ -80,6 +84,18 @@ fn scene(era: Era, shown: Shown) -> Framebuffer {
             let stop = w.rect(Part::Tool(Tool::Stop)).unwrap();
             w.hover(stop.x + 5, stop.y + 5);
         }
+        Shown::Scrolled => {
+            w.with_nav(|n| {
+                n.source_changed("file:///C:/long.htm");
+                n.title_changed("A long test page");
+                n.completed();
+            });
+            w.set_scroll(PageScroll::parse("bevel95-scroll 300 900 560 250 1400 2400"));
+            let (v, _) = w.bars();
+            let v = v.unwrap();
+            let down = (v.rect.x + 4, v.rect.bottom() - 4);
+            w.press(Some(Part::Bar(ScrollPart::Down)), down.0, down.1);
+        }
     }
     w.layout(&fonts);
     let (width, height) = w.size();
@@ -94,6 +110,8 @@ fn scenes() -> Vec<(&'static str, Framebuffer)> {
         ("web-98-loading", scene(Era::Win98, Shown::Loading)),
         ("web-2000-page", scene(Era::Win2000, Shown::LocalPage)),
         ("web-2000-loading", scene(Era::Win2000, Shown::Loading)),
+        ("web-98-scrolled", scene(Era::Win98, Shown::Scrolled)),
+        ("web-2000-scrolled", scene(Era::Win2000, Shown::Scrolled)),
     ]
 }
 
@@ -208,6 +226,8 @@ fn parts(era: Era) -> Vec<(&'static str, Vec<Rect>)> {
         ("address band", vec![Rect::new(11, address_y, w - 17, page_y - address_y)]),
         ("page edge", vec![Rect::new(page.x, page.y, page.w, 2), Rect::new(page.x, page.y, 2, page.h), Rect::new(page.right() - 2, page.y, 2, page.h), Rect::new(page.x, page.bottom() - 2, page.w, 2)]),
         ("status bar", vec![Rect::new(4, page.bottom(), w - 8, h - 4 - page.bottom())]),
+        // The page's vertical scroll bar, idle (the page fits): Bevel95's own, inside the edge.
+        ("page's scroll bar", vec![Rect::new(page.right() - 2 - 16, page.y + 2, 16, page.h - 4)]),
     ]
 }
 

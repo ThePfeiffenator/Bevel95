@@ -2031,8 +2031,9 @@ pub(crate) fn paint_grip(fb: &mut Framebuffer, theme: &Theme, w: i32, h: i32, f:
     }
 }
 
-/// The scroll bar's track: the checkerboard of white and face color.
-fn track(fb: &mut Framebuffer, theme: &Theme, r: Rect) {
+/// The scroll bar's track: the checkerboard of white and face color (the browser's page bars too,
+/// `core::web::scroll`).
+pub(crate) fn track(fb: &mut Framebuffer, theme: &Theme, r: Rect) {
     let c = &theme.colors;
     for y in r.y..r.bottom() {
         for x in r.x..r.right() {
@@ -2042,7 +2043,7 @@ fn track(fb: &mut Framebuffer, theme: &Theme, r: Rect) {
 }
 
 /// A scroll bar's thumb: a raised box.
-fn thumb(fb: &mut Framebuffer, theme: &Theme, r: Rect) {
+pub(crate) fn thumb(fb: &mut Framebuffer, theme: &Theme, r: Rect) {
     let c = &theme.colors;
     fb.fill(r, c.face);
     fb.frame(r, c.light, c.dark_shadow);
@@ -2051,7 +2052,7 @@ fn thumb(fb: &mut Framebuffer, theme: &Theme, r: Rect) {
 
 /// A scroll bar's arrow button (16×16, its black triangle 7 by 4, pointing the button's way;
 /// pushed in: a flat shadow edge, the triangle 1 pixel down and right).
-fn arrow(fb: &mut Framebuffer, theme: &Theme, r: Rect, dir: Scroll, pressed: bool) {
+pub(crate) fn arrow(fb: &mut Framebuffer, theme: &Theme, r: Rect, dir: Scroll, pressed: bool) {
     let c = &theme.colors;
     fb.fill(r, c.face);
     if pressed {

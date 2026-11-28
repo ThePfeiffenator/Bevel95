@@ -55,6 +55,12 @@ const IID_STATUS_TEXT_CHANGED: GUID = guid(0xA5E3_B0D0, 0x10DF, 0x4156, [0xBF, 0
 const IID_WINDOW_CLOSE_REQUESTED: GUID = guid(0x5C19_E9E0, 0x092F, 0x486B, [0xAF, 0xFA, 0xCA, 0x82, 0x31, 0x91, 0x30, 0x39]);
 /// ICoreWebView2_12 (the status bar's text, for the link under the pointer).
 const IID_WEBVIEW_12: GUID = guid(0x35D6_9927, 0xBCFA, 0x4566, [0x93, 0x49, 0x6B, 0x3E, 0x0D, 0x15, 0x4C, 0xAC]);
+/// ICoreWebView2_11 (the request for a right-click menu).
+const IID_WEBVIEW_11: GUID = guid(0x0BE7_8E56, 0xC193, 0x4051, [0xB9, 0x43, 0x23, 0xB4, 0x60, 0xC0, 0x8B, 0xDB]);
+const IID_CONTEXT_MENU_REQUESTED: GUID = guid(0x04D3_FE1D, 0xAB87, 0x42FB, [0xA8, 0x98, 0xDA, 0x24, 0x1D, 0x35, 0xB6, 0x3C]);
+const IID_WEB_MESSAGE_RECEIVED: GUID = guid(0x5721_3F19, 0x00E6, 0x49FA, [0x8E, 0x07, 0x89, 0x8E, 0xA0, 0x1E, 0xCB, 0xD2]);
+const IID_EXECUTE_SCRIPT_COMPLETED: GUID = guid(0x4951_1172, 0xCC67, 0x4BCA, [0x99, 0x23, 0x13, 0x71, 0x12, 0xF4, 0xC4, 0xCC]);
+const IID_ADD_SCRIPT_COMPLETED: GUID = guid(0xB993_69F3, 0x9B11, 0x47B5, [0xBC, 0x6F, 0x8E, 0x78, 0x95, 0xFC, 0xEA, 0x17]);
 
 // The method slots (IUnknown's three come first).
 mod slot {
@@ -78,7 +84,11 @@ mod slot {
     pub const WV_ADD_SOURCE_CHANGED: usize = 11;
     pub const WV_ADD_HISTORY_CHANGED: usize = 13;
     pub const WV_ADD_NAVIGATION_COMPLETED: usize = 15;
+    pub const WV_ADD_SCRIPT: usize = 27;
+    pub const WV_REMOVE_SCRIPT: usize = 28;
+    pub const WV_EXECUTE_SCRIPT: usize = 29;
     pub const WV_RELOAD: usize = 31;
+    pub const WV_ADD_WEB_MESSAGE: usize = 34;
     pub const WV_GET_CAN_GO_BACK: usize = 38;
     pub const WV_GET_CAN_GO_FORWARD: usize = 39;
     pub const WV_GO_BACK: usize = 40;
@@ -88,6 +98,30 @@ mod slot {
     pub const WV_ADD_TITLE_CHANGED: usize = 46;
     pub const WV_GET_TITLE: usize = 48;
     pub const WV_ADD_WINDOW_CLOSE_REQUESTED: usize = 59;
+    // ICoreWebView2_11: after ICoreWebView2's 58 methods and _2.._10's 38.
+    pub const WV11_ADD_CONTEXT_MENU: usize = 100;
+    // ICoreWebView2ContextMenuRequestedEventArgs
+    pub const CM_ARGS_GET_ITEMS: usize = 3;
+    pub const CM_ARGS_GET_TARGET: usize = 4;
+    pub const CM_ARGS_GET_LOCATION: usize = 5;
+    pub const CM_ARGS_PUT_SELECTED: usize = 6;
+    pub const CM_ARGS_PUT_HANDLED: usize = 8;
+    pub const CM_ARGS_GET_DEFERRAL: usize = 10;
+    // ICoreWebView2ContextMenuTarget
+    pub const CM_TARGET_KIND: usize = 3;
+    pub const CM_TARGET_EDITABLE: usize = 4;
+    pub const CM_TARGET_HAS_LINK: usize = 8;
+    pub const CM_TARGET_LINK: usize = 9;
+    pub const CM_TARGET_HAS_SELECTION: usize = 14;
+    // ICoreWebView2ContextMenuItemCollection, ICoreWebView2ContextMenuItem, ICoreWebView2Deferral
+    pub const CM_ITEMS_COUNT: usize = 3;
+    pub const CM_ITEMS_AT: usize = 4;
+    pub const CM_ITEM_NAME: usize = 3;
+    pub const CM_ITEM_COMMAND: usize = 5;
+    pub const CM_ITEM_ENABLED: usize = 10;
+    pub const DEFERRAL_COMPLETE: usize = 3;
+    // ICoreWebView2WebMessageReceivedEventArgs
+    pub const MSG_ARGS_TRY_STRING: usize = 5;
     // ICoreWebView2_12: after ICoreWebView2's 58 methods and _2.._11's 41.
     pub const WV12_ADD_STATUS_TEXT_CHANGED: usize = 102;
     pub const WV12_GET_STATUS_TEXT: usize = 104;
@@ -338,8 +372,60 @@ pub fn create_environment(data_folder: &Path, done: impl FnOnce(EnvResult) + 'st
 
 // ---- one window's page ----
 
+/// A right-click the engine asked a menu for, held open (its deferral) until the program's own menu
+/// has been shown and an entry chosen: then the engine carries out the chosen command of its own
+/// (`choose`), or none. Given back to the engine when dropped.
+pub struct MenuRequest {
+    args: Unknown,
+    deferral: Unknown,
+    /// What was clicked: a picture, a text box, a link (its address), selected text.
+    pub picture: bool,
+    pub editable: bool,
+    pub link: Option<String>,
+    pub selection: bool,
+    /// The engine's own commands for this click: (name, command id), the usable ones only.
+    pub commands: Vec<(String, i32)>,
+    /// Where it was asked, in the page view's pixels.
+    pub at: (i32, i32),
+}
+
+impl std::fmt::Debug for MenuRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("MenuRequest")
+    }
+}
+
+impl MenuRequest {
+    /// The engine carries out its command `id` once the request is given back.
+    pub fn choose(&self, id: i32) {
+        if !self.args.is_null() {
+            // SAFETY: live event arguments held by us.
+            unsafe { method::<unsafe extern "system" fn(Unknown, i32) -> HRESULT>(self.args, slot::CM_ARGS_PUT_SELECTED)(self.args, id) };
+        }
+    }
+
+    /// The command id of the engine's command `name`, if it offered it.
+    pub fn command(&self, name: &str) -> Option<i32> {
+        self.commands.iter().find(|(n, _)| n == name).map(|&(_, id)| id)
+    }
+}
+
+impl Drop for MenuRequest {
+    fn drop(&mut self) {
+        if !self.deferral.is_null() {
+            call0(self.deferral, slot::DEFERRAL_COMPLETE);
+            // SAFETY: the reference GetDeferral gave us.
+            unsafe { release(self.deferral) };
+        }
+        if !self.args.is_null() {
+            // SAFETY: the reference we took.
+            unsafe { release(self.args) };
+        }
+    }
+}
+
 /// What the engine said happened, for the window's timer to take up.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum Event {
     /// The page view is there (the window then shows its first page).
     Ready,
@@ -355,6 +441,10 @@ pub enum Event {
     NewWindow(String),
     /// The page asked to close its window (window.close()).
     CloseRequested,
+    /// The page's scroll report (`bevel_core::web::scroll::PageScroll::parse` reads it).
+    Scroll(String),
+    /// A right-click: the program's own menu is shown for it.
+    ContextMenu(MenuRequest),
 }
 
 /// One window's page view.
@@ -362,6 +452,9 @@ pub struct Page {
     controller: Unknown,
     webview: Unknown,
     webview12: Unknown,
+    webview11: Unknown,
+    /// The id of the script added to every document (`add_script`), for taking it away again.
+    script_id: Option<String>,
     pub events: Vec<Event>,
     /// The pane's place in the window (client pixels), kept for when the view arrives.
     pub bounds: RECT,
@@ -377,6 +470,8 @@ impl Page {
             controller: null_mut(),
             webview: null_mut(),
             webview12: null_mut(),
+            webview11: null_mut(),
+            script_id: None,
             events: Vec::new(),
             bounds: RECT::default(),
             visible: true,
@@ -398,11 +493,14 @@ pub fn create_page(env: Unknown, parent: HWND, page: &Shared) {
         let mut webview: Unknown = null_mut();
         // SAFETY: a live controller; get_CoreWebView2 hands us a reference.
         unsafe { method::<unsafe extern "system" fn(Unknown, *mut Unknown) -> HRESULT>(controller, slot::CTL_GET_WEBVIEW)(controller, &mut webview) };
-        let mut webview12: Unknown = null_mut();
+        let (mut webview12, mut webview11): (Unknown, Unknown) = (null_mut(), null_mut());
         if !webview.is_null() {
-            // SAFETY: QueryInterface on a live interface; an older runtime answers with an error.
+            // SAFETY: QueryInterface on a live interface; an older runtime answers with an error
+            // (then the status text, or the engine's own right-click menu, stays as it is).
             unsafe {
-                method::<unsafe extern "system" fn(Unknown, *const GUID, *mut Unknown) -> HRESULT>(webview, slot::QUERY_INTERFACE)(webview, &IID_WEBVIEW_12, &mut webview12)
+                let qi = method::<unsafe extern "system" fn(Unknown, *const GUID, *mut Unknown) -> HRESULT>(webview, slot::QUERY_INTERFACE);
+                qi(webview, &IID_WEBVIEW_12, &mut webview12);
+                qi(webview, &IID_WEBVIEW_11, &mut webview11);
             };
         }
         let (bounds, visible) = {
@@ -410,11 +508,13 @@ pub fn create_page(env: Unknown, parent: HWND, page: &Shared) {
             p.controller = controller;
             p.webview = webview;
             p.webview12 = webview12;
+            p.webview11 = webview11;
             (p.bounds, p.visible)
         };
         set_bounds(controller, bounds);
         set_visible(controller, visible);
         subscribe_all(&page, webview, webview12);
+        subscribe_page_talk(&page, webview, webview11);
         page.borrow_mut().events.push(Event::Ready);
         S_OK
     });
@@ -481,6 +581,172 @@ fn subscribe_all(page: &Shared, webview: Unknown, webview12: Unknown) {
     });
     if !webview12.is_null() {
         subscribe(webview12, slot::WV12_ADD_STATUS_TEXT_CHANGED, IID_STATUS_TEXT_CHANGED, note(|_| Event::StatusText));
+    }
+}
+
+/// The two new ways the page and the program talk: the scroll report of the script the program adds
+/// (`ICoreWebView2::add_WebMessageReceived`; only a text message of the report's own form is kept,
+/// and all it can do is move the window's scroll bars), and the engine's request for a right-click
+/// menu (`ICoreWebView2_11::add_ContextMenuRequested`; without ICoreWebView2_11, an older runtime,
+/// the engine's own menu stays).
+fn subscribe_page_talk(page: &Shared, webview: Unknown, webview11: Unknown) {
+    if webview.is_null() {
+        return;
+    }
+    let weak = Rc::downgrade(page);
+    subscribe(webview, slot::WV_ADD_WEB_MESSAGE, IID_WEB_MESSAGE_RECEIVED, move |_sender, args| {
+        // TryGetWebMessageAsString fails for anything but text: those are dropped.
+        let Some(text) = get_string(args, slot::MSG_ARGS_TRY_STRING) else { return S_OK };
+        if text.len() > 160 || !text.starts_with("bevel95-scroll ") {
+            return S_OK;
+        }
+        if let Some(p) = weak.upgrade()
+            && let Ok(mut p) = p.try_borrow_mut()
+        {
+            // Only the latest report counts.
+            p.events.retain(|e| !matches!(e, Event::Scroll(_)));
+            p.events.push(Event::Scroll(text));
+        }
+        S_OK
+    });
+    if webview11.is_null() {
+        return;
+    }
+    let weak = Rc::downgrade(page);
+    subscribe(webview11, slot::WV11_ADD_CONTEXT_MENU, IID_CONTEXT_MENU_REQUESTED, move |_sender, args| {
+        let Some(p) = weak.upgrade() else { return S_OK };
+        let mut target: Unknown = null_mut();
+        let mut items: Unknown = null_mut();
+        let mut deferral: Unknown = null_mut();
+        let mut at = windows_sys::Win32::Foundation::POINT::default();
+        // SAFETY: live event arguments; each getter hands us a reference, released below (the
+        // deferral is kept by the request and given back when it is dropped).
+        unsafe {
+            method::<unsafe extern "system" fn(Unknown, *mut Unknown) -> HRESULT>(args, slot::CM_ARGS_GET_TARGET)(args, &mut target);
+            method::<unsafe extern "system" fn(Unknown, *mut Unknown) -> HRESULT>(args, slot::CM_ARGS_GET_ITEMS)(args, &mut items);
+            method::<unsafe extern "system" fn(Unknown, *mut windows_sys::Win32::Foundation::POINT) -> HRESULT>(args, slot::CM_ARGS_GET_LOCATION)(args, &mut at);
+        }
+        let mut kind = 0i32;
+        if !target.is_null() {
+            // SAFETY: a live target; get_Kind writes an enum value.
+            unsafe { method::<unsafe extern "system" fn(Unknown, *mut i32) -> HRESULT>(target, slot::CM_TARGET_KIND)(target, &mut kind) };
+        }
+        let link = get_bool(target, slot::CM_TARGET_HAS_LINK).then(|| get_string(target, slot::CM_TARGET_LINK)).flatten();
+        let (editable, selection) = (get_bool(target, slot::CM_TARGET_EDITABLE), get_bool(target, slot::CM_TARGET_HAS_SELECTION));
+        let mut commands = Vec::new();
+        if !items.is_null() {
+            let mut count = 0u32;
+            // SAFETY: a live collection; each item fetched is released after reading.
+            unsafe {
+                method::<unsafe extern "system" fn(Unknown, *mut u32) -> HRESULT>(items, slot::CM_ITEMS_COUNT)(items, &mut count);
+                for i in 0..count.min(64) {
+                    let mut item: Unknown = null_mut();
+                    method::<unsafe extern "system" fn(Unknown, u32, *mut Unknown) -> HRESULT>(items, slot::CM_ITEMS_AT)(items, i, &mut item);
+                    if item.is_null() {
+                        continue;
+                    }
+                    let mut id = 0i32;
+                    method::<unsafe extern "system" fn(Unknown, *mut i32) -> HRESULT>(item, slot::CM_ITEM_COMMAND)(item, &mut id);
+                    if let Some(name) = get_string(item, slot::CM_ITEM_NAME)
+                        && get_bool(item, slot::CM_ITEM_ENABLED)
+                    {
+                        commands.push((name, id));
+                    }
+                    release(item);
+                }
+            }
+        }
+        // SAFETY: live event arguments: the engine shows no menu of its own, and waits for the
+        // deferral (the program's menu runs outside this call); references given back.
+        unsafe {
+            method::<unsafe extern "system" fn(Unknown, i32) -> HRESULT>(args, slot::CM_ARGS_PUT_HANDLED)(args, 1);
+            method::<unsafe extern "system" fn(Unknown, *mut Unknown) -> HRESULT>(args, slot::CM_ARGS_GET_DEFERRAL)(args, &mut deferral);
+            for object in [target, items] {
+                if !object.is_null() {
+                    release(object);
+                }
+            }
+        }
+        add_ref(args);
+        let request = MenuRequest { args, deferral, picture: kind == 1, editable, link, selection, commands, at: (at.x, at.y) };
+        match p.try_borrow_mut() {
+            Ok(mut p) => p.events.push(Event::ContextMenu(request)),
+            Err(_) => drop(request),
+        }
+        S_OK
+    });
+}
+
+/// A handler for a call whose answer is a string or nothing (ExecuteScript's, AddScript's).
+fn string_done(iid: GUID, f: impl FnOnce(Option<String>) + 'static) -> Unknown {
+    let f = RefCell::new(Some(f));
+    handler(iid, move |first, second| {
+        let hr = first as u32 as i32;
+        if let Some(f) = f.borrow_mut().take() {
+            // The string is the engine's (not ours to free): copied here.
+            let text = (hr >= 0 && !second.is_null()).then(|| {
+                let p = second as *const u16;
+                let mut n = 0;
+                // SAFETY: a NUL-terminated string the engine passes for this call only.
+                unsafe {
+                    while *p.add(n) != 0 && n < 4096 {
+                        n += 1;
+                    }
+                    String::from_utf16_lossy(std::slice::from_raw_parts(p, n))
+                }
+            });
+            f(text);
+        }
+        S_OK
+    })
+}
+
+/// Adds `script` to every document from now on (taking away the one added before).
+pub fn add_script(page: &Shared, script: &str) {
+    remove_script(page);
+    let w = pointers(page).1;
+    if w.is_null() {
+        return;
+    }
+    let weak = Rc::downgrade(page);
+    let h = string_done(IID_ADD_SCRIPT_COMPLETED, move |id| {
+        if let (Some(p), Some(id)) = (weak.upgrade(), id)
+            && let Ok(mut p) = p.try_borrow_mut()
+        {
+            p.script_id = Some(id);
+        }
+    });
+    let s = wide(script);
+    // SAFETY: a live webview, NUL-terminated text, our handler (the engine takes a reference).
+    unsafe {
+        method::<unsafe extern "system" fn(Unknown, *const u16, Unknown) -> HRESULT>(w, slot::WV_ADD_SCRIPT)(w, s.as_ptr(), h);
+        release(h);
+    }
+}
+
+/// Takes the script added to every document away again (documents shown already keep it).
+pub fn remove_script(page: &Shared) {
+    let id = page.borrow_mut().script_id.take();
+    let w = pointers(page).1;
+    if let (Some(id), false) = (id, w.is_null()) {
+        let id = wide(&id);
+        // SAFETY: a live webview and a NUL-terminated id it gave us.
+        unsafe { method::<unsafe extern "system" fn(Unknown, *const u16) -> HRESULT>(w, slot::WV_REMOVE_SCRIPT)(w, id.as_ptr()) };
+    }
+}
+
+/// Runs `script` in the page shown now (its answer is not wanted).
+pub fn execute_script(page: &Shared, script: &str) {
+    let w = pointers(page).1;
+    if w.is_null() {
+        return;
+    }
+    let h = string_done(IID_EXECUTE_SCRIPT_COMPLETED, |_| {});
+    let s = wide(script);
+    // SAFETY: a live webview, NUL-terminated text, our handler (the engine takes a reference).
+    unsafe {
+        method::<unsafe extern "system" fn(Unknown, *const u16, Unknown) -> HRESULT>(w, slot::WV_EXECUTE_SCRIPT)(w, s.as_ptr(), h);
+        release(h);
     }
 }
 
@@ -585,16 +851,19 @@ pub fn history(page: &Shared) -> (bool, bool) {
 
 /// The window is going: the page view closes and every reference is given up.
 pub fn close(page: &Shared) {
-    let (c, w, w12) = {
+    let (c, w, w12, w11, events) = {
         let mut p = page.borrow_mut();
-        let all = (p.controller, p.webview, p.webview12);
+        let all = (p.controller, p.webview, p.webview12, p.webview11, std::mem::take(&mut p.events));
         p.controller = null_mut();
         p.webview = null_mut();
         p.webview12 = null_mut();
+        p.webview11 = null_mut();
         all
     };
+    // A right-click still waiting is given back before the view goes.
+    drop(events);
     call0(c, slot::CTL_CLOSE);
-    for object in [w12, w, c] {
+    for object in [w11, w12, w, c] {
         if !object.is_null() {
             // SAFETY: references we held.
             unsafe { release(object) };

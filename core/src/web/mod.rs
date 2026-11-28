@@ -18,8 +18,10 @@
 //! band's buttons, the Explorer Bars.
 
 pub mod art;
+pub mod context;
 pub mod menus;
 pub mod nav;
+pub mod scroll;
 
 use crate::fb::{Framebuffer, Icon, Rect};
 use crate::folder::address::{EditKey, Field};
@@ -31,6 +33,7 @@ use crate::theme::{Era, Theme};
 use crate::window::{self, TitleButton};
 use menus::{Command, MenuState};
 use nav::Nav;
+use scroll::{Bar, PageScroll, ScrollPart};
 
 /// The parts of the window the mouse and keys act on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,6 +53,17 @@ pub enum Part {
     /// 2000's Go button.
     Go,
     Links,
+    /// A part of the page's classic scroll bars (`scroll`).
+    Bar(ScrollPart),
+}
+
+/// A scroll bar's arrow or track held down: it repeats while held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Held {
+    part: ScrollPart,
+    /// Where the pointer is (a held track stops once the thumb reaches it).
+    at: (i32, i32),
+    ticks: u32,
 }
 
 /// The rows between the page's sunken edge and the frame with the status bar on: 2 of face, then
@@ -87,6 +101,15 @@ pub struct BrowserWindow {
     /// Words shown in the page's pane when no web engine shows the page.
     note: Option<String>,
     font: Option<Font>,
+    /// View > Classic Scroll Bars (on unless switched off).
+    pub classic: bool,
+    /// What the page last reported of its scrolling (`None`: nothing yet: the bar idle).
+    scroll: Option<PageScroll>,
+    /// Where the page is to be scrolled, for the program to ask the engine (`take_scroll_request`).
+    scroll_request: Option<(i64, i64)>,
+    held: Option<Held>,
+    /// The thumb held: which, where along the bar it was grabbed, and the page's place then.
+    grab: Option<(ScrollPart, i32, i64)>,
 }
 
 impl BrowserWindow {
@@ -117,6 +140,11 @@ impl BrowserWindow {
             logo: 0,
             note: None,
             font: None,
+            classic: true,
+            scroll: None,
+            scroll_request: None,
+            held: None,
+            grab: None,
         };
         w.followed();
         w
@@ -164,10 +192,114 @@ impl BrowserWindow {
         Rect::new(f, top, self.size.0 - 2 * f, (bottom - top).max(0))
     }
 
-    /// Where the web engine's window goes: inside the pane's edge (1x pixels of the window).
-    pub fn view_rect(&self) -> Rect {
+    /// Inside the pane's sunken edge.
+    fn inner(&self) -> Rect {
         let p = self.page();
         Rect::new(p.x + 2, p.y + 2, (p.w - 4).max(0), (p.h - 4).max(0))
+    }
+
+    /// The page's classic scroll bars (vertical, horizontal) inside the pane's edge, where IE had
+    /// them: the vertical one always (idle while the page fits), the horizontal one while the page
+    /// is wider than the view; none with Classic Scroll Bars off.
+    pub fn bars(&self) -> (Option<Bar>, Option<Bar>) {
+        if !self.classic {
+            return (None, None);
+        }
+        let i = self.inner();
+        if i.w < 2 * scroll::BAR || i.h < 2 * scroll::BAR {
+            return (None, None);
+        }
+        let across = self.scroll.is_some_and(|s| s.can_h());
+        let v = Bar { rect: Rect::new(i.right() - scroll::BAR, i.y, scroll::BAR, i.h - if across { scroll::BAR } else { 0 }), vertical: true };
+        let h = across.then(|| Bar { rect: Rect::new(i.x, i.bottom() - scroll::BAR, i.w - scroll::BAR, scroll::BAR), vertical: false });
+        (Some(v), h)
+    }
+
+    /// Where the web engine's window goes: inside the pane's edge, beside and above the classic
+    /// bars (1x pixels of the window).
+    pub fn view_rect(&self) -> Rect {
+        let i = self.inner();
+        match self.bars() {
+            (Some(v), h) => Rect::new(i.x, i.y, (v.rect.x - i.x).max(0), (h.map_or(i.bottom(), |h| h.rect.y) - i.y).max(0)),
+            _ => i,
+        }
+    }
+
+    /// What the page reported of its scrolling (the bars follow; the view may change size when the
+    /// horizontal bar comes or goes).
+    pub fn set_scroll(&mut self, s: Option<PageScroll>) {
+        self.scroll = s;
+    }
+
+    pub fn page_scroll(&self) -> Option<PageScroll> {
+        self.scroll
+    }
+
+    /// View > Classic Scroll Bars.
+    pub fn toggle_classic(&mut self) {
+        self.classic = !self.classic;
+        self.held = None;
+        self.grab = None;
+        if !self.classic {
+            self.scroll = None;
+        }
+    }
+
+    /// Where the page should be scrolled to now, once (the program asks the engine).
+    pub fn take_scroll_request(&mut self) -> Option<(i64, i64)> {
+        self.scroll_request.take()
+    }
+
+    /// Scrolls to (x, y) (kept in the page): asked of the engine, and shown at once.
+    fn scroll_to(&mut self, x: i64, y: i64) {
+        if let Some(s) = &mut self.scroll {
+            let (x, y) = s.clamped(x, y);
+            if (x, y) != (s.x, s.y) {
+                s.x = x;
+                s.y = y;
+                self.scroll_request = Some((x, y));
+            }
+        }
+    }
+
+    /// One step of a bar's arrow or track.
+    fn scroll_step(&mut self, part: ScrollPart) {
+        let Some(s) = self.scroll else { return };
+        let (dx, dy) = match part {
+            ScrollPart::Up => (0, -scroll::LINE),
+            ScrollPart::Down => (0, scroll::LINE),
+            ScrollPart::PageUp => (0, -s.view_h.max(1)),
+            ScrollPart::PageDown => (0, s.view_h.max(1)),
+            ScrollPart::Left => (-scroll::LINE, 0),
+            ScrollPart::Right => (scroll::LINE, 0),
+            ScrollPart::PageLeft => (-s.view_w.max(1), 0),
+            ScrollPart::PageRight => (s.view_w.max(1), 0),
+            ScrollPart::ThumbV | ScrollPart::ThumbH => (0, 0),
+        };
+        self.scroll_to(s.x + dx, s.y + dy);
+    }
+
+    /// The bar a part belongs to, and its page numbers (place, shown, whole).
+    fn bar_of(&self, part: ScrollPart) -> Option<(Bar, i64, i64, i64)> {
+        let s = self.scroll.unwrap_or_default();
+        let (v, h) = self.bars();
+        if part.vertical() { v.map(|b| (b, s.y, s.view_h, s.doc_h)) } else { h.map(|b| (b, s.x, s.view_w, s.doc_w)) }
+    }
+
+    fn bar_part_at(&self, x: i32, y: i32) -> Option<ScrollPart> {
+        let s = self.scroll.unwrap_or_default();
+        let (v, h) = self.bars();
+        v.and_then(|b| b.hit(x, y, s.y, s.view_h, s.doc_h)).or_else(|| h.and_then(|b| b.hit(x, y, s.x, s.view_w, s.doc_w)))
+    }
+
+    /// Whether a held track's part is still where the pointer is (the thumb has not reached it).
+    fn still_under(&self, held: &Held) -> bool {
+        match held.part {
+            ScrollPart::PageUp | ScrollPart::PageDown | ScrollPart::PageLeft | ScrollPart::PageRight => {
+                self.bar_part_at(held.at.0, held.at.1) == Some(held.part)
+            }
+            _ => true,
+        }
     }
 
     /// Words for the page's pane when no engine shows the page (`None`: one does).
@@ -207,12 +339,23 @@ impl BrowserWindow {
     /// The logo's timer (about 47 ms, IE 5's measured rate; PROVISIONAL for IE 4, never caught
     /// turning): the next frame while a page loads, the resting one after. True if it changed.
     pub fn tick(&mut self) -> bool {
-        if self.nav.loading {
-            self.logo = (self.logo + 1) % art::logo_frames(self.era);
-            true
-        } else {
-            std::mem::take(&mut self.logo) != 0
+        let mut changed = false;
+        // A held arrow or track repeats after about half a second, every tick then.
+        if let Some(mut h) = self.held {
+            h.ticks += 1;
+            self.held = Some(h);
+            if h.ticks >= scroll::REPEAT_AFTER && self.still_under(&h) {
+                self.scroll_step(h.part);
+                changed = true;
+            }
         }
+        changed
+            | if self.nav.loading {
+                self.logo = (self.logo + 1) % art::logo_frames(self.era);
+                true
+            } else {
+                std::mem::take(&mut self.logo) != 0
+            }
     }
 
     pub fn logo_frame(&self) -> usize {
@@ -236,7 +379,15 @@ impl BrowserWindow {
     }
 
     fn menu_state(&self) -> MenuState {
-        MenuState { status_bar: self.status_bar, can_back: self.nav.can_back, can_forward: self.nav.can_forward }
+        MenuState { status_bar: self.status_bar, classic_scroll_bars: self.classic, can_back: self.nav.can_back, can_forward: self.nav.can_forward }
+    }
+
+    /// The right-click menu for `target` (`context`), as this window's look shows it.
+    pub fn context_menu(&self, target: context::Target, offered: Vec<String>, by_keyboard: bool) -> (Menu, Vec<Option<context::Action>>) {
+        let state = context::MenuState { can_back: self.nav.can_back, can_forward: self.nav.can_forward, offered };
+        let (mut m, actions) = context::menu(self.era, target, &state);
+        m.show_keys = self.era != Era::Win2000 || by_keyboard;
+        (m, actions)
     }
 
     // The menu bar, for the platform's menu tracking (`winkit::menu::MenuBar`).
@@ -442,6 +593,19 @@ impl Form for BrowserWindow {
                 fonts.regular.draw(&mut text, 8, 8, note, crate::desktop_icons::WINDOW_TEXT);
                 fb.blit(&text, inside.x, inside.y);
             }
+            // The page's classic scroll bars, and the face-colored corner where both meet.
+            let s = self.scroll.unwrap_or_default();
+            let held = self.held.map(|h| h.part).or(self.grab.map(|g| g.0));
+            let (v, h) = self.bars();
+            if let Some(v) = v {
+                v.paint(fb, theme, s.y, s.view_h, s.doc_h, held);
+            }
+            if let Some(h) = h {
+                h.paint(fb, theme, s.x, s.view_w, s.doc_w, held);
+                if let Some(v) = v {
+                    fb.fill(Rect::new(v.rect.x, h.rect.y, scroll::BAR, scroll::BAR), c.face);
+                }
+            }
         }
         if self.status_bar {
             self.paint_status(fb, theme, fonts.regular);
@@ -482,7 +646,7 @@ impl Form for BrowserWindow {
         if ch.links.is_some_and(|l| l.contains(x, y)) {
             return Some(Part::Links);
         }
-        None
+        self.bar_part_at(x, y).map(Part::Bar)
     }
 
     fn rect(&self, part: Part) -> Option<Rect> {
@@ -499,6 +663,7 @@ impl Form for BrowserWindow {
             Part::AddressList => Some(ch.combo_button),
             Part::Go => ch.go,
             Part::Links => ch.links,
+            Part::Bar(p) => self.bar_of(p).map(|(b, ..)| b.rect),
         }
     }
 
@@ -525,6 +690,11 @@ impl Form for BrowserWindow {
 
     fn set_pressed(&mut self, part: Option<Part>) {
         self.pressed = part;
+        if part.is_none() {
+            // Let go (or the mouse taken away): a held bar part stops.
+            self.held = None;
+            self.grab = None;
+        }
     }
 
     /// A key was used: 2000 underlines the access keys from now on (98 always does).
@@ -621,7 +791,7 @@ impl Form for BrowserWindow {
         Vec::new()
     }
 
-    fn press(&mut self, part: Option<Part>, _x: i32, _y: i32) -> Press<Part> {
+    fn press(&mut self, part: Option<Part>, x: i32, y: i32) -> Press<Part> {
         if part != Some(Part::Address) && self.field.focused {
             self.field.blur();
         }
@@ -630,6 +800,18 @@ impl Form for BrowserWindow {
             Some(p @ (Part::Icon | Part::Menu(_))) => Press::Act(p),
             Some(Part::Tool(t)) if self.tool_enabled(t) => Press::Hold(Part::Tool(t)),
             Some(Part::Go) => Press::Hold(Part::Go),
+            Some(Part::Bar(p @ (ScrollPart::ThumbV | ScrollPart::ThumbH))) => {
+                let s = self.scroll.unwrap_or_default();
+                let (along, pos) = if p.vertical() { (y, s.y) } else { (x, s.x) };
+                self.grab = Some((p, along, pos));
+                Press::Grab(Part::Bar(p), 0)
+            }
+            Some(Part::Bar(p)) => {
+                // Scrolls at once, again after a moment while held (`tick`).
+                self.scroll_step(p);
+                self.held = Some(Held { part: p, at: (x, y), ticks: 0 });
+                Press::Grab(Part::Bar(p), 0)
+            }
             Some(Part::Address) => {
                 // The first click selects the whole address (98's `address-clicked`).
                 if !self.field.focused {
@@ -639,6 +821,36 @@ impl Form for BrowserWindow {
             }
             Some(_) => Press::Done,
             None => Press::Nothing,
+        }
+    }
+
+    /// The thumb dragged: the page follows (along the bar from where it was grabbed); a held arrow
+    /// or track notes where the pointer is.
+    fn drag(&mut self, _part: Part, _grab_y: i32, _value: i32, x: i32, y: i32) -> bool {
+        if let Some((p, along, start)) = self.grab {
+            let Some((bar, _, page, total)) = self.bar_of(p) else { return false };
+            let now = if p.vertical() { y } else { x };
+            let to = bar.dragged(start, now - along, page, total);
+            let s = self.scroll.unwrap_or_default();
+            if p.vertical() { self.scroll_to(s.x, to) } else { self.scroll_to(to, s.y) }
+            return true;
+        }
+        if let Some(h) = &mut self.held {
+            h.at = (x, y);
+        }
+        false
+    }
+
+    fn dropped(&mut self, _part: Part, _x: i32, _y: i32) -> Vec<Effect<Part>> {
+        self.held = None;
+        self.grab = None;
+        Vec::new()
+    }
+
+    /// The wheel over the window's own parts (over the page, the engine has it): the page scrolls.
+    fn wheel(&mut self, notches: i32) {
+        if let Some(s) = self.scroll.filter(|_| self.classic) {
+            self.scroll_to(s.x, s.y - scroll::WHEEL * i64::from(notches));
         }
     }
 
@@ -815,6 +1027,59 @@ mod tests {
         w.address_sent();
         w.with_nav(|n| n.source_changed("https://c.example/"));
         assert_eq!(w.typed_address(), "https://c.example/");
+    }
+
+    #[test]
+    fn the_classic_bars_stand_where_internet_explorer_had_them_and_scroll_the_page() {
+        let mut w = window(Era::Win2000, (600, 411));
+        // The page's pane 4..596 x 100..387; inside its edge 6..594 x 102..385.
+        let (v, h) = w.bars();
+        assert_eq!(v.map(|b| b.rect), Some(Rect::new(578, 102, 16, 283)), "the vertical bar always, idle at first");
+        assert!(h.is_none());
+        assert_eq!(w.view_rect(), Rect::new(6, 102, 572, 283));
+        assert_eq!(w.take_scroll_request(), None);
+        // A page three views high and wider than the view: the horizontal bar comes.
+        w.set_scroll(PageScroll::parse("bevel95-scroll 0 0 572 267 900 801"));
+        let (v, h) = w.bars();
+        assert_eq!(h.map(|b| b.rect), Some(Rect::new(6, 369, 572, 16)));
+        assert_eq!(v.map(|b| b.rect.h), Some(267));
+        assert_eq!(w.view_rect(), Rect::new(6, 102, 572, 267));
+        // The down arrow: one line at once, again once held long enough.
+        let down = Rect::new(578, 102 + 267 - 16, 16, 16);
+        assert_eq!(w.hit(down.x + 3, down.y + 3), Some(Part::Bar(ScrollPart::Down)));
+        assert!(matches!(w.press(Some(Part::Bar(ScrollPart::Down)), down.x + 3, down.y + 3), Press::Grab(..)));
+        assert_eq!(w.take_scroll_request(), Some((0, scroll::LINE)));
+        for _ in 0..scroll::REPEAT_AFTER - 1 {
+            w.tick();
+        }
+        assert_eq!(w.take_scroll_request(), None, "not yet repeating");
+        w.tick();
+        assert_eq!(w.take_scroll_request(), Some((0, 2 * scroll::LINE)));
+        w.dropped(Part::Bar(ScrollPart::Down), 0, 0);
+        // The thumb dragged to the bottom: the page's end.
+        let t = v.unwrap().thumb(80, 267, 801).unwrap();
+        w.press(Some(Part::Bar(ScrollPart::ThumbV)), t.x + 4, t.y + 4);
+        w.drag(Part::Bar(ScrollPart::ThumbV), 0, 0, t.x + 4, t.y + 4 + 1000);
+        assert_eq!(w.take_scroll_request(), Some((0, 801 - 267)));
+        w.set_pressed(None);
+        // The wheel: 100 a notch, up from the end.
+        w.wheel(1);
+        assert_eq!(w.take_scroll_request(), Some((0, 801 - 267 - scroll::WHEEL)));
+        // Classic Scroll Bars off: no bars, the engine's own, the whole pane for the view.
+        w.toggle_classic();
+        assert_eq!(w.bars(), (None, None));
+        assert_eq!(w.view_rect(), Rect::new(6, 102, 588, 283));
+    }
+
+    #[test]
+    fn a_page_that_fits_leaves_the_bar_idle() {
+        let mut w = window(Era::Win98, (600, 411));
+        w.set_scroll(PageScroll::parse("bevel95-scroll 0 0 572 265 572 265"));
+        let (v, _) = w.bars();
+        let v = v.unwrap();
+        assert_eq!(v.thumb(0, 265, 265), None);
+        w.press(Some(Part::Bar(ScrollPart::PageDown)), v.rect.x + 3, v.rect.y + 100);
+        assert_eq!(w.take_scroll_request(), None, "nothing to scroll");
     }
 
     #[test]
