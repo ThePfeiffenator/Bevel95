@@ -29,18 +29,28 @@ use windows_sys::Win32::Networking::WinHttp::{
 use crate::log::{data_dir, log};
 use crate::util::wide;
 
-/// The check is switched on (settings.txt's `update_check`).
+/// The check is switched on (settings.txt's `update_check`). Changed only under `NEWER`'s lock.
 static ENABLED: AtomicBool = AtomicBool::new(false);
-/// The newer version known (found by this run, or remembered from the last).
+/// The newer version known (found by this run, or remembered from the last). Its lock is held
+/// across "read the switch, keep the version, save it" and across switching off, so that off
+/// always means nothing remembered (the review of brief 126, 4).
 static NEWER: Mutex<Option<String>> = Mutex::new(None);
 /// The check's thread was started (once a run).
 static STARTED: AtomicBool = AtomicBool::new(false);
-/// Wakes the thread (the switch turned on); it otherwise sleeps.
+/// The bar has given the screen back (its process may live on only to finish file jobs): no
+/// request and no save from now on (the review of brief 126, 5).
+static STOPPED: AtomicBool = AtomicBool::new(false);
+/// Wakes the thread (the switch turned on, the bar ending); it otherwise sleeps.
 static WAKE: (Mutex<()>, Condvar) = (Mutex::new(()), Condvar::new());
 
-/// The newer version known now, if any (the bar's menu, the desktop's Bevel95 menu, About).
+/// The newer version known now, if any (the bar's menu, the desktop's Bevel95 menu, About); the
+/// switch is read again here, so a menu built while it is off never has the entry.
 pub fn newer() -> Option<String> {
-    NEWER.lock().ok().and_then(|n| n.clone())
+    let n = NEWER.lock().ok()?;
+    if !enabled() {
+        return None;
+    }
+    n.clone()
 }
 
 /// Whether the check is switched on.
@@ -52,22 +62,29 @@ fn path() -> std::path::PathBuf {
     data_dir().join(update::STATE_FILE)
 }
 
+/// Whether this run may make the request at all: never in a test build, never with
+/// `BEVEL95_NO_UPDATE_CHECK`, and never in Setup's test mode (`BEVEL95_SETUP_TEST`: a bar Setup
+/// starts on a scratch folder inherits it; the review of brief 126, 3).
+fn allowed_in_this_run() -> bool {
+    !cfg!(test) && std::env::var_os("BEVEL95_NO_UPDATE_CHECK").is_none() && std::env::var_os("BEVEL95_SETUP_TEST").is_none()
+}
+
 /// The bar starts: what the last run found is remembered (while it is still newer than this
 /// version), and, switched on, the thread starts; its first request comes a little later, so
 /// the bar's start is never delayed.
 pub fn start(on: bool) {
-    ENABLED.store(on, Ordering::SeqCst);
     let text = state_file::load(&path()).text().unwrap_or_default();
     let kept = update::remembered(&text, bevel_core::about::VERSION).filter(|_| on);
     let had = text.lines().any(|l| l.trim_start().starts_with("newer"));
     if let Ok(mut n) = NEWER.lock() {
+        ENABLED.store(on, Ordering::SeqCst);
         n.clone_from(&kept);
+        if had && kept.is_none() {
+            // No longer newer than this version, or switched off: forgotten.
+            save(None);
+        }
     }
-    if had && kept.is_none() {
-        // No longer newer than this version, or switched off: forgotten.
-        save(None);
-    }
-    if cfg!(test) || std::env::var_os("BEVEL95_NO_UPDATE_CHECK").is_some() {
+    if !allowed_in_this_run() {
         return;
     }
     if STARTED.swap(true, Ordering::SeqCst) {
@@ -79,16 +96,30 @@ pub fn start(on: bool) {
     }
 }
 
+/// The bar has given the screen back (`bar::run` returned): the thread makes no request and
+/// saves nothing from now on, also while the process only finishes file jobs.
+pub fn stop() {
+    STOPPED.store(true, Ordering::SeqCst);
+    let guard = WAKE.0.lock();
+    WAKE.1.notify_all();
+    drop(guard);
+}
+
 /// Bevel95 Settings switched the check on or off. Off: no request is made from now on, and a
 /// remembered newer version is forgotten. On: the thread is woken (a check that is due runs).
 pub fn set_enabled(on: bool) {
-    let was = ENABLED.swap(on, Ordering::SeqCst);
-    if !on {
-        if let Ok(mut n) = NEWER.lock() {
-            *n = None;
+    let was = match NEWER.lock() {
+        Ok(mut n) => {
+            let was = ENABLED.swap(on, Ordering::SeqCst);
+            if !on {
+                *n = None;
+                save(None);
+            }
+            was
         }
-        save(None);
-    } else if !was {
+        Err(_) => ENABLED.swap(on, Ordering::SeqCst),
+    };
+    if on && !was {
         let guard = WAKE.0.lock();
         WAKE.1.notify_all();
         drop(guard);
@@ -105,18 +136,25 @@ fn save(newer: Option<&str>) {
     }
 }
 
-/// The thread: the first check `FIRST_AFTER_SECS` after the start, then every `EVERY_SECS`. It
-/// wakes once a minute (or when switched on) to see whether a check is due and switched on.
+/// The thread: the first check `FIRST_AFTER_SECS` after the start; after an answer the next in
+/// `EVERY_SECS`, after no answer sooner (`update::next_check_secs`: 10 minutes, then 1 hour, then
+/// daily again). It wakes once a minute (or when switched on, or when the bar ends) to see
+/// whether a check is due and switched on.
 fn run() {
     let mut due = Instant::now() + Duration::from_secs(update::FIRST_AFTER_SECS);
+    let mut misses: u32 = 0;
     loop {
+        if STOPPED.load(Ordering::SeqCst) {
+            return;
+        }
         let now = Instant::now();
         if now >= due && enabled() {
             let outcome = update::check(true, bevel_core::about::VERSION, &mut || fetch_from(update::HOST, update::PATH));
             if let Some(outcome) = outcome {
+                misses = if outcome == Outcome::NoAnswer { misses.saturating_add(1) } else { 0 };
+                due = Instant::now() + Duration::from_secs(update::next_check_secs(&outcome, misses));
                 found(outcome);
             }
-            due = Instant::now() + Duration::from_secs(update::EVERY_SECS);
             continue;
         }
         let wait = if now >= due { Duration::from_secs(60) } else { (due - now).min(Duration::from_secs(60)) };
@@ -127,23 +165,26 @@ fn run() {
 }
 
 /// What a check found: logged in fixed words; a newer version remembered (here and in the state
-/// file); "current" forgets one remembered; no answer changes nothing. Nothing shows on the
-/// screen by itself: the menus and About read `newer` when they open.
+/// file); "current" forgets one remembered; no answer changes nothing. The switch is read again
+/// under `NEWER`'s lock at the moment it is kept, and nothing is kept once the bar has ended.
+/// Nothing shows on the screen by itself: the menus and About read `newer` when they open.
 fn found(outcome: Outcome) {
+    if STOPPED.load(Ordering::SeqCst) {
+        return;
+    }
     log(&update::log_line(&outcome));
-    if !enabled() {
-        return; // switched off while the request ran: nothing is kept
+    let Ok(mut n) = NEWER.lock() else { return };
+    if !enabled() || STOPPED.load(Ordering::SeqCst) {
+        return; // switched off (or the bar ended) while the request ran: nothing is kept
     }
     match outcome {
         Outcome::Newer(v) => {
-            let changed = NEWER.lock().map(|mut n| n.replace(v.clone()).as_deref() != Some(v.as_str())).unwrap_or(false);
-            if changed {
+            if n.replace(v.clone()).as_deref() != Some(v.as_str()) {
                 save(Some(&v));
             }
         }
         Outcome::Current => {
-            let had = NEWER.lock().map(|mut n| n.take().is_some()).unwrap_or(false);
-            if had {
+            if n.take().is_some() {
                 save(None);
             }
         }
@@ -188,10 +229,16 @@ fn fetch_from(host: &str, path: &str) -> Option<String> {
     if session.0.is_null() {
         return None;
     }
+    // Every option must be accepted, or the check ends as "no answer" before anything is sent
+    // (WinHTTP's defaults would follow redirects and offer the Windows sign-in; the review of
+    // brief 126, 2).
     // SAFETY: a live session handle.
-    unsafe { WinHttpSetTimeouts(session.0, update::RESOLVE_MS, update::CONNECT_MS, update::SEND_MS, update::RECEIVE_MS) };
-    set_u32(&session, WINHTTP_OPTION_REDIRECT_POLICY, WINHTTP_OPTION_REDIRECT_POLICY_NEVER);
-    set_u32(&session, WINHTTP_OPTION_MAX_RESPONSE_HEADER_SIZE, 16 * 1024);
+    if unsafe { WinHttpSetTimeouts(session.0, update::RESOLVE_MS, update::CONNECT_MS, update::SEND_MS, update::RECEIVE_MS) } == 0
+        || !set_u32(&session, WINHTTP_OPTION_REDIRECT_POLICY, WINHTTP_OPTION_REDIRECT_POLICY_NEVER)
+        || !set_u32(&session, WINHTTP_OPTION_MAX_RESPONSE_HEADER_SIZE, 16 * 1024)
+    {
+        return None;
+    }
     let host = wide(host);
     // SAFETY: a live session handle and a NUL-terminated host name.
     let connect = Handle(unsafe { WinHttpConnect(session.0, host.as_ptr(), INTERNET_DEFAULT_HTTPS_PORT, 0) });
@@ -206,8 +253,12 @@ fn fetch_from(host: &str, path: &str) -> Option<String> {
     }
     // Nothing kept or sent beyond the request: no cookies, no redirects, no authentication (and
     // never the Windows sign-in), no connection kept open.
-    set_u32(&request, WINHTTP_OPTION_DISABLE_FEATURE, WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_AUTHENTICATION | WINHTTP_DISABLE_KEEP_ALIVE);
-    set_u32(&request, WINHTTP_OPTION_AUTOLOGON_POLICY, WINHTTP_AUTOLOGON_SECURITY_LEVEL_HIGH);
+    // Each refused option ends the check here, before the request is sent.
+    if !set_u32(&request, WINHTTP_OPTION_DISABLE_FEATURE, WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_AUTHENTICATION | WINHTTP_DISABLE_KEEP_ALIVE)
+        || !set_u32(&request, WINHTTP_OPTION_AUTOLOGON_POLICY, WINHTTP_AUTOLOGON_SECURITY_LEVEL_HIGH)
+    {
+        return None;
+    }
     // SAFETY: a live request; no extra headers, no body.
     let sent = unsafe { WinHttpSendRequest(request.0, null(), 0, null(), 0, 0, 0) } != 0;
     // SAFETY: a live request that was sent.
@@ -254,7 +305,21 @@ mod tests {
         save(Some("0.0.1"));
         start(true);
         assert_eq!(newer(), None, "an older one is forgotten at the start");
+        // Brief 126, 4: off at the start, nothing is shown, and an answer while off keeps nothing.
+        save(Some("9.9"));
+        start(false);
+        assert_eq!(newer(), None);
+        found(Outcome::Newer("9.9".into()));
+        assert_eq!(newer(), None);
         set_enabled(true);
+        assert_eq!(newer(), None, "switched on again: nothing remembered from while it was off");
+        // Brief 126, 5: once the bar has ended, an answer is not kept.
+        stop();
+        found(Outcome::Newer("9.9".into()));
+        assert_eq!(newer(), None);
+        STOPPED.store(false, Ordering::SeqCst);
+        // Brief 126, 3: Setup's test mode never makes the request (checked without a thread).
+        assert!(!allowed_in_this_run(), "a test build never does");
     }
 
     /// The live try (brief 125), run by hand only: ONE request to github.com, and one to a name

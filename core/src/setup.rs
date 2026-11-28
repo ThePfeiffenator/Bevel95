@@ -284,8 +284,8 @@ impl Setup {
     fn text(&self) -> &'static str {
         match (self.page, self.kind) {
             (Page::Questions, _) => QUESTIONS,
-            (Page::Done(Finished::Installed), _) => concat!(crate::product_name!(), " is installed and running."),
-            (Page::Done(Finished::Updated), _) => concat!(crate::product_name!(), " was updated and is running."),
+            (Page::Done(Finished::Installed), _) => concat!(crate::product_name!(), " is installed and was started."),
+            (Page::Done(Finished::Updated), _) => concat!(crate::product_name!(), " was updated and started."),
             (_, SetupKind::FirstRun) => concat!(crate::product_name!(), " is not set up on this computer yet. How do you want to use it?"),
             (_, SetupKind::OtherCopy { .. }) => {
                 concat!(crate::product_name!(), " is already installed on this computer. What do you want to do with this copy?")
@@ -734,7 +734,7 @@ mod tests {
     fn the_closing_page_says_what_was_done_and_offers_support() {
         // Brief 125: after a finished Install or Update, the support line and "Support
         // Bevel95..." beside Close; no question, no Cancel.
-        for (finished, said) in [(Finished::Installed, "Bevel95 is installed and running."), (Finished::Updated, "Bevel95 was updated and is running.")] {
+        for (finished, said) in [(Finished::Installed, "Bevel95 is installed and was started."), (Finished::Updated, "Bevel95 was updated and started.")] {
             for era in [Era::Win95, Era::Win98, Era::Win2000] {
                 let mut w = SetupWindow::new(Setup::finished(finished, era), &font());
                 let mut c = Controller::default();

@@ -372,6 +372,12 @@ fn ask(kind: SetupKind, era: Era, depth: Depth) -> Result<Option<(SetupChoice, A
 /// shows at a later start. A window that cannot be shown is left out quietly (logged).
 #[cfg(not(test))]
 fn closing_page(finished: Finished, era: Era, depth: Depth) {
+    // Setup's test mode leaves it out, so that the probe scripts waiting for Setup to end never
+    // wait for a click (the review of brief 126, 3); its pixels are the golden pictures.
+    if autostart::test_key().is_some() {
+        log("setup: the closing page is left out in Setup's test mode");
+        return;
+    }
     bevel_winkit::look::dpi_aware();
     let (screen, dpi) = bevel_winkit::look::main_screen();
     let look = bevel_winkit::look::for_look(era, depth, bevel_core::scale::Scale::whole(scale_for_dpi(dpi)));

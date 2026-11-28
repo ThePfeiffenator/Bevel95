@@ -34,6 +34,19 @@ const MAX_PARTS: usize = 4;
 /// `EVERY_SECS` while it runs.
 pub const FIRST_AFTER_SECS: u64 = 45;
 pub const EVERY_SECS: u64 = 24 * 60 * 60;
+/// After a check that got no answer (no network yet at sign-in, a PC just woken): the next tries
+/// come sooner, 10 minutes, then 1 hour after the one before; after that the 24-hour rhythm again
+/// (a few tries, never a loop). Any real answer waits 24 hours (the review of brief 126, 6).
+pub const RETRY_SECS: [u64; 2] = [10 * 60, 60 * 60];
+
+/// Seconds until the next check after `outcome`; `misses`: the checks without an answer in a row,
+/// this one included (0 after an answer).
+pub fn next_check_secs(outcome: &Outcome, misses: u32) -> u64 {
+    match outcome {
+        Outcome::NoAnswer => misses.checked_sub(1).and_then(|i| RETRY_SECS.get(i as usize)).copied().unwrap_or(EVERY_SECS),
+        Outcome::Current | Outcome::Newer(_) => EVERY_SECS,
+    }
+}
 /// The timeouts of the request (milliseconds): short, a check that waits gives up.
 pub const RESOLVE_MS: i32 = 5_000;
 pub const CONNECT_MS: i32 = 5_000;
@@ -165,6 +178,24 @@ mod tests {
         assert!(!PATH.contains('?') && !PATH.contains('#'));
         assert!(USER_AGENT == crate::about::NAME && !USER_AGENT.contains(crate::about::VERSION), "the name, no version");
         assert_eq!(PAGE, "https://github.com/madkmedia/Bevel95/releases/latest");
+    }
+
+    #[test]
+    fn the_running_version_is_one_the_check_can_read() {
+        // The review of brief 126, 8: a version such as "0.2.0-beta" would end every check
+        // silently; it fails here instead.
+        assert!(parse(crate::about::VERSION).is_some(), "Cargo.toml's version must be digits and dots");
+    }
+
+    #[test]
+    fn no_answer_tries_again_sooner_then_daily() {
+        let day = EVERY_SECS;
+        assert_eq!(next_check_secs(&Outcome::NoAnswer, 1), 10 * 60);
+        assert_eq!(next_check_secs(&Outcome::NoAnswer, 2), 60 * 60);
+        assert_eq!(next_check_secs(&Outcome::NoAnswer, 3), day);
+        assert_eq!(next_check_secs(&Outcome::NoAnswer, 40), day, "never a loop");
+        assert_eq!(next_check_secs(&Outcome::Current, 0), day);
+        assert_eq!(next_check_secs(&Outcome::Newer("0.2".into()), 0), day);
     }
 
     #[test]

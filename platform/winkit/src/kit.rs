@@ -386,11 +386,19 @@ impl<H: Hosted> Host<H> {
             WM_SETFOCUS | WM_KILLFOCUS => {
                 self.caret_on = msg == WM_SETFOCUS;
                 form.blink(self.caret_on);
-                // The keyboard went to a child window of this one (the browser's page view):
-                // the form's own field lets go of it (brief 125).
-                // SAFETY: a plain query about two window handles (either may be gone).
-                if msg == WM_KILLFOCUS && wparam != 0 && unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsChild(self.hwnd, wparam as HWND) } != 0 {
-                    form.keyboard_to_child();
+                // The keyboard went to a window inside this one (the browser's page view): the
+                // form's own field lets go of it (brief 125). Windows may name no window (0) when
+                // the keyboard goes to the web engine's window of another process; then this
+                // window still being the one in front tells it (the review of brief 126, 9).
+                if msg == WM_KILLFOCUS {
+                    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsChild};
+                    // SAFETY: plain queries about window handles (any may be gone).
+                    let named_child = (wparam != 0).then(|| unsafe { IsChild(self.hwnd, wparam as HWND) } != 0);
+                    // SAFETY: as above.
+                    let still_in_front = unsafe { GetForegroundWindow() } == self.hwnd;
+                    if keyboard_went_inside(named_child, still_in_front) {
+                        form.keyboard_to_child();
+                    }
                 }
                 (None, Vec::new(), true)
             }
@@ -1271,6 +1279,30 @@ pub fn is_kit_window(hwnd: HWND) -> bool {
     // SAFETY: the buffer length is passed.
     let n = unsafe { GetClassNameW(hwnd, buf.as_mut_ptr(), buf.len() as i32) }.max(0) as usize;
     String::from_utf16_lossy(&buf[..n]) == KIT_CLASS
+}
+
+/// Whether the keyboard, leaving the kit window (WM_KILLFOCUS), went to a window inside it:
+/// `named_child` is whether the window Windows named is a child (`None`: Windows named none, as
+/// it may when the web engine of another process takes the keyboard), `still_in_front` whether
+/// the kit window is still the one in front (the keyboard then stayed inside it).
+fn keyboard_went_inside(named_child: Option<bool>, still_in_front: bool) -> bool {
+    named_child.unwrap_or(still_in_front)
+}
+
+#[cfg(test)]
+mod focus_tests {
+    use super::keyboard_went_inside;
+
+    #[test]
+    fn the_field_lets_go_when_the_keyboard_goes_into_the_window() {
+        // The review of brief 126, 9: a named child, or no window named while the kit window
+        // stays in front (WebView2's window), is inside; another program's window is not.
+        assert!(keyboard_went_inside(Some(true), true));
+        assert!(keyboard_went_inside(Some(true), false));
+        assert!(keyboard_went_inside(None, true), "no window named, still in front: the page took it");
+        assert!(!keyboard_went_inside(None, false), "another program came in front: the field keeps it");
+        assert!(!keyboard_went_inside(Some(false), true), "a window outside");
+    }
 }
 
 #[cfg(test)]

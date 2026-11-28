@@ -119,6 +119,8 @@ fn main() {
             }
             install_panic_hook();
             let code = bar::run();
+            // The screen is given back: the check for a new version stops (review of brief 126, 5).
+            update_check::stop();
             finish_file_jobs();
             code
         }
@@ -126,6 +128,8 @@ fn main() {
             watchdog::wait_for_place(number(1) as u32);
             install_panic_hook();
             let code = bar::run();
+            // The screen is given back: the check for a new version stops (review of brief 126, 5).
+            update_check::stop();
             finish_file_jobs();
             code
         }

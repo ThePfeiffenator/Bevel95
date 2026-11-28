@@ -32,7 +32,8 @@ impl Hosted for AboutHost {
 }
 
 /// The Support and Check for updates buttons: Windows opens the button's one fixed page
-/// (`about::page_of`) in the person's browser (Bevel95 itself uses no network). The window stays
+/// (`about::page_of`) in the person's browser (opening a page is the browser's request, not Bevel95's;
+/// Bevel95's own requests are only the check for a new version, `update_check`). The window stays
 /// open. At most once a second (`SupportAsks`): a held key's repeats are left out.
 pub fn open_page(part: Part) {
     let Some(page) = bevel_core::about::page_of(part) else { return };

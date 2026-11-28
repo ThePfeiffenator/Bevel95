@@ -5435,7 +5435,7 @@ Three small changes before strangers run Bevel95, report problems and send their
     `about::SUPPORT_URL` (`https://github.com/madkmedia/Bevel95#supporting-bevel95`, the
     README's section, which can change without a release), the way the Start menu's web
     entries are started (`window_list::start`, ShellExecute's "open"); nothing typed or read
-    from a file reaches that call, and Bevel95 itself uses no network. The window stays open.
+    from a file reaches that call; opening a page is the browser's request, and Bevel95's own requests are only the check for a new version (since brief 125, "The check for a new version"). The window stays open.
     The page is asked for at most once a second (`about::SupportAsks`,
     `SUPPORT_AGAIN_AFTER_MS`), whatever is held down: a held Enter, Space or Alt+S repeats about
     30 times a second and had opened as many browser tabs (the review before 0.1.3, B7). How keys
@@ -6875,7 +6875,7 @@ sharable").
 - **Proof**: `file_kinds` tests (a `.url` is `OwnOrLook` with the look's Type name; `names_own_picture` with an `IconFile`, without the line, with an empty one); no golden picture or comparison case changed. Live (`private/probes/text-fields/urltry.ps1`, a scratch copy of the installed folders.exe, hash compared): two made-up Internet Shortcuts in a scratch folder, the one naming a red picture of the folder shows it, the other the old Internet Shortcut picture (`private/probes/text-fields/urltry-98.png`).
 - **Only a file on a drive of this PC (the review before 0.1.6, W4; brief 108)**: an `IconFile` counts as the shortcut's own picture only when it is a whole path on a drive letter (`X:\...` or `X:/...`, no other colon: `file_kinds::local_drive_path`), and the platform adds that the letter is one of this PC's own drives (`GetDriveTypeW`: removable, fixed, CD, RAM disk; never a network drive or a letter with no drive). A share (`\\server\...`, `//server/...`, `\\?\...`), a web address or anything with a scheme (`http:`, `https:`, `ftp:`, `file:` ...) or a path without a drive shows the look's Internet Shortcut picture, and Windows is not asked for that file's picture: a shortcut someone sends a person cannot make Bevel95 reach out to another computer. A Steam game's shortcut (a path on a drive) keeps its picture. Tests in `file_kinds` (a drive path, forward slashes, upper case, a share both ways, `\\?\`, web and file addresses, a stream, no drive).
 ## Check for updates: a link, not a request (2026-11-24, brief 100)
-- **Since brief 125** the bar also asks itself, once at its start and once a day: see "The check for a new version" below. The button and Quick Search's entry stay.
+- **Replaced on 2026-11-28** by "The check for a new version" (brief 125): the bar now asks itself; what this section says about Bevel95 asking nothing is no longer true. The button and Quick Search's entry stay.
 - **What it is**: About Bevel95 has a button **"Check for updates"** (access key U), right under the three lines of what it is, at the text's left edge, so the version line ("Version 0.1.6 (build ...)") stands just above it; the separator and the notice move down by the button's row. It asks Windows to open one fixed page in the person's own browser, `about::UPDATES_URL` = `https://github.com/madkmedia/Bevel95/releases/latest`, through the same call the Support button already uses (`window_list::start`; `about::page_of` gives each button its page), at most once a second; the window stays open, and the person compares the page's version with the window's. Quick Search offers the same ("Check for updates", found by "update", "check for updates", "new version", "release", "download"; `BarCommand::CheckForUpdates`, code 19).
 - **Why it asks nothing itself** (the main session's decision): Bevel95 makes no request to the internet from any of its programs: no request, no download, no file written, no timer, nothing at startup. A security program had just flagged the released file by its behaviour, and a program that also talks to the network would look worse to such programs, not better. The README's "It does not connect to the internet" stays true: the browser does. Asking for the latest version itself is kept for later (todo).
 - **Proof**: `about` tests (the constant is exactly that address; `page_of` gives it to the button and the Support page to Support, nothing to OK; the button stands under the version line in every look, Alt+U and a click carry it out; Tab goes round the three buttons); Quick Search's table and count. Golden pictures changed on purpose: `win{95,98,2000}-about` and their `-16-` and `-256-` pictures (the button, the window 29 pixels taller), and `win{95,98,2000}-find-programs` (the scene types "p", which now finds "Check for updates" too: one more row and the count 33). Not tried live: it would open the owner's browser (the owner's checklist).
@@ -8384,8 +8384,8 @@ right click menus?"; and (brief 124) yes to "reviewed and merged so you can try 
 - **Where it shows**:
   - **Setup's closing page** (`setup::Page::Done`, `Finished::Installed` / `Updated`): after a
     finished Install and after a finished Update, once the installed bar has started, Setup's own
-    window shows once more in the installed copy's look: "Bevel95 is installed and running." (or
-    "... was updated and is running."), a blank line, the support line, and "Support Bevel95..."
+    window shows once more in the installed copy's look: "Bevel95 is installed and was started." (or
+    "Bevel95 was updated and started.", brief 126), a blank line, the support line, and "Support Bevel95..."
     left of Close (Close where Cancel stands, the default button; Enter and Esc close; Alt+S and a
     click open the page and the window stays). No extra window, no question, nothing at a later
     start, nothing after Portable, Remove or a failed Install or Update. Before, Setup ended without
@@ -8421,7 +8421,7 @@ about the internet names exactly two things: this check and the browser.
   headers, the User-Agent is `Bevel95` without a version. The system's proxy settings the default
   way (`WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY`, WinHTTP's own setting where that does not exist),
   never credentials. Windows checks the certificate as always (`WINHTTP_FLAG_SECURE`; nothing is
-  relaxed). Timeouts 5 s each (resolve, connect, send, receive). Any failure is a failed check.
+  relaxed). Timeouts 5 s each (resolve, connect, send, receive). Any failure is a failed check, a refused option included (brief 126, below).
 - **What an answer means**: only a redirect (301, 302, 303, 307, 308) whose Location starts with
   `https://github.com/madkmedia/Bevel95/releases/tag/v` (or the same path without the host) and
   ends in a version of digits and dots (one to four numbers of up to six digits, `update::parse`)
@@ -8430,7 +8430,7 @@ about the internet names exactly two things: this check and the browser.
   missing number counting as 0 (0.1.10 is newer than 0.1.9; 0.1.7.0 equals 0.1.7).
 - **When**: on a thread of its own, `FIRST_AFTER_SECS` (45 s) after the bar starts (the bar's
   start is not delayed), then every 24 hours while it runs (the thread sleeps and looks once a
-  minute whether a check is due and switched on). Only the bar starts it, in its own start
+  minute whether a check is due and switched on; after no answer sooner, see the repairs below). Only the bar starts it, in its own start
   (`update_check::start`, beside Quick Launch's thread): never the companion programs, Setup,
   `--restore`, `--uninstall` or the watchdog (none of them reaches the bar's start); never in a
   test build (`cfg!(test)`); the self-test's bars get `BEVEL95_NO_UPDATE_CHECK`.
@@ -8478,3 +8478,42 @@ about the internet names exactly two things: this check and the browser.
   github.com answered with a redirect to the tag of 0.1.7, logged as "update check: current"
   (running 0.1.7); a host name that does not exist gave "update check: no answer" at once. The
   installed bar's own first check was not watched.
+- **Repairs after the review (brief 126, `private/review/brief126-update-support-review.md`)**:
+  - **Every option is checked before anything is sent** (finding 2): the timeouts
+    (`WinHttpSetTimeouts`), the redirect policy NEVER, the 16 KiB cap on the answer's headers, the
+    switched-off features (cookies, redirects, authentication, keep-alive) and the sign-in policy
+    HIGH must each be accepted, or the check ends as "no answer" before the request goes out. So
+    "any failure is a failed check" holds. A 401 or 407 (a site or a proxy asking for a password)
+    is not a redirect and ends the check as "no answer"; nothing answers it (no credentials
+    anywhere).
+  - **What leaves the PC, exactly** (finding 10): one request. As with any connection, the PC
+    first looks up github.com's address (and, where the network offers automatic proxy settings,
+    WinHTTP reads them), and GitHub, and a proxy if the PC uses one, see the PC's internet address.
+    Nothing else about the person or the PC is sent.
+  - **When, exactly** (finding 6): the first check 45 s after the bar starts. After an answer
+    ("current" or a newer version) the next comes 24 hours later. After no answer the next tries
+    come sooner: 10 minutes later, then 1 hour after that, then the 24-hour rhythm again
+    (`update::next_check_secs`, `RETRY_SECS`); at most two quick tries in a row, never a loop.
+  - **Off always means nothing shown and nothing remembered** (finding 4): the switch is changed
+    only under the lock of the remembered version, and read again under it when an answer is kept
+    and when the menus and About ask (`update_check::newer` answers nothing while it is off).
+  - **The old bar stops** (finding 5): when `bar::run` returns (the screen given back),
+    `update_check::stop` stops the thread; a process that lives on only to finish file jobs makes
+    no request and saves nothing.
+  - **Setup's test mode** (finding 3): a run with `BEVEL95_SETUP_TEST` set never makes the request
+    (`update_check::start` leaves the thread out; a bar Setup starts on a scratch folder inherits
+    the variable), and Setup leaves its closing page out in that mode (logged), so the probe
+    scripts that wait for Setup to end never wait for a click.
+  - **The closing page's words are true** (finding 7): "Bevel95 is installed and was started." and
+    "Bevel95 was updated and started." (Setup knows only that the bar was started, not that it
+    still runs.)
+  - **The running version is one the check can read** (finding 8):
+    `update::tests::the_running_version_is_one_the_check_can_read` fails if Cargo.toml's version
+    is not digits and dots.
+  - **The address box and the web engine** (finding 9): when the keyboard leaves the kit window,
+    Windows may name no window (the web engine's window of another process); then the window still
+    being in front means the keyboard stayed inside it, and the field lets go
+    (`kit::keyboard_went_inside`, tested).
+  - **After updating, the check is on without a question** (finding 11): an older settings.txt has
+    no `update_check` line, so the default (on) applies; the box in Bevel95 Settings switches it
+    off. Left as it is; said to the owner.
