@@ -7899,6 +7899,27 @@ code as an option".
   (`winxp-start-menu-upscaled-200-hot-right`, `-hot-logoff`, `-hot-turnoff`, `-hot-allprograms`;
   `-200` itself has it on a program of the left column).
 
+### Every program row and slot has a picture (brief 123)
+
+The owner's 7 Start menu showed one row without a picture: a Store-style app (on Windows 11
+Paint is one), which has no program file. The picture store (`seven_store`) asked the shell only
+about files (`is_file`), so such an app's picture was never read, in 7's Start menu rows, XP's
+left column at its final size, and 7's slots.
+- A Store-style app (`programs::is_app_target`: `APP_PREFIX` and a Store-style ID) is now asked
+  about like a file: `window_list::shell_file_info` asks the shell by the app's place in its own
+  list (an item list), as the Programs menu's small pictures always did (`start_menu::icon_index`);
+  the store's thread reads it, never the bar's. On the owner's PC all 15 apps tried have a
+  picture at 48 and at 32 (`store_apps_have_pictures_on_this_pc`, ignored: counts only).
+- A row or slot whose own picture is not read yet or does not exist shows a default, never a
+  blank: under 7 Windows' own picture of a program with none (`seven_store::DEFAULT_PROGRAM`, the
+  shell's for a made-up ".exe", no file looked at; PROVISIONAL: Windows 7's own is not among the
+  cut pictures yet, a candidate for the next cutting from the 7 Reference PC), at every size
+  (`picture_or_default`, `picture_at_or_default`: a row with its own 32 never gets the default's
+  large one); under XP XP's own (shell32's icon 3 at 32, `xp_start::default_program_icon`, from the
+  kit). 7's running slots keep their order (program file, window's large picture, its small one
+  doubled); its pinned slots get the default.
+- Tests: `store_apps_and_the_default_are_asked_about` (a made-up app), `a_made_up_store_app_is_an_app_target`.
+
 ### After the owner's first live runs of XP and 7 (2026-11-25)
 
 The owner: "Both XP and especially 7 are huge when they first come on. I think 7 should start in

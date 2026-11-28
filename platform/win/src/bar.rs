@@ -2995,13 +2995,16 @@ fn paint_bar(bar: HWND) {
             let programs: Vec<String> = app.groups.iter().map(|g| g.key.clone()).collect();
             // Only lookups here: the files are read on the store's own thread, which repaints the
             // bar when they arrive (the review of brief 114, finding 2).
-            crate::seven_store::want(crate::seven_store::Asker::Bar, &[links.clone(), programs.clone()].concat());
+            let default = vec![crate::seven_store::DEFAULT_PROGRAM.to_string()];
+            crate::seven_store::want(crate::seven_store::Asker::Bar, &[links.clone(), programs.clone(), default].concat());
             let targets: Vec<Option<String>> = links.iter().map(|l| crate::seven_store::program_of(l)).collect();
             let tasks_of = bevel_core::seven_bar::pin_tasks(&targets, &programs);
+            // A pinned shortcut the shell gives no picture for shows the default program's (brief
+            // 123: never a blank slot).
             state.pinned = links
                 .iter()
                 .zip(tasks_of)
-                .map(|(link, task)| bevel_core::paint::Pinned { icon: crate::seven_store::picture(link), task })
+                .map(|(link, task)| bevel_core::paint::Pinned { icon: crate::seven_store::picture_or_default(link), task })
                 .collect();
             // A true 32×32 for every slot (the owner, 2026-11-25): the program file's, else the
             // window's own large one shrunk to 32, and only then its 16×16 doubled.

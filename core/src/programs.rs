@@ -40,6 +40,24 @@ pub fn is_store_app(id: &str) -> bool {
         && publisher.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
+/// Whether `target` starts a Store-style app (`APP_PREFIX` and a Store-style app's ID): it has no
+/// file, but the shell knows its picture (brief 123: XP's and 7's Start menu rows, 7's slots).
+pub fn is_app_target(target: &str) -> bool {
+    target.strip_prefix(APP_PREFIX).is_some_and(is_store_app)
+}
+
+#[cfg(test)]
+mod app_target_tests {
+    #[test]
+    fn a_made_up_store_app_is_an_app_target() {
+        use super::{APP_PREFIX, is_app_target};
+        assert!(is_app_target(&format!("{APP_PREFIX}Contoso.MadeUpPaint_1a2b3c4d5e6f7!App")));
+        assert!(!is_app_target("Contoso.MadeUpPaint_1a2b3c4d5e6f7!App"), "without the prefix");
+        assert!(!is_app_target(&format!("{APP_PREFIX}C:\\Program Files\\x.exe")));
+        assert!(!is_app_target("C:\\Windows\\notepad.exe"));
+    }
+}
+
 /// What the Programs menu shows: the owner's three choices (Bevel95 Settings, Programs page;
 /// `programs` in settings.txt).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

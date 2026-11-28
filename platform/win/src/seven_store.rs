@@ -137,10 +137,32 @@ impl WideZ for std::ffi::OsStr {
 }
 
 /// Whether a window's key or a shortcut is a file the shell can be asked about (a window known
-/// only by its frame's title or its class, `frame:` and `class:`, is not).
+/// only by its frame's title or its class, `frame:` and `class:`, is not), or a Store-style app
+/// (`programs::APP_PREFIX` and its ID: no file, but the shell has its picture; brief 123).
 pub fn is_file(key: &str) -> bool {
     let b = key.as_bytes();
-    (b.len() > 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/')) || key.starts_with("\\\\")
+    (b.len() > 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/'))
+        || key.starts_with("\\\\")
+        || bevel_core::programs::is_app_target(key)
+        || key == DEFAULT_PROGRAM
+}
+
+/// Windows' own picture of a program that has none of its own (the shell's for a made-up ".exe":
+/// no file is looked at), which a row or a slot shows while its own is not read yet or does not
+/// exist: never a blank (brief 123). It is today's Windows' picture: Windows 7's own is not among
+/// the pictures cut from the Reference PCs yet (PROVISIONAL).
+pub const DEFAULT_PROGRAM: &str = "shell:default-program";
+
+/// `file`'s 32×32 picture, else the default program's (`DEFAULT_PROGRAM`, which the asker wants
+/// too), as far as they are read.
+pub fn picture_or_default(file: &str) -> Option<Icon> {
+    picture(file).or_else(|| picture(DEFAULT_PROGRAM))
+}
+
+/// `file`'s picture at `size`; while `file` is known to have no 32×32 picture of its own (none
+/// read yet, or none at all), the default program's at that size.
+pub fn picture_at_or_default(file: &str, size: i32) -> Option<Icon> {
+    picture_at(file, size).or_else(|| picture(file).is_none().then(|| picture_at(DEFAULT_PROGRAM, size)).flatten())
 }
 
 /// `asker` now wants these files (shortcuts and programs) read at 32×32.
@@ -238,6 +260,9 @@ fn is_shortcut(file: &str) -> bool {
 
 fn read((file, size): &Key, stamp: Option<(u64, u64)>) -> Entry {
     READS.fetch_add(1, Ordering::SeqCst);
+    if file == DEFAULT_PROGRAM {
+        return Entry { stamp, program: None, icon: crate::window_list::read_default_program_icon(*size) };
+    }
     if *size == ONE_X {
         let program = if is_shortcut(file) { crate::find_window::read_shortcut_program(file) } else { None };
         // The large picture averaged down to 32 (the owner, 2026-11-25: the shell's own 32 comes
@@ -352,6 +377,47 @@ fn repaint() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Brief 123: a Store-style app (no file: Paint on Windows 11) is asked about like a file, its
+    /// picture read by its place in the shell's list; a row or slot with no picture of its own shows
+    /// the default program's, never a blank; a made-up app ID that is not Store-style is not asked.
+    #[test]
+    fn store_apps_and_the_default_are_asked_about() {
+        let app = format!("{}Contoso.MadeUpPaint_1a2b3c4d5e6f7!App", bevel_core::programs::APP_PREFIX);
+        assert!(is_file(&app) && is_file(DEFAULT_PROGRAM));
+        assert!(!is_file(&format!("{}NotAnApp", bevel_core::programs::APP_PREFIX)));
+        let one = |c: u32| Icon { width: 1, height: 1, pixels: vec![c] };
+        let put = |file: &str, size: i32, icon: Option<Icon>| {
+            KNOWN.lock().unwrap().get_or_insert_with(HashMap::new).insert((file.to_string(), size), Entry { stamp: None, program: None, icon });
+        };
+        put(DEFAULT_PROGRAM, ONE_X, Some(one(1)));
+        put(DEFAULT_PROGRAM, 48, Some(one(2)));
+        put(&app, ONE_X, None);
+        assert_eq!(picture_or_default(&app).map(|i| i.pixels[0]), Some(1), "no picture of its own: the default");
+        assert_eq!(picture_at_or_default(&app, 48).map(|i| i.pixels[0]), Some(2));
+        put(&app, ONE_X, Some(one(3)));
+        assert_eq!(picture_or_default(&app).map(|i| i.pixels[0]), Some(3), "its own once read");
+        assert_eq!(picture_at_or_default(&app, 48), None, "its own large one still to come: not the default");
+        put(&app, 48, Some(one(4)));
+        assert_eq!(picture_at_or_default(&app, 48).map(|i| i.pixels[0]), Some(4));
+        // A file never read: the default too (its row is not blank meanwhile).
+        assert_eq!(picture_or_default("C:\\nowhere\\made-up.exe").map(|i| i.pixels[0]), Some(1));
+    }
+
+    /// Brief 123, live (reads this PC's list of apps; prints counts only, no names): the shell gives
+    /// the Store-style apps' pictures through `window_list`'s readers, and the default program's.
+    #[test]
+    #[ignore = "reads this PC's own list of apps"]
+    fn store_apps_have_pictures_on_this_pc() {
+        bevel_winkit::com::init();
+        let apps = crate::apps::read_now();
+        let some: Vec<_> = apps.iter().filter(|a| bevel_core::programs::is_app_target(&a.target)).take(15).collect();
+        let at48 = some.iter().filter(|a| crate::window_list::read_icon_at(&a.target, 48).is_some()).count();
+        let big = some.iter().filter(|a| crate::window_list::read_big_icon(&a.target).is_some()).count();
+        println!("{} Store-style apps tried: {at48} with a picture at 48, {big} with a 32x32", some.len());
+        assert!(!some.is_empty() && at48 + big > 0);
+        assert!(crate::window_list::read_default_program_icon(32).is_some() && crate::window_list::read_default_program_icon(48).is_some());
+    }
 
     #[test]
     fn only_files_are_asked_about() {

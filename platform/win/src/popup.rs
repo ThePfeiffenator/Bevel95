@@ -446,7 +446,9 @@ fn xp_start_menu(room: i32) -> (Kind, Menu) {
     // Only those that fit get their pictures read (the review's doubt 14).
     let (p, o, ..) = xp_start::fit(pinned.len(), often.len(), room);
     let (pinned, often): (Vec<_>, Vec<_>) = (pinned.into_iter().take(p).collect(), often.into_iter().take(o).collect());
-    let picture = |path: &str| start_menu::file_icon(era, path).map(|i| doubled(&i));
+    // A program with no picture the shell gives shows XP's own default program picture (brief
+    // 123: never a blank row).
+    let picture = |path: &str| Some(start_menu::file_icon(era, path).map_or_else(xp_start::default_program_icon, |i| doubled(&i)));
     let with_pictures = |list: &[(String, String)]| list.iter().map(|(name, path)| (name.clone(), picture(path))).collect::<Vec<_>>();
     let menu = xp_start::menu_in(&start_menu::user_name(), &with_pictures(&pinned), &with_pictures(&often), room);
     let kind = Kind::XpStart(pinned.into_iter().map(|(_, t)| t).collect(), often.into_iter().map(|(_, t)| t).collect());
@@ -463,9 +465,11 @@ fn seven_start_menu(room: i32, dpi: bevel_core::seven::Dpi) -> (Kind, Menu) {
     let often: Vec<(String, String)> = often.into_iter().take(p).collect();
     // The pictures as far as the store has read them (never read here, on the bar's thread: the
     // review of brief 114, finding 2); the ones wanted now are there at the next opening.
-    let files: Vec<String> = often.iter().map(|(_, t)| t.clone()).collect();
+    // A row whose own picture is not read yet, or has none (brief 123), shows the default
+    // program's: never a blank.
+    let files: Vec<String> = often.iter().map(|(_, t)| t.clone()).chain([crate::seven_store::DEFAULT_PROGRAM.to_string()]).collect();
     crate::seven_store::want(crate::seven_store::Asker::Menu, &files);
-    let rows: Vec<(String, Option<bevel_core::fb::Icon>)> = often.iter().map(|(n, t)| (n.clone(), crate::seven_store::picture(t))).collect();
+    let rows: Vec<(String, Option<bevel_core::fb::Icon>)> = often.iter().map(|(n, t)| (n.clone(), crate::seven_store::picture_or_default(t))).collect();
     let mut menu = seven_start::menu(&start_menu::user_name(), &rows, room, dpi);
     // Bevel95's own "Thicker lines at larger sizes" (brief 120, step 4).
     let thick = with_app(|app| app.seven_thick_lines).unwrap_or(false);
@@ -601,7 +605,14 @@ fn start_finals(kind: &Kind, menu: &mut Menu, layout: &MenuLayout, style: MenuSt
     let mut finals = Vec::new();
     for (i, r, target) in boxes {
         let side = scale.rect(r).w;
-        if let Some(icon) = seven_store::picture_at(&target, side) {
+        // Under 7 the default program's picture while the row has none of its own (brief 123);
+        // XP's rows keep XP's own default at 1x.
+        let seven = matches!(kind, Kind::SevenStart(_));
+        if seven && wanted.is_empty() {
+            wanted.push((seven_store::DEFAULT_PROGRAM.to_string(), side));
+        }
+        let found = if seven { seven_store::picture_at_or_default(&target, side) } else { seven_store::picture_at(&target, side) };
+        if let Some(icon) = found {
             if let Some(entry) = menu.entries.get_mut(i) {
                 entry.icon = None;
             }

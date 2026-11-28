@@ -40,6 +40,13 @@ const SEP_LEFT_PIC: &[u8; 160 * 2 * 4] = art::exactly("xp/menu-separator-left", 
 const SEP_RIGHT_PIC: &[u8; 134 * 2 * 4] = art::exactly("xp/menu-separator-right", Look::WinXp);
 const RIGHT_ICONS_PIC: &[u8; 24 * 240 * 4] = art::exactly("xp/menu-right-icons", Look::WinXp);
 
+/// XP's own picture of a program that has none (shell32's icon 3 at 32, from the owner's XP;
+/// brief 123): what a left column row shows when the shell gives no picture, never a blank.
+pub fn default_program_icon() -> Icon {
+    const DEFAULT: &[u8; 32 * 32 * 4] = art::exactly("xp4/icon/program-default-32", Look::WinXp);
+    pic(DEFAULT, 32)
+}
+
 /// An RGBA picture `w` wide.
 fn pic(bytes: &[u8], w: i32) -> Icon {
     let pixels: Vec<u32> = bytes.chunks(4).map(|p| u32::from(p[3]) << 24 | u32::from(p[0]) << 16 | u32::from(p[1]) << 8 | u32::from(p[2])).collect();

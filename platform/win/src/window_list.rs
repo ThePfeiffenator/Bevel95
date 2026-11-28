@@ -366,6 +366,30 @@ pub fn icon(hwnd: HWND, program_path: &str) -> Option<Icon> {
     }
 }
 
+/// What the shell says about `path` (SHGetFileInfo with `flags`): a file by its path; a
+/// Store-style app (`programs::APP_PREFIX` and its ID, brief 123: it has no file) by its place among
+/// the shell's own things, an item list, as `start_menu` asks for the Programs menu's small
+/// pictures. `None` when the shell does not know it.
+fn shell_file_info(path: &str, flags: u32) -> Option<SHFILEINFOW> {
+    let wide_path = wide(path);
+    let mut info = SHFILEINFOW::default();
+    let size = size_of::<SHFILEINFOW>() as u32;
+    // SAFETY: a null-terminated name and a correctly sized out-struct; the item list the shell
+    // makes is freed again. Whatever the flags put into `info` (an icon) is the caller's.
+    unsafe {
+        if !path.starts_with(bevel_core::programs::APP_PREFIX) {
+            return (SHGetFileInfoW(wide_path.as_ptr(), 0, &mut info, size, flags) != 0).then_some(info);
+        }
+        let mut id: *mut ITEMIDLIST = null_mut();
+        if SHParseDisplayName(wide_path.as_ptr(), null_mut(), &mut id, 0, null_mut()) != 0 || id.is_null() {
+            return None;
+        }
+        let ok = SHGetFileInfoW(id as *const u16, 0, &mut info, size, flags | SHGFI_PIDL) != 0;
+        windows_sys::Win32::UI::Shell::ILFree(id);
+        ok.then_some(info)
+    }
+}
+
 /// The shell's 32×32 picture of a file (a program, a shortcut: without the shortcut's arrow;
 /// Windows 7's slots, brief 114: a real 32×32, never a doubled 16×16). Read only on the Windows 7
 /// store's own thread (`seven_store`), never on the bar's.
@@ -373,11 +397,9 @@ pub fn read_big_icon(path: &str) -> Option<Icon> {
     if path.is_empty() {
         return None;
     }
-    let wide_path = wide(path);
-    let mut info = SHFILEINFOW::default();
-    // SAFETY: a correctly sized out-struct; the icon we get is ours to destroy.
+    let info = shell_file_info(path, SHGFI_ICON | windows_sys::Win32::UI::Shell::SHGFI_LARGEICON)?;
+    // SAFETY: the icon we got is ours to destroy.
     unsafe {
-        SHGetFileInfoW(wide_path.as_ptr(), 0, &mut info, size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | windows_sys::Win32::UI::Shell::SHGFI_LARGEICON);
         if info.hIcon.is_null() {
             None
         } else {
@@ -403,15 +425,33 @@ pub fn read_icon_at(path: &str, size: i32) -> Option<Icon> {
     if path.is_empty() || !(1..=256).contains(&size) {
         return None;
     }
-    let wide_path = wide(path);
+    // With SHGFI_SYSICONINDEX only the index is filled.
+    let info = shell_file_info(path, SHGFI_SYSICONINDEX)?;
+    let large = list_picture(info.iIcon, SHIL_JUMBO, 256, 48);
+    let large = large.or_else(|| if size <= 48 { list_picture(info.iIcon, SHIL_EXTRALARGE, 48, 32) } else { None });
+    large.map(|icon| icon.downscaled(size))
+}
+
+/// Windows' own picture of a program with none of its own, at `size` (the shell's for a made-up
+/// "x.exe", SHGFI_USEFILEATTRIBUTES: no file is looked at), from its largest list, averaged
+/// down. Read on the Windows 7 store's own thread (`seven_store::DEFAULT_PROGRAM`).
+pub fn read_default_program_icon(size: i32) -> Option<Icon> {
+    use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_NORMAL;
+    use windows_sys::Win32::UI::Shell::{SHGFI_SYSICONINDEX, SHGFI_USEFILEATTRIBUTES, SHIL_EXTRALARGE, SHIL_JUMBO};
+    if !(1..=256).contains(&size) {
+        return None;
+    }
+    let probe = wide("x.exe");
     let mut info = SHFILEINFOW::default();
-    // SAFETY: a correctly sized out-struct; with SHGFI_SYSICONINDEX only the index is filled.
-    let ok = unsafe { SHGetFileInfoW(wide_path.as_ptr(), 0, &mut info, size_of::<SHFILEINFOW>() as u32, SHGFI_SYSICONINDEX) };
+    // SAFETY: a null-terminated name and a correctly sized out-struct; with SYSICONINDEX only the
+    // index is filled, nothing to free.
+    let ok = unsafe {
+        SHGetFileInfoW(probe.as_ptr(), FILE_ATTRIBUTE_NORMAL, &mut info, size_of::<SHFILEINFOW>() as u32, SHGFI_USEFILEATTRIBUTES | SHGFI_SYSICONINDEX)
+    };
     if ok == 0 {
         return None;
     }
-    let large = list_picture(info.iIcon, SHIL_JUMBO, 256, 48);
-    let large = large.or_else(|| if size <= 48 { list_picture(info.iIcon, SHIL_EXTRALARGE, 48, 32) } else { None });
+    let large = list_picture(info.iIcon, SHIL_JUMBO, 256, 48).or_else(|| list_picture(info.iIcon, SHIL_EXTRALARGE, 48, 32));
     large.map(|icon| icon.downscaled(size))
 }
 
