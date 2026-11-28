@@ -1974,6 +1974,23 @@ it, but write nothing).
   have come since: Desktop, Programs and Taskbar (their sections below). Where the original
   had Display Properties, Properties on the desktop's menu, Windows 11's own Display settings
   open (2026-11-20, "The desktop, first step"); Bevel95 Settings is that menu's Bevel95 entry.
+- **The Theme page** (brief 123, 2026-11-27; the owner: "In general I think we need a new 'Theme'
+  tab in settings so we have more space"). The pages: General, Theme, Taskbar, Desktop,
+  Programs, Folders. Theme (second) holds everything about the look and its drawing: the Look
+  and Colors groups side by side, the line about XP and 7 under them (while they are offered),
+  the Size group ("Size:" and its list; "Drawn as:" and its list on a row of their own, both
+  lists from x 92, the ways' full names; "Allow quarter sizes"), and under the XP style a group
+  "Windows XP above size 1" (its two option buttons and its line), under the 7 style a group
+  "Windows 7" ("Thicker lines at larger sizes (not in Windows 7)"; the quarter sizes' box grey
+  above it). General keeps Startup and the Clock, from the page's top. Bevel95's own layout,
+  PROVISIONAL, on the other pages' rules (groups 8 apart and 296 wide, rows 21 apart or 15 with
+  five looks, check boxes and option buttons 12 in). Routes: the bar's and the desktop's
+  "Bevel95 Settings" open General as before; the desktop's Desktop route names its page, so it
+  still lands there (`open_settings_on(Page::Desktop)`); nothing opened the window on the look.
+  Tests `the_theme_page_fits`, `xp_has_its_own_drawing_choice`, `the_drawn_as_field_holds_every_way`;
+  golden pictures `*-bevel95-settings` (General), `-theme`, `-later-looks` (Theme with five looks),
+  `win2000-bevel95-settings-theme-xp`, `-theme-7`, and every other Settings picture redrawn (the
+  tab row has a sixth tab).
 - One form, two windows: `properties::Sheet` (`Taskbar`: Windows' two pages; `Bevel95`: the
   former third page, now its first tab, "General": Look, Size, Startup, Clock; a second tab,
   "Desktop", came with the desktop, see the next section). Taskbar
@@ -7768,24 +7785,23 @@ code as an option".
 
 - **Two ways above size 1**, the setting `xp_drawn = exact | upscaled` (default `exact` at first;
   `upscaled` since 2026-11-27, the owner: "Make upscaled default"; a file that says `exact`
-  keeps it). In Bevel95 Settings, under the XP style, the General page's Drawn as list offers
-  the ways as before and a last choice, "Upscaled, smooth". The page's plain line then says "XP
-  upscaled: Bevel95's own enlargement, not Microsoft's." At size 1 nothing changes; nothing
-  changes for the classic looks or 7.
-  - At a whole size every way gives the same picture (the ways differ only at quarter sizes;
-    the owner, 2026-11-27: "All of the other options do the same thing"), so under XP the list
-    offers there just "Exactly as it was" and "Upscaled, smooth". At a quarter size it offers
-    the ways (each an exact way) and "Upscaled, smooth" last. The way chosen for quarter sizes
-    stays in settings.txt while a whole size hides it, and shows again at a quarter size
-    (`Properties::xp_whole`; test `xp_drawn_as_offers_only_what_differs`).
+  keeps it). At size 1 nothing changes; nothing changes for the classic looks or 7.
+  - Where it is chosen: first a last entry "Upscaled, smooth" in the Drawn as list (brief 121),
+    then that list offering only "Exactly as it was" and "Upscaled, smooth" at a whole size (the
+    owner, 2026-11-27: "All of the other options do the same thing"); since the Theme page
+    (brief 123) its own group under the Size group, shown only under the XP style: "Windows XP
+    above size 1" with two option buttons, "&Exactly as it was, enlarged" and "&Upscaled,
+    smooth" (`Part::XpDrawn`), and the line "Upscaled: Bevel95's own enlargement, not
+    Microsoft's." The Drawn as list holds the four ways only, and is grey while XP is drawn
+    upscaled (the ways apply only to the exact way at quarter sizes); the way chosen for quarter
+    sizes is kept meanwhile (test `xp_has_its_own_drawing_choice`).
   - **The ways' standard names** (the owner, 2026-11-27: "Yes rename the 4 options as you say"):
-    "Area average (even)", "Area avg., linear light", "Nearest (sharp)", "Bilinear (smooth)"
-    (`Way::title`; settings.txt keeps even, even-light, nearest, smooth). The Drawn as field was
-    widened to the Size group's edge (182 to 312, a pixel's gap after "Drawn as:"), which leaves
-    108 pixels of letters; "Area average, linear light" (122 in Tahoma) and "Nearest neighbor
-    (sharp, uneven)" (164) did not fit and were shortened as above (test
-    `the_drawn_as_field_holds_every_way`, both looks' letters, every style). The ways are shown
-    only there: the Size menu's question and Quick Search do not name them.
+    "Area average (even)", "Area average, linear light", "Nearest neighbor (sharp, uneven)",
+    "Bilinear (smooth)" (`Way::title`; settings.txt keeps even, even-light, nearest, smooth).
+    Shortened to "Area avg., linear light" and "Nearest (sharp)" while the list shared its row
+    with "Size:" (108 pixels of letters); in full since the Theme page gives it a row of its own
+    (198 pixels; test `the_drawn_as_field_holds_every_way`, both looks' letters). The ways are
+    shown only there: the Size menu's question and Quick Search do not name them.
 - **The pictures are Bevel95's own enlargements**, not Microsoft's: 4x masters, each exactly 4
   times its 1x Luna part (`art` keys `xp4/...`).
   - From the owner's kit (`private/probes/xp-assets/v1-kit`, its manifest): the Start button

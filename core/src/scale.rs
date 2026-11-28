@@ -82,13 +82,13 @@ impl Way {
     }
 
     /// Its standard name with the plain word beside it (the owner, 2026-11-27: "Yes rename the 4
-    /// options as you say"). Bevel95 Settings' Drawn as field holds 108 pixels of letters, so two are
-    /// shortened from "Area average, linear light" and "Nearest neighbor (sharp, uneven)".
+    /// options as you say"). In full since the Theme page gave the Drawn as list a row of its own
+    /// (brief 123; shortened to "Area avg., linear light" and "Nearest (sharp)" before).
     pub fn title(self) -> &'static str {
         match self {
             Way::Even => "Area average (even)",
-            Way::EvenLight => "Area avg., linear light",
-            Way::Nearest => "Nearest (sharp)",
+            Way::EvenLight => "Area average, linear light",
+            Way::Nearest => "Nearest neighbor (sharp, uneven)",
             Way::Smooth => "Bilinear (smooth)",
         }
     }

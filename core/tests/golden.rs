@@ -508,7 +508,46 @@ fn properties_scene_with(theme: &Theme, era: Era, fonts: &Fonts, sheet: properti
     fb
 }
 
-/// Bevel95 Settings' General page at a size between whole numbers (1.75): how it is drawn can be
+/// Brief 123: Bevel95 Settings' Theme page under the XP or 7 style (Windows XP and 7 offered, size
+/// 2, XP drawn upscaled).
+fn theme_style_scene(theme: &Theme, era: Era, fonts: &Fonts, style: bevel_core::theme::BarStyle) -> Framebuffer {
+    let mut p = properties::Properties::new(properties::Sheet::Bevel95, era, properties::Values { bar_style: style, xp_upscaled: true, ..settings_values(theme, era) })
+        .with_later_looks(true);
+    p.show_page(1);
+    let l = properties::layout(&p, fonts);
+    let mut fb = Framebuffer::new(l.width, l.height, 0);
+    properties::paint(&mut fb, theme, fonts, &p, &l);
+    fb
+}
+
+/// The values the Bevel95 Settings scenes start from.
+fn settings_values(theme: &Theme, era: Era) -> properties::Values {
+    properties::Values {
+        options: TaskbarOptions::default(),
+        start: StartOptions::default(),
+        era,
+        colors: theme.depth,
+        scale: bevel_core::scale::Scale::whole(2),
+        start_with_windows: true,
+        clock_offset: 300,
+        desktop: true,
+        programs: Shown::Everything,
+        windows_key: bevel_core::config::WindowsKey::Find,
+        quick_search_all: false,
+        battery_percent: false,
+        windows_display: false,
+        seven_thick: false,
+        xp_upscaled: false,
+        monitor_lines: bevel_core::monitor_lines::Strength::Off,
+        folder_tabs: bevel_core::folder::tabs::Place::Off,
+        folder_tabs_close: bevel_core::folder::tabs::CloseAt::End,
+        bar_style: bevel_core::theme::BarStyle::Classic,
+        quick_launch: bevel_core::quick_launch::on_by_default(era),
+        group: true,
+    }
+}
+
+/// Bevel95 Settings' Theme page at a size between whole numbers (1.75): how it is drawn can be
 /// chosen and the line says it is not pixel-exact. `open`: that drop-down list open, its
 /// highlight one entry on from the chosen one; otherwise the keyboard on the way's list.
 fn quarter_size_scene(theme: &Theme, era: Era, fonts: &Fonts, open: Option<properties::Part>) -> Framebuffer {
@@ -537,6 +576,7 @@ fn quarter_size_scene(theme: &Theme, era: Era, fonts: &Fonts, open: Option<prope
         group: true,
     };
     let mut p = properties::Properties::new(properties::Sheet::Bevel95, era, values);
+    p.show_page(1);
     p.show_keys = true;
     match open {
         Some(list) => {
@@ -657,7 +697,7 @@ fn programs_scene(theme: &Theme, era: Era, fonts: &Fonts, shown: Shown) -> Frame
         group: true,
     };
     let mut p = properties::Properties::new(properties::Sheet::Bevel95, era, values);
-    p.show_page(3);
+    p.show_page(4);
     p.set_programs(rows);
     if shown != Shown::Everything {
         assert!(p.choose(properties::Part::Shown(shown)));
@@ -1844,14 +1884,31 @@ fn scenes() -> Vec<Scene> {
         );
         add(
             "bevel95-settings",
-            "Bevel95 Settings (right-click the bar): look, size, starting with Windows, and the clock",
+            "Bevel95 Settings (right-click the bar), General page: starting with Windows, and the clock",
             properties_scene(theme, era, &fonts, properties::Sheet::Bevel95, 0),
         );
         add(
             "bevel95-settings-later-looks",
-            "Bevel95 Settings with Windows XP and 7 offered (settings.txt's later_looks = yes; hidden by default in 0.1.7)",
-            properties_scene_with(theme, era, &fonts, properties::Sheet::Bevel95, 0, true),
+            "Bevel95 Settings, Theme page with Windows XP and 7 offered (settings.txt's later_looks = yes; hidden by default in 0.1.7)",
+            properties_scene_with(theme, era, &fonts, properties::Sheet::Bevel95, 1, true),
         );
+        add(
+            "bevel95-settings-theme",
+            "Bevel95 Settings, Theme page (brief 123): the look, the colors, the size and how it is drawn",
+            properties_scene(theme, era, &fonts, properties::Sheet::Bevel95, 1),
+        );
+        if era == Era::Win2000 {
+            add(
+                "bevel95-settings-theme-xp",
+                "Bevel95 Settings, Theme page under the XP style: its own choice, exactly as it was or upscaled (upscaled chosen), and its line",
+                theme_style_scene(theme, era, &fonts, bevel_core::theme::BarStyle::Xp),
+            );
+            add(
+                "bevel95-settings-theme-7",
+                "Bevel95 Settings, Theme page under the 7 style: the quarter sizes' box grey, the Windows 7 group's thicker lines",
+                theme_style_scene(theme, era, &fonts, bevel_core::theme::BarStyle::Seven),
+            );
+        }
         add(
             "theme-menu-later-looks",
             "The Theme submenu with Windows XP and 7 offered (later_looks = yes), this look marked",
@@ -1875,12 +1932,12 @@ fn scenes() -> Vec<Scene> {
         add(
             "bevel95-settings-taskbar",
             "Bevel95 Settings, Taskbar page: what the Windows key opens, and grouping a program's buttons (Windows XP's wording)",
-            properties_scene(theme, era, &fonts, properties::Sheet::Bevel95, 1),
+            properties_scene(theme, era, &fonts, properties::Sheet::Bevel95, 2),
         );
         add(
             "bevel95-settings-desktop",
             "Bevel95 Settings, Desktop page: the switch for Bevel95's own desktop",
-            properties_scene(theme, era, &fonts, properties::Sheet::Bevel95, 2),
+            properties_scene(theme, era, &fonts, properties::Sheet::Bevel95, 3),
         );
         add(
             "bevel95-settings-programs",
@@ -1900,7 +1957,7 @@ fn scenes() -> Vec<Scene> {
         add(
             "bevel95-settings-folders",
             "Bevel95 Settings, Folders page (brief 110): tabs in folder windows, None as it opens; the X's list greyed",
-            properties_scene(theme, era, &fonts, properties::Sheet::Bevel95, 4),
+            properties_scene(theme, era, &fonts, properties::Sheet::Bevel95, 5),
         );
         add(
             "desktop-icons",
@@ -2398,7 +2455,7 @@ fn reduced_color_scenes(depth: Depth) -> Vec<Scene> {
             start_menu_scene(theme, era, &fonts),
         );
         add("colors-menu", "16 Colors: the bar's menu, Bevel95, with the Colors submenu open", bar_submenu_scene(theme, era, &fonts, Some(BarEntry::Colors)));
-        add("bevel95-settings", "16 Colors: Bevel95 Settings with 16 Colors chosen", properties_scene(theme, era, &fonts, properties::Sheet::Bevel95, 0));
+        add("bevel95-settings", "16 Colors: Bevel95 Settings, Theme page, with 16 Colors chosen", properties_scene(theme, era, &fonts, properties::Sheet::Bevel95, 1));
         add("properties", "16 Colors: Taskbar Properties", properties_scene(theme, era, &fonts, properties::Sheet::Taskbar, 0));
         add("run", "16 Colors: Run (98 and 2000: a plain title bar)", dialog_scene(theme, &fonts, DialogKind::Run, era));
         add("about", "16 Colors: About Bevel95", about_scene(theme, era, &fonts));

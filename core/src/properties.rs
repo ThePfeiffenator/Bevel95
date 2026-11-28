@@ -160,9 +160,11 @@ pub enum Page {
     TaskbarOptions,
     /// "Advanced" in Windows 2000.
     StartMenuPrograms,
-    /// Bevel95 Settings' first page, "General": the look, the size, starting with Windows, the
-    /// clock.
+    /// Bevel95 Settings' first page, "General": starting with Windows, the clock.
     Bevel95,
+    /// Bevel95 Settings' second page, "Theme" (brief 123): the look, the colors, the size and how
+    /// it is drawn, the XP and 7 styles' own options.
+    Theme,
     /// Bevel95 Settings' second page, "Taskbar": what the Windows key opens, whether a
     /// program's windows share a button.
     OwnTaskbar,
@@ -186,7 +188,7 @@ impl Sheet {
     pub fn pages(self) -> &'static [Page] {
         match self {
             Sheet::Taskbar => &[Page::TaskbarOptions, Page::StartMenuPrograms],
-            Sheet::Bevel95 => &[Page::Bevel95, Page::OwnTaskbar, Page::Desktop, Page::Programs, Page::Folders],
+            Sheet::Bevel95 => &[Page::Bevel95, Page::Theme, Page::OwnTaskbar, Page::Desktop, Page::Programs, Page::Folders],
         }
     }
 
@@ -222,6 +224,9 @@ pub enum Part {
     /// (`Way::ALL`; usable only at such a size); one stop each for the keyboard.
     SizeList,
     WayList,
+    /// Bevel95 Settings, Theme page, under the XP style: XP above size 1 drawn exactly as it was
+    /// (`false`) or upscaled from the masters (`true`; brief 123).
+    XpDrawn(bool),
     /// Bevel95 Settings, Folders page: where the folder windows' tabs go, and where their X
     /// goes (brief 110).
     TabsList,
@@ -300,6 +305,7 @@ pub fn page_title(era: Era, page: Page) -> &'static str {
         (Page::StartMenuPrograms, false) => "Start Menu Programs",
         (Page::StartMenuPrograms, true) => "Advanced",
         (Page::Bevel95, _) => "General",
+        (Page::Theme, _) => "Theme",
         (Page::OwnTaskbar, _) => "Taskbar",
         (Page::Desktop, _) => "Desktop",
         (Page::Programs, _) => "Programs",
@@ -390,7 +396,6 @@ fn size_choices(quarters: bool, style: BarStyle) -> Vec<Scale> {
 fn list_choices(list: Part, quarters: bool, style: BarStyle) -> Vec<String> {
     match list {
         Part::SizeList => size_choices(quarters, style).into_iter().map(size_text).collect(),
-        Part::WayList if style == BarStyle::Xp => Way::ALL.iter().map(|w| w.title().to_string()).chain([XP_UPSCALED.to_string()]).collect(),
         Part::WayList => Way::ALL.iter().map(|w| w.title().to_string()).collect(),
         Part::TabsList => crate::folder::tabs::Place::ALL.iter().map(|p| p.label().to_string()).collect(),
         Part::TabsCloseList => crate::folder::tabs::CloseAt::ALL.iter().map(|c| c.label().to_string()).collect(),
@@ -447,6 +452,8 @@ fn label_of(era: Era, part: Part) -> Option<String> {
         Part::Lines(s) => Some(lines_label(s).to_string()),
         Part::SizeList => Some(SIZE_LIST_LABEL.to_string()),
         Part::WayList => Some(WAY_LIST_LABEL.to_string()),
+        Part::XpDrawn(false) => Some("&Exactly as it was, enlarged".to_string()),
+        Part::XpDrawn(true) => Some("&Upscaled, smooth".to_string()),
         Part::TabsList => Some(TABS_LIST_LABEL.to_string()),
         Part::TabsCloseList => Some(TABS_CLOSE_LABEL.to_string()),
         Part::Shown(s) => Some(shown_label(s).to_string()),
@@ -590,19 +597,9 @@ impl Properties {
         self.values.bar_style == BarStyle::Seven
     }
 
-    /// Under XP at a whole size every way gives the same picture (they differ only at quarter
-    /// sizes), so Drawn as offers just `XP_EXACT` and `XP_UPSCALED` there; the way chosen for
-    /// quarter sizes is kept meanwhile.
-    fn xp_whole(&self) -> bool {
-        self.xp() && self.values.scale.is_whole()
-    }
-
     /// The choices of drop-down list `list` as it offers them now.
     pub fn choices(&self, list: Part) -> Vec<String> {
-        match list {
-            Part::WayList if self.xp_whole() => vec![XP_EXACT.to_string(), XP_UPSCALED.to_string()],
-            _ => list_choices(list, self.quarters, self.values.bar_style),
-        }
+        list_choices(list, self.quarters, self.values.bar_style)
     }
 
     /// The entry of drop-down list `list` that is chosen now, if the list has it (a size set in
@@ -610,8 +607,6 @@ impl Properties {
     pub fn list_chosen(&self, list: Part) -> Option<usize> {
         match list {
             Part::SizeList => size_choices(self.quarters, self.values.bar_style).iter().position(|s| s.quarters() == self.values.scale.quarters()),
-            Part::WayList if self.xp_whole() => Some(usize::from(self.values.xp_upscaled)),
-            Part::WayList if self.xp() && self.values.xp_upscaled => Some(Way::ALL.len()),
             Part::WayList => Way::ALL.iter().position(|&w| w == self.values.scale.way),
             Part::TabsList => crate::folder::tabs::Place::ALL.iter().position(|&p| p == self.values.folder_tabs),
             Part::TabsCloseList => crate::folder::tabs::CloseAt::ALL.iter().position(|&c| c == self.values.folder_tabs_close),
@@ -635,8 +630,6 @@ impl Properties {
     pub fn list_text(&self, list: Part) -> String {
         match list {
             Part::SizeList => size_text(self.values.scale),
-            Part::WayList if self.xp() && self.values.xp_upscaled => XP_UPSCALED.to_string(),
-            Part::WayList if self.xp_whole() => XP_EXACT.to_string(),
             Part::WayList => self.values.scale.way.title().to_string(),
             Part::TabsList => self.values.folder_tabs.label().to_string(),
             Part::TabsCloseList => self.values.folder_tabs_close.label().to_string(),
@@ -647,27 +640,14 @@ impl Properties {
     /// Entry `i` of drop-down list `list` is chosen. False if it does not have one.
     pub fn choose_entry(&mut self, list: Part, i: usize) -> bool {
         let sizes = size_choices(self.quarters, self.values.bar_style);
-        let (xp, xp_whole) = (self.xp(), self.xp_whole());
         let v = &mut self.values;
         match list {
             Part::SizeList => match sizes.get(i) {
                 Some(s) => v.scale = s.with_way(v.scale.way),
                 None => return false,
             },
-            // Under XP at a whole size: exactly as it was, or upscaled; the way stays as it is.
-            Part::WayList if xp_whole => match i {
-                0 | 1 => v.xp_upscaled = i == 1,
-                _ => return false,
-            },
-            // Under XP the last choice draws it from the masters (brief 121); a way draws it exactly.
-            Part::WayList if xp && i == Way::ALL.len() => v.xp_upscaled = true,
             Part::WayList => match Way::ALL.get(i) {
-                Some(&way) => {
-                    v.scale = v.scale.with_way(way);
-                    if xp {
-                        v.xp_upscaled = false;
-                    }
-                }
+                Some(&way) => v.scale = v.scale.with_way(way),
                 None => return false,
             },
             Part::TabsList => match crate::folder::tabs::Place::ALL.get(i) {
@@ -818,10 +798,11 @@ impl Properties {
             Part::UsePcTime => self.values.clock_offset != 0,
             Part::Check(Check::PersonalizedMenus) => false,
             // How a size is drawn matters only between whole numbers, and never under 7 (every
-            // size drawn by Windows 7's own rule: brief 118); nor does the box there.
-            // Under XP every size above 1 offers the upscaled way too (brief 121).
-            Part::WayList if self.xp() => self.values.scale.quarters() > 4,
-            Part::WayList => !self.seven() && self.quarters && !self.values.scale.is_whole(),
+            // size drawn by Windows 7's own rule: brief 118), nor under XP drawn upscaled (its own
+            // way at every size); nor does the box under 7.
+            Part::WayList => !self.seven() && !(self.xp() && self.values.xp_upscaled) && self.quarters && !self.values.scale.is_whole(),
+            // The XP style's own choice, shown only under it (brief 123).
+            Part::XpDrawn(_) => self.xp(),
             Part::Check(Check::QuarterSizes) if self.seven() => false,
             Part::Check(Check::ThickLines) => self.seven(),
             // Where the X goes matters only while there are tabs (brief 110).
@@ -904,6 +885,7 @@ impl Properties {
                 v.bar_style = crate::theme::BarStyle::Seven;
             }
             Part::Colors(depth) => v.colors = depth,
+            Part::XpDrawn(up) => v.xp_upscaled = up,
             Part::WinKey(key) => v.windows_key = key,
             Part::Lines(strength) => v.monitor_lines = strength,
             Part::Shown(shown) => {
@@ -981,6 +963,7 @@ impl Properties {
             let stop = match part {
                 Part::Look(_) | Part::LookXp | Part::LookSeven => look_part(&self.values),
                 Part::Colors(_) => Part::Colors(self.values.colors),
+                Part::XpDrawn(_) => Part::XpDrawn(self.values.xp_upscaled),
                 Part::WinKey(_) => Part::WinKey(self.values.windows_key),
                 Part::Lines(_) => Part::Lines(self.values.monitor_lines),
                 Part::Shown(_) => Part::Shown(self.values.programs),
@@ -1011,6 +994,7 @@ impl Properties {
         let group: Vec<Part> = match part {
             Part::Look(_) | Part::LookXp | Part::LookSeven => look_parts(self.later_looks),
             Part::Colors(_) => Depth::ALL.iter().map(|&d| Part::Colors(d)).collect(),
+            Part::XpDrawn(_) => vec![Part::XpDrawn(false), Part::XpDrawn(true)],
             Part::WinKey(_) => WindowsKey::ALL.iter().map(|&k| Part::WinKey(k)).collect(),
             Part::Lines(_) => Strength::ALL.iter().map(|&s| Part::Lines(s)).collect(),
             Part::Shown(_) => Shown::ALL.iter().map(|&s| Part::Shown(s)).collect(),
@@ -1151,11 +1135,12 @@ fn controls(era: Era, page: Page, later: bool) -> Vec<Part> {
             vec![Part::Add, Part::Remove, Part::Advanced, Part::ReSort, Part::Clear, Part::List]
         }
         Page::StartMenuPrograms => vec![Part::Add, Part::Remove, Part::Advanced, Part::Clear],
-        Page::Bevel95 => look_parts(later)
+        Page::Bevel95 => vec![Part::Check(Check::StartWithWindows), Part::UsePcTime],
+        Page::Theme => look_parts(later)
             .into_iter()
             .chain(Depth::ALL.iter().map(|&d| Part::Colors(d)))
-            .chain([Part::SizeList, Part::WayList, Part::Check(Check::QuarterSizes), Part::Check(Check::ThickLines)])
-            .chain([Part::Check(Check::StartWithWindows), Part::UsePcTime])
+            .chain([Part::SizeList, Part::WayList, Part::Check(Check::QuarterSizes)])
+            .chain([Part::XpDrawn(false), Part::XpDrawn(true), Part::Check(Check::ThickLines)])
             .collect(),
         Page::OwnTaskbar => {
             WindowsKey::ALL
@@ -1180,7 +1165,7 @@ fn controls(era: Era, page: Page, later: bool) -> Vec<Part> {
 
 fn first_control(era: Era, page: Page, values: &Values) -> Part {
     match page {
-        Page::Bevel95 => look_part(values),
+        Page::Theme => look_part(values),
         Page::OwnTaskbar => Part::WinKey(values.windows_key),
         Page::Programs => Part::Shown(values.programs),
         p => controls(era, p, false)[0],
@@ -1310,59 +1295,60 @@ fn list_row_rect(i: usize, top: usize) -> Rect {
     Rect::new(inside.x, inside.y + (i as i32 - top as i32) * LIST_ROW_H, inside.w - 16, LIST_ROW_H)
 }
 
-/// Bevel95 Settings' page (ours): the groups (8 apart), the option rows (top-left, as in the Shut Down
-/// dialog: the button 2px down, its label 17px right), the check box, and the Clock group's
-/// two lines of text with its button at the right (12 in from the group's edge, as on
-/// Windows 2000's Advanced page).
-/// The Look group and, beside it, the Colors group (each half of the row, 8 apart).
+/// Bevel95 Settings' pages (ours): the groups (8 apart), the option rows (top-left, as in the Shut
+/// Down dialog: the button 2px down, its label 17px right), the check boxes, and the Clock group's
+/// two lines of text with its button at the right (12 in from the group's edge, as on Windows
+/// 2000's Advanced page).
+///
+/// The General page since brief 123 (the look and its drawing moved to the Theme page): the
+/// Startup group and the Clock group from the page's top.
+const STARTUP_GROUP: Rect = Rect::new(24, 68, 296, 47);
+const STARTUP_CHECK: (i32, i32) = (36, 85);
+const CLOCK_GROUP: Rect = Rect::new(24, 123, 296, 55);
+const CLOCK_BUTTON_Y: i32 = 139;
+
+/// The Theme page (brief 123, the owner: "In general I think we need a new 'Theme' tab in
+/// settings so we have more space"; ours, PROVISIONAL): the Look group and, beside it, the Colors
+/// group (each half of the row, 8 apart).
 const LOOK_GROUP: Rect = Rect::new(24, 68, 144, 89);
 const COLORS_GROUP: Rect = Rect::new(176, 68, 144, 89);
 const COLORS_ROWS: [(Depth, i32, i32); 3] =
     [(Depth::Sixteen, 188, 84), (Depth::TwoFiftySix, 188, 105), (Depth::TrueColor, 188, 126)];
-/// The General page below the Look and Colors groups, in its two forms (brief 115): with the
-/// three classic looks only (Windows XP and 7 hidden, as in 0.1.6: the looks 21 apart, nothing
-/// under the groups) or with all five (briefs 112, 114: the looks 15 apart, a plain line under the
-/// groups saying what XP and 7 are, the groups below 13 lower, Startup 7 lower: one check box).
-struct General {
+/// Below them, in two forms (brief 115): with the three classic looks only (Windows XP and 7
+/// hidden: the looks 21 apart, nothing under the groups) or with all five (the looks 15 apart, a
+/// plain line under the groups saying what XP and 7 are). Then the Size group: "Size:" and its
+/// list, "Drawn as:" and its list on a row of its own (wide enough for the ways' full names), the
+/// quarter sizes' box; and under the XP or 7 style that style's own group.
+struct ThemeForm {
     /// The looks' option rows (part, x, y) and their click areas' height.
     looks: &'static [(Part, i32, i32)],
     look_h: i32,
     /// The line under the groups (`XP_NOTE`), its row.
     note_y: Option<i32>,
     size_group: Rect,
-    /// The Size group's row (ours, PROVISIONAL): "Size:" and its drop-down list, "Drawn as:" and
-    /// its list (21 high, as Run's and Shut Down's fields), the labels on the fields' text line.
-    size_text_y: i32,
+    /// The lists (21 high, as Run's and Shut Down's fields), their labels on the fields' text
+    /// line (4 below the field's top).
     size_field: Rect,
     way_field: Rect,
-    /// Under them, "Allow quarter sizes (not as sharp)" (ours, PROVISIONAL), where a line of text
-    /// said what a size does until 2026-11-21: the page had no room for both. The box as
-    /// Startup's (its row 3 above the old line's text).
     quarters_check: (i32, i32),
-    startup_group: Rect,
-    startup_check: (i32, i32),
-    clock_group: Rect,
-    clock_button_y: i32,
+    /// The XP or 7 style's group's top (its height its content's).
+    style_y: i32,
 }
 
-const THREE_LOOKS: General = General {
+const THREE_LOOKS: ThemeForm = ThemeForm {
     looks: &[(Part::Look(Era::Win95), 36, 84), (Part::Look(Era::Win98), 36, 105), (Part::Look(Era::Win2000), 36, 126)],
     look_h: 16,
     note_y: None,
-    size_group: Rect::new(24, 165, 296, 68),
-    size_text_y: 183,
-    size_field: Rect::new(64, 179, 58, 21),
-    way_field: Rect::new(182, 179, 130, 21),
-    quarters_check: (36, 207),
-    startup_group: Rect::new(24, 241, 296, 47),
-    startup_check: (36, 258),
-    clock_group: Rect::new(24, 296, 296, 55),
-    clock_button_y: 312,
+    size_group: Rect::new(24, 165, 296, 93),
+    size_field: Rect::new(LIST_X, 179, 58, 21),
+    way_field: Rect::new(LIST_X, 206, 312 - LIST_X, 21),
+    quarters_check: (36, 234),
+    style_y: 266,
 };
 
 /// The click areas 15 high: the rows are 15 apart, so no row's takes the next one's top row (the
 /// review of brief 114, its small finding).
-const FIVE_LOOKS: General = General {
+const FIVE_LOOKS: ThemeForm = ThemeForm {
     looks: &[
         (Part::Look(Era::Win95), 36, 80),
         (Part::Look(Era::Win98), 36, 95),
@@ -1372,31 +1358,31 @@ const FIVE_LOOKS: General = General {
     ],
     look_h: 15,
     note_y: Some(159),
-    size_group: Rect::new(24, 178, 296, 68),
-    size_text_y: 196,
-    size_field: Rect::new(64, 192, 58, 21),
-    way_field: Rect::new(182, 192, 130, 21),
-    quarters_check: (36, 220),
-    startup_group: Rect::new(24, 254, 296, 40),
-    startup_check: (36, 269),
-    clock_group: Rect::new(24, 302, 296, 55),
-    clock_button_y: 318,
+    size_group: Rect::new(24, 178, 296, 93),
+    size_field: Rect::new(LIST_X, 192, 58, 21),
+    way_field: Rect::new(LIST_X, 219, 312 - LIST_X, 21),
+    quarters_check: (36, 247),
+    style_y: 279,
 };
 
-/// The General page's form for `p`.
-fn general(p: &Properties) -> &'static General {
+/// The Theme page's form for `p`.
+fn theme_form(p: &Properties) -> &'static ThemeForm {
     if p.later_looks { &FIVE_LOOKS } else { &THREE_LOOKS }
 }
 
+/// The XP style's group under the Size group: its two option buttons on one row, and the plain
+/// line under them (the group 57 high). The 7 style's: its one check box (40 high).
+const XP_GROUP_H: i32 = 57;
+const SEVEN_GROUP_H: i32 = 40;
+const XP_DRAWN_X: [i32; 2] = [36, 196];
+
 /// Under the Look and Colors groups while XP and 7 are offered: what they are, in one plain line.
 const XP_NOTE: &str = "XP and 7: their taskbar and Start menu only, a first version.";
-/// The Drawn as list's choice under XP (brief 121), and the line that says what it is.
-const XP_UPSCALED: &str = "Upscaled, smooth";
-/// Drawn as under XP at a whole size when not upscaled: each pixel enlarged, any way alike.
-const XP_EXACT: &str = "Exactly as it was";
-const XP_UPSCALED_NOTE: &str = "XP upscaled: Bevel95's own enlargement, not Microsoft's.";
+/// The line in the XP group: whose enlargement the upscaled pictures are (brief 121).
+const XP_UPSCALED_NOTE: &str = "Upscaled: Bevel95's own enlargement, not Microsoft's.";
 const SIZE_LABEL_X: i32 = 36;
-const WAY_LABEL_X: i32 = 132;
+/// Where the two lists start (after "Drawn as:", the longer label).
+const LIST_X: i32 = 92;
 /// An open list's rows (as Shut Down's in Windows 2000).
 const DROP_ROW_H: i32 = 13;
 
@@ -1404,8 +1390,8 @@ const DROP_ROW_H: i32 = 13;
 /// its widest entry, kept inside the window.
 fn drop_frame(font: &Font, p: &Properties, list: Part) -> Option<Rect> {
     let field = match list {
-        Part::SizeList => general(p).size_field,
-        Part::WayList => general(p).way_field,
+        Part::SizeList => theme_form(p).size_field,
+        Part::WayList => theme_form(p).way_field,
         Part::TabsList => TABS_FIELD,
         Part::TabsCloseList => TABS_CLOSE_FIELD,
         _ => return None,
@@ -1503,8 +1489,7 @@ fn program_rows_width(p: &Properties) -> i32 {
 /// The Clock group's button: its label plus 12 on each side, at least Windows' usual 75.
 fn clock_button(font: &Font, p: &Properties) -> Rect {
     let w = (font.measure_label(button_label(p.era, Part::UsePcTime)) + 24).max(75);
-    let g = general(p);
-    Rect::new(g.clock_group.right() - 12 - w, g.clock_button_y, w, 23)
+    Rect::new(CLOCK_GROUP.right() - 12 - w, CLOCK_BUTTON_Y, w, 23)
 }
 
 /// What the Clock group says about Bevel95's clock, in two lines.
@@ -1567,7 +1552,11 @@ pub fn layout(p: &Properties, fonts: &Fonts) -> PropertiesLayout {
         }
         Page::StartMenuPrograms => parts.extend(PAGE_BUTTONS),
         Page::Bevel95 => {
-            let g = general(p);
+            parts.push(check(Part::Check(Check::StartWithWindows), STARTUP_CHECK.0, STARTUP_CHECK.1));
+            parts.push((Part::UsePcTime, clock_button(font, p)));
+        }
+        Page::Theme => {
+            let g = theme_form(p);
             for &(part, x, y) in g.looks {
                 parts.push((part, Rect::new(x, y, 17 + label_w(part) + 1, g.look_h)));
             }
@@ -1586,11 +1575,16 @@ pub fn layout(p: &Properties, fonts: &Fonts) -> PropertiesLayout {
             }
             parts.push((Part::SizeList, g.size_field));
             parts.push((Part::WayList, g.way_field));
-            // Under 7 the thicker lines' box stands in the quarter sizes' place (brief 120, step 4).
-            let size_box = if p.seven() { Check::ThickLines } else { Check::QuarterSizes };
-            parts.push(check(Part::Check(size_box), g.quarters_check.0, g.quarters_check.1));
-            parts.push(check(Part::Check(Check::StartWithWindows), g.startup_check.0, g.startup_check.1));
-            parts.push((Part::UsePcTime, clock_button(font, p)));
+            parts.push(check(Part::Check(Check::QuarterSizes), g.quarters_check.0, g.quarters_check.1));
+            // The XP and 7 styles' own options, in a group of their own under the style.
+            if p.xp() {
+                for (up, x) in [(false, XP_DRAWN_X[0]), (true, XP_DRAWN_X[1])] {
+                    let part = Part::XpDrawn(up);
+                    parts.push((part, Rect::new(x, g.style_y + 16, 17 + label_w(part) + 1, 16)));
+                }
+            } else if p.seven() {
+                parts.push(check(Part::Check(Check::ThickLines), 36, g.style_y + 17));
+            }
         }
         Page::OwnTaskbar => {
             for (key, x, y) in KEY_ROWS {
@@ -1963,43 +1957,53 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, p: &Properties,
             }
         }
         Page::Bevel95 => {
-            let g = general(p);
+            group_box(fb, c, font, STARTUP_GROUP, "Startup", false);
+            check(fb, Part::Check(Check::StartWithWindows), STARTUP_CHECK.0, STARTUP_CHECK.1);
+            group_box(fb, c, font, CLOCK_GROUP, "Clock", false);
+            let [first, second] = clock_lines(p.values.clock_offset);
+            lines(fb, 36, CLOCK_BUTTON_Y - 1, &[&first, &second]);
+            button(fb, Part::UsePcTime);
+        }
+        Page::Theme => {
+            let g = theme_form(p);
             group_box(fb, c, font, LOOK_GROUP, "Look", false);
             for &(part, x, y) in g.looks {
                 option(fb, part, look_part(&p.values) == part, x, y);
             }
             // Brief 112: one plain line under the looks, while XP and 7 are offered.
             if let Some(y) = g.note_y {
-                // Under XP drawn upscaled, the line says whose pictures those are (brief 121).
-                let note = if p.values.bar_style == BarStyle::Xp && p.values.xp_upscaled { XP_UPSCALED_NOTE } else { XP_NOTE };
-                lines(fb, LOOK_GROUP.x, y, &[note]);
+                lines(fb, LOOK_GROUP.x, y, &[XP_NOTE]);
             }
             group_box(fb, c, font, COLORS_GROUP, "Colors", false);
             for (d, x, y) in COLORS_ROWS {
                 option(fb, Part::Colors(d), p.values.colors == d, x, y);
             }
             group_box(fb, c, font, g.size_group, "Size", false);
-            for (list, label_x, field) in [(Part::SizeList, SIZE_LABEL_X, g.size_field), (Part::WayList, WAY_LABEL_X, g.way_field)] {
+            for (list, field) in [(Part::SizeList, g.size_field), (Part::WayList, g.way_field)] {
                 let enabled = p.enabled(list);
                 let label = label_of(era, list).unwrap_or_default();
+                let at = (SIZE_LABEL_X, field.y + 4);
                 if enabled {
-                    font.draw_label(fb, (label_x, g.size_text_y), &label, i32::MAX, c.text, keys);
+                    font.draw_label(fb, at, &label, i32::MAX, c.text, keys);
                 } else {
-                    font.draw_label(fb, (label_x + 1, g.size_text_y + 1), &label, i32::MAX, c.etch, keys);
-                    font.draw_label(fb, (label_x, g.size_text_y), &label, i32::MAX, c.shadow, keys);
+                    font.draw_label(fb, (at.0 + 1, at.1 + 1), &label, i32::MAX, c.etch, keys);
+                    font.draw_label(fb, at, &label, i32::MAX, c.shadow, keys);
                 }
                 paint_list_field(fb, theme, font, p, list, field, enabled, keys);
             }
-            let size_box = if p.seven() { Check::ThickLines } else { Check::QuarterSizes };
-            check(fb, Part::Check(size_box), g.quarters_check.0, g.quarters_check.1);
-            group_box(fb, c, font, g.startup_group, "Startup", false);
-            check(fb, Part::Check(Check::StartWithWindows), g.startup_check.0, g.startup_check.1);
-            group_box(fb, c, font, g.clock_group, "Clock", false);
-            let [first, second] = clock_lines(p.values.clock_offset);
-            lines(fb, 36, g.clock_button_y - 1, &[&first, &second]);
-            button(fb, Part::UsePcTime);
-        }
-        Page::OwnTaskbar => {
+            check(fb, Part::Check(Check::QuarterSizes), g.quarters_check.0, g.quarters_check.1);
+            // The XP and 7 styles' own options (brief 123), only under the style.
+            if p.xp() {
+                group_box(fb, c, font, Rect::new(24, g.style_y, 296, XP_GROUP_H), "Windows XP above size 1", false);
+                for (up, x) in [(false, XP_DRAWN_X[0]), (true, XP_DRAWN_X[1])] {
+                    option(fb, Part::XpDrawn(up), p.values.xp_upscaled == up, x, g.style_y + 16);
+                }
+                lines(fb, 36, g.style_y + 37, &[XP_UPSCALED_NOTE]);
+            } else if p.seven() {
+                group_box(fb, c, font, Rect::new(24, g.style_y, 296, SEVEN_GROUP_H), "Windows 7", false);
+                check(fb, Part::Check(Check::ThickLines), 36, g.style_y + 17);
+            }
+        }        Page::OwnTaskbar => {
             group_box(fb, c, font, KEY_GROUP, "Windows key", false);
             for (key, x, y) in KEY_ROWS {
                 option(fb, Part::WinKey(key), p.values.windows_key == key, x, y);
@@ -2055,7 +2059,7 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, p: &Properties,
     }
     // An open drop-down list, over everything (as Shut Down's in Windows 2000: a 1px frame,
     // white rows of 13px, the highlighted one in the menu's highlight).
-    if matches!(p.current_page(), Page::Bevel95 | Page::Folders)
+    if matches!(p.current_page(), Page::Theme | Page::Folders)
         && let Some((list, hover)) = p.drop
         && let Some(frame) = drop_frame(font, p, list)
     {
@@ -2280,7 +2284,7 @@ impl kit::Form for PropertiesWindow {
     fn key(&mut self, key: Key, mods: Mods) -> Option<Vec<Effect<Part>>> {
         let p = &mut self.props;
         let (list, programs) = (p.focus == Part::List, p.focus == Part::Programs);
-        let options = matches!(p.focus, Part::Look(_) | Part::LookXp | Part::LookSeven | Part::Colors(_) | Part::WinKey(_) | Part::Lines(_) | Part::Shown(_));
+        let options = matches!(p.focus, Part::Look(_) | Part::LookXp | Part::LookSeven | Part::Colors(_) | Part::XpDrawn(_) | Part::WinKey(_) | Part::Lines(_) | Part::Shown(_));
         let drop_list = is_list(p.focus).then_some(p.focus);
         match key {
             // A drop-down list: Enter takes the highlighted entry and Esc leaves the choice as it
@@ -2551,6 +2555,9 @@ impl kit::Form for PropertiesWindow {
 mod tests {
     use super::*;
 
+    /// Bevel95 Settings' Theme page (brief 123), the second.
+    const THEME: usize = 1;
+
     fn values() -> Values {
         Values {
             options: TaskbarOptions::default(),
@@ -2606,7 +2613,7 @@ mod tests {
         let mut p = Properties::new(Sheet::Bevel95, Era::Win95, values());
         assert!(!p.enabled(Part::UsePcTime) && !p.use_pc_time(), "nothing to undo");
         p.values.clock_offset = 3_594;
-        assert_eq!(p.tab_stops()[6], Part::UsePcTime);
+        assert_eq!(p.tab_stops()[2], Part::UsePcTime, "General: Startup, then the clock");
         assert_eq!(p.access_key('u'), Some(Part::UsePcTime));
         assert!(p.use_pc_time() && p.values.clock_offset == 0 && p.enabled(Part::Apply));
         assert!(!p.tab_stops().contains(&Part::UsePcTime), "grayed out once done");
@@ -2653,29 +2660,24 @@ mod tests {
             [Check::AlwaysOnTop, Check::AutoHide, Check::SmallIcons, Check::ShowClock].map(Part::Check)
         );
         assert_eq!(stops[5..], [Part::Ok, Part::Cancel], "Apply is skipped while grayed out");
-        let p = Properties::new(Sheet::Bevel95, Era::Win95, values());
+        let mut p = Properties::new(Sheet::Bevel95, Era::Win95, values());
         let stops = p.tab_stops();
-        assert_eq!(stops[0], Part::Tab(0));
+        assert_eq!(stops[..], [Part::Tab(0), Part::Check(Check::StartWithWindows), Part::Ok, Part::Cancel], "General");
+        p.show_page(THEME);
+        let stops = p.tab_stops();
+        assert_eq!(stops[0], Part::Tab(THEME));
         assert_eq!(
             stops[1..],
-            [
-                Part::Look(Era::Win95),
-                Part::Colors(Depth::TrueColor),
-                Part::SizeList,
-                Part::Check(Check::QuarterSizes),
-                Part::Check(Check::StartWithWindows),
-                Part::Ok,
-                Part::Cancel
-            ]
+            [Part::Look(Era::Win95), Part::Colors(Depth::TrueColor), Part::SizeList, Part::Check(Check::QuarterSizes), Part::Ok, Part::Cancel]
         );
-        assert_eq!(p.focus, Part::Look(Era::Win95), "it opens with the focus on the look in use");
+        assert_eq!(p.focus, Part::Look(Era::Win95), "the Theme page opens with the focus on the look in use");
     }
 
     #[test]
     fn the_windows_key_group_chooses_find_or_the_start_menu() {
         let mut p = Properties::new(Sheet::Bevel95, Era::Win98, values());
         assert_eq!(p.access_key('m'), None, "it is on the Taskbar page");
-        p.show_page(1);
+        p.show_page(2);
         assert_eq!((p.current_page(), p.focus), (Page::OwnTaskbar, Part::WinKey(WindowsKey::Find)));
         assert_eq!(p.access_key('m'), Some(Part::WinKey(WindowsKey::Start)));
         assert_eq!(p.access_key('q'), Some(Part::WinKey(WindowsKey::Find)));
@@ -2686,7 +2688,7 @@ mod tests {
         assert!(p.tab_stops().contains(&Part::WinKey(WindowsKey::Start)), "the chosen button is the group's stop");
         // Quick Search has one name in every look.
         let mut p = Properties::new(Sheet::Bevel95, Era::Win2000, values());
-        p.show_page(1);
+        p.show_page(2);
         for era in Era::ALL {
             assert_eq!(label_of(era, Part::WinKey(WindowsKey::Find)).as_deref(), Some("Opens &Quick Search"));
         }
@@ -2700,10 +2702,10 @@ mod tests {
     #[test]
     fn the_taskbar_page_switches_grouping() {
         let mut p = Properties::new(Sheet::Bevel95, Era::Win95, values());
-        p.show_page(1);
+        p.show_page(2);
         assert_eq!(page_title(Era::Win2000, Page::OwnTaskbar), "Taskbar");
         let stops = [
-            Part::Tab(1),
+            Part::Tab(2),
             Part::WinKey(WindowsKey::Find),
             Part::Check(Check::Group),
             Part::Check(Check::QuickLaunch),
@@ -2732,7 +2734,7 @@ mod tests {
     #[test]
     fn the_taskbar_page_says_what_quick_search_lists() {
         let mut p = Properties::new(Sheet::Bevel95, Era::Win98, values());
-        p.show_page(1);
+        p.show_page(2);
         assert!(!p.is_checked(Check::QuickSearchAll), "programs only by default");
         assert_eq!(p.access_key('d'), Some(Part::Check(Check::QuickSearchAll)));
         assert!(p.choose(Part::Check(Check::QuickSearchAll)));
@@ -2746,7 +2748,7 @@ mod tests {
     fn the_taskbar_page_shows_the_battery_percentage() {
         for era in Era::ALL {
             let mut p = Properties::new(Sheet::Bevel95, era, values());
-            p.show_page(1);
+            p.show_page(2);
             assert!(!p.is_checked(Check::BatteryPercent), "off unless switched on");
             assert_eq!(p.access_key('b'), Some(Part::Check(Check::BatteryPercent)));
             assert!(p.choose(Part::Check(Check::BatteryPercent)));
@@ -2797,6 +2799,7 @@ mod tests {
         let font = one_glyph_font();
         let fonts = Fonts { regular: &font, bold: &font };
         let mut w = PropertiesWindow::new(Properties::new(Sheet::Bevel95, Era::Win98, values()), &fonts);
+        w.props.show_page(THEME);
         // Every size the menus offer, 1 to 4 in quarter steps; the size in use chosen.
         assert_eq!(list_choices(Part::SizeList, true, BarStyle::Classic).len(), MENU_SCALES.len());
         assert_eq!(list_choices(Part::SizeList, false, BarStyle::Classic), ["1\u{d7}", "2\u{d7}", "3\u{d7}", "4\u{d7}"]);
@@ -2856,6 +2859,7 @@ mod tests {
         let font = one_glyph_font();
         let fonts = Fonts { regular: &font, bold: &font };
         let mut w = PropertiesWindow::new(Properties::new(Sheet::Bevel95, Era::Win95, values()), &fonts);
+        w.props.show_page(THEME);
         let size = w.props.values.scale;
         // A letter or digit no size begins with ("8" is Windows 98's access key).
         w.props.focus = Part::SizeList;
@@ -2881,6 +2885,7 @@ mod tests {
         let mut v = values();
         v.scale = Scale::from_quarters(7).with_way(Way::Smooth);
         let mut w = PropertiesWindow::new(Properties::new(Sheet::Bevel95, Era::Win2000, v), &fonts);
+        w.props.show_page(THEME);
         assert!(w.props.is_checked(Check::QuarterSizes) && w.props.enabled(Part::WayList));
         assert_eq!(w.props.choices(Part::SizeList).len(), MENU_SCALES.len());
         // Unticked: the list moves to the nearest whole size (1.75 to 2, the way kept), offers the
@@ -3012,7 +3017,8 @@ mod tests {
         assert_eq!(p.access_key('a'), None, "Apply is grayed out");
         p.show_page(1);
         assert_eq!(p.access_key('d'), Some(Part::Advanced));
-        let p = Properties::new(Sheet::Bevel95, Era::Win95, values());
+        let mut p = Properties::new(Sheet::Bevel95, Era::Win95, values());
+        p.show_page(THEME);
         assert_eq!(p.access_key('8'), Some(Part::Look(Era::Win98)));
         assert_eq!(p.access_key('z'), Some(Part::SizeList));
         assert_eq!(p.access_key('d'), None, "how a size is drawn is grayed at a whole size");
@@ -3023,7 +3029,6 @@ mod tests {
         assert_eq!(p.access_key('t'), Some(Part::Colors(Depth::TrueColor)));
         assert_eq!(p.arrow(Part::Colors(Depth::Sixteen), true), Some(Part::Colors(Depth::TwoFiftySix)));
         assert_eq!(p.arrow(Part::Colors(Depth::TwoFiftySix), true), Some(Part::Colors(Depth::TrueColor)));
-        let mut p = p;
         assert!(p.choose(Part::Colors(Depth::Sixteen)) && p.values.colors == Depth::Sixteen && p.changed);
         assert!(p.choose(Part::Colors(Depth::TwoFiftySix)) && p.values.colors == Depth::TwoFiftySix);
     }
@@ -3031,7 +3036,7 @@ mod tests {
     #[test]
     fn each_window_has_its_own_pages_and_settings() {
         assert_eq!(Sheet::Taskbar.pages(), [Page::TaskbarOptions, Page::StartMenuPrograms]);
-        assert_eq!(Sheet::Bevel95.pages(), [Page::Bevel95, Page::OwnTaskbar, Page::Desktop, Page::Programs, Page::Folders]);
+        assert_eq!(Sheet::Bevel95.pages(), [Page::Bevel95, Page::Theme, Page::OwnTaskbar, Page::Desktop, Page::Programs, Page::Folders]);
         assert_eq!(title(Sheet::Bevel95, Era::Win2000), "Bevel95 Settings");
         assert_eq!(page_title(Era::Win95, Page::Bevel95), "General");
         assert_eq!(page_title(Era::Win2000, Page::Desktop), "Desktop");
@@ -3078,27 +3083,106 @@ mod tests {
         assert_eq!(p.values.era, Era::Win95);
     }
 
-    /// The ways' standard names (2026-11-27): the Drawn as field holds every choice it offers, in
-    /// every style, in the three looks' letters (MS Sans Serif for 95 and 98, Tahoma for 2000), its
-    /// text between the field's edge and its arrow; and the field stays inside the Size group.
+    /// The ways' standard names in full (brief 123: the Theme page gives Drawn as a row of its
+    /// own): the field holds every way, in the three looks' letters (MS Sans Serif for 95 and 98,
+    /// Tahoma for 2000), its text between the field's edge and its arrow; the field stays inside
+    /// the Size group and starts after both labels.
     #[test]
     fn the_drawn_as_field_holds_every_way() {
-        for g in [&THREE_LOOKS, &FIVE_LOOKS] {
-            assert!(g.way_field.right() <= g.size_group.right() - 8, "inside the group");
-            assert!(WAY_LABEL_X + 49 <= g.way_field.x, "after its label");
-        }
-        let room = FIVE_LOOKS.way_field.w - 22;
         for face in [include_str!("../tests/fixtures/ms-sans-serif-11px.font"), include_str!("../tests/fixtures/tahoma-11px.font")] {
             let font = Font::parse(face).unwrap();
-            for style in [BarStyle::Classic, BarStyle::Xp, BarStyle::Seven] {
+            for g in [&THREE_LOOKS, &FIVE_LOOKS] {
+                assert!(g.way_field.right() <= g.size_group.right() - 8, "inside the group");
+                for label in [WAY_LIST_LABEL, SIZE_LIST_LABEL] {
+                    assert!(SIZE_LABEL_X + font.measure_label(label) + 3 <= g.way_field.x, "after {label}");
+                }
+                let room = g.way_field.w - 22;
                 for quarters in [false, true] {
-                    for choice in list_choices(Part::WayList, quarters, style).iter().chain([XP_EXACT.to_string()].iter()) {
-                        assert!(font.measure(choice) <= room, "{choice}: {} of {room}", font.measure(choice));
+                    for choice in list_choices(Part::WayList, quarters, BarStyle::Classic) {
+                        assert!(font.measure(&choice) <= room, "{choice}: {} of {room}", font.measure(&choice));
                     }
                 }
             }
         }
-        assert_eq!(Way::ALL.map(Way::title), ["Area average (even)", "Area avg., linear light", "Nearest (sharp)", "Bilinear (smooth)"]);
+        assert_eq!(Way::ALL.map(Way::title), ["Area average (even)", "Area average, linear light", "Nearest neighbor (sharp, uneven)", "Bilinear (smooth)"]);
+    }
+
+    /// Brief 123: the Theme page's parts all lie inside the page, the XP and 7 groups below the
+    /// Size group and inside the page, their lines and labels inside their groups, in the three
+    /// looks' letters; General keeps Startup and the Clock.
+    #[test]
+    fn the_theme_page_fits() {
+        use crate::theme::BarStyle;
+        for face in [include_str!("../tests/fixtures/ms-sans-serif-11px.font"), include_str!("../tests/fixtures/tahoma-11px.font")] {
+            let font = Font::parse(face).unwrap();
+            let fonts = Fonts { regular: &font, bold: &font };
+            for (style, later) in [(BarStyle::Classic, false), (BarStyle::Classic, true), (BarStyle::Xp, true), (BarStyle::Seven, true)] {
+                let mut v = values();
+                v.bar_style = style;
+                if style != BarStyle::Classic {
+                    v.era = Era::Win2000;
+                }
+                let mut p = Properties::new(Sheet::Bevel95, v.era, v).with_later_looks(later);
+                p.show_page(THEME);
+                assert_eq!(p.current_page(), Page::Theme);
+                let l = layout(&p, &fonts);
+                let g = theme_form(&p);
+                for &(part, r) in &l.parts {
+                    if !matches!(part, Part::Tab(_) | Part::TitleHelp | Part::TitleClose | Part::Ok | Part::Cancel | Part::Apply) {
+                        assert!(r.x >= PAGE.x + 8 && r.right() <= PAGE.right() - 8 && r.bottom() <= PAGE.bottom() - 8, "{style:?}: {part:?} {r:?}");
+                    }
+                }
+                assert!(g.size_group.bottom() + 8 <= g.style_y, "{style:?}");
+                assert!(g.style_y + XP_GROUP_H <= PAGE.bottom() - 8 && g.style_y + SEVEN_GROUP_H <= PAGE.bottom() - 8);
+                assert!(36 + font.measure(XP_UPSCALED_NOTE) <= 320 - 8, "the XP line fits its group");
+                assert!(l.rect(Part::XpDrawn(true)).is_some() == (style == BarStyle::Xp), "{style:?}");
+                assert!(l.rect(Part::Check(Check::ThickLines)).is_some() == (style == BarStyle::Seven), "{style:?}");
+                if let (Some(a), Some(b)) = (l.rect(Part::XpDrawn(false)), l.rect(Part::XpDrawn(true))) {
+                    assert!(a.right() <= b.x, "the two XP choices side by side");
+                }
+            }
+            let p = Properties::new(Sheet::Bevel95, Era::Win98, values());
+            let l = layout(&p, &fonts);
+            assert_eq!(p.current_page(), Page::Bevel95);
+            assert!(l.rect(Part::Check(Check::StartWithWindows)).is_some() && l.rect(Part::UsePcTime).is_some());
+            assert!(l.rect(Part::SizeList).is_none() && l.rect(Part::LookXp).is_none(), "the look is on the Theme page");
+        }
+        assert_eq!(Sheet::Bevel95.pages()[1], Page::Theme);
+        assert_eq!(page_title(Era::Win95, Page::Theme), "Theme");
+    }
+
+    /// Brief 123: under XP the Theme page has its own choice, "Exactly as it was, enlarged" or
+    /// "Upscaled, smooth" (option buttons, one Tab stop, the arrows, E and U); the Drawn as list
+    /// holds the four ways only and is grey while XP is drawn upscaled; nothing of it under the
+    /// classic looks or 7.
+    #[test]
+    fn xp_has_its_own_drawing_choice() {
+        use crate::theme::BarStyle;
+        let mut v = values();
+        v.bar_style = BarStyle::Xp;
+        v.era = Era::Win2000;
+        v.scale = Scale::from_quarters(10);
+        v.xp_upscaled = true;
+        let mut p = Properties::new(Sheet::Bevel95, Era::Win2000, v).with_later_looks(true);
+        p.show_page(THEME);
+        assert!(p.tab_stops().contains(&Part::XpDrawn(true)) && !p.tab_stops().contains(&Part::XpDrawn(false)));
+        assert!(!p.enabled(Part::WayList), "upscaled: the ways do not apply");
+        assert_eq!(p.choices(Part::WayList).len(), Way::ALL.len());
+        assert_eq!(p.arrow(Part::XpDrawn(true), false), Some(Part::XpDrawn(false)));
+        assert_eq!((p.access_key('e'), p.access_key('u')), (Some(Part::XpDrawn(false)), Some(Part::XpDrawn(true))));
+        assert!(p.choose(Part::XpDrawn(false)));
+        assert!(!p.values.xp_upscaled && p.changed);
+        assert!(p.enabled(Part::WayList), "exact at a quarter size: the ways apply");
+        p.values.scale = Scale::whole(2);
+        assert!(!p.enabled(Part::WayList), "a whole size: no way to choose");
+        assert!(p.choose(Part::XpDrawn(true)) && p.values.xp_upscaled);
+        for style in [BarStyle::Classic, BarStyle::Seven] {
+            let mut v = values();
+            v.bar_style = style;
+            let mut q = Properties::new(Sheet::Bevel95, Era::Win2000, v).with_later_looks(true);
+            q.show_page(THEME);
+            assert!(!q.enabled(Part::XpDrawn(true)) && !q.tab_stops().iter().any(|s| matches!(s, Part::XpDrawn(_))), "{style:?}");
+        }
     }
 
     /// The Folders page's hint fits its group in every look's letters (the owner's change of
@@ -3122,6 +3206,7 @@ mod tests {
         use crate::theme::BarStyle;
         // Offered with `later_looks = yes` (brief 115).
         let mut p = Properties::new(Sheet::Bevel95, Era::Win98, values()).with_later_looks(true);
+        p.show_page(THEME);
         assert_eq!(p.access_key('x'), Some(Part::LookXp));
         assert_eq!(p.arrow(Part::Look(Era::Win2000), true), Some(Part::LookXp));
         assert!(p.choose(Part::LookXp));
@@ -3156,7 +3241,7 @@ mod tests {
             for &(part, x, y) in g.looks {
                 assert!((y..y + g.look_h).all(|row| l.hit(x + 2, row) == Some(part)), "{part:?}");
             }
-            assert!(g.clock_group.bottom() < PAGE.bottom(), "the groups still fit the page");
+            assert!(g.size_group.bottom() < PAGE.bottom(), "the groups still fit the page");
         }
     }
 
@@ -3171,6 +3256,7 @@ mod tests {
         let bold = Font::parse(include_str!("../tests/fixtures/tahoma-11px-bold.font")).unwrap();
         let fonts = Fonts { regular: &font, bold: &bold };
         let mut p = Properties::new(Sheet::Bevel95, Era::Win98, values()).with_later_looks(false);
+        p.show_page(THEME);
         assert!(!p.later_looks);
         assert_eq!((p.access_key('x'), p.access_key('7')), (None, None));
         assert_eq!(p.arrow(Part::Look(Era::Win2000), true), Some(Part::Look(Era::Win2000)), "the last of three");
@@ -3178,12 +3264,13 @@ mod tests {
         assert!(l.rect(Part::LookXp).is_none() && l.rect(Part::LookSeven).is_none());
         let r = l.rect(Part::Look(Era::Win2000)).unwrap();
         assert_eq!((r.x, r.y, r.h), (36, 126, 16));
-        assert_eq!(l.rect(Part::SizeList), Some(Rect::new(64, 179, 58, 21)), "the Size group where 0.1.6 had it");
+        assert_eq!(l.rect(Part::SizeList), Some(Rect::new(LIST_X, 179, 58, 21)), "the Size group right under the Look group");
         assert!(p.choose(Part::Look(Era::Win2000)));
         assert_eq!((p.values.era, p.values.bar_style), (Era::Win2000, BarStyle::Classic));
         // Opened while in XP or 7: shown, the way back included.
         for style in [BarStyle::Xp, BarStyle::Seven] {
-            let p = Properties::new(Sheet::Bevel95, Era::Win2000, Values { era: Era::Win2000, bar_style: style, ..values() }).with_later_looks(false);
+            let mut p = Properties::new(Sheet::Bevel95, Era::Win2000, Values { era: Era::Win2000, bar_style: style, ..values() }).with_later_looks(false);
+            p.show_page(THEME);
             assert!(p.later_looks && p.access_key('x') == Some(Part::LookXp));
         }
         // The line in settings.txt, read.
@@ -3197,7 +3284,7 @@ mod tests {
     #[test]
     fn the_desktop_page_chooses_the_monitor_lines() {
         let mut p = Properties::new(Sheet::Bevel95, Era::Win98, values());
-        p.show_page(2);
+        p.show_page(3);
         assert_eq!([p.access_key('f'), p.access_key('l'), p.access_key('m'), p.access_key('r')], Strength::ALL.map(|s| Some(Part::Lines(s))));
         assert_eq!(p.arrow(Part::Lines(Strength::Off), true), Some(Part::Lines(Strength::Light)));
         assert_eq!(p.arrow(Part::Lines(Strength::Strong), true), Some(Part::Lines(Strength::Strong)));
@@ -3209,7 +3296,7 @@ mod tests {
         assert_eq!(Sheet::Taskbar.merge(p.values, values()).monitor_lines, Strength::Off, "Windows' window leaves it");
         // At 1.75 too: chosen and kept.
         let mut q = Properties::new(Sheet::Bevel95, Era::Win98, Values { scale: Scale::from_quarters(7), ..values() });
-        q.show_page(2);
+        q.show_page(3);
         assert!(q.choose(Part::Lines(Strength::Strong)) && q.values.monitor_lines == Strength::Strong);
         // Each option button where a click finds it.
         let font = one_glyph_font();
@@ -3223,13 +3310,13 @@ mod tests {
     #[test]
     fn the_desktop_page_switches_the_desktop() {
         let mut p = Properties::new(Sheet::Bevel95, Era::Win2000, values());
-        p.show_page(2);
+        p.show_page(3);
         assert_eq!(p.current_page(), Page::Desktop);
         assert_eq!(p.focus, Part::Check(Check::Desktop), "its first control");
         assert_eq!(
             p.tab_stops(),
             [
-                Part::Tab(2),
+                Part::Tab(3),
                 Part::Check(Check::Desktop),
                 Part::Check(Check::WindowsDisplay),
                 Part::Lines(Strength::Off),
@@ -3277,9 +3364,9 @@ mod tests {
     #[test]
     fn the_programs_page_chooses_what_the_menu_shows() {
         let mut p = Properties::new(Sheet::Bevel95, Era::Win98, values());
-        p.show_page(3);
+        p.show_page(4);
         assert_eq!((p.current_page(), p.focus), (Page::Programs, Part::Shown(Shown::Everything)));
-        let stops = [Part::Tab(3), Part::Shown(Shown::Everything), Part::Programs, Part::Ok, Part::Cancel];
+        let stops = [Part::Tab(4), Part::Shown(Shown::Everything), Part::Programs, Part::Ok, Part::Cancel];
         assert_eq!(p.tab_stops(), stops);
         assert_eq!(p.access_key('c'), Some(Part::Shown(Shown::Classic)));
         assert_eq!(p.access_key('t'), Some(Part::Shown(Shown::Ticked)));
@@ -3318,7 +3405,7 @@ mod tests {
         // Bevel95 Settings is open, showing everything, while Remove Shortcuts/Folders takes a
         // program out of the menu: the window shows the ticked choice, all but that program.
         let mut p = Properties::new(Sheet::Bevel95, Era::Win98, values());
-        p.show_page(3);
+        p.show_page(4);
         p.set_programs(program_rows(3, 2));
         p.programs_removed(&["Games\\Game 01".to_string()]);
         assert_eq!(p.values.programs, Shown::Ticked);
@@ -3335,7 +3422,7 @@ mod tests {
         // Bevel95 Settings is open on the classic programs while Add...'s wizard makes a
         // shortcut, and the menu switched to the classic set plus the new program.
         let mut p = Properties::new(Sheet::Bevel95, Era::Win98, Values { programs: Shown::Classic, ..values() });
-        p.show_page(3);
+        p.show_page(4);
         p.set_programs(program_rows(3, 2));
         p.programs_added(&["Paint 00".to_string()], Shown::Ticked);
         assert_eq!(p.values.programs, Shown::Ticked);
@@ -3343,7 +3430,7 @@ mod tests {
         assert!(!p.changed && !p.programs.edited, "it is in effect already: nothing for Apply to do");
         // A menu that shows everything shows it anyway: the window stays as it is.
         let mut p = Properties::new(Sheet::Bevel95, Era::Win98, Values { programs: Shown::Classic, ..values() });
-        p.show_page(3);
+        p.show_page(4);
         p.set_programs(program_rows(3, 2));
         p.programs_added(&["Paint 00".to_string()], Shown::Everything);
         assert_eq!(p.values.programs, Shown::Classic);
@@ -3356,7 +3443,7 @@ mod tests {
     #[test]
     fn the_list_of_programs_scrolls_opens_and_finds() {
         let mut p = Properties::new(Sheet::Bevel95, Era::Win95, Values { programs: Shown::Ticked, ..values() });
-        p.show_page(3);
+        p.show_page(4);
         p.set_programs(program_rows(3, 2));
         assert_eq!(programs_scroll(&p), None, "four rows show: no scroll bar");
         assert_eq!(program_rows_width(&p), 268);
@@ -3438,7 +3525,7 @@ mod tests {
         let fonts = Fonts { regular: &font, bold: &font };
         let plain = Mods::default();
         let mut w = PropertiesWindow::new(Properties::new(Sheet::Bevel95, Era::Win2000, values()), &fonts);
-        w.props.show_page(3);
+        w.props.show_page(4);
         w.props.set_programs(program_rows(20, 30));
         w.layout(&fonts);
         // The rows that show: Programs, Games (closed), then the 30 programs. Games stands one
@@ -3515,9 +3602,9 @@ mod tests {
         Font::new("test".into(), false, 13, 11, vec![glyph]).unwrap()
     }
 
-    /// Brief 120, step 4: "Thicker lines at larger sizes (not in Windows 7)" stands inside the Size
-    /// group in every look's letters (MS Sans Serif for 95 and 98, Tahoma for 2000), where it takes
-    /// the quarter sizes' place under 7.
+    /// Brief 120, step 4: "Thicker lines at larger sizes (not in Windows 7)" stands inside its group
+    /// in every look's letters (MS Sans Serif for 95 and 98, Tahoma for 2000): since brief 123 the
+    /// Windows 7 group under the Size group on the Theme page, the quarter sizes' box grey.
     #[test]
     fn the_thicker_lines_box_fits_its_group() {
         use crate::kit::Form;
@@ -3528,78 +3615,13 @@ mod tests {
             v.era = era;
             v.bar_style = BarStyle::Seven;
             let mut w = PropertiesWindow::new(Properties::new(Sheet::Bevel95, era, v), &fonts);
+            w.props.show_page(THEME);
             w.layout(&fonts);
             let r = w.rect(Part::Check(Check::ThickLines)).expect("shown under 7");
-            assert!(w.rect(Part::Check(Check::QuarterSizes)).is_none(), "{era:?}: in the quarter sizes' place");
-            let group = general(&w.props).size_group;
+            assert!(!w.props.enabled(Part::Check(Check::QuarterSizes)), "{era:?}: the quarter sizes' box grey");
+            let group = Rect::new(24, theme_form(&w.props).style_y, 296, SEVEN_GROUP_H);
+            assert!(group.contains(r.x, r.y) && r.bottom() <= group.bottom());
             assert!(r.right() <= group.right() - 4, "{era:?}: the label ends at {}, the group at {}", r.right(), group.right());
-        }
-    }
-
-    /// Brief 121: under XP the Drawn as list offers "Upscaled, smooth" at every size above 1, a whole
-    /// one too; choosing it draws XP from the masters, choosing a way draws it exactly again. Under
-    /// the classic looks the list is as before.
-    #[test]
-    fn xp_offers_the_upscaled_way_above_size_one() {
-        let mut v = values();
-        v.bar_style = BarStyle::Xp;
-        v.era = Era::Win2000;
-        v.scale = Scale::whole(2);
-        let mut p = Properties::new(Sheet::Bevel95, Era::Win2000, v);
-        assert!(p.enabled(Part::WayList), "at size 2 under XP");
-        let choices = p.choices(Part::WayList);
-        assert_eq!(choices.last().map(String::as_str), Some(XP_UPSCALED));
-        assert!(p.choose_entry(Part::WayList, choices.len() - 1));
-        assert!(p.values.xp_upscaled && p.list_text(Part::WayList) == XP_UPSCALED);
-        assert_eq!(p.list_chosen(Part::WayList), Some(choices.len() - 1));
-        assert!(p.choose_entry(Part::WayList, 0));
-        assert!(!p.values.xp_upscaled);
-        p.values.scale = Scale::ONE;
-        assert!(!p.enabled(Part::WayList), "nothing to choose at size 1");
-        let classic = Properties::new(Sheet::Bevel95, Era::Win2000, values());
-        assert!(!classic.choices(Part::WayList).iter().any(|c| c == XP_UPSCALED));
-    }
-
-    /// The owner (2026-11-27): at a whole size every way gave the same picture. Under XP the list
-    /// offers there only what differs; at a quarter size the ways and Upscaled, smooth last; the
-    /// classic looks and 7 as they were. The way chosen for quarter sizes survives a whole size.
-    #[test]
-    fn xp_drawn_as_offers_only_what_differs() {
-        let ways: Vec<String> = Way::ALL.iter().map(|w| w.title().to_string()).collect();
-        let mut v = values();
-        v.bar_style = BarStyle::Xp;
-        v.era = Era::Win2000;
-        v.scale = Scale::from_quarters(10).with_way(Way::Smooth);
-        let mut p = Properties::new(Sheet::Bevel95, Era::Win2000, v);
-        // A quarter size (2.5): the exact ways, then Upscaled, smooth.
-        let mut quarter = ways.clone();
-        quarter.push(XP_UPSCALED.to_string());
-        assert_eq!(p.choices(Part::WayList), quarter);
-        assert_eq!((p.list_text(Part::WayList), p.list_chosen(Part::WayList)), (Way::Smooth.title().to_string(), Some(3)));
-        // A whole size (2): two entries, the way kept underneath.
-        p.values.scale = Scale::whole(2).with_way(Way::Smooth);
-        assert!(p.enabled(Part::WayList));
-        assert_eq!(p.choices(Part::WayList), [XP_EXACT, XP_UPSCALED]);
-        assert_eq!((p.list_text(Part::WayList), p.list_chosen(Part::WayList)), (XP_EXACT.to_string(), Some(0)));
-        assert!(p.choose_entry(Part::WayList, 1));
-        assert!(p.values.xp_upscaled && p.list_chosen(Part::WayList) == Some(1) && p.list_text(Part::WayList) == XP_UPSCALED);
-        assert!(p.choose_entry(Part::WayList, 0));
-        assert!(!p.values.xp_upscaled && p.values.scale.way == Way::Smooth, "Exactly as it was keeps the quarter sizes' way");
-        assert!(!p.choose_entry(Part::WayList, 2));
-        // Back at a quarter size the kept way shows again.
-        p.values.scale = Scale::from_quarters(10).with_way(p.values.scale.way);
-        assert_eq!((p.list_text(Part::WayList), p.list_chosen(Part::WayList)), (Way::Smooth.title().to_string(), Some(3)));
-        // Upscaled chosen at a whole size stays upscaled at a quarter size (the last entry).
-        p.values.xp_upscaled = true;
-        assert_eq!(p.list_chosen(Part::WayList), Some(ways.len()));
-        // The classic looks and 7: the four ways at any size.
-        for style in [BarStyle::Classic, BarStyle::Seven] {
-            for scale in [Scale::whole(2), Scale::from_quarters(10)] {
-                let mut v = values();
-                v.bar_style = style;
-                v.scale = scale;
-                assert_eq!(Properties::new(Sheet::Bevel95, Era::Win2000, v).choices(Part::WayList), ways, "{style:?}");
-            }
         }
     }
 
@@ -3616,7 +3638,9 @@ mod tests {
         taskbar.key(Key::Tab, ctrl);
         assert_eq!(taskbar.props.page, 0, "and round again");
         let mut settings = PropertiesWindow::new(Properties::new(Sheet::Bevel95, Era::Win95, values()), &fonts);
-        assert_eq!((settings.layout.title, settings.layout.tabs.len()), ("Bevel95 Settings", 5));
+        assert_eq!((settings.layout.title, settings.layout.tabs.len()), ("Bevel95 Settings", 6));
+        settings.key(Key::Tab, ctrl);
+        assert_eq!((settings.props.current_page(), settings.props.focus), (Page::Theme, Part::Look(Era::Win95)));
         settings.key(Key::Tab, ctrl);
         let focus = Part::WinKey(WindowsKey::Find);
         assert_eq!((settings.props.current_page(), settings.props.focus), (Page::OwnTaskbar, focus));
@@ -3627,6 +3651,7 @@ mod tests {
         assert_eq!(settings.hit(r.x + 20, r.y + 5), Some(Part::Check(Check::Group)));
         settings.key(Key::Tab, ctrl);
         assert_eq!((settings.props.current_page(), settings.props.focus), (Page::Desktop, Part::Check(Check::Desktop)));
+        settings.key(Key::Tab, Mods { shift: true, ctrl: true });
         settings.key(Key::Tab, Mods { shift: true, ctrl: true });
         settings.key(Key::Tab, Mods { shift: true, ctrl: true });
         assert_eq!(settings.props.current_page(), Page::Bevel95);
