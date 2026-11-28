@@ -79,8 +79,9 @@ pub struct Config {
     /// written only when changed.
     pub seven_thick_lines: bool,
     /// `xp_drawn = exact | upscaled` (brief 121): how Windows XP's bar and Start menu are drawn above
-    /// size 1: the 1x picture enlarged as ever (`exact`, the default), or from Bevel95's own 4x
-    /// masters, shrunk smoothly to the size (`upscaled`). Written only when changed.
+    /// size 1: the 1x picture enlarged as ever (`exact`), or from Bevel95's own 4x masters, shrunk
+    /// smoothly to the size (`upscaled`, the default since 2026-11-27: the owner, "Make upscaled
+    /// default"). Written only when changed.
     pub xp_upscaled: bool,
 }
 
@@ -275,7 +276,7 @@ impl Default for Config {
             scale_7: None,
             later_looks: false,
             seven_thick_lines: false,
-            xp_upscaled: false,
+            xp_upscaled: true,
         }
     }
 }
@@ -869,6 +870,16 @@ mod tests {
         assert_eq!(xp(120), classic(120));
         // A size set wins.
         assert_eq!(scale_in_force_for(BarStyle::Seven, Some(Scale::whole(3)), Way::Even, 120).quarters(), 12);
+    }
+
+    /// The owner, 2026-11-27: "Make upscaled default." A file that says exact keeps it.
+    #[test]
+    fn xp_is_drawn_upscaled_unless_the_file_says_exact() {
+        assert!(parse("").0.xp_upscaled);
+        assert!(parse("xp_drawn = upscaled\n").0.xp_upscaled);
+        let (c, w) = parse("xp_drawn = exact\n");
+        assert!(!c.xp_upscaled && w.is_empty());
+        assert!(parse("xp_drawn = blurry\n").0.xp_upscaled, "a wrong word: the default");
     }
 
     #[test]

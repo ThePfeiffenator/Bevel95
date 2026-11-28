@@ -7766,8 +7766,9 @@ horrible"); "for XP at least, we can take on a 'perceptually scaled' philosophy 
 what people remember"; "we would still use the 1x as 1x"; "just keep the old 1x exact and scaled
 code as an option".
 
-- **Two ways above size 1**, the setting `xp_drawn = exact | upscaled` (default `exact` until the
-  owner decides). In Bevel95 Settings, under the XP style, the General page's Drawn as list offers
+- **Two ways above size 1**, the setting `xp_drawn = exact | upscaled` (default `exact` at first;
+  `upscaled` since 2026-11-27, the owner: "Make upscaled default"; a file that says `exact`
+  keeps it). In Bevel95 Settings, under the XP style, the General page's Drawn as list offers
   the ways as before and a last choice, "Upscaled, smooth". The page's plain line then says "XP
   upscaled: Bevel95's own enlargement, not Microsoft's." At size 1 nothing changes; nothing
   changes for the classic looks or 7.
