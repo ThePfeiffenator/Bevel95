@@ -140,6 +140,9 @@ pub static WM_SHORTCUT_WIZARD_ENDED: Private = Private::new("Bevel95.Bar.Shortcu
 /// nothing), so it keeps its number.
 /// (WM_APP + 12 is Quick Search's programs read, which only refreshes its list.)
 pub const WM_TASK_AT: u32 = WM_APP + 16;
+/// The picture store's thread read pictures (brief 125): an open XP or 7 Start menu takes them
+/// up (`popup::pictures_arrived`). It only paints, so it is not registered by name.
+pub const WM_PICTURES_ARRIVED: u32 = WM_APP + 60;
 /// The colors were chosen (the Colors submenu, Quick Search, a live test): wParam = its index
 /// in `Depth::ALL` (0: 16 Colors, 1: 256 Colors, 2: True Color; before 256 Colors came, 1 was
 /// True Color).
@@ -3137,7 +3140,31 @@ fn paint_bar(bar: HWND) {
         }
         // An open box of hidden icons follows what is hidden now (brief 125).
         crate::tray_box::follow();
+        // The first paint in the XP or 7 style: the Start menu's large pictures are asked for
+        // before it first opens (brief 125).
+        static ASKED: AtomicBool = AtomicBool::new(false);
+        if with_app(|app| app.bar_style.is_later()).unwrap_or(false) && !ASKED.swap(true, Ordering::SeqCst) {
+            ask_start_pictures_now();
+        }
     }
+}
+
+/// Under the XP and 7 styles: the Start menu's program rows' large pictures asked for now, in the
+/// background (`popup::ask_start_pictures`): the pinned programs (Quick Launch's shortcuts) and the
+/// programs started most often (brief 125). Nothing under the classic looks.
+pub fn ask_start_pictures_now() {
+    let pinned = with_app(|app| {
+        if !app.bar_style.is_later() {
+            return None;
+        }
+        let era = app.era;
+        app.ql.refresh(era);
+        Some(app.ql.shortcuts.iter().map(|s| s.path.display().to_string()).collect::<Vec<_>>())
+    })
+    .flatten();
+    let Some(pinned) = pinned else { return };
+    let often: Vec<String> = crate::often::top(12).into_iter().map(|(_, t)| t).collect();
+    popup::ask_start_pictures(&pinned, &often);
 }
 
 /// What the box of hidden icons needs to open (brief 125), under the 7 style with icons hidden:
@@ -3511,6 +3538,8 @@ fn set_era(bar: HWND, era: Era, style: theme::BarStyle) {
     // Back to a classic look: the picture store forgets everything and sleeps (brief 115).
     crate::seven_store::set_later(style.is_later());
     start_menu::set_own_programs(!style.is_later());
+    // Into XP or 7: the Start menu's large pictures asked for before it opens (brief 125).
+    ask_start_pictures_now();
     // Windows 7 always combines a program's windows (brief 114); the setting is kept as it is.
     with_app(|app| app.task_list.group = app.group || style == theme::BarStyle::Seven);
     start_menu::set_era(era);
@@ -3826,6 +3855,11 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
         }
         WM_TIMER if wparam == TIP_HIDE => {
             hide_tip(bar);
+            return 0;
+        }
+        WM_PICTURES_ARRIVED => {
+            crate::seven_store::menus_told();
+            popup::pictures_arrived();
             return 0;
         }
         WM_VOLUME_CHANGED => {
@@ -4521,7 +4555,7 @@ mod tests {
         }
         left.sort();
         // (WM_MENU_PRESENT, brief 125: a layered menu presents its picture again; it only paints)
-        assert_eq!(left, ["WM_FIND_PROGRAMS_READ", "WM_MENU_PRESENT", "WM_RELEASE_WIN", "WM_REPAINT", "WM_TASK_AT", "WM_VOLUME_CHANGED"]);
+        assert_eq!(left, ["WM_FIND_PROGRAMS_READ", "WM_MENU_PRESENT", "WM_PICTURES_ARRIVED", "WM_RELEASE_WIN", "WM_REPAINT", "WM_TASK_AT", "WM_VOLUME_CHANGED"]);
     }
 
     /// One bar holds the place; once it is given up (closed), a new bar takes it at once, while the

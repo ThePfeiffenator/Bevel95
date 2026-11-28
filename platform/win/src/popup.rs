@@ -590,11 +590,10 @@ fn open_root(bar: HWND, kind: Kind, menu: Menu, style: MenuStyle, at: At) {
 /// store has read it (never read here, on the bar's thread); those found are taken out of `menu`,
 /// so the 1x painting leaves their boxes empty. The ones not read yet keep their 1x picture this
 /// time; the next opening has them. The classic menus and the submenus never get here.
-fn start_finals(kind: &Kind, menu: &mut Menu, layout: &MenuLayout, style: MenuStyle) -> Vec<(Rect, bevel_core::fb::Icon)> {
+fn start_finals(kind: &Kind, menu: &mut Menu, layout: &MenuLayout, scale: Scale) -> Vec<(Rect, bevel_core::fb::Icon)> {
     use crate::seven_store::{self, Asker};
-    let Some(scale) = with_app(|app| popup_scale(app, style)) else {
-        return Vec::new();
-    };
+    // (`scale`: the menu's own, `popup_scale`, passed in: this is also called with the app
+    // borrowed, where looking it up found nothing and every final picture was lost: brief 125)
     let boxes: Vec<(usize, Rect, String)> = match kind {
         Kind::XpStart(pinned, often) => bevel_core::xp_start::live_icon_boxes(menu, layout)
             .into_iter()
@@ -646,7 +645,8 @@ fn show_root(bar: HWND, kind: Kind, menu: Menu, style: MenuStyle, layout: MenuLa
     };
     let start = matches!(kind, Kind::Start | Kind::XpStart(..) | Kind::SevenStart(..) | Kind::QuickList(_));
     let mut menu = menu;
-    let finals = start_finals(&kind, &mut menu, &layout, style);
+    let scale = with_app(|app| popup_scale(app, style)).unwrap_or_default();
+    let finals = start_finals(&kind, &mut menu, &layout, scale);
     let popup = Popup { hwnd, kind, menu, style, layout, rect, parent_entry: None, previous, tracking: false, finals, layered, coverage: Vec::new(), pending: false };
     with_app(|app| app.menus.push(popup));
     if layered {
@@ -896,11 +896,61 @@ fn seven_open_all(level: usize, highlight_first: bool) {
 fn seven_back(level: usize) {
     seven_change(level, bevel_core::seven_start::close_list);
     with_app(|app| {
-        if let Some(popup) = app.menus.get_mut(level) {
-            let Popup { kind, menu, layout, style, finals, .. } = popup;
-            *finals = start_finals(kind, menu, layout, *style);
-        }
+        let scale = app.menus.get(level).map(|p| popup_scale(app, p.style))?;
+        let Popup { kind, menu, layout, finals, .. } = app.menus.get_mut(level)?;
+        *finals = start_finals(kind, menu, layout, scale);
+        Some(())
     });
+    if let Some(hwnd) = with_app(|app| app.menus.get(level).map(|p| p.hwnd)).flatten() {
+        repaint(hwnd);
+    }
+}
+
+/// The picture store read pictures (brief 125): an open XP or 7 Start menu shows those of its
+/// program rows that arrived, at their final size, painted again at once, without closing (before,
+/// it kept its enlarged stand-ins until it was opened again). Not while 7's All Programs is open in
+/// place (its rows have no final pictures).
+pub fn pictures_arrived() {
+    let hwnd = with_app(|app| {
+        let scale = app.menus.first().map(|p| popup_scale(app, p.style))?;
+        let popup = app.menus.first_mut()?;
+        if !matches!(popup.kind, Kind::XpStart(..) | Kind::SevenStart(..)) || popup.menu.seven_list.is_some() {
+            return None;
+        }
+        let Popup { kind, menu, layout, finals, hwnd, .. } = popup;
+        let now = start_finals(kind, menu, layout, scale);
+        let changed = *finals != now;
+        *finals = now;
+        changed.then_some(*hwnd)
+    })
+    .flatten();
+    if let Some(hwnd) = hwnd {
+        repaint(hwnd);
+    }
+}
+
+/// The large pictures the XP or 7 Start menu's program rows will want, asked for before the menu
+/// first opens (brief 125: when the bar starts in those styles and when often.txt changes): the
+/// pinned programs and the programs started most often, at the size the menu draws them. Only
+/// lookups and a wish here (the store reads on its own thread); `targets` as `xp_start_menu` and
+/// `seven_start_menu` take them.
+pub fn ask_start_pictures(pinned: &[String], often: &[String]) {
+    use crate::seven_store::{self, Asker};
+    let Some((xp, scale, dpi)) = with_app(|app| (app.xp(), popup_scale(app, MenuStyle::XpStart), app.seven_menu_dpi())) else {
+        return;
+    };
+    let wanted: Vec<(String, i32)> = if let Some(dpi) = dpi {
+        // 7: the program rows' pictures at the menu's scale, and the default program's.
+        let side = dpi.icon();
+        std::iter::once(seven_store::DEFAULT_PROGRAM.to_string()).chain(often.iter().take(12).cloned()).map(|t| (t, side)).collect()
+    } else if xp {
+        // XP: the left column's 32-pixel boxes at the size in force.
+        let side = scale.rect(Rect::new(0, 0, 32, 32)).w;
+        pinned.iter().chain(often.iter().take(6)).cloned().map(|t| (t, side)).collect()
+    } else {
+        return;
+    };
+    seven_store::want_sized(Asker::MenuSized, &wanted);
 }
 
 /// A folder row of All Programs opened or closed (Windows 7, brief 120): opened, the rows scroll

@@ -21,6 +21,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use bevel_core::fb::Icon;
+use bevel_core::picture_store::{self, State};
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, HWND, INVALID_HANDLE_VALUE, WAIT_OBJECT_0};
 use windows_sys::Win32::Graphics::Gdi::InvalidateRect;
 use windows_sys::Win32::Storage::FileSystem::{
@@ -51,6 +52,48 @@ struct Entry {
     /// A shortcut's program file (read with its 32×32 picture).
     program: Option<String>,
     icon: Option<Icon>,
+    /// Reads that found no picture, and when the last one was (brief 125: such a read is tried
+    /// again, at most `picture_store::TRIES` in all: `picture_store`).
+    tries: u8,
+    failed: Option<Instant>,
+}
+
+impl Entry {
+    /// The entry's state in the store's rule.
+    fn state(&self) -> State {
+        match (&self.icon, self.failed) {
+            (Some(_), _) => State::Have,
+            (None, Some(at)) => State::Missing { tries: self.tries, since: at.elapsed() },
+            (None, None) => State::Missing { tries: self.tries.max(1), since: Duration::MAX },
+        }
+    }
+}
+
+/// The state of `key` in the store (`Unread`: not read yet).
+fn state_of(key: &Key) -> State {
+    KNOWN.lock().ok().and_then(|k| k.as_ref().and_then(|k| k.get(key).map(Entry::state))).unwrap_or(State::Unread)
+}
+
+/// Asks the bar to let an open XP or 7 Start menu take up the pictures that arrived (brief 125:
+/// before, only the bar was painted again, and an open menu kept its enlarged stand-ins until it
+/// was opened again). Posted once until the bar has taken it.
+fn tell_menus() {
+    let bar = crate::bar::BAR_HWND.load(Ordering::SeqCst) as HWND;
+    if bar.is_null() || TOLD.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    // SAFETY: posting to the bar's window from any thread; it may be gone (then it fails).
+    if unsafe { windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(bar, crate::bar::WM_PICTURES_ARRIVED, 0, 0) } == 0 {
+        TOLD.store(false, Ordering::SeqCst);
+    }
+}
+
+/// A message about arrived pictures waits for the bar (`tell_menus`, `menus_told`).
+static TOLD: AtomicBool = AtomicBool::new(false);
+
+/// The bar has taken up the pictures that arrived: the next arrival posts again.
+pub fn menus_told() {
+    TOLD.store(false, Ordering::SeqCst);
 }
 
 type Key = (String, i32);
@@ -219,7 +262,9 @@ pub fn want_sized(asker: Asker, files: &[Key]) {
         log(&format!("Windows 7's slots: could not start reading their pictures: {e}"));
         return;
     }
-    if changed {
+    // Also when a wanted picture could not be read before and may be tried again (brief 125: the
+    // next opening of the menu, the next paint of the bar).
+    if changed || WANTED.lock().ok().is_some_and(|w| w[asker as usize].iter().any(|k| picture_store::needs_read(state_of(k)) && state_of(k) != State::Unread)) {
         wake();
     }
 }
@@ -261,7 +306,7 @@ fn is_shortcut(file: &str) -> bool {
 fn read((file, size): &Key, stamp: Option<(u64, u64)>) -> Entry {
     READS.fetch_add(1, Ordering::SeqCst);
     if file == DEFAULT_PROGRAM {
-        return Entry { stamp, program: None, icon: crate::window_list::read_default_program_icon(*size) };
+        return Entry { stamp, program: None, icon: crate::window_list::read_default_program_icon(*size), ..Entry::default() };
     }
     if *size == ONE_X {
         let program = if is_shortcut(file) { crate::find_window::read_shortcut_program(file) } else { None };
@@ -269,9 +314,9 @@ fn read((file, size): &Key, stamp: Option<(u64, u64)>) -> Entry {
         // at the screen's scale, 48 at 150%, and was shrunk crudely); the shell's own only for a
         // program with nothing larger.
         let icon = crate::window_list::read_icon_at(file, ONE_X).or_else(|| crate::window_list::read_big_icon(file));
-        Entry { stamp, program, icon }
+        Entry { stamp, program, icon, ..Entry::default() }
     } else {
-        Entry { stamp, program: None, icon: crate::window_list::read_icon_at(file, *size) }
+        Entry { stamp, program: None, icon: crate::window_list::read_icon_at(file, *size), ..Entry::default() }
     }
 }
 
@@ -294,27 +339,37 @@ fn run() {
             Err(_) => Vec::new(),
         };
         let stamp_known = |k: &Key| KNOWN.lock().ok().and_then(|known| known.as_ref().and_then(|known| known.get(k).map(|e| e.stamp)));
-        // What was never read, files on this PC before network places and the 1x pictures before
-        // the larger ones (a file that does not answer then delays only the files after it); after
-        // a change in Quick Launch's folder, the shortcuts read before (each again only if its size
-        // or time of change differs).
-        let (mut new, old): (Vec<&Key>, Vec<&Key>) = wanted.iter().partition(|k| stamp_known(k).is_none());
+        // What was never read, and what could not be read before and may be tried again
+        // (`picture_store`: never a stand-in kept for good while tries remain; brief 125); files on
+        // this PC before network places and the 1x pictures before the larger ones (a file that does
+        // not answer then delays only the files after it). After a change in Quick Launch's folder,
+        // the shortcuts read before (each again only if its size or time of change differs).
+        let (mut new, old): (Vec<&Key>, Vec<&Key>) = wanted.iter().partition(|k| picture_store::needs_read(state_of(k)));
         new.sort_by_key(|(file, size)| (file.starts_with("\\\\"), *size != ONE_X));
         let again: Vec<&Key> = if folder_changed { old.into_iter().filter(|(file, _)| is_shortcut(file)).collect() } else { Vec::new() };
         folder_changed = false;
         let mut arrived = 0usize;
         let started = Instant::now();
-        for key in new.into_iter().chain(again) {
+        let fresh = new.len();
+        for (i, key) in new.into_iter().chain(again).enumerate() {
             let stamp = stamp_of(&key.0);
-            if stamp_known(key).is_some_and(|known| known == stamp) {
+            if i >= fresh && stamp_known(key).is_some_and(|known| known == stamp) {
                 continue;
             }
-            let entry = read(key, stamp);
+            let before = state_of(key);
+            let mut entry = read(key, stamp);
+            if let State::Missing { tries, .. } = picture_store::after_read(before, entry.icon.is_some()) {
+                entry.tries = tries;
+                entry.failed = Some(Instant::now());
+            }
             if let Ok(mut k) = KNOWN.lock() {
                 k.get_or_insert_with(HashMap::new).insert(key.clone(), entry);
             }
             arrived += 1;
             repaint();
+        }
+        if arrived > 0 {
+            tell_menus();
         }
         // What is no longer wanted goes (a size no longer in use too).
         if let Ok(mut k) = KNOWN.lock()
@@ -388,7 +443,7 @@ mod tests {
         assert!(!is_file(&format!("{}NotAnApp", bevel_core::programs::APP_PREFIX)));
         let one = |c: u32| Icon { width: 1, height: 1, pixels: vec![c] };
         let put = |file: &str, size: i32, icon: Option<Icon>| {
-            KNOWN.lock().unwrap().get_or_insert_with(HashMap::new).insert((file.to_string(), size), Entry { stamp: None, program: None, icon });
+            KNOWN.lock().unwrap().get_or_insert_with(HashMap::new).insert((file.to_string(), size), Entry { stamp: None, program: None, icon, ..Entry::default() });
         };
         put(DEFAULT_PROGRAM, ONE_X, Some(one(1)));
         put(DEFAULT_PROGRAM, 48, Some(one(2)));

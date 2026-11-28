@@ -18,10 +18,12 @@ pub fn count(name: &str, target: &str) {
     if name.is_empty() || !bevel_core::xp_start::often_counts(target) || !crate::bar::with_app(|app| app.xp()).unwrap_or(false) {
         return;
     }
-    if let Err(e) = bevel_winkit::state_file::change(&path(), "", |text| often_counted(text, name, target))
-        && !bevel_winkit::state_file::already_logged(&e)
-    {
-        crate::log::log("often.txt could not be saved");
+    match bevel_winkit::state_file::change(&path(), "", |text| often_counted(text, name, target)) {
+        // The rows of the next Start menu may have changed: their large pictures are asked for
+        // now, in the background (brief 125).
+        Ok(()) => crate::bar::ask_start_pictures_now(),
+        Err(e) if !bevel_winkit::state_file::already_logged(&e) => crate::log::log("often.txt could not be saved"),
+        Err(_) => {}
     }
 }
 

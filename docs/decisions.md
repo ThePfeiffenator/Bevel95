@@ -7926,6 +7926,33 @@ left column at its final size, and 7's slots.
   kit). 7's running slots keep their order (program file, window's large picture, its small one
   doubled); its pinned slots get the default.
 - Tests: `store_apps_and_the_default_are_asked_about` (a made-up app), `a_made_up_store_app_is_an_app_target`.
+- **Sharp at once, not at the second opening** (brief 125; the owner: "Sometimes the XP high res
+  look has my own icons on the left of start menu at low res and other times it's high res, like
+  they refresh after a second open, though one time only paint was low res"). Found in the code:
+  the menu's large pictures were asked for only when it opened, and it showed each row's small
+  picture enlarged until its large one was read; when one arrived the store painted only the bar
+  again, never the open menu, so it kept its stand-ins until it was opened again; a read that found
+  no picture (a busy file, a Store-style app answering late: Paint that one time) was kept as "none"
+  for good while the row stayed in the menu, so that row stayed blocky at every opening; and after
+  7's Back the final pictures were looked up with the app borrowed, which found no scale, and so
+  none at all. Now:
+  - an arrival posts `WM_PICTURES_ARRIVED` to the bar (once until taken), and an open XP or 7 Start
+    menu takes the arrived pictures up and is painted again at once, without closing
+    (`popup::pictures_arrived`; not while 7's All Programs is open in place);
+  - the rows' large pictures are asked for before the first opening: at the bar's first paint in
+    the XP or 7 style, at a change into those styles, and whenever often.txt is written
+    (`bar::ask_start_pictures_now`, `popup::ask_start_pictures`: lookups and a wish only, the store
+    reading on its own thread as always);
+  - a read that found no picture is tried again, at the next wish (the next opening of the menu, the
+    next paint of the bar) at least 2 seconds later, three tries in all (`core::picture_store`:
+    `TRIES` 3, `RETRY_AFTER` 2 s); a program that truly has no picture of that size costs three reads
+    and then keeps the stand-in (the small picture enlarged under XP, the default program's under 7);
+    the same rule for 7's bar slots and its menu's rows, and for XP at size 1 (the 32-pixel box);
+  - `start_finals` takes the menu's scale as given.
+  Proof: `picture_store::tests` (a stand-in until it arrives, a failed read tried again and found,
+  three reads for a file with none), the whole workspace's tests. Tried by tests only: the arrival
+  while the menu is open, and the reading before the first opening, were not watched live (the
+  owner's bar is never switched to XP or 7 by a worker, nor its Start menu opened).
 
 ### The Start menus' rounded corners see-through (2026-11-27, brief 125)
 
