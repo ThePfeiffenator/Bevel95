@@ -64,4 +64,31 @@ pub(crate) const ENTRIES: &[Entry] = &[
     xp("xp/menu-separator-left", include_bytes!("../assets/xp/menu-separator-left.rgba")),
     xp("xp/menu-separator-right", include_bytes!("../assets/xp/menu-separator-right.rgba")),
     xp("xp/menu-right-icons", include_bytes!("../assets/xp/menu-right-icons.rgba")),
+    // ---- XP upscaled above size 1 (brief 121): 4x masters, BEVEL95'S OWN ENLARGEMENTS of XP's
+    // pictures, not Microsoft's. Each exactly 4 times its 1x Luna part, straight alpha, brought in
+    // from the owner's kit by `tools/dev/xp-kit.ps1` (the private inventory names each one's
+    // source: the owner's own upscales of their XP's pictures, pictures derived from them, stand-ins
+    // until the owner's own, the flag a placeholder). Drawn by `core::xp4`, shrunk by area to the
+    // size and laid by XP's theme rule with the margins times the size.
+    xp("xp4/start-button-normal", include_bytes!("../assets/xp4/start-button-normal.rgba")),
+    xp("xp4/start-button-hot", include_bytes!("../assets/xp4/start-button-hot.rgba")),
+    xp("xp4/start-button-pressed", include_bytes!("../assets/xp4/start-button-pressed.rgba")),
+    xp("xp4/start-word", include_bytes!("../assets/xp4/start-word.rgba")),
+    xp("xp4/start-word-shadow", include_bytes!("../assets/xp4/start-word-shadow.rgba")),
+    xp("xp4/start-flag", include_bytes!("../assets/xp4/start-flag.rgba")),
+    xp("xp4/taskbar", include_bytes!("../assets/xp4/taskbar.rgba")),
+    xp("xp4/task-button-normal", include_bytes!("../assets/xp4/task-button-normal.rgba")),
+    xp("xp4/task-button-hot", include_bytes!("../assets/xp4/task-button-hot.rgba")),
+    xp("xp4/task-button-in-front", include_bytes!("../assets/xp4/task-button-in-front.rgba")),
+    xp("xp4/task-button-in-front-hot", include_bytes!("../assets/xp4/task-button-in-front-hot.rgba")),
+    xp("xp4/task-button-flashing", include_bytes!("../assets/xp4/task-button-flashing.rgba")),
+    xp("xp4/tray", include_bytes!("../assets/xp4/tray.rgba")),
+    xp("xp4/menu-band", include_bytes!("../assets/xp4/menu-band.rgba")),
+    xp("xp4/menu-user-frame", include_bytes!("../assets/xp4/menu-user-frame.rgba")),
+    xp("xp4/menu-left", include_bytes!("../assets/xp4/menu-left.rgba")),
+    xp("xp4/menu-right", include_bytes!("../assets/xp4/menu-right.rgba")),
+    xp("xp4/menu-more", include_bytes!("../assets/xp4/menu-more.rgba")),
+    xp("xp4/menu-more-arrow-normal", include_bytes!("../assets/xp4/menu-more-arrow-normal.rgba")),
+    xp("xp4/menu-more-arrow-hot", include_bytes!("../assets/xp4/menu-more-arrow-hot.rgba")),
+    xp("xp4/menu-logoff", include_bytes!("../assets/xp4/menu-logoff.rgba")),
 ];
