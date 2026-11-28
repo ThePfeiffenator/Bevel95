@@ -589,8 +589,11 @@ impl Form for BrowserWindow {
             let inside = self.view_rect();
             fb.fill(inside, crate::desktop_icons::WINDOW);
             if let Some(note) = &self.note {
-                let mut text = Framebuffer::new(inside.w, inside.h.min(40), crate::desktop_icons::WINDOW);
-                fonts.regular.draw(&mut text, 8, 8, note, crate::desktop_icons::WINDOW_TEXT);
+                // One line each, 14 apart.
+                let mut text = Framebuffer::new(inside.w, inside.h.min(60), crate::desktop_icons::WINDOW);
+                for (k, line) in note.lines().enumerate() {
+                    fonts.regular.draw(&mut text, 8, 8 + 14 * k as i32, line, crate::desktop_icons::WINDOW_TEXT);
+                }
                 fb.blit(&text, inside.x, inside.y);
             }
             // The page's classic scroll bars, and the face-colored corner where both meet.

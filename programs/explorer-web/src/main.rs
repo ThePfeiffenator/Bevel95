@@ -3,13 +3,15 @@
 //! bar, logo and status bar are Bevel95's own (`bevel_core::web`); the page inside is Windows' own
 //! web engine, WebView2, laid over the window's page pane (`webview`).
 //!
-//! It is the one part of Bevel95 that goes on the internet, and only when a person opens it and
-//! goes somewhere: its start page is its own (`start.htm`, shipped inside the program; a
-//! `start.htm` beside the program, if there is one, is shown instead), shown without asking anyone
-//! for anything. The engine keeps its cookies and cache in Bevel95's data folder, in a folder of its
-//! own (`webview::DATA_FOLDER`). Nothing of the pages visited is written by Bevel95: no history
-//! file, and the log never sees an address or a title. Downloads, permission questions and windows
-//! a page opens by itself are the engine's own (its default handling).
+//! It is the one part of Bevel95 that goes on the internet. Its start page is its own (`start.htm`,
+//! shipped inside the program; a `start.htm` beside the program, if there is one, is shown
+//! instead), shown without asking anyone for anything; but the engine talks to Microsoft by itself
+//! once it has started (measured: build-notes.md, round 3), and SmartScreen checks each address
+//! visited. The engine keeps its data (history, cookies, cache, site permissions, crash dumps) in
+//! Bevel95's data folder, in a folder of its own (`webview::DATA_FOLDER`). Bevel95 itself writes
+//! nothing of the pages: no history file, and the log never sees an address or a title. Windows a
+//! page opens by itself are refused; links that would start other programs too; downloads and
+//! permission questions are the engine's own.
 #![windows_subsystem = "windows"]
 
 mod webview;
@@ -31,7 +33,8 @@ use bevel_winkit::log::{data_dir, log};
 use bevel_winkit::look;
 use bevel_winkit::menu;
 use bevel_winkit::util::wide;
-use webview::{EnvResult, Event, MenuRequest, Page, Shared};
+use bevel_core::web::nav::{Refused, page_link_allowed};
+use webview::{EnvResult, Event, MenuRequest, NewWindowRequest, Page, Shared};
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -44,8 +47,19 @@ const LOGO: usize = 2;
 const LOGO_MS: u32 = 47;
 /// The window's size when it opens (1x pixels): the Reference PCs' Internet Explorer windows.
 const OPEN_SIZE: (i32, i32) = (600, 411);
-/// What the page's pane says when no web engine shows the page.
+/// What the page's pane says when no web engine shows the page, and why (one more sentence).
 const NOT_CONNECTED: &str = "The page view is not connected yet.";
+const NOT_FOUND: &str = "Windows' web engine (WebView2) was not found on this computer.";
+const UNKNOWN_VERSION: &str = "The web engine installed on this computer is a version Bevel95 does not know yet.";
+const ENGINE_STOPPED: &str = "Windows' web engine stopped. Close this window and open it again.";
+
+fn not_connected(failure: webview::EnvFailure) -> String {
+    let why = match failure {
+        webview::EnvFailure::NotFound => NOT_FOUND,
+        webview::EnvFailure::UnknownVersion => UNKNOWN_VERSION,
+    };
+    format!("{NOT_CONNECTED}\n{why}")
+}
 
 /// The start page shipped inside the program (the owner's to edit: `programs/explorer-web/start.htm`).
 const START_PAGE: &str = include_str!("../start.htm");
@@ -58,8 +72,11 @@ struct Browser {
     /// The look's colors (the inner scroll bars' style is made from them).
     theme: &'static Theme,
     hwnd: HWND,
-    /// Where it goes once its page view is there (`None`: the start page).
-    first: Option<String>,
+    /// The page's request for this window (it opened from a link the person chose to open in a
+    /// new window): handed to the engine once the view is there (`None`: the start page).
+    first: Option<NewWindowRequest>,
+    /// The window was opened from a page (it closes without asking when its page asks).
+    opened_by_page: bool,
 }
 
 /// The web engine's environment: one for all of the program's windows.
@@ -67,14 +84,16 @@ enum Env {
     /// Being made: the windows waiting for it.
     Starting(Vec<(HWND, Shared)>),
     Ready(*mut std::ffi::c_void),
-    Failed,
+    Failed(webview::EnvFailure),
 }
 
 /// What is done between messages, never inside one of a window's: windows opened or closed.
 enum Later {
     EnvDone(EnvResult),
-    Open(Option<String>),
+    Open(Option<NewWindowRequest>),
     Close(HWND),
+    /// A page asked to close a window the person opened: IE's question first.
+    AskClose(HWND),
     /// A right-click in a window's page: Bevel95's own menu for it.
     Menu(HWND, MenuRequest),
 }
@@ -157,6 +176,7 @@ impl Browser {
             Open::Url(url) => {
                 webview::navigate(&self.page, &url);
             }
+            Open::Refused => self.form.with_nav(|n| n.refused(Refused::Address)),
         }
     }
 
@@ -173,13 +193,24 @@ impl Browser {
                         webview::add_script(&self.page, &scroll::page_script(self.theme));
                     }
                     match self.first.take() {
-                        Some(url) => self.go(Open::Url(url)),
+                        // The engine goes where the page's link led, by its own rules.
+                        Some(request) => request.give(&self.page),
                         None => self.go_home(),
                     }
                 }
                 Event::Failed(why) => {
                     log(&format!("explorer-web: {why}"));
-                    self.form.set_note(Some(NOT_CONNECTED.into()));
+                    self.form.with_nav(|n| n.completed());
+                    self.form.set_note(Some(if why.contains("stopped") { ENGINE_STOPPED.into() } else { not_connected(webview::EnvFailure::UnknownVersion) }));
+                }
+                Event::Refused(what) => {
+                    // Bevel95's own words only (no address: the log's rule).
+                    log(match what {
+                        Refused::PopUp => "explorer-web: a window a page opened by itself was refused",
+                        Refused::Address => "explorer-web: a link of a kind not opened here was refused",
+                        Refused::Program => "explorer-web: a link to another program was refused",
+                    });
+                    self.form.with_nav(|n| n.refused(what));
                 }
                 Event::Starting(uri) => self.form.with_nav(|n| n.starting(&uri)),
                 Event::Scroll(text) => {
@@ -228,8 +259,11 @@ impl Browser {
                     let t = webview::status_text(&self.page).unwrap_or_default();
                     self.form.with_nav(|n| n.status_text(&t));
                 }
-                Event::NewWindow(uri) => later(Later::Open(Some(uri))),
-                Event::CloseRequested => later(Later::Close(self.hwnd)),
+                Event::NewWindow(request) => later(Later::Open(Some(request))),
+                // A window a page opened closes when its page asks; one the person opened asks
+                // first (IE 4's and 5's question; the review's R5).
+                Event::CloseRequested if self.opened_by_page => later(Later::Close(self.hwnd)),
+                Event::CloseRequested => later(Later::AskClose(self.hwnd)),
             }
         }
         changed
@@ -433,7 +467,16 @@ fn context_menu(hwnd: HWND, request: MenuRequest) {
     // Given back: the engine carries out its command now (or nothing).
     drop(request);
     match (own, link) {
-        (Some(Action::Open), Some(link)) => kit::scope::<Browser, _>(hwnd, || kit::update::<Browser>(|b| b.go(Open::Url(link)))),
+        // Open: only a web address (or a file from a file page): the review's B2.
+        (Some(Action::Open), Some(link)) => kit::scope::<Browser, _>(hwnd, || {
+            kit::update::<Browser>(|b| {
+                if page_link_allowed(&link, &b.form.nav().source) {
+                    b.go(Open::Url(link));
+                } else {
+                    b.form.with_nav(|n| n.refused(Refused::Address));
+                }
+            })
+        }),
         (Some(Action::SelectAll), _) => {
             kit::scope::<Browser, _>(hwnd, || kit::with::<Browser, _>(|b| webview::execute_script(&b.page, context::SELECT_ALL_SCRIPT)));
         }
@@ -495,13 +538,14 @@ fn cascade(w: i32, h: i32) -> (i32, i32) {
 }
 
 /// Opens a browser window: at the start page, or at `first`.
-fn open_window(first: Option<String>) -> bool {
+fn open_window(first: Option<NewWindowRequest>) -> bool {
     let (era, look) = browser_look();
     let form = BrowserWindow::new(era, OPEN_SIZE);
     let page: Shared = Page::new();
     let kind = Kind::ResizableProgram { small: Some(form.icon().clone()), big: None };
     let scale = look.scale;
-    let host = Browser { form, page: page.clone(), scale, theme: look.theme, hwnd: null_mut(), first };
+    let opened_by_page = first.is_some();
+    let host = Browser { form, page: page.clone(), scale, theme: look.theme, hwnd: null_mut(), first, opened_by_page };
     let Some(hwnd) = kit::open_another(kind, host, look, cascade) else {
         log("explorer-web: a browser window could not be made");
         return false;
@@ -519,15 +563,35 @@ fn open_window(first: Option<String>) -> bool {
             waiting.push((hwnd, page.clone()));
             None
         }
-        Env::Ready(env) => Some(Some(*env)),
-        Env::Failed => Some(None),
+        Env::Ready(env) => Some(Ok(*env)),
+        Env::Failed(f) => Some(Err(*f)),
     });
     match ready {
-        Some(Some(env)) => webview::create_page(env, hwnd, &page),
-        Some(None) => kit::scope::<Browser, _>(hwnd, || kit::update::<Browser>(|b| b.form.set_note(Some(NOT_CONNECTED.into())))),
+        Some(Ok(env)) => webview::create_page(env, hwnd, &page),
+        Some(Err(f)) => kit::scope::<Browser, _>(hwnd, || kit::update::<Browser>(|b| b.form.set_note(Some(not_connected(f))))),
         None => {}
     }
     true
+}
+
+/// A page asked to close the window the person opened: IE's question in the look's own window;
+/// Yes closes it (if it is still open), No leaves it.
+fn ask_close(hwnd: HWND) {
+    if !kit::windows::<Browser>().contains(&hwnd) {
+        return;
+    }
+    let Some(look) = kit::scope::<Browser, _>(hwnd, kit::look_of::<Browser>) else { return };
+    let era = kit::scope::<Browser, _>(hwnd, || kit::with::<Browser, _>(|b| b.form.era)).unwrap_or(Era::Win98);
+    let place = bevel_winkit::confirm::Place { look, era, kind: Kind::Dialog { owner: hwnd }, work: look::main_screen().0 };
+    let yes: Box<dyn FnOnce()> = Box::new(move || close_window(hwnd));
+    bevel_winkit::confirm::ask_choice(place, bevel_core::delete_confirm::Question::CloseWindow, false, yes, Box::new(|| {}));
+}
+
+/// Closes the window `hwnd` if it is still one of the browser's (never another one of its kind).
+fn close_window(hwnd: HWND) {
+    if kit::windows::<Browser>().contains(&hwnd) {
+        kit::scope::<Browser, _>(hwnd, kit::close::<Browser>);
+    }
 }
 
 /// The environment is there (or not): the waiting windows get their page views (or the words
@@ -535,7 +599,7 @@ fn open_window(first: Option<String>) -> bool {
 fn env_done(result: EnvResult) {
     let waiting = ENV.with(|e| {
         let mut e = e.borrow_mut();
-        let waiting = match std::mem::replace(&mut *e, Env::Failed) {
+        let waiting = match std::mem::replace(&mut *e, Env::Failed(webview::EnvFailure::UnknownVersion)) {
             Env::Starting(w) => w,
             other => {
                 *e = other;
@@ -556,7 +620,7 @@ fn env_done(result: EnvResult) {
         EnvResult::Failed(why) => {
             log(&format!("explorer-web: {why}"));
             for (hwnd, _) in waiting {
-                kit::scope::<Browser, _>(hwnd, || kit::update::<Browser>(|b| b.form.set_note(Some(NOT_CONNECTED.into()))));
+                kit::scope::<Browser, _>(hwnd, || kit::update::<Browser>(|b| b.form.set_note(Some(not_connected(webview::EnvFailure::UnknownVersion)))));
             }
         }
     }
@@ -575,9 +639,9 @@ fn main() {
     // The engine starts once the person has opened the program (this is that moment); its first
     // page is Bevel95's own, from text: nothing is asked of anyone until the person goes somewhere.
     let folder = data_dir().join(webview::DATA_FOLDER);
-    if let Err(why) = webview::create_environment(&folder, |r| later(Later::EnvDone(r))) {
+    if let Err((failure, why)) = webview::create_environment(&folder, |r| later(Later::EnvDone(r))) {
         log(&format!("explorer-web: {why}"));
-        ENV.with(|e| *e.borrow_mut() = Env::Failed);
+        ENV.with(|e| *e.borrow_mut() = Env::Failed(failure));
     }
     if !open_window(None) {
         return;
@@ -599,7 +663,8 @@ fn main() {
                 Later::Open(first) => {
                     open_window(first);
                 }
-                Later::Close(hwnd) => kit::scope::<Browser, _>(hwnd, kit::close::<Browser>),
+                Later::Close(hwnd) => close_window(hwnd),
+                Later::AskClose(hwnd) => ask_close(hwnd),
                 Later::Menu(hwnd, request) => context_menu(hwnd, request),
             }
         }
@@ -620,6 +685,9 @@ mod tests {
             assert!(!page.contains(fetched), "the start page would fetch something: {fetched}");
         }
         assert!(page.contains("href=\"https://web.archive.org/\""), "the Wayback Machine is on it");
+        // It claims only what was measured (the engine talks to Microsoft by itself).
+        assert!(!page.contains("nothing leaves"));
+        assert!(page.contains("smartscreen"));
     }
 
     /// The engine's data folder is a folder of its own inside Bevel95's data folder (a test build's

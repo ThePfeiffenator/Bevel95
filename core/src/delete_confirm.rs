@@ -40,6 +40,11 @@ pub enum Question {
     /// already; Yes keeps it, No goes back. The one-item window with the look's warning picture
     /// and Bevel95's own words (PROVISIONAL).
     KeepSize,
+    /// Internet Explorer's question when a page calls window.close() on a window the person opened
+    /// (`core::web`): its words from IE 4's shdocvw.dll and IE 5's shdoclc.dll (the same in both,
+    /// two paragraphs there, one here), in this window with the look's warning picture
+    /// (PROVISIONAL: IE's own message box was not captured).
+    CloseWindow,
 }
 
 impl Question {
@@ -49,6 +54,7 @@ impl Question {
             Question::Folder(_) => "Confirm Folder Delete",
             Question::Several(_) | Question::EmptySeveral(_) => "Confirm Multiple File Delete",
             Question::KeepSize => crate::about::NAME,
+            Question::CloseWindow => "Microsoft Internet Explorer",
         }
     }
 
@@ -67,7 +73,9 @@ impl Question {
             Question::RemoveFromBand(name) => format!("Are you sure you want to remove '{name}' from Quick Launch?"),
             Question::KeepSize => {
                 "A size between whole numbers is not as sharp as a whole size. Do you want to keep this size?".into()
-            }        }
+            }
+            Question::CloseWindow => "The Web page you are viewing is trying to close the window. Do you want to close this window?".into(),
+        }
     }
 
     /// Which of the four pictures (`icons.rgb`, left to right): to the Recycle Bin a file, a
@@ -78,13 +86,13 @@ impl Question {
             Question::Folder(_) => Some(1),
             Question::Several(_) => Some(2),
             Question::EmptyOne(_) | Question::EmptySeveral(_) => Some(3),
-            Question::KeepSize => None,
+            Question::KeepSize | Question::CloseWindow => None,
         }
     }
 
     fn layout(&self) -> &'static Layout {
         match self {
-            Question::File(_) | Question::EmptyOne(_) | Question::RemoveFromBand(_) | Question::KeepSize => &ONE,
+            Question::File(_) | Question::EmptyOne(_) | Question::RemoveFromBand(_) | Question::KeepSize | Question::CloseWindow => &ONE,
             Question::Folder(_) => &FOLDER,
             Question::Several(_) | Question::EmptySeveral(_) => &SEVERAL,
         }

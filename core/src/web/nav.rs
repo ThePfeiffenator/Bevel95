@@ -29,6 +29,20 @@ pub enum Status {
     Opening(String),
     /// The engine's own words for the link under the pointer (its address).
     Link(String),
+    /// Something the page or the person asked for was refused (Bevel95's own words).
+    Refused(Refused),
+}
+
+/// What was refused, and why (the status bar says it in plain words).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// A window the page tried to open by itself (not from the person's click).
+    PopUp,
+    /// A link or a typed address of a kind this browser does not open here (`javascript:`,
+    /// `data:`, a file from a web page...).
+    Address,
+    /// A link that would start another program (`mailto:`, `ms-settings:`, any custom kind).
+    Program,
 }
 
 impl Status {
@@ -38,6 +52,9 @@ impl Status {
             Status::Finding(host) => format!("Finding site: {host}"),
             Status::Opening(address) => format!("Opening page {address}..."),
             Status::Link(text) => text.clone(),
+            Status::Refused(Refused::PopUp) => "A window the page tried to open by itself was not opened.".into(),
+            Status::Refused(Refused::Address) => "This kind of address is not opened here.".into(),
+            Status::Refused(Refused::Program) => "This link would start another program. It was not opened.".into(),
         }
     }
 }
@@ -102,12 +119,48 @@ pub enum Open {
     /// The start page (an empty address, or "about:home").
     Home,
     Url(String),
+    /// A kind of address the address bar does not open (`javascript:`, `data:`, another
+    /// program's kind).
+    Refused,
+}
+
+/// The kind of an address ("https" of "https://..."), lowercased, if it starts with one: letters,
+/// digits, "+", "-", "." after a first letter, then ":". A host and port ("localhost:8080",
+/// "www.example.com:80") is not a kind.
+pub fn scheme_of(address: &str) -> Option<String> {
+    let (head, rest) = address.split_once(':')?;
+    let mut chars = head.chars();
+    let first = chars.next()?;
+    if !first.is_ascii_alphabetic() || !chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')) {
+        return None;
+    }
+    // "name:8080" or "name.example:80/...": a host with its port.
+    let port = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if head.contains('.') || (!port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) && !rest.starts_with("//")) {
+        return None;
+    }
+    Some(head.to_ascii_lowercase())
+}
+
+/// Whether an address that comes from a page (a link chosen with Open or Open in New Window, a
+/// window the page opens) may be opened by the program: web addresses only, and a file only from a
+/// page that is a file itself (`shown`: the page's own address). Anything else (`javascript:`,
+/// `data:`, `blob:`, `about:`, a file from a web page, another program's kind) is refused: the
+/// program's own navigation would skip the engine's rules for links a page follows (the review of
+/// 2026-11-27, B2).
+pub fn page_link_allowed(link: &str, shown: &str) -> bool {
+    match scheme_of(link.trim()).as_deref() {
+        Some("http" | "https") => true,
+        Some("file") => scheme_of(shown).as_deref() == Some("file"),
+        _ => false,
+    }
 }
 
 /// What a typed address asks for, read as Internet Explorer read it: a path on a drive or a
-/// network share as that file, an address with its own kind ("https://...", "about:...",
-/// "file:...") as it is, anything else as a web address ("www.example.com" is
-/// "http://www.example.com"; IE added "http://").
+/// network share as that file, an address of the kinds http, https, file, and "about:blank" as it
+/// is, anything without a kind as a web address ("www.example.com" is "http://www.example.com";
+/// IE added "http://"). Every other kind is refused: `javascript:` and `data:` (a script or a page
+/// made up in the address), `mailto:` and other programs' kinds (none is started in this pass).
 pub fn to_open(typed: &str) -> Open {
     let t = typed.trim();
     if t.is_empty() || t.eq_ignore_ascii_case(HOME_ADDRESS) {
@@ -122,15 +175,23 @@ pub fn to_open(typed: &str) -> Open {
     if let Some(share) = t.strip_prefix("\\\\") {
         return Open::Url(format!("file://{}", escape(&share.replace('\\', "/"))));
     }
-    let has_kind = t.contains("://")
-        || ["about:", "file:", "data:", "mailto:", "view-source:"].iter().any(|k| t.len() > k.len() && t.get(..k.len()).is_some_and(|p| p.eq_ignore_ascii_case(k)));
-    if has_kind { Open::Url(t.to_string()) } else { Open::Url(format!("http://{t}")) }
+    match scheme_of(t).as_deref() {
+        None => Open::Url(format!("http://{t}")),
+        Some("http" | "https" | "file") => Open::Url(t.to_string()),
+        Some("about") if t.eq_ignore_ascii_case("about:blank") => Open::Url("about:blank".into()),
+        Some(_) => Open::Refused,
+    }
 }
 
 impl Nav {
     /// The start page is about to be shown (from Bevel95's own text, with no request to anyone).
     pub fn going_home(&mut self) {
         self.home_pending = true;
+    }
+
+    /// Something was refused: the status bar says what (until the next page is asked for).
+    pub fn refused(&mut self, what: Refused) {
+        self.status = Status::Refused(what);
     }
 
     /// Whether the start page was asked for and its address is not known yet.
@@ -177,7 +238,10 @@ impl Nav {
     pub fn completed(&mut self) {
         self.loading = false;
         self.progress = 0;
-        self.status = Status::Done;
+        // A refusal stays said: the engine ends the refused navigation with a completion of its own.
+        if !matches!(self.status, Status::Refused(_)) {
+            self.status = Status::Done;
+        }
     }
 
     /// Stop: loading ends where it is.
@@ -313,6 +377,30 @@ mod tests {
         assert_eq!(to_open("C:\\My Pages\\page1.htm"), Open::Url("file:///C:/My%20Pages/page1.htm".into()));
         assert_eq!(to_open("\\\\server\\share\\a.htm"), Open::Url("file://server/share/a.htm".into()));
         assert_eq!(to_open("about:blank"), Open::Url("about:blank".into()));
+        assert_eq!(to_open("localhost:8080"), Open::Url("http://localhost:8080".into()), "a host and its port");
+        assert_eq!(to_open("www.example.com:80/a"), Open::Url("http://www.example.com:80/a".into()));
+        // Refused: a script or a page made up in the address, another program's kind.
+        for refused in ["javascript:alert(1)", "JavaScript://x", "data:text/html,<b>x</b>", "vbscript:x", "mailto:a@b.example", "ms-settings:display", "search-ms:query=x", "about:flags"] {
+            assert_eq!(to_open(refused), Open::Refused, "{refused}");
+        }
+    }
+
+    #[test]
+    fn a_page_s_links_are_opened_only_when_they_are_web_addresses() {
+        assert!(page_link_allowed("https://example.com/a", "https://news.example/"));
+        assert!(page_link_allowed("http://example.com/", "about:blank"));
+        for refused in ["javascript:fetch('x')", "data:text/html;base64,AAAA", "blob:https://x/1", "about:blank", "mailto:x@y.example", "ms-officecmd:x"] {
+            assert!(!page_link_allowed(refused, "https://news.example/"), "{refused}");
+        }
+        assert!(!page_link_allowed("file:///C:/x.htm", "https://news.example/"), "a file from a web page");
+        assert!(page_link_allowed("file:///C:/page2.htm", "file:///C:/page1.htm"), "a file from a file");
+        let mut n = Nav::default();
+        n.refused(Refused::PopUp);
+        assert_eq!(n.status_words(), "A window the page tried to open by itself was not opened.");
+        n.completed();
+        assert_eq!(n.status_words(), "A window the page tried to open by itself was not opened.", "the refused navigation's end leaves it said");
+        n.starting("https://example.com/");
+        assert_eq!(n.status_words(), "Finding site: example.com");
     }
 
     #[test]
