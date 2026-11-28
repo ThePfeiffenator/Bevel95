@@ -7770,6 +7770,12 @@ code as an option".
   the ways as before and a last choice, "Upscaled, smooth". The page's plain line then says "XP
   upscaled: Bevel95's own enlargement, not Microsoft's." At size 1 nothing changes; nothing
   changes for the classic looks or 7.
+  - At a whole size every way gives the same picture (the ways differ only at quarter sizes;
+    the owner, 2026-11-27: "All of the other options do the same thing"), so under XP the list
+    offers there just "Exactly as it was" and "Upscaled, smooth". At a quarter size it offers
+    the ways (each an exact way) and "Upscaled, smooth" last. The way chosen for quarter sizes
+    stays in settings.txt while a whole size hides it, and shows again at a quarter size
+    (`Properties::xp_whole`; test `xp_drawn_as_offers_only_what_differs`).
 - **The pictures are Bevel95's own enlargements**, not Microsoft's: 4x masters, each exactly 4
   times its 1x Luna part (`art` keys `xp4/...`).
   - From the owner's kit (`private/probes/xp-assets/v1-kit`, its manifest): the Start button

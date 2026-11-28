@@ -590,9 +590,19 @@ impl Properties {
         self.values.bar_style == BarStyle::Seven
     }
 
+    /// Under XP at a whole size every way gives the same picture (they differ only at quarter
+    /// sizes), so Drawn as offers just `XP_EXACT` and `XP_UPSCALED` there; the way chosen for
+    /// quarter sizes is kept meanwhile.
+    fn xp_whole(&self) -> bool {
+        self.xp() && self.values.scale.is_whole()
+    }
+
     /// The choices of drop-down list `list` as it offers them now.
     pub fn choices(&self, list: Part) -> Vec<String> {
-        list_choices(list, self.quarters, self.values.bar_style)
+        match list {
+            Part::WayList if self.xp_whole() => vec![XP_EXACT.to_string(), XP_UPSCALED.to_string()],
+            _ => list_choices(list, self.quarters, self.values.bar_style),
+        }
     }
 
     /// The entry of drop-down list `list` that is chosen now, if the list has it (a size set in
@@ -600,6 +610,7 @@ impl Properties {
     pub fn list_chosen(&self, list: Part) -> Option<usize> {
         match list {
             Part::SizeList => size_choices(self.quarters, self.values.bar_style).iter().position(|s| s.quarters() == self.values.scale.quarters()),
+            Part::WayList if self.xp_whole() => Some(usize::from(self.values.xp_upscaled)),
             Part::WayList if self.xp() && self.values.xp_upscaled => Some(Way::ALL.len()),
             Part::WayList => Way::ALL.iter().position(|&w| w == self.values.scale.way),
             Part::TabsList => crate::folder::tabs::Place::ALL.iter().position(|&p| p == self.values.folder_tabs),
@@ -625,6 +636,7 @@ impl Properties {
         match list {
             Part::SizeList => size_text(self.values.scale),
             Part::WayList if self.xp() && self.values.xp_upscaled => XP_UPSCALED.to_string(),
+            Part::WayList if self.xp_whole() => XP_EXACT.to_string(),
             Part::WayList => self.values.scale.way.title().to_string(),
             Part::TabsList => self.values.folder_tabs.label().to_string(),
             Part::TabsCloseList => self.values.folder_tabs_close.label().to_string(),
@@ -635,12 +647,17 @@ impl Properties {
     /// Entry `i` of drop-down list `list` is chosen. False if it does not have one.
     pub fn choose_entry(&mut self, list: Part, i: usize) -> bool {
         let sizes = size_choices(self.quarters, self.values.bar_style);
-        let xp = self.xp();
+        let (xp, xp_whole) = (self.xp(), self.xp_whole());
         let v = &mut self.values;
         match list {
             Part::SizeList => match sizes.get(i) {
                 Some(s) => v.scale = s.with_way(v.scale.way),
                 None => return false,
+            },
+            // Under XP at a whole size: exactly as it was, or upscaled; the way stays as it is.
+            Part::WayList if xp_whole => match i {
+                0 | 1 => v.xp_upscaled = i == 1,
+                _ => return false,
             },
             // Under XP the last choice draws it from the masters (brief 121); a way draws it exactly.
             Part::WayList if xp && i == Way::ALL.len() => v.xp_upscaled = true,
@@ -1375,6 +1392,8 @@ fn general(p: &Properties) -> &'static General {
 const XP_NOTE: &str = "XP and 7: their taskbar and Start menu only, a first version.";
 /// The Drawn as list's choice under XP (brief 121), and the line that says what it is.
 const XP_UPSCALED: &str = "Upscaled, smooth";
+/// Drawn as under XP at a whole size when not upscaled: each pixel enlarged, any way alike.
+const XP_EXACT: &str = "Exactly as it was";
 const XP_UPSCALED_NOTE: &str = "XP upscaled: Bevel95's own enlargement, not Microsoft's.";
 const SIZE_LABEL_X: i32 = 36;
 const WAY_LABEL_X: i32 = 132;
@@ -3516,6 +3535,49 @@ mod tests {
         assert!(!p.enabled(Part::WayList), "nothing to choose at size 1");
         let classic = Properties::new(Sheet::Bevel95, Era::Win2000, values());
         assert!(!classic.choices(Part::WayList).iter().any(|c| c == XP_UPSCALED));
+    }
+
+    /// The owner (2026-11-27): at a whole size every way gave the same picture. Under XP the list
+    /// offers there only what differs; at a quarter size the ways and Upscaled, smooth last; the
+    /// classic looks and 7 as they were. The way chosen for quarter sizes survives a whole size.
+    #[test]
+    fn xp_drawn_as_offers_only_what_differs() {
+        let ways: Vec<String> = Way::ALL.iter().map(|w| w.title().to_string()).collect();
+        let mut v = values();
+        v.bar_style = BarStyle::Xp;
+        v.era = Era::Win2000;
+        v.scale = Scale::from_quarters(10).with_way(Way::Smooth);
+        let mut p = Properties::new(Sheet::Bevel95, Era::Win2000, v);
+        // A quarter size (2.5): the exact ways, then Upscaled, smooth.
+        let mut quarter = ways.clone();
+        quarter.push(XP_UPSCALED.to_string());
+        assert_eq!(p.choices(Part::WayList), quarter);
+        assert_eq!((p.list_text(Part::WayList), p.list_chosen(Part::WayList)), ("Smooth".to_string(), Some(3)));
+        // A whole size (2): two entries, the way kept underneath.
+        p.values.scale = Scale::whole(2).with_way(Way::Smooth);
+        assert!(p.enabled(Part::WayList));
+        assert_eq!(p.choices(Part::WayList), [XP_EXACT, XP_UPSCALED]);
+        assert_eq!((p.list_text(Part::WayList), p.list_chosen(Part::WayList)), (XP_EXACT.to_string(), Some(0)));
+        assert!(p.choose_entry(Part::WayList, 1));
+        assert!(p.values.xp_upscaled && p.list_chosen(Part::WayList) == Some(1) && p.list_text(Part::WayList) == XP_UPSCALED);
+        assert!(p.choose_entry(Part::WayList, 0));
+        assert!(!p.values.xp_upscaled && p.values.scale.way == Way::Smooth, "Exactly as it was keeps the quarter sizes' way");
+        assert!(!p.choose_entry(Part::WayList, 2));
+        // Back at a quarter size the kept way shows again.
+        p.values.scale = Scale::from_quarters(10).with_way(p.values.scale.way);
+        assert_eq!((p.list_text(Part::WayList), p.list_chosen(Part::WayList)), ("Smooth".to_string(), Some(3)));
+        // Upscaled chosen at a whole size stays upscaled at a quarter size (the last entry).
+        p.values.xp_upscaled = true;
+        assert_eq!(p.list_chosen(Part::WayList), Some(ways.len()));
+        // The classic looks and 7: the four ways at any size.
+        for style in [BarStyle::Classic, BarStyle::Seven] {
+            for scale in [Scale::whole(2), Scale::from_quarters(10)] {
+                let mut v = values();
+                v.bar_style = style;
+                v.scale = scale;
+                assert_eq!(Properties::new(Sheet::Bevel95, Era::Win2000, v).choices(Part::WayList), ways, "{style:?}");
+            }
+        }
     }
 
     #[test]
