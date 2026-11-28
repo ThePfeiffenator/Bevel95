@@ -8123,3 +8123,147 @@ odd." Then, with a capture of their 7 bar: "Sorry I meant icons at 2x on 7", and
 - Left for later (in the to-do list, with the owner's words): "smooth yet faithful" drawing of XP
   and 7 above size 1 (pictures and letters drawn at the final size, equal to the original at 1x);
   the XP Start button looks chunky enlarged.
+
+## Internet Explorer (a first pass, 2026-11-27 to 28, the branch ie-first-pass and brief 124)
+
+The owner (2026-11-27): "4 in 98, and 5 in 2000"; then "Anyway to have authentic scroll bars and
+right click menus?"; and (brief 124) yes to "reviewed and merged so you can try it on your PC".
+
+- **What it is**: `programs/explorer-web` (`explorer-web.exe`, not iexplore.exe: an unsigned program
+  carrying a Windows program's name is what antivirus programs look for as masquerading, and Windows
+  11 treats iexplore.exe specially), `core::web` (the window as a kit `Form`: `BrowserWindow`; `nav`
+  follows what the engine reports; `menus`; `context`, the right-click menus; `scroll`, the classic
+  scroll bars; `art` looks up `art/src/web.rs`; `remembered`). 98 look: Internet Explorer 4.01 SP1;
+  2000 look: 5.01 SP4; the 95 look shows the 98 one (PROVISIONAL: Windows 95's own was Internet
+  Explorer 3 with its "coolbar", not painted). Under the XP and 7 styles it is not offered (Bevel95's
+  own programs are not listed there); started by hand it shows the 2000 look, winkit's rule.
+  Measured on the Reference PCs (`private/probes/ie/survey.md`, captures `<era>-truecolor-ie-*`).
+- **Where it stands** (brief 124): the Programs menu, as each Windows had it (the captures
+  `*-truecolor-explorer-programs-menu`): 98 Programs > Internet Explorer > Internet Explorer (a
+  folder), 2000 Programs > Internet Explorer; the 95 look as 98 (PROVISIONAL); its picture is the
+  browser window's own title picture (`web::art::title_picture`); Quick Search finds it (it is one of
+  `programs::OWN_PROGRAMS`). Not on the classic desktop (Bevel95's desktop has no Internet Explorer
+  icon; adding one costs a picture and a target: left for the owner), and Quick Launch's Internet
+  Explorer icon still starts the person's own web browser (it was there before the browser; making
+  it start Bevel95's would take the person's browser from it: the owner's decision). Its file icon:
+  Windows 98's IEXPLORE.EXE 4-bit 16x16 picture (`web::art::exe_icon`; the build script takes
+  16-color pictures); the owner's files hold no 16-color 32x32 one, so the 16 stands for every size.
+- **A member of Bevel95** (brief 124): installed, released, unpacked and removed with the other
+  companions (`start_menu::companions`, from `OWN_PROGRAMS`; tools\install.ps1, tools\release.ps1,
+  `core::package`), named in `log::OWN_PROGRAMS` (the portable flag). `tools\install.ps1` leaves an
+  open browser's program in place (its windows and the engine's helper programs hold it) and says
+  so; Setup's Update keeps a running companion's old version and names it, as for the games.
+- **The merge** (brief 124): the branch started at ba4dd56 and main had moved on (the Theme page,
+  the layered Start menus, the tray box, Store-app pictures, the kit's flag and icons); no file was
+  changed on both sides, so nothing collided: the merge built, and the whole workspace's tests, the
+  browser's comparison and the classic 924 passed unchanged.
+- **The frame is the folder window's** (98's and 2000's folder windows are IE's frame):
+  `explorer::browser_layout` and `Chrome::browser`/`links` give the rebar IE's buttons (98: 55 wide,
+  Back and Forward 54 + 14; 2000: as the folder's, no separator before Stop) and the Links band
+  collapsed at the address row's end (98: 4 after the combo box; 2000: 4 after Go, with ">>");
+  `explorer::paint` draws them with the browsers' own pictures (shdocvw.dll 265/266, browseui.dll
+  267/268) at their measured places. The status bar's parts: 98 the text, 148, 22, 22, 22, 290; 2000
+  the text, 22, 22, 151; 20 rows under the page as the folder's. The logo turns while a page loads
+  (shdocvw 309: 43 frames; browseui 306: 40), about 47 ms a frame (IE 5's measured rate; PROVISIONAL
+  for IE 4). Against the PCs' captures (`core/tests/web_browser.rs`, ignored): every part of this
+  pass 0 differing (98: frame 8024, title bar 10656, rebar edges 2613, menu band 13992, toolbar Back
+  to Home 12810, address band 15741, page edge 3428, status bar 11840, the idle scroll bar 4240; 2000
+  likewise, 0 everywhere); the toolbar's buttons left out differ (2101 of 11676 in 98, 1304 of 9768
+  in 2000). Golden pictures `web-98-page`, `-loading`, `-scrolled`, `web-2000-*`.
+- **In 16 and 256 colors** (brief 124): the frame is drawn in the look's 16- and 256-color themes
+  and its pictures by the project's rules (`colors16::draw_picture`); Internet Explorer's own
+  16-color pictures are not cut yet (PROVISIONAL). The page is the engine's, in true colors whatever
+  Bevel95's setting. No capture of IE in those colors exists; `write_frames_in_16_and_256_colors`
+  (ignored) writes the frames to look at.
+- **The page is WebView2, reached without its loader**: the runtime's folder from its registry key
+  (`HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-...}`, then HKCU; read only),
+  its `EmbeddedBrowserWebView.dll` loaded at run time, its
+  `CreateWebViewEnvironmentWithOptionsInternal` called; the COM interfaces written out by hand in
+  `webview.rs` (order and GUIDs checked against Microsoft's interop metadata, again by the review).
+  Its handlers only note events; the window's 47 ms timer takes them up, so no window is touched from
+  inside the engine's calls. One environment for all windows; its data in `Web data` in Bevel95's data
+  folder (`state_file::WEB_DATA`). New windows-sys features for this program only:
+  `Win32_System_LibraryLoader`, `Win32_System_Registry`.
+- **The undocumented start route (the review's R2), kept**: a missing library or export, or a refused
+  call, shows "The page view is not connected yet." with "The web engine installed on this computer
+  is a version Bevel95 does not know yet." (or "...was not found on this computer."), logged once
+  with an HRESULT. A changed signature of the export cannot be detected: that is the risk. The
+  documented way costs Microsoft's `WebView2Loader.dll` from the WebView2 SDK shipped beside the
+  program (or its static library linked in): a binary from outside and a notice file, against the
+  README's "no notice files"; its licence and size were not checked (nothing downloaded): the owner's
+  decision.
+- **What the engine itself does, measured** (`private/probes/ie/built/measure.ps1`: this PC's own
+  connection table every 5 s for explorer-web and every process under it; short connections between
+  two samples can be missed): started with a fresh data folder, showing only the start page, 120 s:
+  **one** connection, by msedgewebview2.exe, about 65 s after the start, to 150.171.27.11:443 (a
+  Microsoft address by its block; its name was not looked up). Then https://web.archive.org/ typed,
+  120 s: 150.171.27.11:443 again, the Internet Archive's 207.241.224.2, 207.241.237.3, 207.241.237.2,
+  and 172.183.192.109:443 (a Microsoft Azure address by its block: most likely SmartScreen checking
+  the address; not proved). So the start page no longer claims that nothing leaves the computer.
+- **Engine settings, each on purpose** (`webview::apply_settings`): scripts on; web messages on (the
+  scroll report); the engine's own script dialogs on; its status line off (the status bar shows the
+  text); developer tools OFF; context menus on (Bevel95's replaces page, link, picture, selection and
+  text box; the engine's stays for audio and video); host objects off; zoom on (pages draw at the
+  screen's DPI; Ctrl+wheel stays the person's, a judgement); built-in error pages on; password saving
+  and general autofill OFF; reputation checking (SmartScreen) ON. Environment options (Bevel95's own
+  COM object): no extra browser arguments, no language, the installed runtime's version as the
+  target, single sign-on with the Windows account off, data folder not exclusive, **custom crash
+  reporting on: crash dumps are kept in the data folder and not sent** by Windows Error Reporting.
+  Should the runtime refuse the options, it starts once with its defaults and logs it. What cannot be
+  switched off by documented settings: SmartScreen's own traffic (kept on, on purpose), the engine's
+  background services, and what the runtime does through EdgeUpdate (which runs whether or not
+  Bevel95 does).
+- **Safety (the review of 2026-11-27: B1, B2, R3 to R5, D1 to D6, and their repairs)**: a window a
+  page opens by itself (not the person's click) is refused (B1); one the person asked for is handed
+  to a Bevel95 window's view (put_NewWindow, the engine navigating by its own rules); addresses from
+  a page are opened only if http(s) (file from a file page) (B2, `nav::page_link_allowed`); typed
+  addresses take http, https, file (and drive and share paths), about:blank, about:home and anything
+  without a kind as http://, and refuse javascript:, data:, vbscript:, mailto: and every other kind
+  (`nav::to_open`); links that would start another program are cancelled
+  (LaunchingExternalUriScheme, R3; without ICoreWebView2_18 the engine's own question stays);
+  developer tools off (R4); window.close() closes only a window a page opened, IE's question for the
+  rest (R5; the engine itself refused a page closing a window it did not open, so the question never
+  showed live); `Page` closes its view on drop (D1); late script ids are taken away (D2); a page's
+  message is read at most 161 characters (D3); the engine's crash shows "Windows' web engine stopped.
+  Close this window and open it again." (D4, not forced live); the engine's own dialogs,
+  permissions, notifications, downloads, clipboard and full screen stay the engine's (D5, D6). Left
+  (taste): a page can tell it runs in Bevel95 (T1; `chrome.webview` exists in every WebView2), any
+  about:blank shows as about:home (T2), a `start.htm` beside the program wins (T3), Alt+D, F10 and
+  Esc do not reach the frame while the page has the keys (T4).
+- **The start page** is Bevel95's own (`start.htm`, compiled in; a `start.htm` beside the program
+  wins), shown from text at "about:home"; a unit test refuses pictures, scripts, frames and styles on
+  it. Nothing of the pages is written by Bevel95; the log keeps its rule (failures by HRESULT only).
+- **Menus**: only what works is enabled, the rest of each menu grayed; the right-click menus are
+  Bevel95's own in the look (entries from the PCs' captures and IE 5's shdoclc.dll; 98's picture,
+  selection and text box menus are IE 5's without Set as Desktop Item, PROVISIONAL), the engine's own
+  command carried out for the entry chosen. **Scroll bars**: Bevel95's own main bars (the page
+  reports its scrolling through a fixed script and the engine's message channel; only six whole
+  numbers are taken, clamped; the program scrolls with `scrollTo` of two numbers it formatted), the
+  engine's own bars hidden; inner bars dressed by `::-webkit-scrollbar` rules (not pixel-exact: the
+  page is drawn at the screen's DPI); View > Classic Scroll Bars (Bevel95's own, on by default).
+- **What it remembers** (brief 124, "state persists"): `explorer-web.txt` (`web::remembered`,
+  written whole through `state_file`, in Remove's list and the README): the last window's place,
+  size (1x) and whether it was maximized, View > Status Bar and View > Classic Scroll Bars. The first
+  window of a run opens there if the place still shows on a screen; further windows cascade. Saved
+  when a window closes and when either switch changes. Not tried live by the worker (the owner
+  starts the browser).
+- **Remove and the engine's data** (the review's R6, brief 124): while a browser window is open
+  (`programs\explorer-web.exe` running) Remove changes nothing and says so; before deleting anything
+  it asks, in plain words, whether to delete the web browser's data ("the browser's history of pages
+  and downloads, its cookies (they keep you signed in to sites), its cache and the sites' own stored
+  data"; No is the default button); with a yes the folder goes whole (tried again for about five
+  seconds while the engine's helper programs end); without it the folder stays, and with it the
+  Bevel95 folder, and the last message says where it was kept. Proof:
+  `install::tests::the_browser_s_data_is_named_in_the_question_and_goes_only_when_asked`. Not tried
+  live in Setup's test mode (its message boxes need clicks on the owner's screen).
+- **PROVISIONAL**: the 98 look under 95; IE 4's logo rate; the status bar's loading words ("Finding
+  site:", "Opening page ...", from memory: the PCs had no network); 98's progress part as chunks of
+  the selection color; 2000's Internet zone without a picture; a few menu access keys; the window's
+  first size; the start page's list of places (the owner's to edit); 98's right-click menus beyond
+  page and link; the scroll steps (an arrow 40 CSS pixels, the wheel over the bar 100, the track a
+  view); the inner bars; the frame's pictures in 16 and 256 colors by rule; the file icon from a 16x16
+  only; Remove's words.
+- **Not in this pass**: Favorites, History, printing, saving, View Source, the Explorer Bars, zoom in
+  the look's whole-number size (the owner's idea), 256-color dithering of the page, the lists beside
+  Back and Forward and under the address, the Links band's buttons, About Internet Explorer, IE 3 for
+  the 95 look, the engine's own services switched off by options.

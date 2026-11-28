@@ -1887,3 +1887,16 @@ All on the Reference PCs at 800x600 True Color, Small Fonts; every value checked
   its 256-color capture: 23); 95's Small Icons, arranged after Large Icons, put its columns 89 apart
   (the widest label + 28), where 112 is measured above for 95 before any arranging (see "Folder
   views"). Neither is followed yet (decisions.md, "Icons for kinds of file").
+
+## Internet Explorer 4.01 and 5.01 (measured 2026-11-27, `private/probes/ie/survey.md`)
+
+- The captured windows (`<era>-truecolor-ie-page-local`) are 600x411.
+- 98 (IE 4.01): toolbar buttons 55 wide, Back and Forward 54 with a 14-wide arrow part; grayed
+  pictures 23x21 (the etched white copy one past the 22x20 slot); the Links band 4 after the address
+  combo box. Status bar parts: the text, 148, 22, 22, 22, 290.
+- 2000 (IE 5.01): no separator between Forward and Stop; Back's picture one pixel further in than
+  the other buttons'; Go 2 after the combo box, the Links band ("Links" and ">>") 4 after Go. Status
+  bar parts: the text, 22, 22, 151.
+- Both: the status bar 20 rows under the page, as the folder window's; the resting logo is frame 0
+  of each browser's own strip (shdocvw.dll 309, 43 frames; browseui.dll 306, 40 frames, its 41st
+  its first again), about 47 ms a frame (IE 5's; IE 4's not caught turning).

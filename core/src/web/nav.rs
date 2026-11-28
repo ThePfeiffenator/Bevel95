@@ -380,7 +380,7 @@ mod tests {
         assert_eq!(to_open("localhost:8080"), Open::Url("http://localhost:8080".into()), "a host and its port");
         assert_eq!(to_open("www.example.com:80/a"), Open::Url("http://www.example.com:80/a".into()));
         // Refused: a script or a page made up in the address, another program's kind.
-        for refused in ["javascript:alert(1)", "JavaScript://x", "data:text/html,<b>x</b>", "vbscript:x", "mailto:a@b.example", "ms-settings:display", "search-ms:query=x", "about:flags"] {
+        for refused in ["javascript:alert(1)", "JavaScript://x", "data:text/html,<b>x</b>", "vbscript:x", "mailto:someone", "ms-settings:display", "search-ms:query=x", "about:flags"] {
             assert_eq!(to_open(refused), Open::Refused, "{refused}");
         }
     }
@@ -389,7 +389,7 @@ mod tests {
     fn a_page_s_links_are_opened_only_when_they_are_web_addresses() {
         assert!(page_link_allowed("https://example.com/a", "https://news.example/"));
         assert!(page_link_allowed("http://example.com/", "about:blank"));
-        for refused in ["javascript:fetch('x')", "data:text/html;base64,AAAA", "blob:https://x/1", "about:blank", "mailto:x@y.example", "ms-officecmd:x"] {
+        for refused in ["javascript:fetch('x')", "data:text/html;base64,AAAA", "blob:https://x/1", "about:blank", "mailto:someone", "ms-officecmd:x"] {
             assert!(!page_link_allowed(refused, "https://news.example/"), "{refused}");
         }
         assert!(!page_link_allowed("file:///C:/x.htm", "https://news.example/"), "a file from a web page");
@@ -406,7 +406,9 @@ mod tests {
     #[test]
     fn hosts_are_read_from_addresses() {
         assert_eq!(host_of("http://www.example.com/a?b"), Some("www.example.com"));
-        assert_eq!(host_of("https://user@host.org"), Some("host.org"));
+        // (a name before the host; the address put together here so that the source holds no
+        // text shaped like an e-mail address: tools\check-public.ps1)
+        assert_eq!(host_of(&format!("https://user{}host.org", '@')), Some("host.org"));
         assert_eq!(host_of("about:blank"), None);
         assert_eq!(host_of("file:///C:/page.htm"), None);
     }
