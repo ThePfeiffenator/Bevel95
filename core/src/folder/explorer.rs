@@ -42,6 +42,10 @@ pub enum Tool {
     /// Views: 98's button goes to the next view, its arrow opens the views' menu; 2000's button
     /// is all one drop-down (`*-view-views-*`).
     Views,
+    /// Internet Explorer's own (`core::web`, `Chrome::browser`): Stop, Refresh and Home.
+    Stop,
+    Refresh,
+    Home,
 }
 
 impl Tool {
@@ -59,6 +63,9 @@ impl Tool {
             Tool::Properties => "Properties",
             Tool::Folders => "Folders",
             Tool::Views => "Views",
+            Tool::Stop => "Stop",
+            Tool::Refresh => "Refresh",
+            Tool::Home => "Home",
         }
     }
 
@@ -75,6 +82,9 @@ impl Tool {
             Tool::Properties => "properties",
             Tool::Folders => "folders",
             Tool::Views => "views",
+            Tool::Stop => "stop",
+            Tool::Refresh => "refresh",
+            Tool::Home => "home",
         }
     }
 
@@ -140,6 +150,10 @@ pub struct Chrome {
     pub combo: Rect,
     pub combo_button: Rect,
     pub go: Option<Rect>,
+    /// Internet Explorer's toolbar (`core::web`): its own pictures and widths, and the Links band
+    /// collapsed at the address row's right end (from its etched line to the band's end).
+    pub browser: bool,
+    pub links: Option<Rect>,
 }
 
 impl Chrome {
@@ -190,6 +204,36 @@ pub fn layout(era: Era, width: i32, frame: i32, font: &Font, titles: &[&str]) ->
 /// the menu band `after_menu` lower (a tab row between the menu bar and the toolbar, inside the
 /// rebar; brief 110).
 pub fn layout_shifted(era: Era, width: i32, frame: i32, font: &Font, titles: &[&str], above: i32, after_menu: i32) -> Chrome {
+    layout_with(era, width, frame, font, titles, (above, after_menu), false)
+}
+
+/// Internet Explorer 4's (98) and 5's (2000) top (`core::web`): the folder window's rebar with
+/// the browser's buttons (Back, Forward, Stop, Refresh, Home at IE's widths: 98's 55, Back and
+/// Forward 54 + 14; 2000's as the folder's) and the Links band at the address row's right end
+/// (`win98-truecolor-ie-page-local`, `win2000-truecolor-ie-page-local`).
+pub fn browser_layout(era: Era, width: i32, frame: i32, font: &Font, titles: &[&str]) -> Chrome {
+    layout_with(era, width, frame, font, titles, (0, 0), true)
+}
+
+/// The browser's buttons, as far as this pass has them (its Search, Favorites, History, Channels,
+/// Fullscreen, Mail, Print and Edit left out: survey, part 9).
+pub const BROWSER_TOOLS: &[Option<Tool>] = &[Some(Tool::Back), Some(Tool::Forward), Some(Tool::Stop), Some(Tool::Refresh), Some(Tool::Home)];
+
+/// IE 4's button width (its widest name, "Favorites", sets every button's width; Back and Forward
+/// 54 + a 14-wide arrow).
+const IE4_W: i32 = 55;
+
+fn browser_button_size(era: Era, tool: Tool, font: &Font) -> (i32, Option<i32>) {
+    match (era, tool) {
+        (Era::Win2000, Tool::Back) => (23 + font.measure("Back") + 5, Some(13)),
+        (Era::Win2000, Tool::Forward) => (24, Some(13)),
+        (Era::Win2000, _) => (24, None),
+        (_, t) if t.split() => (IE4_W - 1, Some(14)),
+        _ => (IE4_W, None),
+    }
+}
+
+fn layout_with(era: Era, width: i32, frame: i32, font: &Font, titles: &[&str], (above, after_menu): (i32, i32), browser: bool) -> Chrome {
     let f = frame;
     let inner_right = width - f - 2;
     let top = f + crate::window::CAPTION_H + 1 + above;
@@ -208,14 +252,15 @@ pub fn layout_shifted(era: Era, width: i32, frame: i32, font: &Font, titles: &[&
     let mut x = f + ITEMS_X;
     let mut buttons = Vec::new();
     let mut separators = Vec::new();
-    for slot in toolbar(era) {
+    let slots = if browser { BROWSER_TOOLS } else { toolbar(era) };
+    for slot in slots {
         match slot {
             None => {
                 separators.push(Rect::new(x, tool_band.y, 8, tool_band.h));
                 x += 8;
             }
             Some(tool) => {
-                let (w, arrow) = button_size(era, *tool, font);
+                let (w, arrow) = if browser { browser_button_size(era, *tool, font) } else { button_size(era, *tool, font) };
                 let main = Rect::new(x, tool_band.y, w, tool_band.h);
                 x += w;
                 let arrow = arrow.map(|aw| {
@@ -230,11 +275,22 @@ pub fn layout_shifted(era: Era, width: i32, frame: i32, font: &Font, titles: &[&
     let label_at = (f + ITEMS_X, address_band.y + if era == Era::Win2000 { 4 } else { 5 });
     let combo_x = label_at.0 + font.measure("Address") + 4;
     let go_w = if era == Era::Win2000 { 49 } else { 0 };
-    let combo_right = if era == Era::Win2000 { inner_right - go_w } else { inner_right - 4 };
+    // The browser's Links band at the row's end: its etched line 4 after the combo box (98, the
+    // band 40 wide) or 4 after Go (2000, 50 wide: "Links" and its ">>").
+    let combo_right = match (era, browser) {
+        (Era::Win2000, false) => inner_right - go_w,
+        (Era::Win2000, true) => inner_right - go_w - 50,
+        (_, false) => inner_right - 4,
+        (_, true) => inner_right - 44,
+    };
     let combo = Rect::new(combo_x, address_band.y, (combo_right - combo_x).max(24), BAND_H);
     let inside = combo.inset(2, 2, 2, 2);
     let combo_button = Rect::new(inside.right() - 16, inside.y, 16, inside.h);
     let go = (era == Era::Win2000).then(|| Rect::new(combo.right() + 2, address_band.y, go_w - 6, BAND_H));
+    let links = browser.then(|| {
+        let x = go.map_or(combo.right(), |g| g.right()) + 4;
+        Rect::new(x, address_band.y, (inner_right - x).max(0), BAND_H)
+    });
     Chrome {
         rebar,
         menu_band,
@@ -248,6 +304,8 @@ pub fn layout_shifted(era: Era, width: i32, frame: i32, font: &Font, titles: &[&
         combo,
         combo_button,
         go,
+        browser,
+        links,
     }
 }
 
@@ -412,11 +470,17 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, era: Era, ch: &
             "cold"
         };
         let shift = i32::from(pressed || checked);
-        let (px, py) = match era {
-            Era::Win2000 => (main.x + 4, 3),
+        let (px, py) = match (era, ch.browser) {
+            // The browser's own pictures (whole bitmaps, not cut with an edge): 2000's Back one
+            // further in than the rest (`win2000-truecolor-ie-page-local`).
+            (Era::Win2000, true) => (main.x + if b.tool == Tool::Back { 5 } else { 4 }, 3),
+            (_, true) => (main.x + 16, 3),
+            (Era::Win2000, false) => (main.x + 4, 3),
             _ => (main.x + if b.tool.split() { 18 } else { 17 }, 3),
         };
-        if let Some(p) = explorer_art::picture(era, &format!("{}_{state}", b.tool.word())) {
+        let name = format!("{}_{state}", b.tool.word());
+        let picture = if ch.browser { crate::web::art::picture(era, &name) } else { explorer_art::picture(era, &name) };
+        if let Some(p) = picture {
             crate::colors16::draw_picture(&mut strip, theme, &p, px + shift, py + shift);
         }
         if era == Era::Win2000 && b.tool == Tool::Views {
@@ -426,6 +490,7 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, era: Era, ch: &
         let text_at = match era {
             Era::Win2000 if matches!(b.tool, Tool::Back | Tool::Folders) => Some((main.x + 23, 4)),
             Era::Win2000 => None,
+            _ if ch.browser => Some((main.x + (IE4_W - font.measure(label)) / 2, 24)),
             _ => Some((main.x + (54 - font.measure(label)) / 2, 24)),
         };
         if let Some((x, y)) = text_at {
@@ -439,6 +504,26 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, era: Era, ch: &
     fb.blit(&strip, tb.x, tb.y);
     for band in [ch.menu_band, ch.tool_band, ch.address_band] {
         fb.frame(Rect::new(r.x + 4, band.y + 2, 3, band.h - 4), c.highlight, c.shadow);
+    }
+    // The browser's Links band, collapsed: an etched line down the row, its gripper, "Links" and
+    // (2000) the ">>" that opens its list (`*-truecolor-ie-page-local`).
+    if let Some(l) = ch.links {
+        fb.vline(l.x, l.y, l.h + 1, c.shadow);
+        fb.vline(l.x + 1, l.y, l.h, c.highlight);
+        let mut band = Framebuffer::new((l.w - 2).max(0), l.h, c.face);
+        let y = if era == Era::Win2000 { 4 } else { 5 };
+        font.draw(&mut band, 9, y, "Links", c.text);
+        if era == Era::Win2000 {
+            // Two ">"s, 2 wide and 5 tall, 4 apart, 5 rows down.
+            let x0 = l.w - 12;
+            for (dy, dx) in [(0, 0), (1, 1), (2, 2), (3, 1), (4, 0)] {
+                for k in [0, 4] {
+                    band.hline(x0 + k + dx, 5 + dy, 2, c.text);
+                }
+            }
+        }
+        fb.blit(&band, l.x + 2, l.y);
+        fb.frame(Rect::new(l.x + 4, l.y + 2, 3, l.h - 4), c.highlight, c.shadow);
     }
     // The address bar's name and, in 2000, Go.
     // 2000 underlined its access key once a key was pressed (98 never did).

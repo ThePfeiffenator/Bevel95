@@ -78,6 +78,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "explorer-web"
+version = "0.1.7"
+dependencies = [
+ "bevel-core",
+ "bevel-winkit",
+ "windows-sys",
+]
+
+[[package]]
 name = "fdeflate"
 version = "0.3.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
