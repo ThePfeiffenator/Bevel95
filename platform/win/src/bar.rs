@@ -1309,6 +1309,7 @@ fn run_desktop_command_now(code: usize, by_keyboard: bool, ticket: u32) {
         Some(DesktopCommand::NewTextDocument) => desktop::new_item(false),
         Some(DesktopCommand::Undo) => crate::confirm_window::undo(),
         Some(DesktopCommand::QuickSearch) => open_find(),
+        Some(DesktopCommand::Support) => about_window::open_page(bevel_core::about::Part::Support),
         // Only a drive in a folder window has it (the desktop shows no drives).
         Some(DesktopCommand::UnlockDrive) | None => {}
     }
@@ -3300,6 +3301,11 @@ fn run_command(bar: HWND, code: usize, shift: bool) {
         BarCommand::CheckForUpdates => {
             popup::close(false);
             about_window::open_page(bevel_core::about::Part::Updates);
+        }
+        // The Patreon page in the person's own browser, as About's Support button (brief 125).
+        BarCommand::Support => {
+            popup::close(false);
+            about_window::open_page(bevel_core::about::Part::Support);
         }
         BarCommand::QuickLaunch => {
             let on = with_app(|app| app.quick_launch_on()).unwrap_or(false);

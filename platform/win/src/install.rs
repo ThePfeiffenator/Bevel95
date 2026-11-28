@@ -37,7 +37,7 @@ use std::ptr::null_mut;
 use bevel_core::about::{NAME, VERSION};
 use bevel_core::package;
 use bevel_core::scale::scale_for_dpi;
-use bevel_core::setup::{Answers, Part, Setup, SetupChoice, SetupKind, SetupWindow};
+use bevel_core::setup::{Answers, Finished, Part, Setup, SetupChoice, SetupKind, SetupWindow};
 use bevel_core::theme::{Depth, Era};
 use windows_sys::Win32::Security::Cryptography::CryptHashCertificate2;
 use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
@@ -136,6 +136,9 @@ impl Hosted for SetupHost {
                 }
             }
             Part::Back => kit::update::<SetupHost>(|h| h.form.setup.back()),
+            // The closing page's "Support Bevel95...": the Patreon page in the person's own
+            // browser, the window stays (brief 125).
+            Part::Support => crate::about_window::open_page(bevel_core::about::Part::Support),
             // A look was chosen: the window is drawn in it from now on, where it was.
             Part::Look(_) => {
                 let (Some(era), Some(old)) = (kit::with::<SetupHost, _>(|h| h.form.setup.era()), kit::look_of::<SetupHost>())
@@ -360,6 +363,39 @@ fn ask(kind: SetupKind, era: Era, depth: Depth) -> Result<Option<(SetupChoice, A
     .ok_or(Unshown)?;
     kit::run_until_closed::<SetupHost>();
     Ok(ANSWER.with(Cell::take))
+}
+
+/// The closing page after a finished Install or Update, once the installed bar has started
+/// (brief 125): Setup's own window once more, in the installed copy's look, saying what was done,
+/// the support line and "Support Bevel95..." beside Close. No question, no extra window; nothing
+/// shows at a later start. A window that cannot be shown is left out quietly (logged).
+#[cfg(not(test))]
+fn closing_page(finished: Finished, era: Era, depth: Depth) {
+    bevel_winkit::look::dpi_aware();
+    let (screen, dpi) = bevel_winkit::look::main_screen();
+    let look = bevel_winkit::look::for_look(era, depth, bevel_core::scale::Scale::whole(scale_for_dpi(dpi)));
+    DEPTH.with(|d| d.set(depth));
+    let form = SetupWindow::new(Setup::finished(finished, era), &look.regular);
+    let opened = kit::open_with(SetupHost { form }, look.theme, look.regular, look.bold, look.scale, |w, h| {
+        (screen.left + (screen.right - screen.left - w) / 2, screen.top + (screen.bottom - screen.top - h) / 2)
+    });
+    if opened.is_none() {
+        log("setup: the closing page could not be shown");
+        return;
+    }
+    kit::run_until_closed::<SetupHost>();
+    ANSWER.with(Cell::take);
+}
+
+/// The tests show no window: the page that would show is kept (`CLOSING`).
+#[cfg(test)]
+fn closing_page(finished: Finished, _era: Era, _depth: Depth) {
+    CLOSING.with(|c| c.set(Some(finished)));
+}
+
+#[cfg(test)]
+thread_local! {
+    static CLOSING: Cell<Option<Finished>> = const { Cell::new(None) };
 }
 
 /// Where this run's log is, as a person can find it (said in the messages of a Setup that could
@@ -662,6 +698,7 @@ fn install(exe: &Path, bundle: &Bundle, dir: &Path, answers: &Answers) -> bool {
     write_entry(dir);
     tell_left("installed", &placed.left);
     if start(&installed, dir) {
+        closing_page(Finished::Installed, answers.era, Depth::TrueColor);
         return false;
     }
     not_started_here(bundle, &format!("{NAME} was installed in\n{}\nbut could not be started.\n\nStart it with the {NAME} shortcut on your desktop.", dir.display()))
@@ -813,6 +850,8 @@ fn update(bundle: &Bundle, dir: &Path) -> bool {
     ));
     tell_left("updated", &placed.left);
     if start(&installed, dir) {
+        let settings = bevel_core::config::parse(&state_file::read(&dir.join("settings.txt")).text().unwrap_or_default()).0;
+        closing_page(Finished::Updated, settings.era, settings.colors);
         return false;
     }
     not_started_here(bundle, &format!("{NAME} was updated in\n{}\nbut could not be started.\n\nStart it with the {NAME} shortcut on your desktop.", dir.display()))

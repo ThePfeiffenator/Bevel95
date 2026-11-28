@@ -1464,6 +1464,8 @@ fn setup_scene(theme: &Theme, era: Era, fonts: &Fonts, which: &str) -> Framebuff
         }
         "update" => Setup::in_look(SetupKind::OtherCopy { newer: true, can_run: true }, era),
         "update-one-file" => Setup::in_look(SetupKind::OtherCopy { newer: true, can_run: false }, era),
+        "installed" => Setup::finished(bevel_core::setup::Finished::Installed, era),
+        "updated" => Setup::finished(bevel_core::setup::Finished::Updated, era),
         _ => unreachable!("{which}"),
     };
     let mut w = SetupWindow::new(setup, fonts.regular);
@@ -2076,6 +2078,8 @@ fn scenes() -> Vec<Scene> {
         add("setup-questions", "Bevel95 Setup's second page when installing: the look (the window is drawn in the one chosen), the classic desktop, the Windows key, Start with Windows; the owner's defaults ticked", setup_scene(theme, era, &fonts, "questions"));
         add("setup-update", "Bevel95 Setup over an installed Bevel95 (drawn in its look): update, just run this copy, or remove", setup_scene(theme, era, &fonts, "update"));
         add("setup-update-one-file", "Bevel95 Setup over an installed Bevel95, started from the one file: update or remove (its programs are only inside the file, so it cannot just run)", setup_scene(theme, era, &fonts, "update-one-file"));
+        add("setup-installed", "Bevel95 Setup's closing page after a finished Install: what was done, the support line, Support Bevel95... and Close (brief 125, wording for the owner)", setup_scene(theme, era, &fonts, "installed"));
+        add("setup-updated", "Bevel95 Setup's closing page after a finished Update (brief 125)", setup_scene(theme, era, &fonts, "updated"));
         add(
             "theme-menu",
             "Right-click menu, Bevel95, with the Theme submenu open; the look in use has a bullet (bullet shape provisional)",

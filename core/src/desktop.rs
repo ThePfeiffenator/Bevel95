@@ -73,10 +73,12 @@ pub enum DesktopCommand {
     QuickSearch,
     /// Windows' own unlock window for a drive locked by BitLocker (`bitlocker`).
     UnlockDrive,
+    /// Bevel95's Patreon page in the person's own browser (the Bevel95 submenu; brief 125).
+    Support,
 }
 
 impl DesktopCommand {
-    const ALL: [DesktopCommand; 27] = [
+    const ALL: [DesktopCommand; 28] = [
         DesktopCommand::Arrange(Arrange::Name),
         DesktopCommand::Arrange(Arrange::Type),
         DesktopCommand::Arrange(Arrange::Size),
@@ -104,6 +106,7 @@ impl DesktopCommand {
         DesktopCommand::Undo,
         DesktopCommand::QuickSearch,
         DesktopCommand::UnlockDrive,
+        DesktopCommand::Support,
     ];
 
     /// A number standing for the command in a window message (`from_code` reads it back).
@@ -162,12 +165,15 @@ pub enum OwnEntry {
 
 /// The Bevel95 submenu (`None` a separator), in the bar's Bevel95 submenu's order (PROVISIONAL:
 /// the order and the wording).
-const OWN: [Option<(&str, OwnEntry)>; 5] = [
+const OWN: [Option<(&str, OwnEntry)>; 7] = [
     Some(("Bevel95 Settings", OwnEntry::Command(DesktopCommand::Settings))),
     Some(("Monitor Lines", OwnEntry::MonitorLines)),
     Some(("Quick Search", OwnEntry::Command(DesktopCommand::QuickSearch))),
     None,
     Some(("Switch to Windows desktop", OwnEntry::Command(DesktopCommand::SwitchToWindowsDesktop))),
+    // Brief 125: last, where the bar's submenu has it beside About.
+    None,
+    Some((crate::about::SUPPORT_ENTRY, OwnEntry::Command(DesktopCommand::Support))),
 ];
 
 /// The desktop menu's Bevel95 submenu, nothing highlighted; `desktop_key`: the bar registered
@@ -509,7 +515,8 @@ mod tests {
     fn the_bevel95_submenu_holds_our_own() {
         let m = own_menu(false);
         let labels: Vec<&str> = m.entries.iter().map(|e| e.label.as_str()).collect();
-        assert_eq!(labels, ["Bevel95 Settings", "Monitor Lines", "Quick Search", "", "Switch to Windows desktop"]);
+        assert_eq!(labels, ["Bevel95 Settings", "Monitor Lines", "Quick Search", "", "Switch to Windows desktop", "", "Support Bevel95..."]);
+        assert_eq!(own_at(6), Some(DesktopCommand::Support), "brief 125");
         // With the bar's key registered, it shows beside the entry, as in the bar's submenu.
         assert_eq!(own_menu(true).entries[4].label, "Switch to Windows desktop\tCtrl+Win+W");
         assert_eq!(m.entries[3].kind, EntryKind::Separator);

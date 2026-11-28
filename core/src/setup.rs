@@ -54,6 +54,16 @@ pub enum Page {
     Choose,
     /// Installing: the things Bevel95 takes over.
     Questions,
+    /// The closing page after a finished Install or Update (brief 125): what was done, the
+    /// support line, "Support Bevel95..." and Close.
+    Done(Finished),
+}
+
+/// What Setup finished.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Finished {
+    Installed,
+    Updated,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,9 +78,11 @@ pub enum Part {
     WindowsKey(usize),
     StartWithWindows,
     Back,
-    /// OK, Next > or Install.
+    /// OK, Next > or Install (Close on the closing page).
     Ok,
     Cancel,
+    /// The closing page's "Support Bevel95..." (`about::SUPPORT_URL`).
+    Support,
 }
 
 /// The answers of the second page, with the owner's defaults.
@@ -217,6 +229,11 @@ impl Setup {
         }
     }
 
+    /// The closing page after `finished`, drawn in `era` (the installed copy's look).
+    pub fn finished(finished: Finished, era: Era) -> Setup {
+        Setup { page: Page::Done(finished), focus: Part::Ok, ..Setup::in_look(SetupKind::Installed, era) }
+    }
+
     /// The look the window is drawn in.
     pub fn era(&self) -> Era {
         self.answers.era
@@ -254,6 +271,8 @@ impl Setup {
     fn text(&self) -> &'static str {
         match (self.page, self.kind) {
             (Page::Questions, _) => QUESTIONS,
+            (Page::Done(Finished::Installed), _) => concat!(crate::product_name!(), " is installed and running."),
+            (Page::Done(Finished::Updated), _) => concat!(crate::product_name!(), " was updated and is running."),
             (_, SetupKind::FirstRun) => concat!(crate::product_name!(), " is not set up on this computer yet. How do you want to use it?"),
             (_, SetupKind::OtherCopy { .. }) => {
                 concat!(crate::product_name!(), " is already installed on this computer. What do you want to do with this copy?")
@@ -273,6 +292,7 @@ impl Setup {
             Page::Questions => "&Install",
             Page::Choose if self.leads_on() => "&Next >",
             Page::Choose => "OK",
+            Page::Done(_) => "Close",
         }
     }
 
@@ -334,11 +354,25 @@ fn check_rect(font: &Font, x: i32, y: i32, label: &str) -> Rect {
 }
 
 pub fn layout(s: &Setup, font: &Font) -> SetupLayout {
-    let lines = dialog::wrap(font, s.text(), WIDTH - 2 * TEXT_X);
+    let mut lines = dialog::wrap(font, s.text(), WIDTH - 2 * TEXT_X);
     let mut parts = vec![(Part::TitleClose, dialog::title_button_rects(WIDTH).1)];
     let mut groups = Vec::new();
+    if matches!(s.page, Page::Done(_)) {
+        // A blank line, then the support line (brief 125).
+        lines.push(String::new());
+        lines.extend(dialog::wrap(font, crate::about::SUPPORT_LINE, WIDTH - 2 * TEXT_X));
+    }
     let mut y = TEXT_Y + lines.len() as i32 * font.height + 12;
     match s.page {
+        Page::Done(_) => {
+            // Close where Cancel stands, "Support Bevel95..." left of it, as wide as its words.
+            let buttons_y = y + 4;
+            let close = Rect::new(WIDTH - 10 - BUTTON.0, buttons_y, BUTTON.0, BUTTON.1);
+            let support_w = (font.measure_label(crate::about::SUPPORT_LABEL) + 24).max(BUTTON.0);
+            parts.push((Part::Support, Rect::new(close.x - 6 - support_w, buttons_y, support_w, BUTTON.1)));
+            parts.push((Part::Ok, close));
+            return SetupLayout { height: buttons_y + BUTTON.1 + 12, lines, parts, groups };
+        }
         Page::Choose => {
             for (i, (_, label)) in s.choices().iter().enumerate() {
                 parts.push((Part::Option(i), option_rect(font, OPTION_X, y, label)));
@@ -431,16 +465,16 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, s: &Setup, l: &
             Part::StartWithWindows => {
                 paint_check(fb, theme, font, r, START_LABEL, s.answers.start_with_windows, held(part), focused, keys);
             }
-            Part::Back | Part::Ok | Part::Cancel | Part::TitleClose => {}
+            Part::Back | Part::Ok | Part::Cancel | Part::TitleClose | Part::Support => {}
         }
     }
     // The button that goes forward is the default one: framed unless another button has the
     // focus.
     let framed = match s.focus {
-        f @ (Part::Cancel | Part::Back) => f,
+        f @ (Part::Cancel | Part::Back | Part::Support) => f,
         _ => Part::Ok,
     };
-    for (part, label) in [(Part::Back, "< &Back"), (Part::Ok, s.ok_label()), (Part::Cancel, "Cancel")] {
+    for (part, label) in [(Part::Back, "< &Back"), (Part::Support, crate::about::SUPPORT_LABEL), (Part::Ok, s.ok_label()), (Part::Cancel, "Cancel")] {
         if let Some(r) = l.rect(part) {
             dialog::push_button(fb, theme, font, r, label, framed == part, held(part), s.focus == part && keys, true, keys);
         }
@@ -539,6 +573,7 @@ impl kit::Form for SetupWindow {
                 Part::Ok,
                 Part::Cancel,
             ],
+            Page::Done(_) => vec![Part::Support, Part::Ok],
         }
     }
     fn set_pressed(&mut self, part: Option<Part>) {
@@ -549,12 +584,13 @@ impl kit::Form for SetupWindow {
     }
     fn enter(&self) -> Part {
         match self.setup.focus {
-            f @ (Part::Cancel | Part::Back) => f,
+            f @ (Part::Cancel | Part::Back | Part::Support) => f,
             _ => Part::Ok,
         }
     }
     fn escape(&self) -> Part {
-        Part::Cancel
+        // The closing page has no Cancel: Esc closes it as Close does.
+        if matches!(self.setup.page, Page::Done(_)) { Part::Ok } else { Part::Cancel }
     }
     fn key(&mut self, key: Key, _mods: Mods) -> Option<Vec<Effect<Part>>> {
         let (up, down) = (matches!(key, Key::Up | Key::Left), matches!(key, Key::Down | Key::Right));
@@ -600,13 +636,19 @@ impl kit::Form for SetupWindow {
                     return vec![Effect::Activate(Part::Ok)];
                 }
             }
+            Page::Done(_) => {
+                if has_key(crate::about::SUPPORT_LABEL, ch) {
+                    self.setup.focus = Part::Support;
+                    return vec![Effect::Activate(Part::Support)];
+                }
+            }
         }
         Vec::new()
     }
     fn space(&mut self) -> Vec<Effect<Part>> {
         match self.setup.focus {
             f @ (Part::Desktop | Part::StartWithWindows) => self.toggle(f),
-            f @ (Part::Ok | Part::Cancel | Part::Back) => return vec![Effect::Activate(f)],
+            f @ (Part::Ok | Part::Cancel | Part::Back | Part::Support) => return vec![Effect::Activate(f)],
             _ => {}
         }
         Vec::new()
@@ -625,7 +667,7 @@ impl kit::Form for SetupWindow {
                 self.choose_key(i);
                 Press::Done
             }
-            Some(p @ (Part::Desktop | Part::StartWithWindows | Part::Back | Part::Ok | Part::Cancel)) => {
+            Some(p @ (Part::Desktop | Part::StartWithWindows | Part::Back | Part::Ok | Part::Cancel | Part::Support)) => {
                 self.setup.focus = p;
                 Press::Hold(p)
             }
@@ -665,6 +707,35 @@ mod tests {
         }
         w.layout = layout(&w.setup, &font());
         done
+    }
+
+    #[test]
+    fn the_closing_page_says_what_was_done_and_offers_support() {
+        // Brief 125: after a finished Install or Update, the support line and "Support
+        // Bevel95..." beside Close; no question, no Cancel.
+        for (finished, said) in [(Finished::Installed, "Bevel95 is installed and running."), (Finished::Updated, "Bevel95 was updated and is running.")] {
+            for era in [Era::Win95, Era::Win98, Era::Win2000] {
+                let mut w = SetupWindow::new(Setup::finished(finished, era), &font());
+                let mut c = Controller::default();
+                assert_eq!(w.layout.lines[0], said);
+                let text = w.layout.lines.join(" ");
+                assert!(text.contains("is free and stays free.") && text.contains("you can support its development."), "{text}");
+                let (support, close) = (w.layout.rect(Part::Support).unwrap(), w.layout.rect(Part::Ok).unwrap());
+                assert_eq!((support.y, support.right() + 6), (close.y, close.x), "one row, Support left of Close");
+                assert!(w.layout.rect(Part::Cancel).is_none() && w.layout.rect(Part::Back).is_none());
+                assert_eq!(w.setup.ok_label(), "Close");
+                assert_eq!(w.tab_stops(), [Part::Support, Part::Ok]);
+                // Enter and Esc close; a whole click on Support asks for the page, the window stays.
+                assert_eq!(c.key(&mut w, Key::Enter, Mods::default()), vec![Effect::Activate(Part::Ok)]);
+                assert_eq!(c.key(&mut w, Key::Escape, Mods::default()), vec![Effect::Activate(Part::Ok)]);
+                let (x, y) = (support.x + 3, support.y + 3);
+                let mut effects = c.mouse_down(&mut w, x, y);
+                effects.extend(c.mouse_up(&mut w, x, y));
+                assert!(effects.contains(&Effect::Activate(Part::Support)));
+                assert_eq!(w.access('s'), vec![Effect::Activate(Part::Support)]);
+                assert!(w.setup.ok(), "Close ends the window");
+            }
+        }
     }
 
     #[test]

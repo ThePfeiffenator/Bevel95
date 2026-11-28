@@ -53,14 +53,17 @@ pub enum BarCommand {
     /// The Quick Launch folder read again (the band's Refresh).
     QuickLaunchRefresh,
     /// The latest release page in the person's browser (`about::UPDATES_URL`; About Bevel95's
-    /// Check for updates, Quick Search). Bevel95 asks nothing itself (brief 100).
+    /// Check for updates, Quick Search; the first entry of the bar's menu when a newer version
+    /// is known: brief 125).
     CheckForUpdates,
+    /// Bevel95's Patreon page in the person's own browser (`about::SUPPORT_URL`; brief 125).
+    Support,
 }
 
 impl BarCommand {
     /// In the order of their codes: new commands join the end, so the codes that scripts and
     /// tests send to the bar stay what they were.
-    const ALL: [BarCommand; 20] = [
+    const ALL: [BarCommand; 21] = [
         BarCommand::SwitchToWindowsTaskbar,
         BarCommand::Properties,
         BarCommand::Restart,
@@ -81,6 +84,7 @@ impl BarCommand {
         BarCommand::QuickLaunchClose,
         BarCommand::QuickLaunchRefresh,
         BarCommand::CheckForUpdates,
+        BarCommand::Support,
     ];
 
     /// A number standing for the command in a window message (`from_code` reads it back).
@@ -158,7 +162,7 @@ fn desktop_entry(own: Own) -> Entry {
 
 /// The Bevel95 submenu: everything of Bevel95's own that the menu held before it, nothing lost
 /// (PROVISIONAL: the order and the wording).
-fn own_entries(own: Own) -> [Entry; 14] {
+fn own_entries(own: Own) -> [Entry; 15] {
     [
         Some(("Bevel95 Settings", BarEntry::Command(BarCommand::Settings))),
         Some(("Theme", BarEntry::Theme)),
@@ -174,6 +178,8 @@ fn own_entries(own: Own) -> [Entry; 14] {
         Some(("Restart", BarEntry::Command(BarCommand::Restart))),
         Some(("Exit", BarEntry::Command(BarCommand::Exit))),
         None,
+        // Brief 125: near About.
+        Some((crate::about::SUPPORT_ENTRY, BarEntry::Command(BarCommand::Support))),
         Some((concat!("About ", crate::product_name!()), BarEntry::Command(BarCommand::About))),
     ]
 }
@@ -517,9 +523,12 @@ mod tests {
                 "Restart",
                 "Exit",
                 "-",
+                "Support Bevel95...",
                 "About Bevel95"
             ]
         );
+        assert_eq!(own_entry(on, 13), Some(BarEntry::Command(BarCommand::Support)), "brief 125: beside About");
+        assert_eq!(BarCommand::Support.code(), 20, "a new command joins the end");
         for (i, e) in m.entries.iter().enumerate() {
             assert_eq!(e.kind == EntryKind::Separator, own_entry(on, i).is_none(), "entry {i}");
         }

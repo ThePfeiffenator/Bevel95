@@ -8367,3 +8367,38 @@ right click menus?"; and (brief 124) yes to "reviewed and merged so you can try 
   browser's field lets go of it. Proof: `web::tests::the_address_box_is_windows_edit_box` (98 and
   2000, whole clicks through the kit's controller). Not tried live (it would take the owner's
   keyboard and pointer in a browser window).
+
+## The support note (2026-11-28, brief 125; the owner: "make the support part more prominent ... a note during each install at some point or after they install and can see it")
+
+- **One address in one place**: `about::SUPPORT_URL` = Bevel95's Patreon page, the one in the
+  README's "Supporting Bevel95" and in `.github/FUNDING.yml` (a test reads both files and fails if
+  they name another). Before brief 125 the About window's Support button opened the README's
+  section; it opens the Patreon page now. Only a click asks Windows to open it, in the person's own
+  default browser (`window_list::start`, at most once a second: `SupportAsks`), never in Bevel95's
+  browser; nothing asks by itself, nothing is counted or stored.
+- **The words** (PROVISIONAL until the owner approves them, private todo): the line
+  `about::SUPPORT_LINE` "Bevel95 is free and stays free. If you enjoy it, you can support its
+  development." and the button or entry "Support Bevel95..." (`SUPPORT_LABEL` with its access key
+  S, `SUPPORT_ENTRY` without, as the Bevel95 menus show none).
+- **Where it shows**:
+  - **Setup's closing page** (`setup::Page::Done`, `Finished::Installed` / `Updated`): after a
+    finished Install and after a finished Update, once the installed bar has started, Setup's own
+    window shows once more in the installed copy's look: "Bevel95 is installed and running." (or
+    "... was updated and is running."), a blank line, the support line, and "Support Bevel95..."
+    left of Close (Close where Cancel stands, the default button; Enter and Esc close; Alt+S and a
+    click open the page and the window stays). No extra window, no question, nothing at a later
+    start, nothing after Portable, Remove or a failed Install or Update. Before, Setup ended without
+    a closing page (the bar simply started). A page that cannot be shown is left out quietly
+    (logged). The tests show no window (`closing_page` keeps what would show).
+  - **About Bevel95**: the support line under the notice, above the row of Support Bevel95... and
+    OK (the window taller by those two lines and a gap: 34 pixels).
+  - **The bar's Bevel95 menu**: "Support Bevel95..." right above About Bevel95
+    (`BarCommand::Support`, code 20, a new code at the end); **the desktop's Bevel95 menu**: the
+    same entry last, after a separator (`DesktopCommand::Support`; that menu has no About).
+- **Golden pictures changed on purpose** (only these): `win{95,98,2000}-about` and their `-16-` and
+  `-256-` pictures (the support line), every scene showing the Bevel95 submenu
+  (`win{95,98,2000}-bevel95-menu`, `-desktop-bevel95-menu`, `-theme-menu`, `-size-menu`,
+  `-16-colors-menu`, `-256-colors-menu`: one entry more); new `win{95,98,2000}-setup-installed` and
+  `-setup-updated`. Proof besides: `about` tests (the address, the words, README and FUNDING.yml),
+  `setup::tests::the_closing_page_says_what_was_done_and_offers_support` (each look, whole clicks),
+  `bar_menu` and `desktop` menu tests.

@@ -38,12 +38,18 @@ pub const WHAT: &str = "A Windows 95, 98 and 2000 look for today's Windows";
 pub const NOTICE: &str = "Not affiliated with Microsoft. Windows is a trademark of Microsoft Corporation; \
                           the pictures of its user interface belong to Microsoft.";
 
-/// The page that says how to support Bevel95: the README's section, which can change without a
-/// new release. The About window's Support button asks Windows to open it, and nothing else
-/// does: nothing asks by itself, nothing is counted or stored.
-pub const SUPPORT_URL: &str = "https://github.com/madkmedia/Bevel95#supporting-bevel95";
-/// The About window's button that opens `SUPPORT_URL` (PROVISIONAL words).
+/// Where Bevel95 can be supported: its Patreon page, the one in the README's "Supporting Bevel95"
+/// and in .github/FUNDING.yml (brief 125: the one constant, in this one place). Only a click asks
+/// Windows to open it, in the person's own default browser (never Bevel95's): About Bevel95's
+/// Support button, the Bevel95 menus' "Support Bevel95...", Setup's closing page. Nothing asks by
+/// itself, nothing is counted or stored.
+pub const SUPPORT_URL: &str = "https://patreon.com/madkmedia";
+/// The About window's and Setup's button that opens `SUPPORT_URL` (PROVISIONAL words).
 pub const SUPPORT_LABEL: &str = concat!("&Support ", product_name!(), "...");
+/// The Bevel95 menus' entry that opens `SUPPORT_URL` (they show no access keys).
+pub const SUPPORT_ENTRY: &str = concat!("Support ", product_name!(), "...");
+/// The modest line beside it (brief 125, the owner approves the wording: private todo).
+pub const SUPPORT_LINE: &str = concat!(product_name!(), " is free and stays free. If you enjoy it, you can support its development.");
 
 /// The page of the latest release (brief 100): the About window's "Check for updates" button and
 /// Quick Search's entry ask Windows to open it in the person's own browser, so that the person can
@@ -123,6 +129,8 @@ pub struct AboutWindow {
     version: String,
     /// The notice, wrapped to the window's width (`layout`).
     notice: Vec<String>,
+    /// The support line, wrapped likewise (`layout`).
+    support: Vec<String>,
     /// The Support button's width: its label plus 12 on each side, at least Windows' usual 75
     /// (as Date/Time Properties' wide button; measured in the look's font by `layout`).
     support_w: i32,
@@ -142,6 +150,7 @@ impl AboutWindow {
             era,
             version: version_line(build),
             notice: Vec::new(),
+            support: Vec::new(),
             support_w: BUTTON.0,
             updates_w: BUTTON.0,
             focus: Part::Ok,
@@ -166,8 +175,13 @@ impl AboutWindow {
         self.separator_y() + 10
     }
 
+    /// The support line (brief 125), under the notice.
+    fn support_y(&self) -> i32 {
+        self.notice_y() + LINE * self.notice.len().max(1) as i32 + 8
+    }
+
     fn button(&self) -> Rect {
-        let y = self.notice_y() + LINE * self.notice.len().max(1) as i32 + 10;
+        let y = self.support_y() + LINE * self.support.len() as i32 + 10;
         Rect::new(WIDTH - window::FRAME - 11 - BUTTON.0, y, BUTTON.0, BUTTON.1)
     }
 
@@ -189,6 +203,7 @@ impl Form for AboutWindow {
     }
     fn layout(&mut self, fonts: &Fonts) {
         self.notice = dialog::wrap(fonts.regular, NOTICE, WIDTH - TEXT_X - window::FRAME - 11);
+        self.support = dialog::wrap(fonts.regular, SUPPORT_LINE, WIDTH - TEXT_X - window::FRAME - 11);
         self.support_w = (fonts.regular.measure_label(SUPPORT_LABEL) + 24).max(BUTTON.0);
         self.updates_w = (fonts.regular.measure_label(UPDATES_LABEL) + 24).max(BUTTON.0);
     }
@@ -210,6 +225,9 @@ impl Form for AboutWindow {
         fb.frame(Rect::new(TEXT_X, self.separator_y(), WIDTH - TEXT_X - window::FRAME - 11, 2), c.shadow, c.highlight);
         for (i, line) in self.notice.iter().enumerate() {
             font.draw(fb, TEXT_X, self.notice_y() + LINE * i as i32, line, c.text);
+        }
+        for (i, line) in self.support.iter().enumerate() {
+            font.draw(fb, TEXT_X, self.support_y() + LINE * i as i32, line, c.text);
         }
         // The focused button has the default frame (Windows' rule; OK when the window opens).
         for (part, rect, label) in [
@@ -323,10 +341,15 @@ mod tests {
 
     #[test]
     fn the_support_page_is_one_fixed_https_address_of_the_project() {
-        assert_eq!(SUPPORT_URL, "https://github.com/madkmedia/Bevel95#supporting-bevel95");
-        assert!(SUPPORT_URL.starts_with("https://github.com/madkmedia/Bevel95"));
+        // Brief 125: the Patreon page of the README and .github/FUNDING.yml, and nowhere else.
+        assert_eq!(SUPPORT_URL, "https://patreon.com/madkmedia");
         assert!(!SUPPORT_URL.contains(char::is_whitespace));
         assert_eq!(SUPPORT_LABEL, "&Support Bevel95...");
+        assert_eq!(SUPPORT_ENTRY, "Support Bevel95...");
+        assert_eq!(SUPPORT_LINE, "Bevel95 is free and stays free. If you enjoy it, you can support its development.");
+        let readme = include_str!("../../README.md");
+        assert!(readme.contains(SUPPORT_URL), "the README names the same page");
+        assert!(include_str!("../../.github/FUNDING.yml").contains("patreon: madkmedia"));
     }
 
     #[test]
