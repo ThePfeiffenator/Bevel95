@@ -1352,7 +1352,7 @@ const THREE_LOOKS: General = General {
     size_group: Rect::new(24, 165, 296, 68),
     size_text_y: 183,
     size_field: Rect::new(64, 179, 58, 21),
-    way_field: Rect::new(180, 179, 128, 21),
+    way_field: Rect::new(182, 179, 130, 21),
     quarters_check: (36, 207),
     startup_group: Rect::new(24, 241, 296, 47),
     startup_check: (36, 258),
@@ -1375,7 +1375,7 @@ const FIVE_LOOKS: General = General {
     size_group: Rect::new(24, 178, 296, 68),
     size_text_y: 196,
     size_field: Rect::new(64, 192, 58, 21),
-    way_field: Rect::new(180, 192, 128, 21),
+    way_field: Rect::new(182, 192, 130, 21),
     quarters_check: (36, 220),
     startup_group: Rect::new(24, 254, 296, 40),
     startup_check: (36, 269),
@@ -3078,6 +3078,29 @@ mod tests {
         assert_eq!(p.values.era, Era::Win95);
     }
 
+    /// The ways' standard names (2026-11-27): the Drawn as field holds every choice it offers, in
+    /// every style, in the three looks' letters (MS Sans Serif for 95 and 98, Tahoma for 2000), its
+    /// text between the field's edge and its arrow; and the field stays inside the Size group.
+    #[test]
+    fn the_drawn_as_field_holds_every_way() {
+        for g in [&THREE_LOOKS, &FIVE_LOOKS] {
+            assert!(g.way_field.right() <= g.size_group.right() - 8, "inside the group");
+            assert!(WAY_LABEL_X + 49 <= g.way_field.x, "after its label");
+        }
+        let room = FIVE_LOOKS.way_field.w - 22;
+        for face in [include_str!("../tests/fixtures/ms-sans-serif-11px.font"), include_str!("../tests/fixtures/tahoma-11px.font")] {
+            let font = Font::parse(face).unwrap();
+            for style in [BarStyle::Classic, BarStyle::Xp, BarStyle::Seven] {
+                for quarters in [false, true] {
+                    for choice in list_choices(Part::WayList, quarters, style).iter().chain([XP_EXACT.to_string()].iter()) {
+                        assert!(font.measure(choice) <= room, "{choice}: {} of {room}", font.measure(choice));
+                    }
+                }
+            }
+        }
+        assert_eq!(Way::ALL.map(Way::title), ["Area average (even)", "Area avg., linear light", "Nearest (sharp)", "Bilinear (smooth)"]);
+    }
+
     /// The Folders page's hint fits its group in every look's letters (the owner's change of
     /// 2026-11-25: the row only with two tabs or more).
     #[test]
@@ -3552,7 +3575,7 @@ mod tests {
         let mut quarter = ways.clone();
         quarter.push(XP_UPSCALED.to_string());
         assert_eq!(p.choices(Part::WayList), quarter);
-        assert_eq!((p.list_text(Part::WayList), p.list_chosen(Part::WayList)), ("Smooth".to_string(), Some(3)));
+        assert_eq!((p.list_text(Part::WayList), p.list_chosen(Part::WayList)), (Way::Smooth.title().to_string(), Some(3)));
         // A whole size (2): two entries, the way kept underneath.
         p.values.scale = Scale::whole(2).with_way(Way::Smooth);
         assert!(p.enabled(Part::WayList));
@@ -3565,7 +3588,7 @@ mod tests {
         assert!(!p.choose_entry(Part::WayList, 2));
         // Back at a quarter size the kept way shows again.
         p.values.scale = Scale::from_quarters(10).with_way(p.values.scale.way);
-        assert_eq!((p.list_text(Part::WayList), p.list_chosen(Part::WayList)), ("Smooth".to_string(), Some(3)));
+        assert_eq!((p.list_text(Part::WayList), p.list_chosen(Part::WayList)), (Way::Smooth.title().to_string(), Some(3)));
         // Upscaled chosen at a whole size stays upscaled at a quarter size (the last entry).
         p.values.xp_upscaled = true;
         assert_eq!(p.list_chosen(Part::WayList), Some(ways.len()));

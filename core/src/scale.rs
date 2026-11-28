@@ -81,13 +81,15 @@ impl Way {
         Way::ALL.into_iter().find(|w| w.setting().eq_ignore_ascii_case(value.trim()))
     }
 
-    /// Its name in plain words (PROVISIONAL, the brief's).
+    /// Its standard name with the plain word beside it (the owner, 2026-11-27: "Yes rename the 4
+    /// options as you say"). Bevel95 Settings' Drawn as field holds 108 pixels of letters, so two are
+    /// shortened from "Area average, linear light" and "Nearest neighbor (sharp, uneven)".
     pub fn title(self) -> &'static str {
         match self {
-            Way::Even => "Even pixels",
-            Way::EvenLight => "Even pixels, lighter edges",
-            Way::Nearest => "Sharp, uneven pixels",
-            Way::Smooth => "Smooth",
+            Way::Even => "Area average (even)",
+            Way::EvenLight => "Area avg., linear light",
+            Way::Nearest => "Nearest (sharp)",
+            Way::Smooth => "Bilinear (smooth)",
         }
     }
 }

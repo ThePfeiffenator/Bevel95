@@ -6053,7 +6053,8 @@ exact, the default left to us (even, the mock-ups' B1).
 - **Where it is chosen**: the bar's Bevel95 > Size menu (all 13 sizes: the menu stays well inside
   a screen's height); Quick Search ("size", "scale", ...; the sizes in their own order); Bevel95
   Settings, General page, Size group: two drop-down lists, "Size:" with every size and "Drawn as:"
-  with the four ways ("Even pixels", "Even pixels, lighter edges", "Sharp, uneven pixels", "Smooth";
+  with the four ways ("Even pixels", "Even pixels, lighter edges", "Sharp, uneven pixels", "Smooth",
+  since 2026-11-27 their standard names, below;
   usable only at a size between whole numbers), and a line under them that said what a size does,
   or at such a size "A size between whole numbers is not pixel-exact." (all PROVISIONAL; the line
   gave way to a check box on the same day, below). The lists
@@ -7776,6 +7777,14 @@ code as an option".
     the ways (each an exact way) and "Upscaled, smooth" last. The way chosen for quarter sizes
     stays in settings.txt while a whole size hides it, and shows again at a quarter size
     (`Properties::xp_whole`; test `xp_drawn_as_offers_only_what_differs`).
+  - **The ways' standard names** (the owner, 2026-11-27: "Yes rename the 4 options as you say"):
+    "Area average (even)", "Area avg., linear light", "Nearest (sharp)", "Bilinear (smooth)"
+    (`Way::title`; settings.txt keeps even, even-light, nearest, smooth). The Drawn as field was
+    widened to the Size group's edge (182 to 312, a pixel's gap after "Drawn as:"), which leaves
+    108 pixels of letters; "Area average, linear light" (122 in Tahoma) and "Nearest neighbor
+    (sharp, uneven)" (164) did not fit and were shortened as above (test
+    `the_drawn_as_field_holds_every_way`, both looks' letters, every style). The ways are shown
+    only there: the Size menu's question and Quick Search do not name them.
 - **The pictures are Bevel95's own enlargements**, not Microsoft's: 4x masters, each exactly 4
   times its 1x Luna part (`art` keys `xp4/...`).
   - From the owner's kit (`private/probes/xp-assets/v1-kit`, its manifest): the Start button

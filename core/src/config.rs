@@ -313,9 +313,9 @@ colors = true
 # number is pixel-exact.
 scale = 2
 
-# How a size between whole numbers is drawn: even (every pixel the same size, edges mixed),
-# even-light (the same, edges mixed by light), nearest (sharp, but pixels of uneven sizes) or
-# smooth (ordinary smoothing). A whole size is always drawn exactly.
+# How a size between whole numbers is drawn: even (area average: every pixel the same size, edges
+# mixed), even-light (area average in linear light), nearest (nearest neighbor: sharp, but pixels
+# of uneven sizes) or smooth (bilinear). A whole size is always drawn exactly.
 scaling = even
 
 # The Taskbar Options of Windows 95: yes or no.
