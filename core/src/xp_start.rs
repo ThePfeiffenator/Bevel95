@@ -63,6 +63,37 @@ fn lay_icon(fb: &mut Framebuffer, p: &Icon, master: crate::xp4::Master, x: i32, 
     crate::xp4::paint_part_as(master, fb, p, 1, 0, (0, 0, 0, 0), Rect::new(x, y, p.width, p.height), false);
 }
 
+/// The fill under the pointer of a left column entry `r` (40 high from x 2): XP's box, smaller than
+/// the entry (the owner's menu-hot-left: x 8 to 183, 36 rows from 2 into the entry, 2 above its
+/// picture). The entry stays the part the pointer reaches.
+fn left_fill(r: Rect) -> Rect {
+    Rect::new(r.x + 6, r.y + 2, 176, 36)
+}
+
+/// The same for a right column entry `r` (30 high from x 191): x 196 to 371, 26 rows from a row
+/// above its icon (the owner's menu-hot-right-controlpanel and menu-hot-right2).
+fn right_fill(r: Rect) -> Rect {
+    Rect::new(r.x + 5, r.y + 2, 176, 26)
+}
+
+/// The right column's 1x icon `cut` (as XP drew it on the column, which `fb` holds at (x, y)) as XP
+/// draws it over the fill instead: XP blends a picture's premultiplied colour with
+/// `(d * (255 - a) + 127) / 255` of what is under it, so the column's share comes out and the
+/// fill's goes in, `a` the icon's own alpha (`native`, XP's icon at 24). Opaque; equal to the
+/// owner's menu-hot-right captures at every pixel.
+fn over_fill(fb: &Framebuffer, cut: &Icon, native: &Icon, x: i32, y: i32) -> Icon {
+    let share = |c: u32, a: u32| (c * (255 - a) + 127) / 255;
+    let pixels = (0..24 * 24)
+        .map(|i| {
+            let (p, a, bg) = (cut.pixels[i as usize], native.pixels[i as usize] >> 24, fb.get(x + i % 24, y + i / 24));
+            let ch = |v: u32, s: u32| (v >> s) & 255;
+            let c = |s: u32| (ch(p, s) + share(ch(HOT, s), a)).saturating_sub(share(ch(bg, s), a)).min(255);
+            0xFF00_0000 | (c(16) << 16) | (c(8) << 8) | c(0)
+        })
+        .collect();
+    Icon { width: 24, height: 24, pixels }
+}
+
 /// The fill under the pointer (`HOT`, flat), recorded so that the UPSCALED way lays it in its 1x
 /// box times the size.
 fn hot_fill(fb: &mut Framebuffer, r: Rect) {
@@ -352,7 +383,7 @@ pub fn paint(fb: &mut Framebuffer, fonts: &Fonts, menu: &Menu, layout: &MenuLayo
         match item {
             Item::Pinned(_) | Item::Often(_) => {
                 if hot {
-                    hot_fill(fb, r);
+                    hot_fill(fb, left_fill(r));
                 }
                 if let Some(icon) = &entry.icon {
                     fb.draw_icon(icon, r.x + 6, r.y + 4);
@@ -371,18 +402,22 @@ pub fn paint(fb: &mut Framebuffer, fonts: &Fonts, menu: &Menu, layout: &MenuLayo
             }
             Item::Right(which) => {
                 let &(_, _, bold, icon, _) = RIGHT.iter().find(|r| r.0 == which).unwrap_or(&RIGHT[0]);
+                // The icon as cut on the column's blue. Under the pointer XP lays the same icon,
+                // its own alpha over the fill: the cut with the column taken out and the fill put
+                // in by XP's blend (`over_fill`). Upscaled, XP's own icon at the final size in
+                // both states.
+                let (ix, iy) = (r.x + 7, r.y + 3);
+                let mut p = part(&pic(RIGHT_ICONS_PIC, 24), icon, 24);
+                if hot {
+                    p = over_fill(fb, &p, &crate::xp4::menu_icon(icon as u8, 24), ix, iy);
+                }
                 let color = if hot {
-                    hot_fill(fb, r);
+                    hot_fill(fb, right_fill(r));
                     rgb(0xFFFFFF)
                 } else {
                     RIGHT_TEXT
                 };
-                // The icon as cut on the column's blue (under the pointer that blue shows around
-                // it at 1x: PROVISIONAL). Upscaled, XP's own icon at the final size, the same under
-                // the pointer, over the fill (the owner's menu-hot-right captures: the icon's own
-                // alpha over 316AC5).
-                let p = part(&pic(RIGHT_ICONS_PIC, 24), icon, 24);
-                lay_icon(fb, &p, crate::xp4::Master::MenuIcon(icon as u8), r.x + 7, r.y + 3);
+                lay_icon(fb, &p, crate::xp4::Master::MenuIcon(icon as u8), ix, iy);
                 let font = if bold { fonts.bold } else { fonts.regular };
                 text(fb, font, r.x + 34, r.y + 11, &entry.label, color, keys);
                 if which == Right::MyRecentDocuments {

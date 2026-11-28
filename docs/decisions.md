@@ -7848,12 +7848,26 @@ code as an option".
     levels at every pixel), the letters white. Upscaled: the fill laid in its 1x box times the
     size (`xp4::Master::MenuFill`, crisp at quarter sizes too), the right column's native icon
     over it as in the plain state, the letters as the EXACT way draws them; the left column's
-    live program pictures at their final size as before. At 1x nothing changes: the right
-    column's 1x picture stays the capture cut on the column's blue (PROVISIONAL, as before), and
-    the 1x fill keeps Bevel95's box, which is not XP's: XP fills x 196 to 371 and 26 rows from a
-    pixel above the icon on the right, x 8 to 183 and 36 rows on the left; Bevel95 fills the
-    whole entry (x 191 to 372, 30 rows; x 2 to 189, 40 rows). Left as it is (the 1x picture was
-    not to change); a later repair.
+    live program pictures at their final size as before.
+  - **XP's box at 1x** (brief 124, repaired): the fill is XP's box, not the whole entry: on the
+    right x 196 to 371, 26 rows from a row above the icon (`right_fill`); on the left x 8 to 183,
+    36 rows from 2 into the entry (`left_fill`). Bevel95 had filled the whole entry (x 191 to 372,
+    30 rows; x 2 to 189, 40 rows). The entry stays the part the pointer reaches: each capture
+    shows one place of the pointer, well inside the fill (on the left at about x 89 to 95, rows 94
+    to 101; on the right over the label, its foot a row or two below the fill), so where XP's
+    highlight begins and ends as the pointer moves is not known from them.
+  - **The right column's 1x icon under the pointer** is made exactly: XP blends a picture's
+    premultiplied colour with `(d * (255 - a) + 127) / 255` of what is under it, so the capture
+    cut on the column (the plain picture) with the column's share taken out and the fill's put in
+    gives XP's hot picture at every pixel (`xp_start::over_fill`, `a` the native 24's alpha; 0 of
+    576 differ for My Documents and Control Panel). XP's own icon file laid over the fill is not
+    exact (45 of its 272 opaque pixels already differ by a level from what XP draws), which is why
+    the plain pictures were cut from the captures in the first place.
+  - **Counted** in the XP comparison (`xp_menu_matches_the_owners_pc`, `compare_hot`): menu-hot-left,
+    -left2, -right-controlpanel and -right2, inside XP's fill box and two pixels around it, the
+    fill and the right icon over it; masked are the letters, the left column's live program
+    pictures, and the pointer's and the infotip's trace (black, white, grey and FFFFE1 pixels,
+    and pixels darkened by their shadows). 0 differ in every one.
   - **Log Off and Turn Off**: XP draws Luna's StartPanelLogoffButtons pictures, not an icon over a
     fill. The normal picture is shell32's icon (45, 28) at 24 pixel for pixel; the hot one
     (StartPanelLogoffButtonsHot) is a different, lighter drawing with the same outline, laid over

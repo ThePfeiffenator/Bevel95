@@ -244,7 +244,78 @@ fn xp_menu_matches_the_owners_pc() {
         reported.extend(compare_menu(name, &bevel_core::paint::Menu { hover, ..base.clone() }));
     }
     println!("reported, not counted: {reported:?}");
-    assert!(wrong.is_empty(), "\n{}\n", wrong.join("\n"));
+    // Brief 124: the columns under the pointer, counted: the fill and the icon over it.
+    let mut hot_wrong = Vec::new();
+    for name in ["menu-hot-left", "menu-hot-left2", "menu-hot-right-controlpanel", "menu-hot-right2"] {
+        hot_wrong.extend(compare_hot(name, &base));
+    }
+    assert!(wrong.is_empty() && hot_wrong.is_empty(), "\n{}\n{}\n", wrong.join("\n"), hot_wrong.join("\n"));
+}
+
+/// One capture with a column entry under the pointer against the menu with that entry hot: the
+/// entry is the one whose rectangle holds the middle of the capture's 316AC5 fill. Counted inside
+/// the capture's fill box and Bevel95's together (the column around them is counted with the menu
+/// as it opens): the fill, and on the right the icon over it. Masked: the letters (white in either
+/// picture: the names differ), the left column's program pictures (live ones, x 8 to 43), and the
+/// pointer's trace and the infotip (the capture's black, white and FFFFE1 pixels outside the right
+/// icon).
+fn compare_hot(name: &str, base: &bevel_core::paint::Menu) -> Vec<String> {
+    use bevel_core::xp_start::{self, Item};
+    let shot = capture(name);
+    let is_fill = |x: i32, y: i32| rgb(shot.get(x, MENU_TOP + y)) == 0x316AC5;
+    let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, -1, -1);
+    for y in 64..440 {
+        let xs: Vec<i32> = (0..xp_start::WIDTH).filter(|&x| is_fill(x, y)).collect();
+        if xs.len() >= 20 {
+            (x0, x1, y0, y1) = (x0.min(xs[0]), x1.max(*xs.last().unwrap()), y0.min(y), y1.max(y));
+        }
+    }
+    let layout0 = xp_start::layout(base);
+    let hover = (0..base.entries.len()).find(|&i| layout0.rects[i].contains((x0 + x1) / 2, (y0 + y1) / 2) && layout0.rects[i].h > 3);
+    let menu = bevel_core::paint::Menu { hover, ..base.clone() };
+    let item = hover.and_then(|i| xp_start::item_at(&menu, i));
+    println!("{name}: the capture's fill x {x0}..{x1}, y {y0}..{y1}; under the pointer {item:?}");
+    let layout = xp_start::layout(&menu);
+    let mut fb = Framebuffer::new(xp_start::WIDTH, layout.height, 0xFF00_0000);
+    fonts_and(|fonts| xp_start::paint(&mut fb, fonts, &menu, &layout));
+    let ours = hover.map(|i| layout.rects[i]).unwrap_or_default();
+    let right = matches!(item, Some(Item::Right(_)));
+    let mut rows = Counts::new();
+    let (mut tx0, mut ty0, mut tx1, mut ty1) = (i32::MAX, i32::MAX, -1, -1);
+    let _ = ours;
+    for y in y0 - 2..=y1 + 2 {
+        for x in x0 - 2..=x1 + 2 {
+            let (a, c) = (rgb(fb.get(x, y)), rgb(shot.get(x, MENU_TOP + y)));
+            let right_icon = right && (198..222).contains(&x) && (y0 + 1..y0 + 25).contains(&y);
+            // (the pointer's and the infotip's shadows: what is there darkened, every channel lower;
+            // the pointer's grey edge)
+            let shadow = c != a && [16, 8, 0].iter().all(|&s| (c >> s) & 255 <= (a >> s) & 255);
+            let inside = (x0..=x1).contains(&x) && (y0..=y1).contains(&y);
+            let grey = inside && (c >> 16) & 255 == (c >> 8) & 255 && (c >> 8) & 255 == c & 255;
+            let trace = !right_icon && ((inside && c == 0xFFFFE1) || grey || shadow || (c != a && matches!(c, 0x000000 | 0xFFFFFF)));
+            if trace {
+                (tx0, ty0, tx1, ty1) = (tx0.min(x), ty0.min(y), tx1.max(x), ty1.max(y));
+            }
+            let letters = inside && !right_icon && a == 0xFFFFFF;
+            let program_picture = !right && (8..44).contains(&x) && (y0 + 1..y0 + 35).contains(&y);
+            let part = if right_icon { "icon over the fill" } else { "fill" };
+            let e = rows.entry(part.to_string()).or_default();
+            if trace || letters || program_picture {
+                e.2 += 1;
+            } else if a == c {
+                e.0 += 1;
+            } else {
+                e.1 += 1;
+                if std::env::var_os("XP_DUMP").is_some() {
+                    println!("  {name} differs at {x},{y}: {a:06X} / {c:06X}");
+                }
+            }
+        }
+    }
+    if tx1 >= 0 {
+        println!("  masked as letters, the pointer or an infotip in the capture: x {tx0}..{tx1}, y {ty0}..{ty1}");
+    }
+    print_counts(name, &rows)
 }
 
 fn compare_menu(name: &str, menu: &bevel_core::paint::Menu) -> Vec<String> {
