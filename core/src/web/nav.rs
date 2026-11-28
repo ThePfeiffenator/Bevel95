@@ -96,10 +96,45 @@ pub fn as_typed(address: &str) -> String {
     String::from_utf8(bytes).unwrap_or_else(|_| address.to_string())
 }
 
+/// Where an address typed into the address bar goes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Open {
+    /// The start page (an empty address, or "about:home").
+    Home,
+    Url(String),
+}
+
+/// What a typed address asks for, read as Internet Explorer read it: a path on a drive or a
+/// network share as that file, an address with its own kind ("https://...", "about:...",
+/// "file:...") as it is, anything else as a web address ("www.example.com" is
+/// "http://www.example.com"; IE added "http://").
+pub fn to_open(typed: &str) -> Open {
+    let t = typed.trim();
+    if t.is_empty() || t.eq_ignore_ascii_case(HOME_ADDRESS) {
+        return Open::Home;
+    }
+    let b = t.as_bytes();
+    let escape = |s: &str| s.replace('%', "%25").replace(' ', "%20").replace('#', "%23");
+    if b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/') {
+        return Open::Url(format!("file:///{}", escape(&t.replace('\\', "/"))));
+    }
+    if let Some(share) = t.strip_prefix("\\\\") {
+        return Open::Url(format!("file://{}", escape(&share.replace('\\', "/"))));
+    }
+    let has_kind = t.contains("://")
+        || ["about:", "file:", "data:", "mailto:", "view-source:"].iter().any(|k| t.len() > k.len() && t.get(..k.len()).is_some_and(|p| p.eq_ignore_ascii_case(k)));
+    if has_kind { Open::Url(t.to_string()) } else { Open::Url(format!("http://{t}")) }
+}
+
 impl Nav {
     /// The start page is about to be shown (from Bevel95's own text, with no request to anyone).
     pub fn going_home(&mut self) {
         self.home_pending = true;
+    }
+
+    /// Whether the start page was asked for and its address is not known yet.
+    pub fn home_pending(&self) -> bool {
+        self.home_pending
     }
 
     /// A page was asked for (by the address bar, a link, Back, Forward, Refresh, Home).
@@ -266,6 +301,17 @@ mod tests {
         n.source_changed("file:///C:/page1.htm");
         assert!(n.local());
         assert_eq!(n.address(), "C:\\page1.htm");
+    }
+
+    #[test]
+    fn typed_addresses_are_read_as_internet_explorer_read_them() {
+        assert_eq!(to_open(""), Open::Home);
+        assert_eq!(to_open(" About:Home "), Open::Home);
+        assert_eq!(to_open("web.archive.org"), Open::Url("http://web.archive.org".into()));
+        assert_eq!(to_open("https://www.example.com/a b"), Open::Url("https://www.example.com/a b".into()));
+        assert_eq!(to_open("C:\\My Pages\\page1.htm"), Open::Url("file:///C:/My%20Pages/page1.htm".into()));
+        assert_eq!(to_open("\\\\server\\share\\a.htm"), Open::Url("file://server/share/a.htm".into()));
+        assert_eq!(to_open("about:blank"), Open::Url("about:blank".into()));
     }
 
     #[test]

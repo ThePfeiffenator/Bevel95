@@ -224,9 +224,11 @@ impl BrowserWindow {
         self.field.text.trim().to_string()
     }
 
-    /// The address bar lets go of the keyboard (the page takes it).
-    pub fn blur_address(&mut self) {
+    /// The typed address was sent (Enter, Go): the address bar lets go of the keyboard (the page
+    /// takes it) and shows the page's address from now on, as the page arrives.
+    pub fn address_sent(&mut self) {
         self.field.blur();
+        self.field.edited = false;
     }
 
     pub fn toggle_status_bar(&mut self) {
@@ -806,6 +808,13 @@ mod tests {
         assert_eq!(w.key(Key::Enter, Mods::default()), Some(vec![Effect::Activate(Part::Go)]));
         assert_eq!(w.key(Key::Escape, Mods::default()), Some(vec![]));
         assert_eq!(w.typed_address(), "https://a.example/", "Esc gives the page's address back");
+        // Typed and sent: the next page's address shows (the live try of 2026-11-27: Back to the
+        // start page left the typed address standing).
+        w.press(Some(Part::Address), 0, 0);
+        w.typed('x');
+        w.address_sent();
+        w.with_nav(|n| n.source_changed("https://c.example/"));
+        assert_eq!(w.typed_address(), "https://c.example/");
     }
 
     #[test]

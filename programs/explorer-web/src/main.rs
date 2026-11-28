@@ -1,0 +1,508 @@
+//! Internet Explorer for Bevel95, a first pass: IE 4.01 in the Windows 98 look and IE 5.01 in the
+//! Windows 2000 look (the 98 one under 95 for now). The window, its frame, menus, toolbar, address
+//! bar, logo and status bar are Bevel95's own (`bevel_core::web`); the page inside is Windows' own
+//! web engine, WebView2, laid over the window's page pane (`webview`).
+//!
+//! It is the one part of Bevel95 that goes on the internet, and only when a person opens it and
+//! goes somewhere: its start page is its own (`start.htm`, shipped inside the program; a
+//! `start.htm` beside the program, if there is one, is shown instead), shown without asking anyone
+//! for anything. The engine keeps its cookies and cache in Bevel95's data folder, in a folder of its
+//! own (`webview::DATA_FOLDER`). Nothing of the pages visited is written by Bevel95: no history
+//! file, and the log never sees an address or a title. Downloads, permission questions and windows
+//! a page opens by itself are the engine's own (its default handling).
+#![windows_subsystem = "windows"]
+
+mod webview;
+
+use std::cell::RefCell;
+use std::ptr::null_mut;
+use std::rc::Rc;
+
+use bevel_core::folder::explorer::Tool;
+use bevel_core::scale::Scale;
+use bevel_core::theme::Era;
+use bevel_core::web::menus::Command;
+use bevel_core::web::nav::{Open, to_open};
+use bevel_core::web::{BrowserWindow, Part};
+use bevel_winkit::kit::{self, Hosted, Kind, Look};
+use bevel_winkit::log::{data_dir, log};
+use bevel_winkit::look;
+use bevel_winkit::menu;
+use bevel_winkit::util::wide;
+use webview::{EnvResult, Event, Page, Shared};
+use windows_sys::Win32::Foundation::{HWND, RECT};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    CW_USEDEFAULT, CreateWindowExW, DestroyWindow, DispatchMessageW, GWL_STYLE, GetMessageW, GetWindowLongW, GetWindowRect, MSG, SW_MINIMIZE,
+    SetWindowLongW, ShowWindow, TranslateMessage, WS_CLIPCHILDREN, WS_EX_NOACTIVATE, WS_OVERLAPPEDWINDOW,
+};
+
+/// The logo's timer: about 47 ms a frame (IE 5's, measured on the 2000 Reference PC).
+const LOGO: usize = 2;
+const LOGO_MS: u32 = 47;
+/// The window's size when it opens (1x pixels): the Reference PCs' Internet Explorer windows.
+const OPEN_SIZE: (i32, i32) = (600, 411);
+/// What the page's pane says when no web engine shows the page.
+const NOT_CONNECTED: &str = "The page view is not connected yet.";
+
+/// The start page shipped inside the program (the owner's to edit: `programs/explorer-web/start.htm`).
+const START_PAGE: &str = include_str!("../start.htm");
+
+/// One browser window.
+struct Browser {
+    form: BrowserWindow,
+    page: Shared,
+    scale: Scale,
+    hwnd: HWND,
+    /// Where it goes once its page view is there (`None`: the start page).
+    first: Option<String>,
+}
+
+/// The web engine's environment: one for all of the program's windows.
+enum Env {
+    /// Being made: the windows waiting for it.
+    Starting(Vec<(HWND, Shared)>),
+    Ready(*mut std::ffi::c_void),
+    Failed,
+}
+
+/// What is done between messages, never inside one of a window's: windows opened or closed.
+enum Later {
+    EnvDone(EnvResult),
+    Open(Option<String>),
+    Close(HWND),
+}
+
+thread_local! {
+    static ENV: RefCell<Env> = const { RefCell::new(Env::Starting(Vec::new())) };
+    static LATER: RefCell<Vec<Later>> = const { RefCell::new(Vec::new()) };
+}
+
+fn later(l: Later) {
+    LATER.with(|q| q.borrow_mut().push(l));
+}
+
+/// The start page: `start.htm` beside the program if there is one (at most 1 MB), else the one
+/// inside it.
+fn start_page() -> String {
+    let beside = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|d| d.join("start.htm")));
+    if let Some(path) = beside
+        && std::fs::metadata(&path).is_ok_and(|m| m.len() <= 1 << 20)
+        && let Ok(text) = std::fs::read_to_string(&path)
+    {
+        return text;
+    }
+    START_PAGE.to_string()
+}
+
+/// The look the bar is set to, as the browser shows it (98's under 95).
+fn browser_look() -> (Era, Look) {
+    let (era, paints) = look::load();
+    let shown = BrowserWindow::era_for(era);
+    if shown == era { (era, paints) } else { (shown, look::for_look(shown, look::colors(), paints.scale)) }
+}
+
+impl Browser {
+    /// The page view's place: the pane inside its sunken edge, in the window's pixels.
+    fn place_page(&self) {
+        let r = self.form.view_rect();
+        let s = self.scale;
+        webview::place(&self.page, RECT { left: s.at(r.x), top: s.at(r.y), right: s.at(r.right()), bottom: s.at(r.bottom()) });
+    }
+
+    fn go_home(&mut self) {
+        self.form.with_nav(|n| n.going_home());
+        webview::navigate_to_string(&self.page, &start_page());
+    }
+
+    fn go(&mut self, to: Open) {
+        match to {
+            Open::Home => self.go_home(),
+            Open::Url(url) => {
+                webview::navigate(&self.page, &url);
+            }
+        }
+    }
+
+    /// What the engine reported since the last tick. True if the window shows something new.
+    fn take_events(&mut self) -> bool {
+        let events = std::mem::take(&mut self.page.borrow_mut().events);
+        let changed = !events.is_empty();
+        for e in events {
+            match e {
+                Event::Ready => {
+                    self.form.set_note(None);
+                    self.place_page();
+                    match self.first.take() {
+                        Some(url) => self.go(Open::Url(url)),
+                        None => self.go_home(),
+                    }
+                }
+                Event::Failed(why) => {
+                    log(&format!("explorer-web: {why}"));
+                    self.form.set_note(Some(NOT_CONNECTED.into()));
+                }
+                Event::Starting(uri) => self.form.with_nav(|n| n.starting(&uri)),
+                Event::ContentLoading => self.form.with_nav(|n| n.content_loading()),
+                Event::SourceChanged => {
+                    if let Some(s) = webview::source(&self.page) {
+                        self.form.with_nav(|n| n.source_changed(&s));
+                    }
+                }
+                Event::HistoryChanged => {
+                    let (b, f) = webview::history(&self.page);
+                    self.form.with_nav(|n| n.history_changed(b, f));
+                }
+                Event::TitleChanged => {
+                    if let Some(t) = webview::title(&self.page) {
+                        self.form.with_nav(|n| n.title_changed(&t));
+                    }
+                }
+                Event::Completed => {
+                    let (b, f) = webview::history(&self.page);
+                    let title = webview::title(&self.page);
+                    // A page shown from text keeps the engine's first address (about:blank), for
+                    // which it reports no change: the address is read again here.
+                    let source = webview::source(&self.page);
+                    self.form.with_nav(|n| {
+                        if let Some(s) = source
+                            && (s != n.source || n.home_pending())
+                        {
+                            n.source_changed(&s);
+                        }
+                        n.completed();
+                        n.history_changed(b, f);
+                        if let Some(t) = title {
+                            n.title_changed(&t);
+                        }
+                    });
+                }
+                Event::StatusText => {
+                    let t = webview::status_text(&self.page).unwrap_or_default();
+                    self.form.with_nav(|n| n.status_text(&t));
+                }
+                Event::NewWindow(uri) => later(Later::Open(Some(uri))),
+                Event::CloseRequested => later(Later::Close(self.hwnd)),
+            }
+        }
+        changed
+    }
+}
+
+impl Hosted for Browser {
+    type F = BrowserWindow;
+
+    fn form(&self) -> &BrowserWindow {
+        &self.form
+    }
+    fn form_mut(&mut self) -> &mut BrowserWindow {
+        &mut self.form
+    }
+    fn activate(part: Part) {
+        match part {
+            Part::Minimize => {
+                if let Some(hwnd) = kit::hwnd::<Browser>() {
+                    // SAFETY: our own window.
+                    unsafe { ShowWindow(hwnd, SW_MINIMIZE) };
+                }
+            }
+            Part::Maximize => kit::toggle_maximize::<Browser>(),
+            Part::Close => kit::close::<Browser>(),
+            Part::Icon => menu::track_window::<Browser>(Part::Icon, |f| f.era, false, false),
+            Part::Menu(first) => menu_bar(first),
+            Part::Tool(t) => tool(t),
+            Part::Go => go(),
+            Part::Address => {
+                // The address bar takes the keyboard from the page.
+                if let Some(hwnd) = kit::hwnd::<Browser>() {
+                    // SAFETY: our own window.
+                    unsafe { SetFocus(hwnd) };
+                }
+            }
+            // Not in this pass: the lists beside Back and Forward and below the address, the
+            // Links band's buttons.
+            Part::Arrow(_) | Part::AddressList | Part::Links => {}
+        }
+    }
+    fn timers() -> &'static [(usize, u32)] {
+        &[(LOGO, LOGO_MS)]
+    }
+    fn timer(&mut self, id: usize) -> bool {
+        if id != LOGO {
+            return false;
+        }
+        let events = self.take_events();
+        let turned = self.form.tick();
+        if events {
+            // The status bar may have come or gone with a command; the pane keeps its place.
+            self.place_page();
+        }
+        events || turned
+    }
+    fn closing(&mut self, _hwnd: HWND) {
+        webview::close(&self.page);
+        ENV.with(|e| {
+            if let Env::Starting(waiting) = &mut *e.borrow_mut() {
+                waiting.retain(|(_, p)| !Rc::ptr_eq(p, &self.page));
+            }
+        });
+    }
+    fn minimized(&mut self, minimized: bool) {
+        webview::show(&self.page, !minimized);
+    }
+    fn resized(&mut self, size: (i32, i32), maximized: bool) {
+        self.form.resized(size, maximized);
+        self.place_page();
+    }
+    fn placement_changed(hwnd: HWND) {
+        kit::scope::<Browser, _>(hwnd, || kit::with::<Browser, _>(|b| webview::moved(&b.page)));
+    }
+    fn minimum_size(&self) -> (i32, i32) {
+        (250, 200)
+    }
+    /// The bar's look or size changed: every window follows.
+    fn look_changed() {
+        let (era, look) = browser_look();
+        for hwnd in kit::windows::<Browser>() {
+            kit::scope::<Browser, _>(hwnd, || {
+                kit::with::<Browser, _>(|b| {
+                    b.form.set_era(era);
+                    b.scale = look.scale;
+                });
+                if let Some(icon) = kit::with::<Browser, _>(|b| b.form.icon().clone()) {
+                    kit::set_program_icons::<Browser>(&icon, &icon);
+                }
+                kit::retheme_with::<Browser>(look.clone(), |_, _, now| (now.left, now.top));
+                kit::with::<Browser, _>(|b| b.place_page());
+            });
+        }
+    }
+}
+
+/// A toolbar button was let go on.
+fn tool(t: Tool) {
+    kit::update::<Browser>(|b| match t {
+        Tool::Back => webview::back(&b.page),
+        Tool::Forward => webview::forward(&b.page),
+        Tool::Stop => {
+            webview::stop(&b.page);
+            b.form.with_nav(|n| n.stopped());
+        }
+        Tool::Refresh if b.form.nav().at_home() => b.go_home(),
+        Tool::Refresh => webview::reload(&b.page),
+        Tool::Home => b.go_home(),
+        _ => {}
+    });
+}
+
+/// Enter in the address bar, or 2000's Go: there, and the page takes the keyboard.
+fn go() {
+    kit::update::<Browser>(|b| {
+        let to = to_open(&b.form.typed_address());
+        b.form.address_sent();
+        b.go(to);
+        webview::focus(&b.page);
+    });
+}
+
+fn run(command: Command) {
+    match command {
+        Command::Close => kit::close::<Browser>(),
+        Command::StatusBar => kit::update::<Browser>(|b| {
+            b.form.toggle_status_bar();
+            b.place_page();
+        }),
+        Command::Stop => tool(Tool::Stop),
+        Command::Refresh => tool(Tool::Refresh),
+        Command::Back => tool(Tool::Back),
+        Command::Forward => tool(Tool::Forward),
+        Command::Home => tool(Tool::Home),
+    }
+}
+
+fn menu_bar(first: usize) {
+    let bar = menu::MenuBar {
+        count: bevel_core::web::menus::titles(kit::with::<Browser, _>(|b| b.form.era).unwrap_or(Era::Win98)).len(),
+        title_rect: BrowserWindow::title_rect,
+        menu: BrowserWindow::menu,
+        show_menu: BrowserWindow::show_menu,
+        back_to_bar: BrowserWindow::back_to_bar,
+        reached_by_keyboard: BrowserWindow::reached_by_keyboard,
+        selection: None,
+    };
+    if let Some(choice) = menu::track_bar::<Browser>(first, bar)
+        && let Some(command) = kit::with::<Browser, _>(|b| b.form.command_at(choice.title, choice.row)).flatten()
+    {
+        run(command);
+    }
+}
+
+/// Where Windows' cascade puts a new window (asked with an invisible overlapped window, as the
+/// Calculator does, since the painted frame is a popup).
+fn cascade(w: i32, h: i32) -> (i32, i32) {
+    let mut rect = RECT::default();
+    // SAFETY: a predefined window class, no owner; the window is destroyed right away.
+    unsafe {
+        let window = CreateWindowExW(
+            WS_EX_NOACTIVATE,
+            wide("STATIC").as_ptr(),
+            std::ptr::null(),
+            WS_OVERLAPPEDWINDOW,
+            CW_USEDEFAULT,
+            0,
+            w,
+            h,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            std::ptr::null(),
+        );
+        if !window.is_null() {
+            let read = GetWindowRect(window, &mut rect) != 0;
+            DestroyWindow(window);
+            if read {
+                let work = look::main_screen().0;
+                return (rect.left.min(work.right - w).max(work.left), rect.top.min(work.bottom - h).max(work.top));
+            }
+        }
+    }
+    let work = look::main_screen().0;
+    (work.left, work.top)
+}
+
+/// Opens a browser window: at the start page, or at `first`.
+fn open_window(first: Option<String>) -> bool {
+    let (era, look) = browser_look();
+    let form = BrowserWindow::new(era, OPEN_SIZE);
+    let page: Shared = Page::new();
+    let kind = Kind::ResizableProgram { small: Some(form.icon().clone()), big: None };
+    let scale = look.scale;
+    let host = Browser { form, page: page.clone(), scale, hwnd: null_mut(), first };
+    let Some(hwnd) = kit::open_another(kind, host, look, cascade) else {
+        log("explorer-web: a browser window could not be made");
+        return false;
+    };
+    // SAFETY: our own window: its painting leaves the page view's child window alone.
+    unsafe { SetWindowLongW(hwnd, GWL_STYLE, GetWindowLongW(hwnd, GWL_STYLE) | WS_CLIPCHILDREN as i32) };
+    kit::scope::<Browser, _>(hwnd, || {
+        kit::with::<Browser, _>(|b| {
+            b.hwnd = hwnd;
+            b.place_page();
+        })
+    });
+    let ready = ENV.with(|e| match &mut *e.borrow_mut() {
+        Env::Starting(waiting) => {
+            waiting.push((hwnd, page.clone()));
+            None
+        }
+        Env::Ready(env) => Some(Some(*env)),
+        Env::Failed => Some(None),
+    });
+    match ready {
+        Some(Some(env)) => webview::create_page(env, hwnd, &page),
+        Some(None) => kit::scope::<Browser, _>(hwnd, || kit::update::<Browser>(|b| b.form.set_note(Some(NOT_CONNECTED.into())))),
+        None => {}
+    }
+    true
+}
+
+/// The environment is there (or not): the waiting windows get their page views (or the words
+/// that there is none).
+fn env_done(result: EnvResult) {
+    let waiting = ENV.with(|e| {
+        let mut e = e.borrow_mut();
+        let waiting = match std::mem::replace(&mut *e, Env::Failed) {
+            Env::Starting(w) => w,
+            other => {
+                *e = other;
+                Vec::new()
+            }
+        };
+        if let EnvResult::Ready(env) = &result {
+            *e = Env::Ready(*env);
+        }
+        waiting
+    });
+    match result {
+        EnvResult::Ready(env) => {
+            for (hwnd, page) in waiting {
+                webview::create_page(env, hwnd, &page);
+            }
+        }
+        EnvResult::Failed(why) => {
+            log(&format!("explorer-web: {why}"));
+            for (hwnd, _) in waiting {
+                kit::scope::<Browser, _>(hwnd, || kit::update::<Browser>(|b| b.form.set_note(Some(NOT_CONNECTED.into()))));
+            }
+        }
+    }
+}
+
+fn main() {
+    // Where this run keeps its data, decided once, before anything is read or logged.
+    if bevel_winkit::log::program_start().is_none() {
+        return;
+    }
+    bevel_winkit::shell::start_in_profile();
+    bevel_winkit::log::started();
+    bevel_winkit::panic::install(bevel_winkit::panic::close_windows_after);
+    look::dpi_aware();
+    bevel_winkit::com::init();
+    // The engine starts once the person has opened the program (this is that moment); its first
+    // page is Bevel95's own, from text: nothing is asked of anyone until the person goes somewhere.
+    let folder = data_dir().join(webview::DATA_FOLDER);
+    if let Err(why) = webview::create_environment(&folder, |r| later(Later::EnvDone(r))) {
+        log(&format!("explorer-web: {why}"));
+        ENV.with(|e| *e.borrow_mut() = Env::Failed);
+    }
+    if !open_window(None) {
+        return;
+    }
+    let mut msg = MSG::default();
+    while !kit::windows::<Browser>().is_empty() {
+        // SAFETY: the standard message loop.
+        unsafe {
+            if GetMessageW(&mut msg, null_mut(), 0, 0) <= 0 {
+                break;
+            }
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        let todo = LATER.with(|q| std::mem::take(&mut *q.borrow_mut()));
+        for l in todo {
+            match l {
+                Later::EnvDone(r) => env_done(r),
+                Later::Open(first) => {
+                    open_window(first);
+                }
+                Later::Close(hwnd) => kit::scope::<Browser, _>(hwnd, kit::close::<Browser>),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The start page asks nothing of anyone when it shows: no picture, script, frame or style is
+    /// fetched for it; only its links go out, and only when clicked.
+    #[test]
+    fn the_start_page_fetches_nothing() {
+        let page = START_PAGE.to_ascii_lowercase();
+        assert!(page.contains("<title>bevel95 start page</title>"));
+        for fetched in ["<img", "<script", "<iframe", "<frame", "<link", "<object", "<embed", "src=", "url(", "@import"] {
+            assert!(!page.contains(fetched), "the start page would fetch something: {fetched}");
+        }
+        assert!(page.contains("href=\"https://web.archive.org/\""), "the Wayback Machine is on it");
+    }
+
+    /// The engine's data folder is a folder of its own inside Bevel95's data folder (a test build's
+    /// is a scratch folder: `test-scratch`).
+    #[test]
+    fn the_engine_keeps_its_data_in_a_folder_of_its_own() {
+        let folder = data_dir().join(webview::DATA_FOLDER);
+        assert_eq!(folder.parent(), Some(data_dir().as_path()));
+        assert_ne!(webview::DATA_FOLDER, "");
+    }
+}

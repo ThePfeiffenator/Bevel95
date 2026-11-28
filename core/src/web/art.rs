@@ -17,7 +17,10 @@ const TABLE_2000: &[(&str, usize, i32, i32)] = art::places("web/places", Look::W
 pub const LOGO: i32 = 22;
 pub const LOGO_X: i32 = 8;
 
-fn sheet(era: Era) -> Option<(&'static [u8], &'static [(&'static str, usize, i32, i32)])> {
+/// Where each picture lies in a sheet: its name, first byte, width and height.
+type Places = &'static [(&'static str, usize, i32, i32)];
+
+fn sheet(era: Era) -> Option<(&'static [u8], Places)> {
     match era {
         Era::Win95 => None,
         Era::Win98 => Some((SHEET_98, TABLE_98)),
