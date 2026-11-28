@@ -3,8 +3,8 @@
 Bevel95 is a Windows 95, 98 and 2000 style taskbar and Start menu for Windows 11, written from
 scratch in Rust. It is a separate program that draws every pixel of the old look itself, sharp at
 any screen scale, while today's Windows keeps running underneath. It also brings a classic
-desktop, classic folder windows, and its own Minesweeper, Solitaire and Calculator, each in the
-look you choose.
+desktop, classic folder windows, its own Minesweeper, Solitaire and Calculator, and a first
+Internet Explorer, each in the look you choose.
 
 <picture>
   <source media="(min-resolution: 1.9dppx)" srcset="docs/img/bevel95-2x.gif" width="600">
@@ -48,6 +48,15 @@ Website: https://madkmedia.github.io/Bevel95/
   PNG or GIF, at most 16,384 pixels a side and 50 million pixels), drawn in the look's big
   pixels like everything else; Bevel95 remembers where the file is and does not copy it.
 - **Minesweeper, Solitaire and the Calculator**, each in the look you use, with their Help.
+- **Internet Explorer** (`explorer-web.exe`, a first pass; Start > Programs). A browser that looks
+  like Internet Explorer 4 (in the Windows 98 look) and 5 (in the Windows 2000 look). The pages are
+  today's web, shown by Windows' own web engine (WebView2, the engine of Microsoft Edge, part of
+  Windows 11). It is the only part of Bevel95 that goes on the internet. Its start page is part of
+  the program, but the engine talks to Microsoft by itself once it has started, and its SmartScreen
+  sends each address you visit to Microsoft to check it for known dangers. Windows that a page tries
+  to open by itself are not opened, and links that would start another program are refused.
+  Downloads go to your Downloads folder through the engine's own panel; questions about your camera,
+  microphone or location are the engine's own.
 - **Quick Search**: press the Windows key, type a few letters of a program's name, press Enter.
 - **Monitor Lines** (right-click the taskbar, then **Bevel95**): the faint dark lines of an old
   monitor over the screen the taskbar is on, Light, Medium or Strong, at sizes 2× and up. Off unless you choose it.
@@ -69,7 +78,8 @@ What it deliberately does **not** do:
   watchdog process takes care of that).
 - It writes to the registry only for "Start Bevel95 when Windows starts" (if you tick it) and for
   its line in Windows' list of installed apps (if you install it).
-- It does not connect to the internet.
+- It does not connect to the internet, except the Internet Explorer window: only when you open
+  it, and then Windows' web engine also talks to Microsoft by itself (see above).
 
 ## What you need
 
@@ -79,7 +89,7 @@ What it deliberately does **not** do:
 ## Download and install
 
 Bevel95 is **one file**, `Bevel95-<version>.exe` (about 15 MB), on the project's Releases page.
-It holds all six programs. The SHA-256 fingerprint of each file is published beside it; to check
+It holds all seven programs. The SHA-256 fingerprint of each file is published beside it; to check
 it, run `Get-FileHash Bevel95-<version>.exe` in PowerShell.
 
 **Windows warns first**, because the file is not signed and few people have run it yet. Your
@@ -137,8 +147,11 @@ bring Windows' taskbar back.
 
 **Removing it**: Settings > Apps > Installed apps > **Bevel95** > **Uninstall** (or run the
 downloaded file and choose **Remove**). It removes the programs, the shortcuts, its settings,
-scores and logs, "Start with Windows" and its line in the list. A portable copy is removed by
-exiting it and deleting its folder.
+scores and logs, "Start with Windows" and its line in the list. If you used its Internet
+Explorer, it asks first whether to delete that browser's data too (its history, cookies and cache,
+the folder `Web data`); answer No and the folder stays. Close every Internet Explorer window first:
+while one is open, Remove changes nothing. A portable copy is removed by exiting it and deleting
+its folder.
 
 ## What is not built yet
 
@@ -171,6 +184,12 @@ All in `%LOCALAPPDATA%\Bevel95` (a portable copy keeps them next to its `bevel95
   stay in Windows' own Quick Launch folder), and the band's width once you have dragged it.
 - `minefield.txt`, `solitaire.txt`, `calculator.txt`: the games' and the Calculator's options
   and scores.
+- `explorer-web.txt`: where the Internet Explorer window was and how big, and its View menu's
+  Status Bar and Classic Scroll Bars.
+- `Web data\`: what Windows' web engine keeps of the sites you visit with Internet Explorer: the
+  history of pages and downloads, cookies (you stay signed in to sites), cache, the sites' own
+  stored data, site permissions, and crash reports (kept here, not sent). Bevel95 itself keeps no
+  history. Delete the folder (with the browser closed) to forget all of it.
 - `bevel95.log` and `bevel95.old.log`: the log (see below).
 - `windows-taskbar-state.txt`: exists only while Bevel95 runs; it remembers how Windows' taskbar
   was, so it can always be put back.
@@ -197,8 +216,9 @@ cargo test --workspace
 cargo build --workspace --release
 ```
 
-The programs are in the build folder's `release` folder: `bevel95.exe` and the five other
-programs (`bevel-help.exe`, `folders.exe`, `minefield.exe`, `solitaire.exe`, `calculator.exe`).
+The programs are in the build folder's `release` folder: `bevel95.exe` and the six other
+programs (`bevel-help.exe`, `folders.exe`, `minefield.exe`, `solitaire.exe`, `calculator.exe`,
+`explorer-web.exe`).
 For everyday use, `tools\install.ps1` builds and installs them into `%LOCALAPPDATA%\Bevel95` with
 the two desktop shortcuts; `tools\release.ps1` makes the one file. The decisions behind every
 part are in [docs/decisions.md](docs/decisions.md), every measured color and size in

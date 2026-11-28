@@ -21,6 +21,7 @@ pub mod art;
 pub mod context;
 pub mod menus;
 pub mod nav;
+pub mod remembered;
 pub mod scroll;
 
 use crate::fb::{Framebuffer, Icon, Rect};

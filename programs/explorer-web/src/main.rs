@@ -26,8 +26,10 @@ use bevel_core::theme::{Era, Theme};
 use bevel_core::web::context::{self, Action};
 use bevel_core::web::menus::Command;
 use bevel_core::web::nav::{Open, to_open};
+use bevel_core::web::remembered::{self, Remembered};
 use bevel_core::web::scroll::{self, PageScroll};
 use bevel_core::web::{BrowserWindow, Part};
+use bevel_winkit::state_file;
 use bevel_winkit::kit::{self, Hosted, Kind, Look};
 use bevel_winkit::log::{data_dir, log};
 use bevel_winkit::look;
@@ -101,6 +103,41 @@ enum Later {
 thread_local! {
     static ENV: RefCell<Env> = const { RefCell::new(Env::Starting(Vec::new())) };
     static LATER: RefCell<Vec<Later>> = const { RefCell::new(Vec::new()) };
+    /// What the browser remembers between runs (brief 124: "state persists"), as last read or saved.
+    static REMEMBERED: std::cell::Cell<Remembered> = std::cell::Cell::new(Remembered::default());
+}
+
+/// The browser's own state file, next to Bevel95's settings.txt.
+fn state_path() -> std::path::PathBuf {
+    data_dir().join("explorer-web.txt")
+}
+
+/// Reads what the browser remembers (a file that cannot be read: the defaults, and its saves are
+/// skipped by `state_file`).
+fn load_remembered() {
+    let r = Remembered::parse(&state_file::load(&state_path()).text().unwrap_or_default());
+    REMEMBERED.with(|c| c.set(r));
+}
+
+/// Writes `r` (whole, through `state_file`) if it differs from what was last read or saved.
+fn save_remembered(r: Remembered) {
+    if REMEMBERED.with(|c| c.replace(r)) == r {
+        return;
+    }
+    let path = state_path();
+    if let Err(e) = state_file::save(&path, &r.to_text())
+        && !state_file::is_read_only(&e)
+    {
+        log(&format!("explorer-web: could not save {}: {e}", bevel_winkit::log::path_kind(&path)));
+    }
+}
+
+/// Whether a window whose top-left corner is at (x, y) would show on one of the screens (its title
+/// bar reachable).
+fn on_a_screen(x: i32, y: i32) -> bool {
+    use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromPoint};
+    // SAFETY: a plain query.
+    !unsafe { MonitorFromPoint(windows_sys::Win32::Foundation::POINT { x: x + 40, y: y + 8 }, MONITOR_DEFAULTTONULL) }.is_null()
 }
 
 fn later(l: Later) {
@@ -128,6 +165,28 @@ fn browser_look() -> (Era, Look) {
 }
 
 impl Browser {
+    /// Remembers this window's place and size (its restored ones when maximized or minimized:
+    /// Windows' placement) and View's two switches (brief 124).
+    fn remember(&self) {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowPlacement, SW_SHOWMAXIMIZED, WINDOWPLACEMENT};
+        let mut r = REMEMBERED.with(std::cell::Cell::get);
+        r.status_bar = self.form.status_bar;
+        r.classic = self.form.classic;
+        if !self.hwnd.is_null() {
+            let mut wp = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+            // SAFETY: our own window and a correctly sized struct.
+            if unsafe { GetWindowPlacement(self.hwnd, &mut wp) } != 0 {
+                let n = wp.rcNormalPosition;
+                let s = self.scale;
+                let (w, h) = (s.old(n.right - n.left), s.old(n.bottom - n.top));
+                r.place = Some((n.left, n.top));
+                r.size = Some((w.clamp(remembered::LEAST.0, remembered::MOST.0), h.clamp(remembered::LEAST.1, remembered::MOST.1)));
+                r.maximized = wp.showCmd == SW_SHOWMAXIMIZED as u32;
+            }
+        }
+        save_remembered(r);
+    }
+
     /// The page view's place: the pane inside its sunken edge, in the window's pixels.
     fn place_page(&self) {
         let r = self.form.view_rect();
@@ -324,6 +383,8 @@ impl Hosted for Browser {
         events || turned
     }
     fn closing(&mut self, _hwnd: HWND) {
+        // The last window closed sets where the next run's first window opens.
+        self.remember();
         webview::close(&self.page);
         ENV.with(|e| {
             if let Env::Starting(waiting) = &mut *e.borrow_mut() {
@@ -404,6 +465,7 @@ fn run(command: Command) {
         Command::StatusBar => kit::update::<Browser>(|b| {
             b.form.toggle_status_bar();
             b.place_page();
+            b.remember();
         }),
         Command::Stop => tool(Tool::Stop),
         Command::Refresh => tool(Tool::Refresh),
@@ -414,6 +476,7 @@ fn run(command: Command) {
             b.form.toggle_classic();
             b.classic_script();
             b.place_page();
+            b.remember();
         }),
     }
 }
@@ -540,16 +603,30 @@ fn cascade(w: i32, h: i32) -> (i32, i32) {
 /// Opens a browser window: at the start page, or at `first`.
 fn open_window(first: Option<NewWindowRequest>) -> bool {
     let (era, look) = browser_look();
-    let form = BrowserWindow::new(era, OPEN_SIZE);
+    // What the last window had (brief 124): its size, View's two switches; the first window of a
+    // run also its place (if it still shows on a screen) and its being maximized. Further windows
+    // cascade, as Windows put them.
+    let r = REMEMBERED.with(std::cell::Cell::get);
+    let only = kit::windows::<Browser>().is_empty();
+    let mut form = BrowserWindow::new(era, r.size.unwrap_or(OPEN_SIZE));
+    form.status_bar = r.status_bar;
+    form.classic = r.classic;
     let page: Shared = Page::new();
     let kind = Kind::ResizableProgram { small: Some(form.icon().clone()), big: None };
     let scale = look.scale;
     let opened_by_page = first.is_some();
     let host = Browser { form, page: page.clone(), scale, theme: look.theme, hwnd: null_mut(), first, opened_by_page };
-    let Some(hwnd) = kit::open_another(kind, host, look, cascade) else {
+    let place = move |w: i32, h: i32| match r.place {
+        Some((x, y)) if only && on_a_screen(x, y) => (x, y),
+        _ => cascade(w, h),
+    };
+    let Some(hwnd) = kit::open_another(kind, host, look, place) else {
         log("explorer-web: a browser window could not be made");
         return false;
     };
+    if only && r.maximized {
+        kit::scope::<Browser, _>(hwnd, kit::toggle_maximize::<Browser>);
+    }
     // SAFETY: our own window: its painting leaves the page view's child window alone.
     unsafe { SetWindowLongW(hwnd, GWL_STYLE, GetWindowLongW(hwnd, GWL_STYLE) | WS_CLIPCHILDREN as i32) };
     kit::scope::<Browser, _>(hwnd, || {
@@ -636,6 +713,7 @@ fn main() {
     bevel_winkit::panic::install(bevel_winkit::panic::close_windows_after);
     look::dpi_aware();
     bevel_winkit::com::init();
+    load_remembered();
     // The engine starts once the person has opened the program (this is that moment); its first
     // page is Bevel95's own, from text: nothing is asked of anyone until the person goes somewhere.
     let folder = data_dir().join(webview::DATA_FOLDER);
