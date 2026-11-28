@@ -57,6 +57,8 @@ pub struct Values {
     pub quick_search_all: bool,
     /// The battery's percentage stands beside its icon (Bevel95 Settings, Taskbar page).
     pub battery_percent: bool,
+    /// The bar checks for a new version (Bevel95 Settings, General page; brief 125).
+    pub update_check: bool,
     /// Quick Launch shows (Bevel95 Settings, Taskbar page; the bar's Toolbars menu): what holds
     /// now, the look's default while settings.txt does not say.
     pub quick_launch: bool,
@@ -99,6 +101,8 @@ pub enum Check {
     QuickSearchAll,
     /// Bevel95 Settings, Taskbar page: the battery's percentage beside its icon.
     BatteryPercent,
+    /// Bevel95 Settings, General page: the check for a new version (brief 125).
+    UpdateCheck,
     /// Bevel95 Settings, Taskbar page: the Quick Launch band.
     QuickLaunch,
     /// Bevel95 Settings, General page: the Size list offers the sizes between whole numbers too.
@@ -328,6 +332,8 @@ fn check_label(check: Check) -> &'static str {
         Check::QuickSearchAll => "Also list &documents, web pages and uninstallers",
         // Ours (PROVISIONAL), under the group's title "Battery".
         Check::BatteryPercent => "Show the &battery's percentage beside its icon",
+        // Ours (brief 125), under the group's title "New versions".
+        Check::UpdateCheck => "Check for a &new version",
         // Ours (PROVISIONAL), in the Buttons group.
         Check::QuickLaunch => "Show Quick &Launch",
         // Ours (PROVISIONAL), in the Size group: its own words are the warning.
@@ -1096,6 +1102,7 @@ fn check_value(v: &mut Values, c: Check) -> &mut bool {
         Check::Group => &mut v.group,
         Check::QuickSearchAll => &mut v.quick_search_all,
         Check::BatteryPercent => &mut v.battery_percent,
+        Check::UpdateCheck => &mut v.update_check,
         Check::QuickLaunch => &mut v.quick_launch,
         Check::WindowsDisplay => &mut v.windows_display,
         Check::ThickLines => &mut v.seven_thick,
@@ -1135,7 +1142,7 @@ fn controls(era: Era, page: Page, later: bool) -> Vec<Part> {
             vec![Part::Add, Part::Remove, Part::Advanced, Part::ReSort, Part::Clear, Part::List]
         }
         Page::StartMenuPrograms => vec![Part::Add, Part::Remove, Part::Advanced, Part::Clear],
-        Page::Bevel95 => vec![Part::Check(Check::StartWithWindows), Part::UsePcTime],
+        Page::Bevel95 => vec![Part::Check(Check::StartWithWindows), Part::UsePcTime, Part::Check(Check::UpdateCheck)],
         Page::Theme => look_parts(later)
             .into_iter()
             .chain(Depth::ALL.iter().map(|&d| Part::Colors(d)))
@@ -1306,6 +1313,10 @@ const STARTUP_GROUP: Rect = Rect::new(24, 68, 296, 47);
 const STARTUP_CHECK: (i32, i32) = (36, 85);
 const CLOCK_GROUP: Rect = Rect::new(24, 123, 296, 55);
 const CLOCK_BUTTON_Y: i32 = 139;
+/// 8 below the Clock group, the New versions group (brief 125), as high as Startup, its check box
+/// as Startup's.
+const UPDATES_GROUP: Rect = Rect::new(24, 186, 296, 47);
+const UPDATES_CHECK: (i32, i32) = (36, 203);
 
 /// The Theme page (brief 123, the owner: "In general I think we need a new 'Theme' tab in
 /// settings so we have more space"; ours, PROVISIONAL): the Look group and, beside it, the Colors
@@ -1554,6 +1565,7 @@ pub fn layout(p: &Properties, fonts: &Fonts) -> PropertiesLayout {
         Page::Bevel95 => {
             parts.push(check(Part::Check(Check::StartWithWindows), STARTUP_CHECK.0, STARTUP_CHECK.1));
             parts.push((Part::UsePcTime, clock_button(font, p)));
+            parts.push(check(Part::Check(Check::UpdateCheck), UPDATES_CHECK.0, UPDATES_CHECK.1));
         }
         Page::Theme => {
             let g = theme_form(p);
@@ -1963,6 +1975,8 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, p: &Properties,
             let [first, second] = clock_lines(p.values.clock_offset);
             lines(fb, 36, CLOCK_BUTTON_Y - 1, &[&first, &second]);
             button(fb, Part::UsePcTime);
+            group_box(fb, c, font, UPDATES_GROUP, "New versions", false);
+            check(fb, Part::Check(Check::UpdateCheck), UPDATES_CHECK.0, UPDATES_CHECK.1);
         }
         Page::Theme => {
             let g = theme_form(p);
@@ -2573,6 +2587,7 @@ mod tests {
             group: true,
             quick_search_all: false,
             battery_percent: false,
+            update_check: true,
             windows_display: false,
             seven_thick: false,
             xp_upscaled: false,
@@ -2662,7 +2677,7 @@ mod tests {
         assert_eq!(stops[5..], [Part::Ok, Part::Cancel], "Apply is skipped while grayed out");
         let mut p = Properties::new(Sheet::Bevel95, Era::Win95, values());
         let stops = p.tab_stops();
-        assert_eq!(stops[..], [Part::Tab(0), Part::Check(Check::StartWithWindows), Part::Ok, Part::Cancel], "General");
+        assert_eq!(stops[..], [Part::Tab(0), Part::Check(Check::StartWithWindows), Part::Check(Check::UpdateCheck), Part::Ok, Part::Cancel], "General");
         p.show_page(THEME);
         let stops = p.tab_stops();
         assert_eq!(stops[0], Part::Tab(THEME));
@@ -2742,6 +2757,19 @@ mod tests {
         let now = Values { quick_search_all: true, ..values() };
         assert!(Sheet::Taskbar.merge(values(), now).quick_search_all);
         assert!(!Sheet::Bevel95.merge(values(), now).quick_search_all);
+    }
+
+    #[test]
+    fn the_general_page_switches_the_check_for_a_new_version() {
+        // Brief 125: ticked unless switched off; Alt+N; Apply carries it, Bevel95 Settings only.
+        let mut p = Properties::new(Sheet::Bevel95, Era::Win98, values());
+        assert!(p.is_checked(Check::UpdateCheck), "on by default");
+        assert_eq!(p.access_key('n'), Some(Part::Check(Check::UpdateCheck)));
+        assert!(p.choose(Part::Check(Check::UpdateCheck)));
+        assert!(!p.values.update_check && p.enabled(Part::Apply));
+        let off = Values { update_check: false, ..values() };
+        assert!(!Sheet::Bevel95.merge(off, values()).update_check);
+        assert!(Sheet::Taskbar.merge(off, values()).update_check, "Taskbar Properties leaves it");
     }
 
     #[test]

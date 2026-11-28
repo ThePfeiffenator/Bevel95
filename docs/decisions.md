@@ -6875,6 +6875,7 @@ sharable").
 - **Proof**: `file_kinds` tests (a `.url` is `OwnOrLook` with the look's Type name; `names_own_picture` with an `IconFile`, without the line, with an empty one); no golden picture or comparison case changed. Live (`private/probes/text-fields/urltry.ps1`, a scratch copy of the installed folders.exe, hash compared): two made-up Internet Shortcuts in a scratch folder, the one naming a red picture of the folder shows it, the other the old Internet Shortcut picture (`private/probes/text-fields/urltry-98.png`).
 - **Only a file on a drive of this PC (the review before 0.1.6, W4; brief 108)**: an `IconFile` counts as the shortcut's own picture only when it is a whole path on a drive letter (`X:\...` or `X:/...`, no other colon: `file_kinds::local_drive_path`), and the platform adds that the letter is one of this PC's own drives (`GetDriveTypeW`: removable, fixed, CD, RAM disk; never a network drive or a letter with no drive). A share (`\\server\...`, `//server/...`, `\\?\...`), a web address or anything with a scheme (`http:`, `https:`, `ftp:`, `file:` ...) or a path without a drive shows the look's Internet Shortcut picture, and Windows is not asked for that file's picture: a shortcut someone sends a person cannot make Bevel95 reach out to another computer. A Steam game's shortcut (a path on a drive) keeps its picture. Tests in `file_kinds` (a drive path, forward slashes, upper case, a share both ways, `\\?\`, web and file addresses, a stream, no drive).
 ## Check for updates: a link, not a request (2026-11-24, brief 100)
+- **Since brief 125** the bar also asks itself, once at its start and once a day: see "The check for a new version" below. The button and Quick Search's entry stay.
 - **What it is**: About Bevel95 has a button **"Check for updates"** (access key U), right under the three lines of what it is, at the text's left edge, so the version line ("Version 0.1.6 (build ...)") stands just above it; the separator and the notice move down by the button's row. It asks Windows to open one fixed page in the person's own browser, `about::UPDATES_URL` = `https://github.com/madkmedia/Bevel95/releases/latest`, through the same call the Support button already uses (`window_list::start`; `about::page_of` gives each button its page), at most once a second; the window stays open, and the person compares the page's version with the window's. Quick Search offers the same ("Check for updates", found by "update", "check for updates", "new version", "release", "download"; `BarCommand::CheckForUpdates`, code 19).
 - **Why it asks nothing itself** (the main session's decision): Bevel95 makes no request to the internet from any of its programs: no request, no download, no file written, no timer, nothing at startup. A security program had just flagged the released file by its behaviour, and a program that also talks to the network would look worse to such programs, not better. The README's "It does not connect to the internet" stays true: the browser does. Asking for the latest version itself is kept for later (todo).
 - **Proof**: `about` tests (the constant is exactly that address; `page_of` gives it to the button and the Support page to Support, nothing to OK; the button stands under the version line in every look, Alt+U and a click carry it out; Tab goes round the three buttons); Quick Search's table and count. Golden pictures changed on purpose: `win{95,98,2000}-about` and their `-16-` and `-256-` pictures (the button, the window 29 pixels taller), and `win{95,98,2000}-find-programs` (the scene types "p", which now finds "Check for updates" too: one more row and the count 33). Not tried live: it would open the owner's browser (the owner's checklist).
@@ -8398,7 +8399,82 @@ right click menus?"; and (brief 124) yes to "reviewed and merged so you can try 
 - **Golden pictures changed on purpose** (only these): `win{95,98,2000}-about` and their `-16-` and
   `-256-` pictures (the support line), every scene showing the Bevel95 submenu
   (`win{95,98,2000}-bevel95-menu`, `-desktop-bevel95-menu`, `-theme-menu`, `-size-menu`,
-  `-16-colors-menu`, `-256-colors-menu`: one entry more); new `win{95,98,2000}-setup-installed` and
+  `-16-colors-menu`, `-256-colors-menu`: one entry more; and the 7 style's `seven-menu-bevel95-150`); new `win{95,98,2000}-setup-installed` and
   `-setup-updated`. Proof besides: `about` tests (the address, the words, README and FUNDING.yml),
   `setup::tests::the_closing_page_says_what_was_done_and_offers_support` (each look, whole clicks),
   `bar_menu` and `desktop` menu tests.
+
+## The check for a new version (2026-11-28, brief 125; the owner: "something to alert people to new versions. Like each time Bevel95 starts, and if no internet, then no error or anything visible ... "Updated version available!" or something in bold in the right click taskbar menu")
+
+This replaces the main session's decision of brief 100 ("Check for updates: a link, not a
+request") at the owner's word: the bar now makes ONE kind of request of its own. The README's line
+about the internet names exactly two things: this check and the browser.
+
+- **What it asks** (`bevel_core::update`, `platform/win/src/update_check.rs`): one HTTPS request,
+  `HEAD https://github.com/madkmedia/Bevel95/releases/latest` (`update::HOST`, `PATH`: constants),
+  through WinHTTP (windows-sys feature `Win32_Networking_WinHttp`, added to the bar only). GitHub
+  answers with a redirect; its Location header is read (at most `MAX_LOCATION`, 512 characters: a
+  longer one does not fit the buffer and counts as no answer; the response's headers capped at
+  16 KiB) and nothing else: HEAD has no body. Redirects are not followed (`REDIRECT_POLICY_NEVER`
+  and `WINHTTP_DISABLE_REDIRECTS`), cookies, authentication and keep-alive are switched off, the
+  Windows sign-in is never offered (`AUTOLOGON_SECURITY_LEVEL_HIGH`), no query string, no extra
+  headers, the User-Agent is `Bevel95` without a version. The system's proxy settings the default
+  way (`WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY`, WinHTTP's own setting where that does not exist),
+  never credentials. Windows checks the certificate as always (`WINHTTP_FLAG_SECURE`; nothing is
+  relaxed). Timeouts 5 s each (resolve, connect, send, receive). Any failure is a failed check.
+- **What an answer means**: only a redirect (301, 302, 303, 307, 308) whose Location starts with
+  `https://github.com/madkmedia/Bevel95/releases/tag/v` (or the same path without the host) and
+  ends in a version of digits and dots (one to four numbers of up to six digits, `update::parse`)
+  counts; everything else (no answer, a timeout, another status, another place, a space, a control
+  or non-ASCII character, a longer version) is "no answer". Versions compare number by number, a
+  missing number counting as 0 (0.1.10 is newer than 0.1.9; 0.1.7.0 equals 0.1.7).
+- **When**: on a thread of its own, `FIRST_AFTER_SECS` (45 s) after the bar starts (the bar's
+  start is not delayed), then every 24 hours while it runs (the thread sleeps and looks once a
+  minute whether a check is due and switched on). Only the bar starts it, in its own start
+  (`update_check::start`, beside Quick Launch's thread): never the companion programs, Setup,
+  `--restore`, `--uninstall` or the watchdog (none of them reaches the bar's start); never in a
+  test build (`cfg!(test)`); the self-test's bars get `BEVEL95_NO_UPDATE_CHECK`.
+- **Nothing visible, ever, by itself**: no balloon, no window, no message; nothing is downloaded or
+  installed. One log line of fixed words: "update check: no answer", "update check: current" or
+  "update check: newer version <digits.dots>" (the version only after it parsed; `update::log_line`):
+  never any text from outside.
+- **A newer version** is remembered for the run (`update_check::newer`) and in `update-check.txt`
+  (`winkit::state_file`, written whole; in `install::DATA_FILES`, `state_file::OWN_FILES` and the
+  README's "Files it uses"), so the entry is there at the next start before the check answers. At
+  the start a remembered version that is no longer newer than the running one is forgotten (the
+  file rewritten without it); "current" forgets it too. Where it shows:
+  - **The bar's right-click menu**: as its FIRST entry, "Updated version available!" in bold, then a
+    separator (`bar_menu::menu_for`, `entry_for`; the menu remembers whether it had the entry when
+    it opened, `popup::Kind::BarMenu(clock, newer)`, so an answer arriving while it is open never
+    shifts what an entry does). Choosing it opens `about::UPDATES_URL`
+    (`https://github.com/madkmedia/Bevel95/releases/latest`) in the person's own browser
+    (`BarCommand::CheckForUpdates`, as About's button). Bold is each look's own rule for a menu's
+    default entry (`MenuEntry::bold`, the same as a window menu's Close); under the XP and 7 styles
+    the bar's menu is drawn as today, the entry bold.
+  - **The desktop's Bevel95 menu**: the same entry first, bold, then a separator
+    (`desktop::own_menu_for`, `DesktopCommand::UpdatePage`; `popup::Kind::DesktopOwn(newer)`).
+  - **About Bevel95**: "Version <x> is available." beside Check for updates (`AboutWindow::set_newer`,
+    digits and dots only).
+- **The switch**: `update_check = yes|no` in settings.txt (default yes; the new file's template has
+  the line; written only when changed), **Bevel95 Settings > General**, a group "New versions" under
+  Clock with "Check for a new version" (access key N; the General page because it holds what the bar
+  does by itself, Startup and the clock; the Taskbar page had no room), and **Setup's second page**,
+  "Check for a new version" ticked, under Start with Windows (`Answers::update_check`). Off: no
+  request is ever made (`update::check` asks its fetch only when on: the seam the tests use), and a
+  remembered newer version is forgotten at once (the file too). Installed and portable copies alike.
+- **Proof**: `update` tests (the Location parser with good, odd, hostile and huge answers; the
+  comparison; the outcome and its log line; off meaning no request through the seam; remembered and
+  forgotten), `update_check::tests::a_test_build_starts_no_check_and_off_forgets`,
+  `bar_menu::tests::a_newer_version_is_the_first_entry_in_bold` (each look, bar and clock),
+  `desktop::tests::the_bevel95_submenu_holds_our_own`,
+  `about::tests::a_newer_version_known_is_said_beside_check_for_updates`,
+  `properties::tests::the_general_page_switches_the_check_for_a_new_version`,
+  `config::tests::reads_whether_to_check_for_a_new_version`, Setup's tests. No test contacts the
+  network. Golden pictures: new `win{95,98,2000}-about-newer` and `-context-menu-newer`; changed on
+  purpose `win{95,98,2000}-bevel95-settings` (the new group) and `-setup-questions` with their `-16-`
+  and `-256-` pictures (the new box).
+- **The live try** (2026-11-28, `update_check::tests::live_try_one_request`, ignored, run once by
+  hand; it saves nothing and never touches the owner's bar or files): the real request to
+  github.com answered with a redirect to the tag of 0.1.7, logged as "update check: current"
+  (running 0.1.7); a host name that does not exist gave "update check: no answer" at once. The
+  installed bar's own first check was not watched.

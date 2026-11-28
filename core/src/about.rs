@@ -131,6 +131,8 @@ pub struct AboutWindow {
     notice: Vec<String>,
     /// The support line, wrapped likewise (`layout`).
     support: Vec<String>,
+    /// "Version <x> is available." while the check for a new version knows one (brief 125).
+    newer: Option<String>,
     /// The Support button's width: its label plus 12 on each side, at least Windows' usual 75
     /// (as Date/Time Properties' wide button; measured in the look's font by `layout`).
     support_w: i32,
@@ -151,6 +153,7 @@ impl AboutWindow {
             version: version_line(build),
             notice: Vec::new(),
             support: Vec::new(),
+            newer: None,
             support_w: BUTTON.0,
             updates_w: BUTTON.0,
             focus: Part::Ok,
@@ -158,6 +161,17 @@ impl AboutWindow {
             active: true,
             keys: era.always_shows_keys(),
         }
+    }
+
+    /// The newer version the check for a new version found (`None`: none known), shown beside
+    /// Check for updates as "Version <x> is available." (only digits and dots are taken).
+    pub fn set_newer(&mut self, newer: Option<String>) {
+        self.newer = newer.filter(|v| crate::update::parse(v).is_some());
+    }
+
+    /// The line beside Check for updates while a newer version is known.
+    pub fn newer_line(&self) -> Option<String> {
+        self.newer.as_deref().map(crate::update::about_line)
     }
 
     /// Check for updates: right under the three lines, at the text's left edge, so that the version
@@ -228,6 +242,11 @@ impl Form for AboutWindow {
         }
         for (i, line) in self.support.iter().enumerate() {
             font.draw(fb, TEXT_X, self.support_y() + LINE * i as i32, line, c.text);
+        }
+        // Brief 125: beside Check for updates, on its middle.
+        if let Some(line) = self.newer_line() {
+            let b = self.updates_button();
+            font.draw(fb, b.right() + 8, b.y + (b.h - font.height) / 2, &line, c.text);
         }
         // The focused button has the default frame (Windows' rule; OK when the window opens).
         for (part, rect, label) in [
@@ -326,6 +345,19 @@ mod tests {
         assert_eq!(version_line("unknown"), "Version 0.1.7 (build unknown)");
         assert_eq!(log_line("bevel95.exe", "1a2b3c4"), "Bevel95 0.1.7 (build 1a2b3c4): bevel95.exe starting");
         assert_eq!(AboutWindow::new(Era::Win98, "x").title(), "About Bevel95");
+    }
+
+    #[test]
+    fn a_newer_version_known_is_said_beside_check_for_updates() {
+        // Brief 125: only a version of digits and dots is shown; the window keeps its size.
+        let mut w = AboutWindow::new(Era::Win98, "x");
+        assert_eq!(w.newer_line(), None);
+        let size = w.size();
+        w.set_newer(Some("0.1.10".into()));
+        assert_eq!(w.newer_line().as_deref(), Some("Version 0.1.10 is available."));
+        assert_eq!(w.size(), size);
+        w.set_newer(Some("0.2 click here".into()));
+        assert_eq!(w.newer_line(), None);
     }
 
     #[test]

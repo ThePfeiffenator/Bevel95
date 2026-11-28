@@ -62,9 +62,10 @@ const WM_MENU_PRESENT: u32 = windows_sys::Win32::UI::WindowsAndMessaging::WM_APP
 /// What a menu is for, which decides what choosing an entry does.
 #[derive(Clone, Debug)]
 pub enum Kind {
-    /// The bar's right-click menu: entries are `bar_menu` entries (true: right-clicked on the
-    /// clock, so it starts with Adjust Date/Time).
-    BarMenu(bool),
+    /// The bar's right-click menu: entries are `bar_menu` entries (first: right-clicked on the
+    /// clock, so it starts with Adjust Date/Time; second: a newer version was known when it
+    /// opened, so it starts with "Updated version available!", brief 125).
+    BarMenu(bool, bool),
     /// Its Bevel95 submenu: entries are `bar_menu::own_entry` ones.
     BarOwn(bar_menu::Own),
     /// The Theme submenu: entry i is the look `bar_menu::theme_at(i)`.
@@ -106,7 +107,8 @@ pub enum Kind {
     /// Its Arrange Icons, New and Bevel95 submenus.
     DesktopArrange,
     DesktopNew,
-    DesktopOwn,
+    /// The desktop's Bevel95 submenu (true: it starts with "Updated version available!").
+    DesktopOwn(bool),
     /// The menu on the selected desktop icons, of these kinds: entry i is
     /// `bevel_core::desktop::item_at(kinds, i)`, carried out on the icons of the ticket
     /// (`desktop::targets_of`), the selection when the menu opened.
@@ -207,8 +209,11 @@ enum At {
 pub fn open(bar: HWND, x: i32, y: i32, clock: bool) {
     let show_keys = with_app(|app| app.era.always_shows_keys()).unwrap_or(true);
     let era = with_app(|app| app.era).unwrap_or_default();
-    let menu = Menu { show_keys, ..bar_menu::menu(era, clock) };
-    open_root(bar, Kind::BarMenu(clock), menu, MenuStyle::Popup, At::Point(x, y));
+    // A newer version known (brief 125): its entry first, in bold. The menu keeps what it was
+    // opened with, so a check answering meanwhile never shifts what an entry does.
+    let newer = crate::update_check::newer().is_some();
+    let menu = Menu { show_keys, ..bar_menu::menu_for(era, clock, newer) };
+    open_root(bar, Kind::BarMenu(clock, newer), menu, MenuStyle::Popup, At::Point(x, y));
 }
 
 /// Opens the Quick Launch band's own menu for a right-click on its grips, lines or gaps at screen
@@ -736,11 +741,11 @@ fn submenu_of(level: usize, index: usize) -> Option<(Kind, Menu, MenuStyle)> {
             return None;
         }
         let want = match &parent.kind {
-            Kind::BarMenu(clock) if bar_menu::entry(app.era, *clock, index) == Some(BarEntry::Bevel95) => {
+            Kind::BarMenu(clock, newer) if bar_menu::entry_for(app.era, *clock, *newer, index) == Some(BarEntry::Bevel95) => {
                 let own = bar_menu::Own { desktop: app.desktop, desktop_key: crate::bar::desktop_key() };
                 Want::Ready(Kind::BarOwn(own), bar_menu::own_menu_in(own, app.xp()), MenuStyle::Popup)
             }
-            Kind::BarMenu(clock) if bar_menu::entry(app.era, *clock, index) == Some(BarEntry::Toolbars) => {
+            Kind::BarMenu(clock, newer) if bar_menu::entry_for(app.era, *clock, *newer, index) == Some(BarEntry::Toolbars) => {
                 Want::Ready(Kind::Toolbars, bar_menu::toolbars_menu_in(app.quick_launch_on(), app.xp()), MenuStyle::Popup)
             }
             Kind::Band if bevel_core::quick_launch::band_entry(app.era, index) == Some(bevel_core::quick_launch::BandEntry::Toolbars) => {
@@ -758,7 +763,7 @@ fn submenu_of(level: usize, index: usize) -> Option<(Kind, Menu, MenuStyle)> {
             Kind::BarOwn(own) if bar_menu::own_entry(*own, index) == Some(BarEntry::MonitorLines) => {
                 Want::Ready(Kind::MonitorLines, bar_menu::monitor_lines_menu(app.monitor_lines, app.scale), MenuStyle::Popup)
             }
-            Kind::DesktopOwn if bevel_core::desktop::own_entry(index) == Some(bevel_core::desktop::OwnEntry::MonitorLines) => {
+            Kind::DesktopOwn(newer) if bevel_core::desktop::own_entry_for(index, *newer) == Some(bevel_core::desktop::OwnEntry::MonitorLines) => {
                 Want::Ready(Kind::MonitorLines, bar_menu::monitor_lines_menu(app.monitor_lines, app.scale), MenuStyle::Popup)
             }
             Kind::Desktop => match bevel_core::desktop::entry_at_with_undo(app.era, DESKTOP_UNDO.load(std::sync::atomic::Ordering::SeqCst), index)? {
@@ -767,7 +772,10 @@ fn submenu_of(level: usize, index: usize) -> Option<(Kind, Menu, MenuStyle)> {
                 }
                 bevel_core::desktop::Entry::New => Want::Ready(Kind::DesktopNew, bevel_core::desktop::new_menu(), MenuStyle::Popup),
                 bevel_core::desktop::Entry::Bevel95 => {
-                    Want::Ready(Kind::DesktopOwn, bevel_core::desktop::own_menu(crate::bar::desktop_key()), MenuStyle::Popup)
+                    {
+                    let newer = crate::update_check::newer().is_some();
+                    Want::Ready(Kind::DesktopOwn(newer), bevel_core::desktop::own_menu_for(crate::bar::desktop_key(), newer), MenuStyle::Popup)
+                }
                 },
                 bevel_core::desktop::Entry::Command(_) => return None,
             },
@@ -1343,9 +1351,9 @@ fn choose(level: usize, index: usize) {
         return;
     }
     let action = match kind {
-        Kind::BarMenu(_) | Kind::BarOwn(_) => {
+        Kind::BarMenu(..) | Kind::BarOwn(_) => {
             let entry = match kind {
-                Kind::BarMenu(clock) => bar_menu::entry(era, clock, index),
+                Kind::BarMenu(clock, newer) => bar_menu::entry_for(era, clock, newer, index),
                 Kind::BarOwn(own) => bar_menu::own_entry(own, index),
                 _ => None,
             };
@@ -1512,7 +1520,7 @@ fn choose(level: usize, index: usize) {
             Some(command) => Action::Desktop(command, 0),
             None => return,
         },
-        Kind::DesktopOwn => match bevel_core::desktop::own_at(index) {
+        Kind::DesktopOwn(newer) => match bevel_core::desktop::own_at_for(index, newer) {
             Some(command) => Action::Desktop(command, 0),
             None => return,
         },

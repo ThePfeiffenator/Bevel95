@@ -50,6 +50,12 @@ here is promised, and an issue is the place to say what matters to you.
   Fullscreen buttons, the lists beside Back and Forward and under the address, the Links band's
   buttons, About Internet Explorer, Internet Explorer 3 for the 95 look, the page drawn in the
   look's big pixels and 256-color dithering, the engine's own services switched off where possible.
+  Its program picture, Quick Launch's icon and the classic desktop's Internet icon start it (brief
+  125); the desktop's Desktop folder in a folder window does not list that icon yet.
+
+## Staying up to date
+- The check for a new version (brief 125) tells; it never downloads or installs. An update from
+  the bar itself (download, check the file, run Setup's Update) would be a later step, if wanted.
 
 ## Platforms
 - Windows 10 is reported to work by one user and has not been tried here; Windows 7 and 8.1 would

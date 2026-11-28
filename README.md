@@ -81,8 +81,18 @@ What it deliberately does **not** do:
   watchdog process takes care of that).
 - It writes to the registry only for "Start Bevel95 when Windows starts" (if you tick it) and for
   its line in Windows' list of installed apps (if you install it).
-- It does not connect to the internet, except the Internet Explorer window: only when you open
-  it, and then Windows' web engine also talks to Microsoft by itself (see above).
+- It goes on the internet for two things only:
+  - **The check for a new version.** A little after the taskbar starts, and then once a day while
+  it runs, it asks github.com one question, which version is the latest release: one request to
+  https://github.com/madkmedia/Bevel95/releases/latest, of which it reads only the address the
+  answer points to. It sends nothing about you or your PC: no identifiers, no cookies, no
+  version, only the name Bevel95. When a newer version is out, the taskbar's right-click menu
+  shows **Updated version available!** at the top, which opens that page in your own browser;
+  nothing is downloaded or installed by itself. Without an internet connection nothing shows.
+  Switch it off in Bevel95 Settings > General (**Check for a new version**, also on Setup's
+  second page): then no request is made at all.
+  - **The Internet Explorer window**: only when you open it, and then Windows' web engine also
+  talks to Microsoft by itself (see above).
 
 ## What you need
 
@@ -189,6 +199,8 @@ All in `%LOCALAPPDATA%\Bevel95` (a portable copy keeps them next to its `bevel95
   and scores.
 - `explorer-web.txt`: where the Internet Explorer window was and how big, and its View menu's
   Status Bar and Classic Scroll Bars.
+- `update-check.txt`: the newer version the check for a new version found, so that the menu
+  can say so at the next start (forgotten once you run that version, or when the check is off).
 - `Web data\`: what Windows' web engine keeps of the sites you visit with Internet Explorer: the
   history of pages and downloads, cookies (you stay signed in to sites), cache, the sites' own
   stored data, site permissions, and crash reports (kept here, not sent). Bevel95 itself keeps no

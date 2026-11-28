@@ -68,6 +68,7 @@ pub mod timezone;
 pub mod tooltip;
 pub mod tray_icon;
 pub mod tree;
+pub mod update;
 pub mod volume;
 pub mod web;
 pub mod window;

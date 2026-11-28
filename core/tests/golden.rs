@@ -490,6 +490,7 @@ fn properties_scene_with(theme: &Theme, era: Era, fonts: &Fonts, sheet: properti
         windows_key: bevel_core::config::WindowsKey::Find,
         quick_search_all: false,
         battery_percent: false,
+        update_check: true,
         windows_display: false,
         seven_thick: false,
         xp_upscaled: false,
@@ -535,6 +536,7 @@ fn settings_values(theme: &Theme, era: Era) -> properties::Values {
         windows_key: bevel_core::config::WindowsKey::Find,
         quick_search_all: false,
         battery_percent: false,
+        update_check: true,
         windows_display: false,
         seven_thick: false,
         xp_upscaled: false,
@@ -565,6 +567,7 @@ fn quarter_size_scene(theme: &Theme, era: Era, fonts: &Fonts, open: Option<prope
         windows_key: bevel_core::config::WindowsKey::Find,
         quick_search_all: false,
         battery_percent: false,
+        update_check: true,
         windows_display: false,
         seven_thick: false,
         xp_upscaled: false,
@@ -686,6 +689,7 @@ fn programs_scene(theme: &Theme, era: Era, fonts: &Fonts, shown: Shown) -> Frame
         windows_key: bevel_core::config::WindowsKey::Find,
         quick_search_all: false,
         battery_percent: false,
+        update_check: true,
         windows_display: false,
         seven_thick: false,
         xp_upscaled: false,
@@ -770,10 +774,16 @@ fn favorites_scene(theme: &Theme, fonts: &Fonts) -> Framebuffer {
 /// the real one is (it flips upward because there is no room below), pointer on the
 /// first entry, "Start with Windows" switched on.
 fn context_menu_scene(theme: &Theme, era: Era, fonts: &Fonts) -> Framebuffer {
+    context_menu_scene_with(theme, era, fonts, false)
+}
+
+/// The same; `newer`: a newer version is known, its entry first and bold (brief 125), nothing
+/// highlighted.
+fn context_menu_scene_with(theme: &Theme, era: Era, fonts: &Fonts, newer: bool) -> Framebuffer {
     let mut screen = Framebuffer::new(WIDTH, SCREEN_H, desktop(era));
     let bar = bar_image(theme, fonts, false, vec![]);
     screen.blit(&bar, 0, SCREEN_H - bar.height);
-    let menu = Menu { hover: Some(0), ..bar_menu::menu(era, false) };
+    let menu = Menu { hover: (!newer).then_some(0), ..bar_menu::menu_for(era, false, newer) };
     let (fb, _) = menu_image(theme, fonts, &menu, MenuStyle::Popup);
     let (x, y) = place_popup(300, SCREEN_H - 14, fb.width, fb.height, Rect::new(0, 0, WIDTH, SCREEN_H));
     screen.blit(&fb, x, y);
@@ -1441,8 +1451,14 @@ const FIELD_MINES: [(usize, usize); 10] = [(3, 0), (0, 2), (7, 6), (6, 7), (5, 3
 
 /// About Bevel95 as it opens, the build shown as "1a2b3c4" (the real one is the commit).
 fn about_scene(theme: &Theme, era: Era, fonts: &Fonts) -> Framebuffer {
+    about_scene_with(theme, era, fonts, None)
+}
+
+/// About Bevel95 while the check for a new version knows `newer` (brief 125).
+fn about_scene_with(theme: &Theme, era: Era, fonts: &Fonts, newer: Option<&str>) -> Framebuffer {
     use bevel_core::kit::Form;
     let mut w = bevel_core::about::AboutWindow::new(era, "1a2b3c4");
+    w.set_newer(newer.map(str::to_string));
     w.layout(fonts);
     let (width, height) = w.size();
     let mut fb = Framebuffer::new(width, height, 0);
@@ -2078,6 +2094,8 @@ fn scenes() -> Vec<Scene> {
         add("setup-questions", "Bevel95 Setup's second page when installing: the look (the window is drawn in the one chosen), the classic desktop, the Windows key, Start with Windows; the owner's defaults ticked", setup_scene(theme, era, &fonts, "questions"));
         add("setup-update", "Bevel95 Setup over an installed Bevel95 (drawn in its look): update, just run this copy, or remove", setup_scene(theme, era, &fonts, "update"));
         add("setup-update-one-file", "Bevel95 Setup over an installed Bevel95, started from the one file: update or remove (its programs are only inside the file, so it cannot just run)", setup_scene(theme, era, &fonts, "update-one-file"));
+        add("about-newer", "About Bevel95 while the check for a new version knows a newer one: \"Version 0.1.9 is available.\" beside Check for updates (brief 125)", about_scene_with(theme, era, &fonts, Some("0.1.9")));
+        add("context-menu-newer", "The taskbar's right-click menu while a newer version is known: \"Updated version available!\" first, in bold, then a line (brief 125)", context_menu_scene_with(theme, era, &fonts, true));
         add("setup-installed", "Bevel95 Setup's closing page after a finished Install: what was done, the support line, Support Bevel95... and Close (brief 125, wording for the owner)", setup_scene(theme, era, &fonts, "installed"));
         add("setup-updated", "Bevel95 Setup's closing page after a finished Update (brief 125)", setup_scene(theme, era, &fonts, "updated"));
         add(

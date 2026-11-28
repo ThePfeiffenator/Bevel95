@@ -36,6 +36,8 @@ windows-sys = { version = "=0.61.2", features = [
     "Win32_Media_Audio",
     "Win32_NetworkManagement_IpHelper",
     "Win32_NetworkManagement_Ndis",
+    # WinHTTP: the bar's one request, the check for a new version (brief 125, `update_check.rs`).
+    "Win32_Networking_WinHttp",
     "Win32_Security",
     "Win32_Security_Cryptography",
     "Win32_Storage_FileSystem",

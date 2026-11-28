@@ -80,7 +80,7 @@ const LEGACY_FILES: &str = include_str!("../../../tools/legacy-files.txt");
 /// The files Bevel95 and its programs write into the data folder, which Remove deletes (and
 /// with them gone, the folder itself goes; files the owner put there stay, and so does it).
 /// README's "Files it uses" lists the same.
-const DATA_FILES: [&str; 21] = [
+const DATA_FILES: [&str; 22] = [
     "settings.txt",
     "desktop.txt",
     "background.txt",
@@ -97,6 +97,7 @@ const DATA_FILES: [&str; 21] = [
     "solitaire.txt",
     "calculator.txt",
     "explorer-web.txt",
+    "update-check.txt",
     "bevel95.log",
     "bevel95.old.log",
     "run-history.txt",

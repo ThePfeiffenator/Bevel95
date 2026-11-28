@@ -66,7 +66,9 @@ pub fn open() {
     let Some((era, m)) = with_app(|app| (app.era, app.monitor)) else {
         return;
     };
-    let form = AboutWindow::new(era, bevel_winkit::BUILD);
+    let mut form = AboutWindow::new(era, bevel_winkit::BUILD);
+    // "Version <x> is available." while the check knows a newer version (brief 125).
+    form.set_newer(crate::update_check::newer());
     let place = |w: i32, h: i32| (m.left + (m.right - m.left - w) / 2, m.top + (m.bottom - m.top - h) / 2);
     if kit::open(AboutHost { form }, place).is_some() {
         log("opened About Bevel95");

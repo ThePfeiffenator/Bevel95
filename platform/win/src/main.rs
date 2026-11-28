@@ -51,6 +51,7 @@ mod status;
 mod tip;
 mod tray;
 mod tray_box;
+mod update_check;
 mod volume_popup;
 mod wallpaper_browse;
 mod watchdog;

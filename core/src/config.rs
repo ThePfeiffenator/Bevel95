@@ -42,6 +42,10 @@ pub struct Config {
     /// Settings, Taskbar page; Bevel95's own: no classic Windows had it). Off unless switched
     /// on. Not among `flag_settings`: its line is written only when it is changed.
     pub battery_percent: bool,
+    /// The bar checks for a new version (`update`, brief 125: one request to GitHub a little after
+    /// its start and once a day; Bevel95 Settings, Taskbar page; Setup's second page). On unless
+    /// switched off; its line is written only when it is changed.
+    pub update_check: bool,
     /// Quick Launch shows (Bevel95 Settings, Taskbar page; the bar's Toolbars menu). `None`, a file
     /// without the line: the look decides (`quick_launch::on_by_default`: 98 and 2000 yes, 95 no).
     /// Its line is written only when the person changes it.
@@ -263,6 +267,7 @@ impl Default for Config {
             group: true,
             quick_search: QuickSearch::Programs,
             battery_percent: false,
+            update_check: true,
             quick_launch: None,
             windows_display_settings: false,
             monitor_lines: crate::monitor_lines::Strength::Off,
@@ -366,6 +371,10 @@ quick_search = programs
 # The battery's percentage beside its icon in the notification area (yes or no; only on a PC
 # with a battery).
 battery_percent = no
+
+# Check for a new version: one request to github.com a little after the taskbar starts and once a
+# day, which sends nothing about you or this PC (yes or no).
+update_check = yes
 
 # Monitor Lines: the faint dark lines of an old monitor over the screen, every second row at size
 # 2 (every third at 3, ...): off, light, medium or strong. They show only at a whole size from 2 up.
@@ -471,6 +480,11 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
                 "yes" | "true" | "on" | "1" => config.battery_percent = true,
                 "no" | "false" | "off" | "0" => config.battery_percent = false,
                 _ => warn("battery_percent must be yes or no"),
+            },
+            "update_check" => match value.as_str() {
+                "yes" | "true" | "on" | "1" => config.update_check = true,
+                "no" | "false" | "off" | "0" => config.update_check = false,
+                _ => warn("update_check must be yes or no"),
             },
             "windows_display_settings" => match value.as_str() {
                 "yes" | "true" | "on" | "1" => config.windows_display_settings = true,
@@ -698,6 +712,18 @@ mod tests {
         let (c, w) = parse("group = sometimes\n");
         assert!(c.group && w.len() == 1);
         assert_eq!(flag_settings(&Config { group: false, ..Config::default() })[7], ("group", "no"));
+    }
+
+    #[test]
+    fn reads_whether_to_check_for_a_new_version() {
+        // Brief 125: on unless switched off, a file from before the setting included.
+        assert!(parse("era = win98\n").0.update_check);
+        assert!(Config::default().update_check && parse(DEFAULT_FILE).0.update_check);
+        assert!(!parse("update_check = no\n").0.update_check);
+        let (c, w) = parse("update_check = sometimes\n");
+        assert!(c.update_check && w.len() == 1);
+        let text = with_setting(DEFAULT_FILE, "update_check", "no");
+        assert_eq!(parse(&text), (Config { update_check: false, ..Config::default() }, vec![]));
     }
 
     #[test]

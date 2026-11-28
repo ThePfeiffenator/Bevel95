@@ -249,27 +249,49 @@ const CLOCK_ENTRIES: [Entry; 2] = [Some(("Adjust Date/Time", BarEntry::Command(B
 /// toolbars on its bar.
 const TOOLBARS_ENTRIES: [Entry; 2] = [Some(("&Toolbars", BarEntry::Toolbars)), None];
 
-/// The entries of `era`'s menu, for a right-click on the clock (`clock`) or elsewhere on the bar.
-fn entries(era: Era, clock: bool) -> impl Iterator<Item = &'static Entry> {
+/// While a newer version is known (brief 125): the menu's FIRST entry, "Updated version
+/// available!" (bold), which opens the latest release's page in the person's own browser, then a
+/// separator.
+const UPDATE_ENTRIES: [Entry; 2] = [Some((crate::update::ENTRY, BarEntry::Command(BarCommand::CheckForUpdates))), None];
+
+/// The entries of `era`'s menu, for a right-click on the clock (`clock`) or elsewhere on the bar;
+/// `newer`: a newer version is known.
+fn entries(era: Era, clock: bool, newer: bool) -> impl Iterator<Item = &'static Entry> {
+    let update: &'static [Entry] = if newer { &UPDATE_ENTRIES } else { &[] };
     let toolbars: &'static [Entry] = if era == Era::Win95 { &[] } else { &TOOLBARS_ENTRIES };
     let first: &'static [Entry] = if clock { &CLOCK_ENTRIES } else { &[] };
-    toolbars.iter().chain(first.iter()).chain(ENTRIES.iter())
+    update.iter().chain(toolbars.iter()).chain(first.iter()).chain(ENTRIES.iter())
 }
 
 /// The right-click menu of the bar in `era` (`clock`: right-clicked on the clock), nothing
 /// highlighted.
 pub fn menu(era: Era, clock: bool) -> Menu {
-    menu_of(entries(era, clock))
+    menu_for(era, clock, false)
+}
+
+/// The same with `newer`: a newer version is known, its entry first and bold (the looks drew a
+/// menu's default entry bold; the XP and 7 styles draw the bar's menu as the classic ones do).
+pub fn menu_for(era: Era, clock: bool, newer: bool) -> Menu {
+    let mut m = menu_of(entries(era, clock, newer));
+    if newer {
+        m.entries[0].bold = true;
+    }
+    m
 }
 
 /// What entry `index` of `menu(era, clock)` does (`None` for a separator).
 pub fn entry(era: Era, clock: bool, index: usize) -> Option<BarEntry> {
-    entries(era, clock).nth(index).copied().flatten().map(|(_, entry)| entry)
+    entry_for(era, clock, false, index)
+}
+
+/// What entry `index` of `menu_for(era, clock, newer)` does.
+pub fn entry_for(era: Era, clock: bool, newer: bool, index: usize) -> Option<BarEntry> {
+    entries(era, clock, newer).nth(index).copied().flatten().map(|(_, entry)| entry)
 }
 
 /// Where `entry` is in `menu(era, clock)`.
 pub fn index_of(era: Era, clock: bool, entry: BarEntry) -> Option<usize> {
-    entries(era, clock).position(|e| e.is_some_and(|(_, e)| e == entry))
+    entries(era, clock, false).position(|e| e.is_some_and(|(_, e)| e == entry))
 }
 
 /// The Toolbars submenu (the Reference PCs' 98 and 2000 alike): Address, Links, Desktop, Quick
@@ -501,6 +523,29 @@ mod tests {
         assert_eq!(toolbars_menu(false).entries[TOOLBARS_QUICK_LAUNCH].mark, None);
         assert_eq!(toolbars_entry(TOOLBARS_QUICK_LAUNCH), Some(BarCommand::QuickLaunch));
         assert_eq!(toolbars_entry(0), None);
+    }
+
+    #[test]
+    fn a_newer_version_is_the_first_entry_in_bold() {
+        // Brief 125, in each look, on the bar and on the clock.
+        for era in Era::ALL {
+            for clock in [false, true] {
+                let plain = menu_for(era, clock, false);
+                assert_eq!(labels(&plain), labels(&menu(era, clock)));
+                assert!(!labels(&plain).contains(&"Updated version available!".to_string()));
+                let m = menu_for(era, clock, true);
+                assert_eq!(m.entries[0].label, "Updated version available!", "{era:?}");
+                assert!(m.entries[0].bold && m.entries[0].choosable());
+                assert_eq!(m.entries[1].kind, EntryKind::Separator);
+                assert_eq!(labels(&m)[2..], labels(&plain)[..], "the rest as without it");
+                assert!(m.entries[2..].iter().all(|e| !e.bold));
+                assert_eq!(entry_for(era, clock, true, 0), Some(BarEntry::Command(BarCommand::CheckForUpdates)));
+                assert_eq!(entry_for(era, clock, true, 1), None);
+                for i in 0..plain.entries.len() {
+                    assert_eq!(entry_for(era, clock, true, i + 2), entry(era, clock, i), "{era:?} {i}");
+                }
+            }
+        }
     }
 
     #[test]

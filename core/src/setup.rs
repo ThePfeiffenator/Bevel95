@@ -77,6 +77,8 @@ pub enum Part {
     /// What the Windows key opens (`KEYS`).
     WindowsKey(usize),
     StartWithWindows,
+    /// "Check for a new version" (brief 125).
+    UpdateCheck,
     Back,
     /// OK, Next > or Install (Close on the closing page).
     Ok,
@@ -93,12 +95,20 @@ pub struct Answers {
     pub desktop: bool,
     pub windows_key: WindowsKey,
     pub start_with_windows: bool,
+    /// "Check for a new version" (`update_check` in settings.txt; brief 125).
+    pub update_check: bool,
 }
 
 impl Default for Answers {
     fn default() -> Answers {
         let defaults = config::Config::default();
-        Answers { era: defaults.era, desktop: defaults.desktop, windows_key: defaults.windows_key, start_with_windows: false }
+        Answers {
+            era: defaults.era,
+            desktop: defaults.desktop,
+            windows_key: defaults.windows_key,
+            start_with_windows: false,
+            update_check: defaults.update_check,
+        }
     }
 }
 
@@ -107,6 +117,7 @@ impl Answers {
     pub fn settings(&self, text: &str) -> String {
         let text = config::with_setting(text, "era", self.era.setting());
         let text = config::with_setting(&text, "desktop", if self.desktop { "yes" } else { "no" });
+        let text = config::with_setting(&text, "update_check", if self.update_check { "yes" } else { "no" });
         config::with_setting(&text, "windows_key", self.windows_key.setting())
     }
 }
@@ -173,6 +184,8 @@ pub const SETTINGS_IN_USE_AT_START: &str = concat!(
 );
 const START_LABEL: &str = concat!("&Start ", crate::product_name!(), " when Windows starts");
 const DESKTOP_LABEL: &str = "Show the classic &desktop";
+/// The check for a new version (brief 125), ticked.
+const UPDATE_LABEL: &str = "Check for a &new version";
 const QUESTIONS: &str = concat!(
     "Choose how ",
     crate::product_name!(),
@@ -396,6 +409,8 @@ pub fn layout(s: &Setup, font: &Font) -> SetupLayout {
             y += 16 + KEYS.len() as i32 * ROW + 2 + 8;
             parts.push((Part::StartWithWindows, check_rect(font, CHECK_X, y, START_LABEL)));
             y += ROW;
+            parts.push((Part::UpdateCheck, check_rect(font, CHECK_X, y, UPDATE_LABEL)));
+            y += ROW;
         }
     }
     let buttons_y = y + 12;
@@ -465,6 +480,7 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, s: &Setup, l: &
             Part::StartWithWindows => {
                 paint_check(fb, theme, font, r, START_LABEL, s.answers.start_with_windows, held(part), focused, keys);
             }
+            Part::UpdateCheck => paint_check(fb, theme, font, r, UPDATE_LABEL, s.answers.update_check, held(part), focused, keys),
             Part::Back | Part::Ok | Part::Cancel | Part::TitleClose | Part::Support => {}
         }
     }
@@ -520,6 +536,7 @@ impl SetupWindow {
         match part {
             Part::Desktop => self.setup.answers.desktop = !self.setup.answers.desktop,
             Part::StartWithWindows => self.setup.answers.start_with_windows = !self.setup.answers.start_with_windows,
+            Part::UpdateCheck => self.setup.answers.update_check = !self.setup.answers.update_check,
             _ => {}
         }
     }
@@ -569,6 +586,7 @@ impl kit::Form for SetupWindow {
                 Part::Desktop,
                 Part::WindowsKey(self.setup.key_index()),
                 Part::StartWithWindows,
+                Part::UpdateCheck,
                 Part::Back,
                 Part::Ok,
                 Part::Cancel,
@@ -630,6 +648,9 @@ impl kit::Form for SetupWindow {
                 } else if has_key(START_LABEL, ch) {
                     self.setup.focus = Part::StartWithWindows;
                     self.toggle(Part::StartWithWindows);
+                } else if has_key(UPDATE_LABEL, ch) {
+                    self.setup.focus = Part::UpdateCheck;
+                    self.toggle(Part::UpdateCheck);
                 } else if has_key("< &Back", ch) {
                     return vec![Effect::Activate(Part::Back)];
                 } else if has_key(self.setup.ok_label(), ch) {
@@ -647,7 +668,7 @@ impl kit::Form for SetupWindow {
     }
     fn space(&mut self) -> Vec<Effect<Part>> {
         match self.setup.focus {
-            f @ (Part::Desktop | Part::StartWithWindows) => self.toggle(f),
+            f @ (Part::Desktop | Part::StartWithWindows | Part::UpdateCheck) => self.toggle(f),
             f @ (Part::Ok | Part::Cancel | Part::Back | Part::Support) => return vec![Effect::Activate(f)],
             _ => {}
         }
@@ -667,7 +688,7 @@ impl kit::Form for SetupWindow {
                 self.choose_key(i);
                 Press::Done
             }
-            Some(p @ (Part::Desktop | Part::StartWithWindows | Part::Back | Part::Ok | Part::Cancel | Part::Support)) => {
+            Some(p @ (Part::Desktop | Part::StartWithWindows | Part::UpdateCheck | Part::Back | Part::Ok | Part::Cancel | Part::Support)) => {
                 self.setup.focus = p;
                 Press::Hold(p)
             }
@@ -677,7 +698,7 @@ impl kit::Form for SetupWindow {
     }
     fn release(&mut self, part: Part) -> Vec<Effect<Part>> {
         match part {
-            Part::Desktop | Part::StartWithWindows => {
+            Part::Desktop | Part::StartWithWindows | Part::UpdateCheck => {
                 self.toggle(part);
                 Vec::new()
             }
@@ -767,18 +788,18 @@ mod tests {
         assert_eq!(w.setup.ok_label(), "&Install");
         assert_eq!(
             w.setup.answers,
-            Answers { era: Era::Win95, desktop: true, windows_key: WindowsKey::Find, start_with_windows: false }
+            Answers { era: Era::Win95, desktop: true, windows_key: WindowsKey::Find, start_with_windows: false, update_check: true }
         );
         assert_eq!(w.setup.focus, Part::Look(0));
         // Tab goes through the groups and boxes in order.
         let mut order = vec![w.setup.focus];
-        for _ in 0..6 {
+        for _ in 0..7 {
             c.key(&mut w, Key::Tab, Mods::default());
             order.push(w.setup.focus);
         }
         assert_eq!(
             order,
-            [Part::Look(0), Part::Desktop, Part::WindowsKey(0), Part::StartWithWindows, Part::Back, Part::Ok, Part::Cancel]
+            [Part::Look(0), Part::Desktop, Part::WindowsKey(0), Part::StartWithWindows, Part::UpdateCheck, Part::Back, Part::Ok, Part::Cancel]
         );
         // A look by its key: the window is told to draw itself in it.
         assert_eq!(c.access(&mut w, '8'), vec![Effect::Activate(Part::Look(1))]);
@@ -794,6 +815,11 @@ mod tests {
         c.access(&mut w, 'd');
         c.access(&mut w, 's');
         assert!(!w.setup.answers.desktop && w.setup.answers.start_with_windows);
+        // Brief 125: the check for a new version, ticked, Alt+N unticks it.
+        c.access(&mut w, 'n');
+        assert!(!w.setup.answers.update_check);
+        c.access(&mut w, 'n');
+        assert!(w.setup.answers.update_check);
         // A click on a look acts at once.
         let r = w.layout.rect(Part::Look(0)).unwrap();
         assert_eq!(c.mouse_down(&mut w, r.x + 2, r.y + 4), vec![Effect::Activate(Part::Look(0))]);
@@ -811,11 +837,12 @@ mod tests {
 
     #[test]
     fn the_answers_go_into_the_settings() {
-        let answers = Answers { era: Era::Win2000, desktop: false, windows_key: WindowsKey::Start, start_with_windows: true };
+        let answers = Answers { era: Era::Win2000, desktop: false, windows_key: WindowsKey::Start, start_with_windows: true, update_check: false };
         let text = answers.settings(config::DEFAULT_FILE);
         let (settings, warnings) = config::parse(&text);
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!((settings.era, settings.desktop, settings.windows_key), (Era::Win2000, false, WindowsKey::Start));
+        assert!(!settings.update_check, "brief 125: the box unticked writes update_check = no");
         // Nothing else changed, comments included.
         let defaults = Answers::default().settings(config::DEFAULT_FILE);
         assert_eq!(defaults, config::DEFAULT_FILE);

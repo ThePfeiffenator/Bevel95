@@ -892,6 +892,8 @@ pub fn run() -> u32 {
     show_ours(bar);
     // Windows' Quick Launch folder, read on a thread of its own (and again when it changes).
     quick_launch::start(bar);
+    // The check for a new version (brief 125): its thread asks a little later, never now.
+    crate::update_check::start(settings.update_check);
     // SAFETY: plain Win32 call on our own window.
     if unsafe { SetTimer(bar, TICK, TICK_MS, None) } == 0 {
         log_win32("SetTimer");
@@ -1310,6 +1312,7 @@ fn run_desktop_command_now(code: usize, by_keyboard: bool, ticket: u32) {
         Some(DesktopCommand::Undo) => crate::confirm_window::undo(),
         Some(DesktopCommand::QuickSearch) => open_find(),
         Some(DesktopCommand::Support) => about_window::open_page(bevel_core::about::Part::Support),
+        Some(DesktopCommand::UpdatePage) => about_window::open_page(bevel_core::about::Part::Updates),
         // Only a drive in a folder window has it (the desktop shows no drives).
         Some(DesktopCommand::UnlockDrive) | None => {}
     }
@@ -2758,6 +2761,13 @@ pub fn apply_properties(values: bevel_core::properties::Values) {
     if with_app(|app| std::mem::replace(&mut app.battery_percent, battery_percent) != battery_percent).unwrap_or(false) {
         save_setting("battery_percent", if battery_percent { "yes" } else { "no" });
         log(&format!("the battery's percentage is now {}", if battery_percent { "shown" } else { "hidden" }));
+    }
+    // The check for a new version (brief 125), written only when changed.
+    let update_check = values.update_check;
+    if crate::update_check::enabled() != update_check {
+        crate::update_check::set_enabled(update_check);
+        save_setting("update_check", if update_check { "yes" } else { "no" });
+        log(&format!("the check for a new version is now {}", if update_check { "on" } else { "off" }));
     }
     // Written only when changed, as the battery's.
     let windows_display = values.windows_display;

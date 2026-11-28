@@ -75,10 +75,13 @@ pub enum DesktopCommand {
     UnlockDrive,
     /// Bevel95's Patreon page in the person's own browser (the Bevel95 submenu; brief 125).
     Support,
+    /// The latest release's page in the person's own browser ("Updated version available!", the
+    /// Bevel95 submenu's first entry while a newer version is known; brief 125).
+    UpdatePage,
 }
 
 impl DesktopCommand {
-    const ALL: [DesktopCommand; 28] = [
+    const ALL: [DesktopCommand; 29] = [
         DesktopCommand::Arrange(Arrange::Name),
         DesktopCommand::Arrange(Arrange::Type),
         DesktopCommand::Arrange(Arrange::Size),
@@ -107,6 +110,7 @@ impl DesktopCommand {
         DesktopCommand::QuickSearch,
         DesktopCommand::UnlockDrive,
         DesktopCommand::Support,
+        DesktopCommand::UpdatePage,
     ];
 
     /// A number standing for the command in a window message (`from_code` reads it back).
@@ -176,15 +180,31 @@ const OWN: [Option<(&str, OwnEntry)>; 7] = [
     Some((crate::about::SUPPORT_ENTRY, OwnEntry::Command(DesktopCommand::Support))),
 ];
 
+/// While a newer version is known (brief 125): the submenu's first entries, "Updated version
+/// available!" (bold) and a separator, as the bar's menu has them.
+const UPDATE: [Option<(&str, OwnEntry)>; 2] = [Some((crate::update::ENTRY, OwnEntry::Command(DesktopCommand::UpdatePage))), None];
+
+/// The submenu's entries (`newer`: a newer version is known).
+fn own_list(newer: bool) -> impl Iterator<Item = &'static Option<(&'static str, OwnEntry)>> {
+    let update: &'static [Option<(&'static str, OwnEntry)>] = if newer { &UPDATE } else { &[] };
+    update.iter().chain(OWN.iter())
+}
+
 /// The desktop menu's Bevel95 submenu, nothing highlighted; `desktop_key`: the bar registered
 /// `bar_menu::DESKTOP_KEY`, which then shows beside Switch to Windows desktop.
 pub fn own_menu(desktop_key: bool) -> Menu {
+    own_menu_for(desktop_key, false)
+}
+
+/// The same with `newer`: a newer version is known (its entry first, bold).
+pub fn own_menu_for(desktop_key: bool, newer: bool) -> Menu {
     Menu::new(
-        OWN.iter()
+        own_list(newer)
             .map(|e| match e {
                 Some((label, OwnEntry::Command(DesktopCommand::SwitchToWindowsDesktop))) if desktop_key => {
                     MenuEntry::item(&format!("{label}\t{}", crate::bar_menu::DESKTOP_KEY), None)
                 }
+                Some((label, OwnEntry::Command(DesktopCommand::UpdatePage))) => MenuEntry { bold: true, ..MenuEntry::item(label, None) },
                 Some((label, OwnEntry::MonitorLines)) => MenuEntry::submenu(label, None),
                 Some((label, _)) => MenuEntry::item(label, None),
                 None => MenuEntry::separator(),
@@ -195,7 +215,12 @@ pub fn own_menu(desktop_key: bool) -> Menu {
 
 /// What entry `index` of `own_menu` does (a command; the Monitor Lines submenu is `own_entry`'s).
 pub fn own_at(index: usize) -> Option<DesktopCommand> {
-    match own_entry(index)? {
+    own_at_for(index, false)
+}
+
+/// What entry `index` of `own_menu_for(_, newer)` does.
+pub fn own_at_for(index: usize, newer: bool) -> Option<DesktopCommand> {
+    match own_entry_for(index, newer)? {
         OwnEntry::Command(c) => Some(c),
         OwnEntry::MonitorLines => None,
     }
@@ -203,7 +228,12 @@ pub fn own_at(index: usize) -> Option<DesktopCommand> {
 
 /// Entry `index` of `own_menu` (`None` for a separator).
 pub fn own_entry(index: usize) -> Option<OwnEntry> {
-    OWN.get(index).copied().flatten().map(|(_, e)| e)
+    own_entry_for(index, false)
+}
+
+/// Entry `index` of `own_menu_for(_, newer)`.
+pub fn own_entry_for(index: usize, newer: bool) -> Option<OwnEntry> {
+    own_list(newer).nth(index).copied().flatten().map(|(_, e)| e)
 }
 
 /// The desktop's right-click menu in `era`, nothing highlighted. Paste and Paste Shortcut are
@@ -517,6 +547,15 @@ mod tests {
         let labels: Vec<&str> = m.entries.iter().map(|e| e.label.as_str()).collect();
         assert_eq!(labels, ["Bevel95 Settings", "Monitor Lines", "Quick Search", "", "Switch to Windows desktop", "", "Support Bevel95..."]);
         assert_eq!(own_at(6), Some(DesktopCommand::Support), "brief 125");
+        // A newer version known: its entry first, bold, then a separator, the rest as before.
+        let n = own_menu_for(false, true);
+        assert_eq!((n.entries[0].label.as_str(), n.entries[0].bold), ("Updated version available!", true));
+        assert_eq!(n.entries[1].kind, EntryKind::Separator);
+        assert_eq!(n.entries.len(), m.entries.len() + 2);
+        assert_eq!(own_at_for(0, true), Some(DesktopCommand::UpdatePage));
+        assert_eq!(own_entry_for(3, true), Some(OwnEntry::MonitorLines));
+        assert_eq!(own_at_for(8, true), Some(DesktopCommand::Support));
+        assert!(m.entries.iter().all(|e| !e.bold));
         // With the bar's key registered, it shows beside the entry, as in the bar's submenu.
         assert_eq!(own_menu(true).entries[4].label, "Switch to Windows desktop\tCtrl+Win+W");
         assert_eq!(m.entries[3].kind, EntryKind::Separator);

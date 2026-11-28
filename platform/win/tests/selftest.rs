@@ -140,7 +140,7 @@ fn the_windows_taskbar_always_comes_back() {
     let original = windows_taskbar_state();
     println!("Windows taskbar state before: {original}");
 
-    let mut first = command(exe).env("BEVEL95_NO_SETUP", "1").spawn().expect("start bevel95");
+    let mut first = command(exe).env("BEVEL95_NO_SETUP", "1").env("BEVEL95_NO_UPDATE_CHECK", "1").spawn().expect("start bevel95");
     wait_until("the bar starts and hides the Windows taskbar", ours_is_showing);
 
     // Ctrl+Win+T, twice (posted straight to the bar: same handler as the real hotkey).
@@ -172,7 +172,7 @@ fn the_windows_taskbar_always_comes_back() {
     wait_until("the watchdog restores the Windows taskbar after a hard kill", windows_is_back(original));
 
     // `bevel95 --restore` closes a running bar and restores.
-    let mut second = command(exe).env("BEVEL95_NO_SETUP", "1").spawn().expect("start bevel95");
+    let mut second = command(exe).env("BEVEL95_NO_SETUP", "1").env("BEVEL95_NO_UPDATE_CHECK", "1").spawn().expect("start bevel95");
     wait_until("the bar starts again", ours_is_showing);
 
     // Signing out or shutting down: Windows first asks every program whether the session may
