@@ -7807,7 +7807,10 @@ code as an option".
   - From the owner's kit (`private/probes/xp-assets/v1-kit`, its manifest): the Start button
     derived from the owner's own master, the bar's band the owner's own, the word "start" and its
     shadow, the flag a PLACEHOLDER, and stand-ins for the task buttons, the tray frame and the Start
-    menu's parts.
+    menu's parts. Since brief 122/123 the normal task button (and the two states derived from it)
+    and the flag are redrawn by hand with a tool under the owner's direction, from the owner's XP
+    pictures; both came in by `tools/dev/xp-kit.ps1` alone (the flag's kit file keeps its old name,
+    `start-flag-PLACEHOLDER-4x.png`: the kit's own work scripts use it).
   - `tools/dev/xp-kit.ps1` brings the kit in again: replace a PNG in the kit under its name, run
     the script, build and install.
 - **How it is drawn** (`core::xp4`):

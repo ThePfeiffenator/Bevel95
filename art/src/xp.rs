@@ -68,7 +68,8 @@ pub(crate) const ENTRIES: &[Entry] = &[
     // pictures, not Microsoft's. Each exactly 4 times its 1x Luna part, straight alpha, brought in
     // from the owner's kit by `tools/dev/xp-kit.ps1` (the private inventory names each one's
     // source: the owner's own upscales of their XP's pictures, pictures derived from them, stand-ins
-    // until the owner's own, the flag a placeholder). Drawn by `core::xp4`, shrunk by area to the
+    // until the owner's own, the flag and the normal task button redrawn by hand under the owner's
+    // direction). Drawn by `core::xp4`, shrunk by area to the
     // size and laid by XP's theme rule with the margins times the size.
     xp("xp4/start-button-normal", include_bytes!("../assets/xp4/start-button-normal.rgba")),
     xp("xp4/start-button-hot", include_bytes!("../assets/xp4/start-button-hot.rgba")),
