@@ -20,8 +20,10 @@ Website: https://madkmedia.github.io/Bevel95/
 - **The taskbar**: a button for each window (grouped by program, or one per window, as you
   like), the Start button, the notification area with your programs' icons, the clock, the
   volume control, the network and battery icons.
-- **Quick Launch** (on in the 98 and 2000 looks): one-click icons for your browser, your mail
-  program, Show Desktop and Windows Explorer, then the shortcuts in Windows' own Quick Launch folder.
+- **Quick Launch** (on in the 98 and 2000 looks): one-click icons for Bevel95's Internet Explorer,
+  your mail program, Show Desktop and Windows Explorer, then the shortcuts in Windows' own Quick
+  Launch folder (a shortcut of yours to Edge, Chrome or any other browser there stays yours and
+  starts that browser).
   A built-in icon you delete from the band comes back when you switch Quick Launch off and on again.
   Drag the grip after the icons to make the band wider or narrower: icons that do not fit are reached
   by small arrows (98 look) or by the "»" button's list (2000 look), as those Windows did.
@@ -36,7 +38,8 @@ Website: https://madkmedia.github.io/Bevel95/
   steps (1.25x, 1.5x, 1.75x, ...); such a size is not pixel-exact, and Bevel95 Settings lets you
   choose how it is drawn: even pixels with mixed edges (the default), the same mixed by light,
   sharp but uneven pixels, or smooth.
-- **A classic desktop** with its icons (it can be switched off), **folder windows** and **Windows
+- **A classic desktop** with its icons (it can be switched off; its Internet Explorer icon, "The
+  Internet" in the 95 look, starts Bevel95's browser), **folder windows** and **Windows
   Explorer** with the tree of folders, in each look. A file of a kind that Windows knew (.txt,
   .ini, .bat, .dll, .exe, .hlp, .bmp, ...) shows that Windows' own icon and type name; other
   files keep today's icons. Hidden files and folders show, faded, when

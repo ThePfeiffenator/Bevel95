@@ -8167,14 +8167,11 @@ right click menus?"; and (brief 124) yes to "reviewed and merged so you can try 
   Measured on the Reference PCs (`private/probes/ie/survey.md`, captures `<era>-truecolor-ie-*`).
 - **Where it stands** (brief 124): the Programs menu, as each Windows had it (the captures
   `*-truecolor-explorer-programs-menu`): 98 Programs > Internet Explorer > Internet Explorer (a
-  folder), 2000 Programs > Internet Explorer; the 95 look as 98 (PROVISIONAL); its picture is the
-  browser window's own title picture (`web::art::title_picture`); Quick Search finds it (it is one of
-  `programs::OWN_PROGRAMS`). Not on the classic desktop (Bevel95's desktop has no Internet Explorer
-  icon; adding one costs a picture and a target: left for the owner), and Quick Launch's Internet
-  Explorer icon still starts the person's own web browser (it was there before the browser; making
-  it start Bevel95's would take the person's browser from it: the owner's decision). Its file icon:
-  Windows 98's IEXPLORE.EXE 4-bit 16x16 picture (`web::art::exe_icon`; the build script takes
-  16-color pictures); the owner's files hold no 16-color 32x32 one, so the 16 stands for every size.
+  folder), 2000 Programs > Internet Explorer; the 95 look as 98 (PROVISIONAL); Quick Search finds it
+  (it is one of `programs::OWN_PROGRAMS`). Since brief 125 its picture, Quick Launch's icon and the
+  desktop's icon are as in "Internet Explorer's picture, Quick Launch and the desktop" below (before:
+  the window's page picture, Quick Launch started the person's browser, no desktop icon, a file icon
+  from the 16x16 only).
 - **A member of Bevel95** (brief 124): installed, released, unpacked and removed with the other
   companions (`start_menu::companions`, from `OWN_PROGRAMS`; tools\install.ps1, tools\release.ps1,
   `core::package`), named in `log::OWN_PROGRAMS` (the portable flag). `tools\install.ps1` leaves an
@@ -8294,3 +8291,57 @@ right click menus?"; and (brief 124) yes to "reviewed and merged so you can try 
   the look's whole-number size (the owner's idea), 256-color dithering of the page, the lists beside
   Back and Forward and under the address, the Links band's buttons, About Internet Explorer, IE 3 for
   the 95 look, the engine's own services switched off by options.
+
+## Internet Explorer's picture, Quick Launch and the desktop (2026-11-28, brief 125; the owner: "The IE icon in search looks like some kind of web doc icon rather than the E"; "I do want the quick launch and desktop icons that Bevel makes to point to the old browsers")
+
+- **The program's picture** (`web::art::program_picture`, 16x16; `program_picture_32`, 32x32):
+  wherever the PROGRAM is shown (the Programs menu, Quick Search, Quick Launch, the desktop, the
+  program file) it is the look's own Internet Explorer picture: 98's and 2000's blue "e" (the
+  16x16 is the one their Quick Launch band drew, `quick_launch::picture`), 95's "The Internet"
+  globe (its own IEXPLORE.EXE's icon group 32528). The 32x32 pictures (`art/src/internet.rs`): 98's
+  and 2000's cut from the Reference PCs' desktops (colors from the capture, see-through pixels from
+  IEXPLORE.EXE group 32528; Windows 2000 drew three pixels outside that mask, kept), 95's the file's
+  4-bit image, equal to its desktop capture pixel for pixel. In 16 colors the 32x32 is the file's own
+  4-bit drawing (98, 2000; `colors16_art`); in 256 colors by rule. The program file carries Windows
+  98's 4-bit 16x16 and 32x32 (`web::art::exe_icon`; the earlier note that the owner's files hold no
+  16-color 32x32 was wrong: IEXPLORE.EXE group 32528 has one in 98 and in 2000).
+- **The page picture stays the window's**: the captures (`win98-truecolor-ie-open`,
+  `-about-blank`, `win2000-truecolor-ie-open`) show the page with the "e" on the browser window's
+  title bar and on its task button, in both versions, whatever page is shown: so `title_picture`
+  stays there (`form.icon()`), and only there.
+- **Quick Launch's Internet Explorer icon starts Bevel95's browser** (`programs\explorer-web.exe`,
+  `start_menu::own_program_target`), never the person's: the reading thread asks for it where it
+  asked for Windows' default browser (a file check, off the bar's thread as before); the icon shows
+  while that file is there, else it is left out (logged once). The person's own shortcuts in the
+  Quick Launch folder (Edge, Chrome, anything) are read as before and stay exactly theirs: never
+  rewritten, never deleted, started as they are. Windows' registered mail program is still asked
+  for Outlook Express's icon. Under the XP and 7 styles nothing changes: XP has no Quick Launch, and
+  the 7 bar's pinned slots are the person's own shortcuts in the Quick Launch folder
+  (`app.ql.shortcuts`), never the built-in icons, so they are unchanged.
+- **The classic desktop's Internet icon** (`desktop_icons::System::InternetExplorer`, id
+  `::internet-explorer`, `NEWCOMER`): "Internet Explorer" in 98 and 2000, "The Internet" in 95 (the
+  owner's 95 desktop had it: `win95-truecolor-desktop`; the program started is the 98 version,
+  PROVISIONAL), shown while the browser's file is there (`Desktop::show_internet`, set by the bar's
+  desktop; a desktop made for a test or a comparison with a capture shows it only when asked, so no
+  golden picture or comparison changed). Where it goes: an icon that came after the others takes
+  the first free place, as Windows 98 put its new Internet Explorer icon (`win98-truecolor-ie-open`:
+  in the first free cell after the other icons). In plain columns it stands after every icon of the
+  person's, so none of them moves; on a desktop whose icons the person placed it takes the first
+  free cell, and that place is saved in desktop.txt at once. Once the person uses Arrange Icons it
+  stands in the look's order, after the Recycle Bin (2000's own desktop: My Documents, My Computer,
+  My Network Places, Recycle Bin, Internet Explorer; 95's: My Computer, Inbox, Recycle Bin, The
+  Internet), remembered as `internet_explorer = arranged` in desktop.txt (an older Bevel95 skips the
+  line). Its menu holds only Open (the originals' Open Home Page, Create Shortcut, Delete, Rename and
+  Internet Properties would do nothing here); a drop on it is refused. Selected it shows the plain
+  average with the selection color (no selected capture; PROVISIONAL for 98 and 2000). A folder
+  window's Desktop folder does not list it (not in this pass).
+- **What an existing user sees after updating**: in the 95, 98 and 2000 looks the Programs menu's
+  and Quick Search's Internet Explorer rows show the blue "e" (95: the globe) instead of the page;
+  Quick Launch's Internet Explorer icon is back on the band even where no default browser was found,
+  and starts Bevel95's browser instead of Edge or Chrome; the classic desktop shows one more icon,
+  "Internet Explorer" ("The Internet" in 95), in the first free place, nothing else moving. The
+  explorer-web.exe file shows the "e" at 32x32 too. Nothing changes under XP and 7.
+- **Proof**: `web::art::tests::the_program_is_shown_by_its_own_picture_not_the_page`,
+  `desktop_icons::tests::the_internet_icon_takes_the_first_free_place_and_moves_nothing` (columns:
+  nothing moves; placed icons: the first free cell, saved; Arrange Icons; 95's name; 2000's order;
+  the menu; none in a folder window).

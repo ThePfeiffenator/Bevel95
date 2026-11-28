@@ -38,6 +38,8 @@ pub enum Art {
     Drive(DriveKind),
     ControlPanel,
     Printers,
+    /// The desktop's Internet Explorer (95: The Internet), brief 125.
+    InternetExplorer,
 }
 
 /// `art` as `era` drew it on the desktop, plain or selected (`highlight`: the selection color,
@@ -54,6 +56,9 @@ pub fn picture(era: Era, art: Art, selected: bool, highlight: u32) -> Option<Ico
         (_, Drive(kind)) => return own(folder_art::drive(era, kind)),
         (_, ControlPanel) => return own(folder_art::control_panel(era)),
         (_, Printers) => return own(folder_art::printers(era)),
+        // Internet Explorer (95: The Internet), brief 125: no selected one was captured, so the
+        // plain average with the selection color (PROVISIONAL for 98 and 2000).
+        (_, InternetExplorer) => return own(Some(crate::web::art::program_picture_32(era))),
         (Era::Win95, MyDocuments) => return None,
         (Era::Win95, MyComputer) => &W95_MY_COMPUTER,
         (Era::Win95, RecycleEmpty) => &W95_RECYCLE_EMPTY,

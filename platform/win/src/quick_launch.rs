@@ -1,6 +1,7 @@
 //! Quick Launch on the Windows side (docs/decisions.md, "Quick Launch"): the person's own
 //! shortcuts, read from Windows' own Quick Launch folder on a thread of its own (never on the bar's)
-//! and read again when the folder changes; the browser and mail program Windows has registered;
+//! and read again when the folder changes; Bevel95's own browser (Internet Explorer's icon starts
+//! it, brief 125) and the mail program Windows has registered;
 //! what a click on each icon starts; Windows' own Show Desktop; the built-in icons taken off the
 //! band and the band's width when the person dragged it (`quick-launch.txt`; the width is read at
 //! the bar's start and kept by the bar, which alone writes it). The band's layout, painting and
@@ -40,6 +41,7 @@ pub struct Shortcut {
 /// What the reading thread found last.
 pub struct Snapshot {
     pub shortcuts: Vec<Shortcut>,
+    /// What starts Bevel95's own browser (`programs\explorer-web.exe`; `None`: missing).
     pub browser: Option<String>,
     pub mail: Option<String>,
     /// The built-in icons taken off the band, as quick-launch.txt says now (a file deleted or
@@ -217,7 +219,9 @@ fn run() {
             published_programs = Some(programs.clone());
         }
         if ask_programs {
-            programs = (registered("http"), registered("mailto"));
+            // Internet Explorer's icon starts Bevel95's own browser (brief 125), never the
+            // person's: the person's own browser shortcuts in this folder stay theirs.
+            programs = (crate::start_menu::own_program_target("explorer-web.exe"), registered("mailto"));
         }
         if published_programs.as_ref() != Some(&programs) {
             publish(&programs);
@@ -402,7 +406,7 @@ impl State {
                 self.logged_programs = Some(programs);
                 log(&format!(
                     "quick launch: {}; {}",
-                    if programs.0 { "a web browser Windows can start" } else { "no web browser Windows can start by itself: Internet Explorer's icon is left out" },
+                    if programs.0 { "Bevel95's Internet Explorer is there" } else { "Bevel95's Internet Explorer (explorer-web.exe) is missing: its icon is left out" },
                     if programs.1 { "a mail program Windows can start" } else { "no mail program Windows can start by itself: Outlook Express's icon is left out" },
                 ));
             }
@@ -613,15 +617,16 @@ pub fn save_removed(removed: &[Builtin]) -> bool {
     }
 }
 
-/// Starts what icon `target` stands for (one click, as Quick Launch always was): the browser or the
-/// mail program by itself, Show Desktop, Bevel95's Windows Explorer as the Programs menu starts it,
+/// Starts what icon `target` stands for (one click, as Quick Launch always was): Bevel95's own
+/// Internet Explorer (brief 125) or the mail program by itself, Show Desktop, Bevel95's Windows
+/// Explorer as the Programs menu starts it,
 /// the person's shortcut as a Programs menu entry is opened.
 pub fn start_item(target: &Target, browser: Option<&str>, mail: Option<&str>) {
     match target {
         Target::Builtin(Builtin::ShowDesktop) => show_desktop(),
         Target::Builtin(Builtin::InternetExplorer) => match browser {
             Some(program) => crate::window_list::launch(program),
-            None => log("quick launch: no web browser to start"),
+            None => log("quick launch: Bevel95's Internet Explorer is missing"),
         },
         Target::Builtin(Builtin::OutlookExpress) => match mail {
             Some(program) => crate::window_list::launch(program),

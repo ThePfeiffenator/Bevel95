@@ -1135,6 +1135,8 @@ fn rebuild(hwnd: HWND, force: bool) {
             }
             None => {
                 let mut view = Desktop::new(look.era, area);
+                // The look's Internet icon (brief 125), while Bevel95's browser is there.
+                view.show_internet(crate::start_menu::own_program_target("explorer-web.exe").is_some());
                 // Unreadable: logged by `load`, kept as it is and not saved over.
                 if let Some(text) = bevel_winkit::state_file::load(&places_file()).text() {
                     view.load_places(&text);
@@ -1294,6 +1296,15 @@ pub fn open_item(id: String) {
     {
         return;
     }
+    // Internet Explorer (95: The Internet) starts Bevel95's own browser (brief 125), as its
+    // Programs menu entry and Quick Launch's icon do; never the person's browser.
+    if id == bevel_core::desktop_icons::NEWCOMER.id() {
+        match crate::start_menu::own_program_target("explorer-web.exe") {
+            Some(program) => crate::window_list::launch(&program),
+            None => log("desktop: Bevel95's Internet Explorer is missing"),
+        }
+        return;
+    }
     let spawned = std::thread::Builder::new().name("desktop open".into()).spawn(move || {
         let target = match id.as_str() {
             "::my-computer" => String::from("shell:::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"),
@@ -1331,6 +1342,7 @@ fn item_kind(id: &str) -> String {
         "::my-computer" => String::from("My Computer"),
         "::my-documents" => String::from("My Documents"),
         "::recycle-bin" => String::from("the Recycle Bin"),
+        "::internet-explorer" => String::from("Internet Explorer"),
         _ if id.starts_with("::") => String::from("one of the desktop's own icons"),
         _ => crate::log::path_kind(std::path::Path::new(id)),
     }

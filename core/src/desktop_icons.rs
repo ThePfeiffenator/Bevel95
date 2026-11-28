@@ -68,6 +68,9 @@ pub enum System {
     MyComputer,
     MyDocuments,
     RecycleBin,
+    /// Bevel95's own Internet Explorer (brief 125): "Internet Explorer" on 98's and 2000's
+    /// desktops, "The Internet" on 95's; it starts `programs\explorer-web.exe`.
+    InternetExplorer,
 }
 
 impl System {
@@ -76,6 +79,16 @@ impl System {
             System::MyComputer => "My Computer",
             System::MyDocuments => "My Documents",
             System::RecycleBin => "Recycle Bin",
+            System::InternetExplorer => "Internet Explorer",
+        }
+    }
+
+    /// Its label in `era`: Windows 95's desktop called the Internet icon "The Internet" (the
+    /// owner's 95, `win95-truecolor-desktop`).
+    pub fn name_in(self, era: Era) -> &'static str {
+        match (self, era) {
+            (System::InternetExplorer, Era::Win95) => "The Internet",
+            _ => self.name(),
         }
     }
 
@@ -85,9 +98,15 @@ impl System {
             System::MyComputer => "::my-computer",
             System::MyDocuments => "::my-documents",
             System::RecycleBin => "::recycle-bin",
+            System::InternetExplorer => "::internet-explorer",
         }
     }
 }
+
+/// The desktop's Internet icon (brief 125): an own icon that came after the others. Until the
+/// person uses Arrange Icons it takes the first free place (as Windows put a new icon), after
+/// that it stands after the Recycle Bin, where each Windows ordered it.
+pub const NEWCOMER: System = System::InternetExplorer;
 
 /// The look's own icons, in the order its desktop showed them (the Reference PCs): Windows 95 had
 /// no My Documents, Windows 2000 put it first.
@@ -168,6 +187,20 @@ impl Item {
         Item {
             id: system.id().to_string(),
             name: system.name().to_string(),
+            picture: Picture::System(system),
+            shortcut: false,
+            folder: false,
+            type_name: String::new(),
+            size: 0,
+            modified: 0,
+        }
+    }
+
+    /// `system` labelled as `era`'s desktop labelled it (`System::name_in`).
+    pub fn system_in(system: System, era: Era) -> Item {
+        Item {
+            id: system.id().to_string(),
+            name: system.name_in(era).to_string(),
             picture: Picture::System(system),
             shortcut: false,
             folder: false,
@@ -392,6 +425,13 @@ pub struct Desktop {
     /// Places made in the other free view, waiting for the items and their measuring before they
     /// are stepped to this view (brief 106, 1: Small Icons' width is not known before).
     unstepped: Option<(ViewMode, MovedList)>,
+    /// The desktop's Internet icon (`NEWCOMER`) stands in the look's order after the Recycle Bin
+    /// (the person used Arrange Icons since it came, kept in desktop.txt), else after every other
+    /// icon: the first free place, so that its coming moves none of the person's icons.
+    newcomer_arranged: bool,
+    /// Whether the desktop shows the Internet icon at all (`show_internet`: the bar's desktop
+    /// does; a desktop made for a test or a comparison with a capture does not unless asked).
+    internet: bool,
 }
 
 /// Moved icons' places (x, y, id) in the order they were moved (`Desktop::moved_places`).
@@ -550,7 +590,7 @@ impl Desktop {
         let mut d = Desktop {
             era,
             host,
-            items: own_icons(host, era).iter().map(|&s| Item::system(s)).collect(),
+            items: Vec::new(),
             selected: Vec::new(),
             focus: None,
             anchor: None,
@@ -591,10 +631,40 @@ impl Desktop {
             dropped: false,
             own_slots: false,
             unstepped: None,
+            newcomer_arranged: false,
+            internet: false,
         };
+        d.items = d.with_own(Vec::new());
         d.selected = vec![false; d.items.len()];
         d.relayout();
         d
+    }
+
+    /// The look's own icons and `files` in the order the view shows them: the own icons first
+    /// (`own_icons`, labelled as the look labelled them), then the files; on the desktop the
+    /// Internet icon (`NEWCOMER`) after the Recycle Bin once the person used Arrange Icons, else
+    /// after the files (the first free place: its coming moves none of the person's icons).
+    fn with_own(&self, files: Vec<Item>) -> Vec<Item> {
+        let mut items: Vec<Item> = own_icons(self.host, self.era).iter().map(|&s| Item::system_in(s, self.era)).collect();
+        let newcomer = (self.host == Host::Desktop && self.internet).then(|| Item::system_in(NEWCOMER, self.era));
+        if self.newcomer_arranged {
+            items.extend(newcomer.clone());
+        }
+        items.extend(files);
+        if !self.newcomer_arranged {
+            items.extend(newcomer);
+        }
+        items
+    }
+
+    /// Shows the desktop's Internet icon (`NEWCOMER`) or not (the bar's desktop shows it).
+    pub fn show_internet(&mut self, on: bool) {
+        if on != self.internet {
+            self.internet = on;
+            let files = self.files();
+            let items = self.with_own(files);
+            self.replace_items(items);
+        }
     }
 
     /// What the desktop shows under its icons: the wallpaper and pattern drawn over its whole area
@@ -637,8 +707,7 @@ impl Desktop {
             self.sort_files(&mut files, self.arrange);
         }
         self.put_last(&mut files);
-        let mut items: Vec<Item> = own_icons(self.host, self.era).iter().map(|&s| Item::system(s)).collect();
-        items.extend(files);
+        let items = self.with_own(files);
         self.replace_items(items);
         // A window's icons stay where they were first put (until Arrange Icons or Auto Arrange).
         if self.host == Host::Window && self.places.is_none() && !self.items.is_empty() {
@@ -1025,8 +1094,7 @@ impl Desktop {
         if era != self.era {
             let files = self.files();
             self.era = era;
-            let mut items: Vec<Item> = own_icons(self.host, era).iter().map(|&s| Item::system(s)).collect();
-            items.extend(files);
+            let items = self.with_own(files);
             self.replace_items(items);
         }
     }
@@ -1058,13 +1126,14 @@ impl Desktop {
     pub fn set_arrange(&mut self, by: Arrange) {
         self.arrange = by;
         self.changed = true;
+        // From now on the Internet icon stands in the look's order (brief 125).
+        self.newcomer_arranged = true;
         let mut files = self.files();
         if !self.keep_order {
             self.sort_files(&mut files, by);
         }
         self.put_last(&mut files);
-        let mut items: Vec<Item> = own_icons(self.host, self.era).iter().map(|&s| Item::system(s)).collect();
-        items.extend(files);
+        let items = self.with_own(files);
         if let Some(places) = self.places.as_mut() {
             places.clear();
         }
@@ -1117,8 +1186,7 @@ impl Desktop {
         self.stash = None;
         let mut files = self.files();
         self.put_last(&mut files);
-        let mut items: Vec<Item> = own_icons(self.host, self.era).iter().map(|&s| Item::system(s)).collect();
-        items.extend(files);
+        let items = self.with_own(files);
         if let Some(places) = self.places.as_mut() {
             places.clear();
         }
@@ -1535,6 +1603,10 @@ impl Desktop {
         );
         text += &format!("arrange = {}\n", self.arrange.word());
         text += &format!("auto_arrange = {}\n", if self.auto_arrange { "yes" } else { "no" });
+        if self.newcomer_arranged && self.host == Host::Desktop {
+            // The Internet icon stands in the look's order (brief 125; an older Bevel95 skips it).
+            text += "internet_explorer = arranged\n";
+        }
         if let Some(places) = &self.places {
             let mut lines: Vec<(&String, &(i32, i32))> = places.iter().collect();
             lines.sort_by_key(|&(id, &(x, y))| (x, y, id.as_str()));
@@ -1548,6 +1620,7 @@ impl Desktop {
     /// Takes in what `places_text` wrote (lines it does not know are skipped).
     pub fn load_places(&mut self, text: &str) {
         let mut places = HashMap::new();
+        self.newcomer_arranged = false;
         for line in text.lines() {
             let line = line.trim_end_matches('\r');
             if line.starts_with('#') || line.trim().is_empty() {
@@ -1557,6 +1630,7 @@ impl Desktop {
                 match (key.trim(), value.trim()) {
                     ("arrange", v) => self.arrange = Arrange::from_word(v).unwrap_or(self.arrange),
                     ("auto_arrange", v) => self.auto_arrange = v == "yes",
+                    ("internet_explorer", v) => self.newcomer_arranged = v == "arranged",
                     _ => {}
                 }
                 if !line.starts_with(|c: char| c.is_ascii_digit() || c == '-') {
@@ -1571,13 +1645,15 @@ impl Desktop {
                 places.insert(id.to_string(), (x, y));
             }
         }
+        let in_file: HashSet<String> = places.keys().cloned().collect();
         self.places = (!places.is_empty()).then_some(places);
         let mut files = self.files();
         self.sort_files(&mut files, self.arrange);
-        let mut items: Vec<Item> = own_icons(self.host, self.era).iter().map(|&s| Item::system(s)).collect();
-        items.extend(files);
+        let items = self.with_own(files);
         self.replace_items(items);
-        self.changed = false;
+        // Unchanged, unless an icon the file had no place for was given one (the Internet icon
+        // coming to an arranged desktop, brief 125): that place is saved.
+        self.changed = self.places.as_ref().is_some_and(|p| p.keys().any(|id| !in_file.contains(id)));
     }
 
     /// The cell of icon `i`.
@@ -2260,6 +2336,7 @@ impl Desktop {
             Picture::System(System::MyComputer) => art(Art::MyComputer)?,
             Picture::System(System::MyDocuments) => art(Art::MyDocuments).or_else(|| art(Art::Folder))?,
             Picture::System(System::RecycleBin) => art(if self.recycle_full { Art::RecycleFull } else { Art::RecycleEmpty })?,
+            Picture::System(System::InternetExplorer) => art(Art::InternetExplorer)?,
             Picture::Folder => art(Art::Folder)?,
             Picture::Art(a) => art(*a)?,
             Picture::Own(icon) => {
@@ -3290,6 +3367,53 @@ mod tests {
         files.retain(|f| f.name != "a");
         d.set_files(files.clone());
         assert!(!d.places_text().contains("Desktop\\a\n"));
+    }
+
+    #[test]
+    fn the_internet_icon_takes_the_first_free_place_and_moves_nothing() {
+        // Brief 125. Plain columns: the person's icons keep their cells, the new icon comes after
+        // them (Windows 98 put its new Internet Explorer icon in the first free place).
+        let mut d = desktop(&["a", "b", "c", "d", "e"]);
+        let before: Vec<(i32, i32)> = ["My Computer", "My Documents", "Recycle Bin", "a", "b", "c", "d", "e"].iter().map(|n| cell_of(&d, n)).collect();
+        d.show_internet(true);
+        let after: Vec<(i32, i32)> = ["My Computer", "My Documents", "Recycle Bin", "a", "b", "c", "d", "e"].iter().map(|n| cell_of(&d, n)).collect();
+        assert_eq!(before, after);
+        assert_eq!(cell_of(&d, "Internet Explorer"), (75, 75), "seven a column: after e at the top of the second");
+        assert_eq!(names(&d).last(), Some(&"Internet Explorer"));
+        // The person's own arrangement: nothing moves, the icon takes the first free cell and keeps it.
+        let mut d = desktop(&["a", "b"]);
+        drag(&mut d, 30, 240, 400, 100);
+        let text = d.places_text();
+        let mut d = desktop(&["a", "b"]);
+        d.show_internet(true);
+        d.load_places(&text);
+        d.set_files(vec![file("a", false), file("b", false)]);
+        let moved = cell_of(&d, "a");
+        assert_ne!(moved, (0, 225));
+        assert_eq!((cell_of(&d, "My Documents"), cell_of(&d, "b")), ((0, 75), (0, 300)));
+        assert_eq!(cell_of(&d, "Internet Explorer"), (0, 225), "a's old cell was free");
+        assert!(d.take_changed() && d.places_text().contains("0 225 ::internet-explorer\n"));
+        assert_eq!(cell_of(&d, "a"), moved);
+        // Arrange Icons puts it in the look's order, after the Recycle Bin, and that is kept.
+        d.set_arrange(Arrange::Name);
+        assert_eq!(names(&d), ["My Computer", "My Documents", "Recycle Bin", "Internet Explorer", "a", "b"]);
+        let text = d.places_text();
+        assert!(text.contains("internet_explorer = arranged\n"));
+        let mut again = desktop(&[]);
+        again.show_internet(true);
+        again.load_places(&text);
+        again.set_files(vec![file("b", false), file("a", false)]);
+        assert_eq!(names(&again), ["My Computer", "My Documents", "Recycle Bin", "Internet Explorer", "a", "b"]);
+        // Windows 95 called it The Internet; 2000 put it after its Recycle Bin too.
+        again.set_era(Era::Win95);
+        assert!(names(&again).contains(&"The Internet"));
+        again.set_era(Era::Win2000);
+        assert_eq!(names(&again)[..4], ["My Documents", "My Computer", "Recycle Bin", "Internet Explorer"]);
+        // Its menu holds only Open; a folder window shows no such icon.
+        assert_eq!(crate::desktop::ItemKind::System(System::InternetExplorer).commands(), &[crate::desktop::DesktopCommand::Open]);
+        let mut w = Desktop::in_window(Era::Win98, Rect::new(0, 0, 400, 300));
+        w.show_internet(true);
+        assert!(w.items.is_empty());
     }
 
     #[test]

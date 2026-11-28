@@ -252,6 +252,9 @@ impl ItemKind {
         use DesktopCommand::*;
         match self {
             ItemKind::System(System::RecycleBin) => &[Open, Explore, EmptyRecycleBin, CreateShortcut, ItemProperties],
+            // Bevel95's own browser (brief 125): only what does something (the originals' Open
+            // Home Page, Create Shortcut, Delete, Rename and Internet Properties are left out).
+            ItemKind::System(System::InternetExplorer) => &[Open],
             ItemKind::System(_) => &[Open, Explore, CreateShortcut, ItemProperties],
             ItemKind::Folder => &[Open, Explore, Cut, Copy, CreateShortcut, Delete, Rename, ItemProperties],
             ItemKind::File => &[Open, Cut, Copy, CreateShortcut, Delete, Rename, ItemProperties],
