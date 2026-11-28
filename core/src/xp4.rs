@@ -13,8 +13,14 @@
 //! at that size. So the letters stay XP's unsmoothed Tahoma as the EXACT way enlarges it (an open
 //! point: a smooth enlargement of fitted letters is a possible later step), and so do the parts
 //! with no master: the hide-icons arrow, the grouped button's count, the scroll arrows, the
-//! separators of the Start menu (capture cuts), the user picture, and the Start menu's fixed
-//! pictures under the pointer. Shrunk masters are made once per size and kept.
+//! separators of the Start menu (capture cuts) and the user picture. Shrunk masters are made once
+//! per size and kept.
+//!
+//! Under the pointer (brief 123, the owner: "Can we fix under the pointer?"): the columns' flat
+//! fill is laid in its 1x box times the size (`MenuFill`) and the right column's icon is the same
+//! icon over it (the owner's captures: XP lays the icon's own alpha over 316AC5); Log Off and Turn
+//! Off show the theme's hot picture, which XP has only at 24, made at the final size from the icon
+//! (`MenuIconHot`, `hot_from`); All Programs changes only its arrow (its hot master).
 //!
 //! The Start menu's fixed pictures in their plain state (the right column's ten, Log Off and Turn
 //! Off; brief 122, the owner: "They should theoretically downsample to exactly that part of the
@@ -57,9 +63,17 @@ pub enum Master {
     /// The Start menu's drop shadow on the bar's top rows while it is open (laid whole at the size,
     /// enlarged smoothly from its 1x share of black: no master needed for a shadow).
     MenuShadow,
-    /// A fixed picture of the Start menu in its plain state, drawn from XP's own icon at the final
-    /// size (`ICONS`' row; brief 122): the right column's ten, Log Off (10) and Turn Off (11).
+    /// A fixed picture of the Start menu, drawn from XP's own icon at the final size (`ICONS`' row;
+    /// brief 122): the right column's ten (under the pointer too: the same icon over the fill), Log
+    /// Off (10) and Turn Off (11) in their plain state.
     MenuIcon(u8),
+    /// Log Off (10) or Turn Off (11) under the pointer: the theme's hot picture (a lighter drawing
+    /// of the same icon, no larger version in XP), made at the final size from XP's own icon by
+    /// `hot_from` (brief 123).
+    MenuIconHot(u8),
+    /// The Start menu's flat fill under the pointer (its colour the recorded 1x1 picture), laid in
+    /// its 1x box times the size.
+    MenuFill,
 }
 
 /// The native sizes of every row of `ICONS`.
@@ -72,6 +86,66 @@ pub fn menu_icon(k: u8, n: i32) -> Icon {
     let i = ICON_SIZES.iter().position(|&s| s >= n).unwrap_or(ICON_SIZES.len() - 1);
     let native = rgba(row[i], ICON_SIZES[i]);
     resample(&native, n, n)
+}
+
+/// Log Off or Turn Off under the pointer (`ICONS` row `k`, 10 or 11) at `n` square: the native
+/// size the rule picks, each pixel lightened as the theme's hot 1x picture `hot` lightens the
+/// normal one (`hot_from`), then shrunk by area to `n` (enlarged smoothly above 48).
+pub fn menu_icon_hot(k: u8, n: i32, hot: &Icon) -> Icon {
+    let row = &ICONS[usize::from(k).min(ICONS.len() - 1)];
+    let i = ICON_SIZES.iter().position(|&s| s >= n).unwrap_or(ICON_SIZES.len() - 1);
+    let normal = rgba(row[1], 24);
+    resample(&hot_from(&rgba(row[i], ICON_SIZES[i]), &normal, hot), n, n)
+}
+
+/// `native` (an icon at any size) changed as `hot` changes `normal` (both 24, the same outline):
+/// each pixel gets the change of the four opaque normal pixels nearest to it in colour, weighted
+/// by nearness (a pixel whose colour the normal has exactly gets that pixel's change); its alpha
+/// stays. XP's hot pictures for Log Off and Turn Off are hand-drawn lighter versions with no
+/// larger size; this is Bevel95's own stand-in for one (a master for the owner to make).
+pub fn hot_from(native: &Icon, normal: &Icon, hot: &Icon) -> Icon {
+    let ch = |p: u32| [((p >> 16) & 255) as i32, ((p >> 8) & 255) as i32, (p & 255) as i32];
+    let pairs: Vec<([i32; 3], [i32; 3])> = normal
+        .pixels
+        .iter()
+        .zip(&hot.pixels)
+        .filter(|(a, b)| **a >> 24 == 255 && **b >> 24 == 255)
+        .map(|(&a, &b)| {
+            let (a, b) = (ch(a), ch(b));
+            (a, [b[0] - a[0], b[1] - a[1], b[2] - a[2]])
+        })
+        .collect();
+    let pixels = native
+        .pixels
+        .iter()
+        .map(|&p| {
+            if p >> 24 == 0 || pairs.is_empty() {
+                return p;
+            }
+            let c = ch(p);
+            let mut near: Vec<(i32, [i32; 3])> = pairs.iter().map(|(a, d)| ((0..3).map(|i| (a[i] - c[i]).pow(2)).sum(), *d)).collect();
+            let k = 3.min(near.len() - 1);
+            near.select_nth_unstable_by_key(k, |e| e.0);
+            near.truncate(k + 1);
+            let change = match near.iter().find(|e| e.0 == 0) {
+                Some(&(_, d)) => d.map(f64::from),
+                None => {
+                    let (mut s, mut total) = ([0.0f64; 3], 0.0);
+                    for (dist, d) in &near {
+                        let w = 1.0 / f64::from(*dist).sqrt();
+                        for i in 0..3 {
+                            s[i] += w * f64::from(d[i]);
+                        }
+                        total += w;
+                    }
+                    s.map(|v| v / total)
+                }
+            };
+            let v = |i: usize| (f64::from(c[i]) + change[i]).round().clamp(0.0, 255.0) as u32;
+            (p & 0xFF00_0000) | (v(0) << 16) | (v(1) << 8) | v(2)
+        })
+        .collect();
+    Icon { width: native.width, height: native.height, pixels }
 }
 
 /// One recorded part: what `xp::paint_part` was asked to lay.
@@ -237,7 +311,8 @@ fn master_pic(master: Master, state: i32) -> Icon {
         (Master::StartWord, _) => (WORD, 164),
         (Master::MenuShadow, _) => (SHADOW, 391),
         // (not a master: laid by `menu_icon`; its 4x size for completeness)
-        (Master::MenuIcon(k), _) => return menu_icon(k, 4 * 24),
+        (Master::MenuIcon(k) | Master::MenuIconHot(k), _) => return menu_icon(k, 4 * 24),
+        (Master::MenuFill, _) => return Icon { width: 1, height: 1, pixels: vec![0] },
     };
     let pic = rgba(bytes, w);
     if master == Master::MenuBandMiddle {
@@ -401,6 +476,16 @@ pub fn upscale(full: &Framebuffer, ops: &[Op], scale: Scale) -> Framebuffer {
             crate::xp::paint_part(&mut big, &p, 1, 0, (0, 0, 0, 0), Rect::new(r.x, r.y, n, n), false);
             continue;
         }
+        if let Master::MenuIconHot(k) = op.master {
+            let n = times(scale, op.pic.width);
+            let p = shrunk_with(op.master, 0, n, n, || menu_icon_hot(k, n, &op.pic));
+            crate::xp::paint_part(&mut big, &p, 1, 0, (0, 0, 0, 0), Rect::new(r.x, r.y, n, n), false);
+            continue;
+        }
+        if op.master == Master::MenuFill {
+            big.fill(r, op.pic.pixels.first().copied().unwrap_or(0));
+            continue;
+        }
         let sh = op.pic.height / op.states.max(1);
         let (w, h) = (times(scale, op.pic.width), times(scale, sh));
         let p = shrunk(op.master, op.state, w, h);
@@ -456,6 +541,31 @@ mod tests {
             assert_eq!(menu_icon(k, 30).pixels, resample(&native(2), 30, 30).pixels, "{k}");
             assert_eq!(menu_icon(k, 72).pixels, resample(&native(3), 72, 72).pixels, "{k}");
             assert!(native(3).pixels.iter().any(|p| p >> 24 == 0) && native(3).pixels.iter().any(|p| p >> 24 == 255), "{k}: its own alpha");
+        }
+    }
+
+    /// Brief 123: Log Off and Turn Off under the pointer. The theme's normal pictures are XP's icons
+    /// at 24 pixel for pixel; the hot ones keep their outline (alpha) and lighten. Made from the
+    /// native 24 the stand-in gives back nearly the theme's hot picture; from the 48 it keeps the
+    /// 48's alpha and is lighter than the plain 48 wherever the icon is opaque and not white.
+    #[test]
+    fn hot_log_off_and_turn_off_are_made_from_the_icons() {
+        const BUTTONS: &[u8] = crate::art::exactly::<{ 72 * 48 * 4 }>("xp/menu-logoff-buttons", Look::WinXp);
+        let all = rgba(BUTTONS, 72);
+        let cell = |state: i32, k: i32| Icon { width: 24, height: 24, pixels: (0..24 * 24).map(|i| all.pixels[((state * 24 + i / 24) * 72 + k * 24 + i % 24) as usize]).collect() };
+        for (k, row) in [(1, 10u8), (2, 11)] {
+            let (normal, hot) = (cell(0, k), cell(1, k));
+            assert_eq!(normal.pixels, rgba(ICONS[usize::from(row)][1], 24).pixels, "{row}: the theme's normal picture is the icon");
+            let made = menu_icon_hot(row, 24, &hot);
+            let close = made.pixels.iter().zip(&hot.pixels).filter(|(a, b)| **a >> 24 == **b >> 24 && (0..3).all(|s| ((*a >> (8 * s)) & 255).abs_diff((*b >> (8 * s)) & 255) <= 8)).count();
+            assert!(close >= 560, "{row}: {close} of 576 within 8 of the theme's hot picture");
+            let plain = menu_icon(row, 48);
+            let big = menu_icon_hot(row, 48, &hot);
+            assert!(big.pixels.iter().zip(&plain.pixels).all(|(a, b)| a >> 24 == b >> 24), "{row}: the 48's outline");
+            let sum = |p: u32| (p & 255) + ((p >> 8) & 255) + ((p >> 16) & 255);
+            let lighter = big.pixels.iter().zip(&plain.pixels).filter(|(a, b)| *b >> 24 == 255 && sum(**b) < 600 && sum(**a) > sum(**b)).count();
+            let darker = big.pixels.iter().zip(&plain.pixels).filter(|(a, b)| *b >> 24 == 255 && sum(**a) < sum(**b)).count();
+            assert!(lighter > 1000 && darker < 50, "{row}: {lighter} lighter, {darker} darker");
         }
     }
 

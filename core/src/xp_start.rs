@@ -57,13 +57,17 @@ fn lay(fb: &mut Framebuffer, p: &Icon, x: i32, y: i32) {
     paint_part(fb, p, 1, 0, (0, 0, 0, 0), Rect::new(x, y, p.width, p.height), false);
 }
 
-/// Lays the 1x picture `p` at (x, y), recorded as XP's own icon `upscaled` (`xp4::MenuIcon`'s
-/// number) when given: the UPSCALED way then draws that icon at the final size (brief 122).
-fn lay_icon(fb: &mut Framebuffer, p: &Icon, upscaled: Option<u8>, x: i32, y: i32) {
-    match upscaled {
-        Some(k) => crate::xp4::paint_part_as(crate::xp4::Master::MenuIcon(k), fb, p, 1, 0, (0, 0, 0, 0), Rect::new(x, y, p.width, p.height), false),
-        None => lay(fb, p, x, y),
-    }
+/// Lays the 1x picture `p` at (x, y), recorded as `master` (an `xp4::MenuIcon` or `MenuIconHot`):
+/// the UPSCALED way then draws XP's own icon at the final size there (briefs 122 and 123).
+fn lay_icon(fb: &mut Framebuffer, p: &Icon, master: crate::xp4::Master, x: i32, y: i32) {
+    crate::xp4::paint_part_as(master, fb, p, 1, 0, (0, 0, 0, 0), Rect::new(x, y, p.width, p.height), false);
+}
+
+/// The fill under the pointer (`HOT`, flat), recorded so that the UPSCALED way lays it in its 1x
+/// box times the size.
+fn hot_fill(fb: &mut Framebuffer, r: Rect) {
+    let one = Icon { width: 1, height: 1, pixels: vec![HOT] };
+    crate::xp4::paint_part_as(crate::xp4::Master::MenuFill, fb, &one, 1, 0, (0, 0, 0, 0), r, false);
 }
 
 /// The right column's entries, top to bottom.
@@ -348,7 +352,7 @@ pub fn paint(fb: &mut Framebuffer, fonts: &Fonts, menu: &Menu, layout: &MenuLayo
         match item {
             Item::Pinned(_) | Item::Often(_) => {
                 if hot {
-                    fb.fill(r, HOT);
+                    hot_fill(fb, r);
                 }
                 if let Some(icon) = &entry.icon {
                     fb.draw_icon(icon, r.x + 6, r.y + 4);
@@ -368,15 +372,17 @@ pub fn paint(fb: &mut Framebuffer, fonts: &Fonts, menu: &Menu, layout: &MenuLayo
             Item::Right(which) => {
                 let &(_, _, bold, icon, _) = RIGHT.iter().find(|r| r.0 == which).unwrap_or(&RIGHT[0]);
                 let color = if hot {
-                    fb.fill(r, HOT);
+                    hot_fill(fb, r);
                     rgb(0xFFFFFF)
                 } else {
                     RIGHT_TEXT
                 };
                 // The icon as cut on the column's blue (under the pointer that blue shows around
-                // it: PROVISIONAL). Plain, it is XP's own icon at the final size when upscaled.
+                // it at 1x: PROVISIONAL). Upscaled, XP's own icon at the final size, the same under
+                // the pointer, over the fill (the owner's menu-hot-right captures: the icon's own
+                // alpha over 316AC5).
                 let p = part(&pic(RIGHT_ICONS_PIC, 24), icon, 24);
-                lay_icon(fb, &p, (!hot).then_some(icon as u8), r.x + 7, r.y + 3);
+                lay_icon(fb, &p, crate::xp4::Master::MenuIcon(icon as u8), r.x + 7, r.y + 3);
                 let font = if bold { fonts.bold } else { fonts.regular };
                 text(fb, font, r.x + 34, r.y + 11, &entry.label, color, keys);
                 if which == Right::MyRecentDocuments {
@@ -393,7 +399,13 @@ pub fn paint(fb: &mut Framebuffer, fonts: &Fonts, menu: &Menu, layout: &MenuLayo
                 let k = if item == Item::LogOff { 1 } else { 2 };
                 let state = i32::from(hot);
                 let icon = Icon { width: 24, height: 24, pixels: (0..24 * 24).map(|i| buttons.pixels[((state * 24 + i / 24) * 72 + k * 24 + i % 24) as usize]).collect() };
-                lay_icon(fb, &icon, (!hot).then_some(9 + k as u8), r.x + 6, r.y + 2);
+                // Upscaled: XP's own icon at the final size (the theme's normal picture is that icon
+                // pixel for pixel); under the pointer the theme's hot picture, a lighter drawing
+                // with the same outline that has no larger version, made from the icon
+                // (`xp4::MenuIconHot`).
+                let n = 9 + k as u8;
+                let master = if hot { crate::xp4::Master::MenuIconHot(n) } else { crate::xp4::Master::MenuIcon(n) };
+                lay_icon(fb, &icon, master, r.x + 6, r.y + 2);
                 let label = if item == Item::LogOff { "Log Off" } else { "Turn Off Computer" };
                 text(fb, fonts.regular, r.x + 33, r.y + 10, label, rgb(0xFFFFFF), false);
             }

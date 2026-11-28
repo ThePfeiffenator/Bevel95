@@ -7813,7 +7813,6 @@ code as an option".
   - Bevel95's and the programs' pictures (the live ones at their final size, as before).
   - the parts with no master: the hide-icons arrow, the grouped button's count, the scroll
     arrows, the Start menu's separators (capture cuts) and the user picture.
-  - the Start menu's fixed pictures under the pointer (the 1x capture's look enlarged).
   - XP's All Programs cascade (the 2000 look).
 - **The Start menu's fixed pictures are XP's own icons at the final size** (brief 122; the owner,
   2026-11-27: "Yes let's pull the full size icons. We'll need them later for emulating other parts
@@ -7841,8 +7840,33 @@ code as an option".
   check/04 bar at 2 laid the same way): every part within 1 or 2 levels, the Start button within
   10 (both are the same masters shrunk; the resamplers round differently, and the kit tiles the
   bar's rows from the master's 8 rows while Bevel95 shrinks the whole master first).
+- **Under the pointer** (brief 123; the owner: "Can we fix under the pointer? No rule just means
+  you're not done yet?"). What XP draws, found from the owner's captures (menu-hot-left,
+  -right-controlpanel, -right2, -logoff, -turnoff) and Luna's bitmaps:
+  - **The left and right columns**: a flat fill, 316AC5, and the SAME icon as in the plain state,
+    its own alpha over the fill (XP's native 24 or 32 over 316AC5 equals the captures within 2
+    levels at every pixel), the letters white. Upscaled: the fill laid in its 1x box times the
+    size (`xp4::Master::MenuFill`, crisp at quarter sizes too), the right column's native icon
+    over it as in the plain state, the letters as the EXACT way draws them; the left column's
+    live program pictures at their final size as before. At 1x nothing changes: the right
+    column's 1x picture stays the capture cut on the column's blue (PROVISIONAL, as before), and
+    the 1x fill keeps Bevel95's box, which is not XP's: XP fills x 196 to 371 and 26 rows from a
+    pixel above the icon on the right, x 8 to 183 and 36 rows on the left; Bevel95 fills the
+    whole entry (x 191 to 372, 30 rows; x 2 to 189, 40 rows). Left as it is (the 1x picture was
+    not to change); a later repair.
+  - **Log Off and Turn Off**: XP draws Luna's StartPanelLogoffButtons pictures, not an icon over a
+    fill. The normal picture is shell32's icon (45, 28) at 24 pixel for pixel; the hot one
+    (StartPanelLogoffButtonsHot) is a different, lighter drawing with the same outline, laid over
+    the band as it is (no fill; the capture equals it within 1 level at 556 of 576 pixels, the
+    rest see-through edges). It exists only at 24. Upscaled: made at the final size from the
+    native icon the rule picks (the 48 at 2), each pixel given the lightening that the 24's hot
+    picture gives the normal pixels nearest to it in colour, its alpha kept (`xp4::hot_from`,
+    `MenuIconHot`): Bevel95's own stand-in, a master for the owner to make (a hot 48 of each).
+  - **All Programs**: no fill in XP; only its arrow changes, to its hot master (as since brief 121).
 - Golden pictures: `winxp-bar-upscaled-150`, `-200` (Start pressed), `winxp-start-menu-upscaled-150`,
-  `-200`.
+  `-200`, and at 2 with the pointer on Control Panel, Log Off, Turn Off and All Programs
+  (`winxp-start-menu-upscaled-200-hot-right`, `-hot-logoff`, `-hot-turnoff`, `-hot-allprograms`;
+  `-200` itself has it on a program of the left column).
 
 ### After the owner's first live runs of XP and 7 (2026-11-25)
 

@@ -2487,6 +2487,12 @@ fn xp_bar_upscaled(quarters: i32, pressed: bool) -> Framebuffer {
 /// Brief 121: the XP Start menu (as `xp_start_scene`, the pointer on an often-used program) at
 /// `quarters` drawn the UPSCALED way.
 fn xp_start_upscaled(quarters: i32) -> Framebuffer {
+    xp_start_upscaled_at(quarters, None)
+}
+
+/// Brief 123: the same menu at `quarters` UPSCALED with `item` under the pointer instead (`None`:
+/// the often-used program as above).
+fn xp_start_upscaled_at(quarters: i32, item: Option<bevel_core::xp_start::Item>) -> Framebuffer {
     let theme = &bevel_core::theme::WINXP;
     let (regular, bold) = (load_font(theme, false), load_font(theme, true));
     let fonts = Fonts { regular: &regular, bold: &bold };
@@ -2497,7 +2503,10 @@ fn xp_start_upscaled(quarters: i32) -> Framebuffer {
             .map(|(n, a)| (n.to_string(), Some(icon(a, 2))))
             .collect();
     let mut menu = bevel_core::xp_start::menu("User", &pinned, &often);
-    menu.hover = Some(4);
+    menu.hover = match item {
+        Some(item) => (0..menu.entries.len()).find(|&i| bevel_core::xp_start::item_at(&menu, i) == Some(item)),
+        None => Some(4),
+    };
     let layout = bevel_core::xp_start::layout(&menu);
     let mut fb = Framebuffer::new(layout.width, layout.height, 0);
     let ((), ops) = bevel_core::xp4::record(|| paint::paint_menu(&mut fb, theme, &fonts, &menu, MenuStyle::XpStart, &layout));
@@ -2529,6 +2538,10 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
         Scene { section, name: "winxp-bar-upscaled-200".into(), caption: "XP above size 1, upscaled: the bar at 2, Start pressed (the menu's shadow enlarged)", image: xp_bar_upscaled(8, true) },
         Scene { section, name: "winxp-start-menu-upscaled-150".into(), caption: "XP above size 1, upscaled: the Start menu at 1.5", image: xp_start_upscaled(6) },
         Scene { section, name: "winxp-start-menu-upscaled-200".into(), caption: "XP above size 1, upscaled: the Start menu at 2", image: xp_start_upscaled(8) },
+        Scene { section, name: "winxp-start-menu-upscaled-200-hot-right".into(), caption: "XP upscaled at 2 (brief 123): Control Panel under the pointer, the fill in its box times 2, the same native 48 over it", image: xp_start_upscaled_at(8, Some(bevel_core::xp_start::Item::Right(bevel_core::xp_start::Right::ControlPanel))) },
+        Scene { section, name: "winxp-start-menu-upscaled-200-hot-logoff".into(), caption: "XP upscaled at 2: Log Off under the pointer, the theme's lighter picture made at 48 from the icon (Bevel95's stand-in)", image: xp_start_upscaled_at(8, Some(bevel_core::xp_start::Item::LogOff)) },
+        Scene { section, name: "winxp-start-menu-upscaled-200-hot-turnoff".into(), caption: "XP upscaled at 2: Turn Off Computer under the pointer, likewise", image: xp_start_upscaled_at(8, Some(bevel_core::xp_start::Item::TurnOff)) },
+        Scene { section, name: "winxp-start-menu-upscaled-200-hot-allprograms".into(), caption: "XP upscaled at 2: All Programs under the pointer, its arrow's hot master (no fill, as XP)", image: xp_start_upscaled_at(8, Some(bevel_core::xp_start::Item::AllPrograms)) },
         Scene {
             section: "Windows 7 (bar style)",
             name: "win7-bar-slots".into(),
