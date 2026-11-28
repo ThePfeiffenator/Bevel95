@@ -11,7 +11,7 @@
 //!   from the installed copy itself: `bevel95 --setup`, and from Windows' list of installed
 //!   apps: `bevel95 --uninstall`).
 //!
-//! A copy that is not the installed one and lacks any of its five programs (a download that
+//! A copy that is not the installed one and lacks any of its six programs (a download that
 //! stopped early has lost the one file's end and with it the programs) says so and sets nothing
 //! up (`refused`).
 //!
@@ -445,7 +445,7 @@ impl Bundle {
         Ok(Bundle::beside(exe, dir, data))
     }
 
-    /// Whether this copy brings all five companions (from the one file, or beside a copy as
+    /// Whether this copy brings all six companions (from the one file, or beside a copy as
     /// built).
     fn complete(&self) -> bool {
         start_menu::companions().all(|(_, file)| self.programs.iter().any(|p| p.file == file))
@@ -1006,12 +1006,28 @@ fn remove(dir: &Path, here_installed: bool) {
         message(concat!("The installed folder is missing or redirected. Setup could not remove ", bevel_core::product_name!(), "."), MB_OK | MB_ICONWARNING);
         return;
     }
+    // An open web browser (its program and the web engine's helper programs hold its file and its
+    // data): nothing is removed (brief 124, R6).
+    if browser_open(dir) {
+        log("setup: Remove found Internet Explorer open; nothing was removed");
+        message(BROWSER_OPEN_REMOVE, MB_OK | MB_ICONINFORMATION);
+        return;
+    }
     let files = match removable_programs(dir) {
         Ok(files) => files,
         Err(e) => {
             message(&format!("Setup cannot remove this program:\n{e}\n\nClose this program and try Remove again."), MB_OK | MB_ICONWARNING);
             return;
         }
+    };
+    // The web engine's data: taken away only after asking, in plain words, what it holds (it keeps
+    // the person signed in to sites). Without a yes it stays, and with it the folder.
+    let web_data = dir.join(WEB_DATA);
+    let has_web_data = plain_dir(&web_data);
+    let take_web_data = has_web_data && {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{MB_DEFBUTTON2, MB_ICONQUESTION};
+        // (No is the default: nothing of the person's goes by a stray Enter)
+        message(&web_data_question(dir), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES
     };
     let installed = dir.join("bevel95.exe");
     close_running_bar(&installed);
@@ -1071,6 +1087,14 @@ fn remove(dir: &Path, here_installed: bool) {
             remove_file(&file, &mut errors);
         }
     }
+    if take_web_data {
+        match remove_web_data(&web_data) {
+            Ok(()) => log("setup: the web browser's data (Web data) was removed, as the person answered"),
+            Err(e) => errors.push(format!("{} ({e})", web_data.display())),
+        }
+    } else if has_web_data {
+        log("setup: the web browser's data (Web data) was kept, as the person answered");
+    }
     if here_installed {
         if !delete_after_exit(dir) {
             errors.push(format!("Could not schedule removal of {}", installed.display()));
@@ -1085,10 +1109,63 @@ fn remove(dir: &Path, here_installed: bool) {
         } else {
             concat!(bevel_core::product_name!(), " was removed from this computer.")
         };
-        message(done, MB_OK | MB_ICONINFORMATION);
+        let kept = if has_web_data && !take_web_data {
+            format!("\n\nThe web browser's data (the folder \"{WEB_DATA}\") was kept in\n{}\nDelete that folder to forget it.", dir.display())
+        } else {
+            String::new()
+        };
+        message(&format!("{done}{kept}"), MB_OK | MB_ICONINFORMATION);
     } else {
         message(&format!("Setup could not remove every file:\n{}", errors.join("\n")), MB_OK | MB_ICONWARNING);
     }
+}
+
+/// The web engine's data folder (brief 124, R6).
+const WEB_DATA: &str = state_file::WEB_DATA;
+
+/// Remove's words while the web browser is open (PROVISIONAL: Bevel95's own).
+const BROWSER_OPEN_REMOVE: &str = concat!(
+    "Internet Explorer (",
+    bevel_core::product_name!(),
+    "'s web browser) is open. It and Windows' web engine use its files while it is open.\n\nNothing was removed. \
+     Close every Internet Explorer window and run Remove again."
+);
+
+/// Remove's question about the web engine's data, in plain words: what the folder holds.
+fn web_data_question(dir: &Path) -> String {
+    format!(
+        "Also delete what the web browser kept?\n\n\
+         The folder \"{WEB_DATA}\" in\n{}\nholds what Windows' web engine kept of the sites visited with \
+         {}'s Internet Explorer: the browser's history of pages and downloads, its cookies (they keep you \
+         signed in to sites), its cache and the sites' own stored data.\n\n\
+         Yes deletes it. No keeps it (and with it the {} folder).",
+        dir.display(),
+        NAME,
+        NAME
+    )
+}
+
+/// Whether a window of the copy's web browser (`programs\explorer-web.exe` in `dir`) is open now.
+fn browser_open(dir: &Path) -> bool {
+    !wait_for_copies(&dir.join("programs").join("explorer-web.exe"), std::process::id(), std::time::Duration::ZERO).is_empty()
+}
+
+/// Deletes the web engine's data folder, after the yes. The engine's helper programs end a moment
+/// after the browser's last window: a folder still held is tried again for about five seconds. Only
+/// a plain folder (never one that leads elsewhere) is deleted.
+fn remove_web_data(folder: &Path) -> std::io::Result<()> {
+    if !plain_dir(folder) {
+        return Ok(());
+    }
+    let mut result = Ok(());
+    for _ in 0..20 {
+        result = fs::remove_dir_all(folder);
+        if result.is_ok() || !folder.exists() {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    result
 }
 
 /// How long Remove waits for the bar and its watchdog to end. A copy still running after it is,
@@ -1640,6 +1717,37 @@ mod tests {
     /// a scratch folder, started twice (one ends after about a second, one stays until ended),
     /// stands for the installed bevel95.exe.
     #[test]
+    fn the_browser_s_data_is_named_in_the_question_and_goes_only_when_asked() {
+        // Brief 124, R6: the question names what the folder holds; an open browser (its program
+        // running from the copy's programs folder) is seen; the folder, once the yes is given, goes
+        // whole, and an absent one is no fault.
+        let dir = std::env::temp_dir().join(format!("bevel95-web-data-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("programs")).unwrap();
+        let q = web_data_question(&dir);
+        for words in ["Web data", "history", "cookies", "signed in", "cache", "Yes deletes it", "No keeps it"] {
+            assert!(q.contains(words), "{words}");
+        }
+        assert!(!browser_open(&dir), "no browser: nothing open");
+        let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join(r"System32\cmd.exe");
+        let browser = dir.join("programs").join("explorer-web.exe");
+        fs::copy(&system, &browser).unwrap();
+        let mut running = bevel_winkit::quiet::command(&browser).args(["/c", "ping -n 30 127.0.0.1 >nul"]).spawn().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        assert!(browser_open(&dir), "a window of it open: Remove refuses");
+        running.kill().unwrap();
+        let _ = running.wait();
+        assert!(!browser_open(&dir));
+        let web = dir.join(WEB_DATA);
+        fs::create_dir_all(web.join("EBWebView").join("Default")).unwrap();
+        fs::write(web.join("EBWebView").join("Default").join("History"), b"made up").unwrap();
+        remove_web_data(&web).unwrap();
+        assert!(!web.exists());
+        remove_web_data(&web).unwrap();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn remove_waits_for_other_copies() {
         use std::time::{Duration, Instant};
         let dir = std::env::temp_dir().join(format!("bevel95-wait-test-{}", std::process::id()));
@@ -1825,9 +1933,9 @@ mod tests {
         let bundle = Bundle::of(&one, &to).unwrap();
         assert!(bundle.packed);
         assert_eq!(bundle.bar, b"MZ bar 1", "the bar is the front part only");
-        assert_eq!(bundle.programs.len(), 5, "all five companions");
+        assert_eq!(bundle.programs.len(), 6, "all six companions");
         let staged = stage_all(&bundle, &to, true).unwrap();
-        assert_eq!(staged.len(), 6);
+        assert_eq!(staged.len(), 7, "the bar and its six companions");
         for s in &staged {
             s.commit().unwrap();
         }
@@ -1873,7 +1981,7 @@ mod tests {
     /// A download that stopped early: the one file without its last bytes has no trailer, so it
     /// reads as a copy as built with no programs beside it. Setup refuses it (it would have
     /// installed the bar alone and said it worked), and so it does any copy lacking one of the
-    /// five; the one file whole, a copy as built with all five beside it and the installed copy
+    /// six; the one file whole, a copy as built with all six beside it and the installed copy
     /// itself go on. The one file over an installed copy cannot run where it is.
     #[test]
     fn setup_refuses_a_cut_one_file() {
@@ -1902,15 +2010,15 @@ mod tests {
             assert!(refused(&bundle, SetupKind::OtherCopy { newer: true, can_run: true }), "cut {cut}: nor an update");
         }
 
-        // A package listing only four of the five.
+        // A package listing only five of the six.
         fs::write(&one, package::pack(b"MZ the bar", &list[..4])).unwrap();
         assert!(refused(&Bundle::of(&one, &dir).unwrap(), SetupKind::FirstRun));
 
-        // A copy as built: refused with any program missing, not with all five beside it.
+        // A copy as built: refused with any program missing, not with all six beside it.
         let bar = built.join("bevel95.exe");
         fs::write(&bar, b"MZ the bar").unwrap();
         for (i, (_, file)) in companions.iter().enumerate() {
-            assert!(refused(&Bundle::of(&bar, &dir).unwrap(), SetupKind::FirstRun), "{i} of five beside it");
+            assert!(refused(&Bundle::of(&bar, &dir).unwrap(), SetupKind::FirstRun), "{i} of six beside it");
             fs::write(built.join(file), format!("MZ {file}")).unwrap();
         }
         let bundle = Bundle::of(&bar, &dir).unwrap();

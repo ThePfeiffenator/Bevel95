@@ -418,6 +418,11 @@ pub const OWN_FILES: [&str; 16] = [
     "windows-taskbar-used.txt",
 ];
 
+/// The folder in the data folder where Windows' web engine keeps what the web browser
+/// (`programs/explorer-web`) visited: history, cookies, cache (brief 124). Not Bevel95's own
+/// writing; Setup's Remove takes it away only after asking (`install::remove`).
+pub const WEB_DATA: &str = "Web data";
+
 /// Whether `name` is one of `write_whole`'s temporary names for one of Bevel95's own state files:
 /// `<own file>.<digits>.<digits>.tmp`.
 fn is_leftover_name(name: &str) -> bool {

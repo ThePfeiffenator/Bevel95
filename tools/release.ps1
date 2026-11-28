@@ -1,6 +1,6 @@
 # release.ps1: makes the one file a stranger downloads (docs/decisions.md, "Bevel95 Setup").
 #   - builds every program in release mode
-#   - appends the five companions to the bar's own program, each with its SHA-256 fingerprint
+#   - appends the six companions to the bar's own program, each with its SHA-256 fingerprint
 #     (core/src/package.rs says how; core/examples/pack.rs does it and reads the result back)
 #   - writes it to private\dist\<build>\Bevel95-<version>.exe and prints its size and SHA-256
 # Nothing is installed, started or published, and nothing that is already in private\ is changed:
@@ -31,7 +31,7 @@ if (Test-Path -LiteralPath $out) { throw "$out exists already; move it away firs
 & $cargo build --workspace --release --manifest-path $manifest
 if ($LASTEXITCODE -ne 0) { throw "The build failed; no release was made." }
 $release = Join-Path $meta.target_directory "release"
-$companions = @("bevel-help.exe", "folders.exe", "minefield.exe", "solitaire.exe", "calculator.exe")
+$companions = @("bevel-help.exe", "folders.exe", "minefield.exe", "solitaire.exe", "calculator.exe", "explorer-web.exe")
 $files = @("bevel95.exe") + $companions | ForEach-Object { Join-Path $release $_ }
 foreach ($file in $files) { if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "The build did not produce $file." } }
 # Never a program built by cargo test (the third safety review of 2026-11-18, suspected 1); the
@@ -52,7 +52,7 @@ Write-Host "  SHA-256 $hash"
 
 # The portable zip beside it (the owner, 2026-11-23: "Yes, add the zip"): unzipped, exactly the
 # folder Setup's Portable choice makes (docs/decisions.md, "Bevel95 Setup"): bevel95.exe (the bar as
-# a plain program), programs\ with the five companions, and settings.txt with Bevel95's mark
+# a plain program), programs\ with the six companions, and settings.txt with Bevel95's mark
 # (Bevel95's defaults, as Setup writes it: `pack --settings`). Made with .NET's own zip classes, the
 # entries in a fixed order and dated with the commit's time, so the same commit gives the same zip.
 # It is written under a temporary name and gets its real name only once its own checks below

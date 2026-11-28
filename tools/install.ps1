@@ -27,7 +27,7 @@ $built = Join-Path $release "bevel95.exe"
 $dir = Join-Path $env:LOCALAPPDATA "Bevel95"
 $installed = Join-Path $dir "bevel95.exe"
 $programDir = Join-Path $dir "programs"
-$programs = @("bevel-help.exe", "folders.exe", "minefield.exe", "solitaire.exe", "calculator.exe")
+$programs = @("bevel-help.exe", "folders.exe", "minefield.exe", "solitaire.exe", "calculator.exe", "explorer-web.exe")
 foreach ($file in @("bevel95.exe") + $programs) {
     if (!(Test-Path -LiteralPath (Join-Path $release $file) -PathType Leaf)) { throw "Build did not produce $file." }
 }
@@ -143,7 +143,15 @@ function Remove-LegacyMedia([string]$destination) {
     } finally { $sha.Dispose() }
 }
 foreach ($program in $programs) {
-    Install-Program (Join-Path $release $program) (Join-Path $programDir $program)
+    $destination = Join-Path $programDir $program
+    # The web browser while a window of it is open: its program and the web engine's helper
+    # programs (msedgewebview2.exe, started by it) hold it and its data. It is not replaced then:
+    # the open browser keeps its version until the next install (brief 124).
+    if ($program -eq "explorer-web.exe" -and (Get-Process explorer-web -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $destination })) {
+        Write-Warning "Internet Explorer (explorer-web.exe) is open: it was not replaced. Close its windows and run this script again."
+        continue
+    }
+    Install-Program (Join-Path $release $program) $destination
 }
 function Get-InstalledBar { Get-Process bevel95 -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $installed } }
 $wasRunning = $null -ne (Get-InstalledBar)

@@ -68,7 +68,7 @@ fn bare_starts(line: &str) -> Vec<(String, String)> {
 
 /// Bevel95's own programs, which are found beside the bar by their whole path (`companion_file`).
 fn own_program(name: &str) -> bool {
-    ["bevel95.exe", "folders.exe", "minefield.exe", "solitaire.exe", "calculator.exe", "bevel-help.exe"].contains(&name)
+    ["bevel95.exe", "folders.exe", "minefield.exe", "solitaire.exe", "calculator.exe", "bevel-help.exe", "explorer-web.exe"].contains(&name)
 }
 
 #[test]

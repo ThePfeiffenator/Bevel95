@@ -1,5 +1,5 @@
 //! The one file a stranger downloads (decisions.md, "Bevel95 Setup"): the bar's own program with
-//! its five companions appended, each with its SHA-256 fingerprint. Windows runs the front part
+//! its six companions appended, each with its SHA-256 fingerprint. Windows runs the front part
 //! (the bar, a complete program as built) and never looks at what follows it, so the one file is
 //! the bar itself: started, it shows Bevel95 Setup, which unpacks the others from its own file.
 //!

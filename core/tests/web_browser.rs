@@ -179,6 +179,45 @@ fn regenerate_web_golden_images() {
     }
 }
 
+/// Brief 124: the frame in 16 and 256 colors (the look's themes and the project's color rules for
+/// pictures, `colors16::draw_picture`), written into `private/probes/ie/built/colors/` to look at:
+/// the Reference PCs have no capture of Internet Explorer in those colors. The page itself is the
+/// engine's and is not drawn here.
+#[test]
+#[ignore = "writes pictures into private/ to look at"]
+fn write_frames_in_16_and_256_colors() {
+    use bevel_core::theme::{Depth, theme_in};
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("private").join("probes").join("ie").join("built").join("colors");
+    std::fs::create_dir_all(&out).unwrap();
+    for era in [Era::Win98, Era::Win2000] {
+        for (depth, name) in [(Depth::Sixteen, "16"), (Depth::TwoFiftySix, "256")] {
+            let theme = theme_in(era, depth);
+            let (regular, bold) = (load_font(theme, false), load_font(theme, true));
+            let fonts = Fonts { regular: &regular, bold: &bold };
+            let mut w = BrowserWindow::new(era, (600, 411));
+            w.layout(&fonts);
+            w.with_nav(|n| {
+                n.source_changed("https://web.archive.org/");
+                n.title_changed("Internet Archive: Wayback Machine");
+                n.history_changed(true, false);
+                n.starting("https://web.archive.org/web/1998/");
+                n.content_loading();
+            });
+            for _ in 0..12 {
+                w.tick();
+            }
+            w.layout(&fonts);
+            let (width, height) = w.size();
+            let mut fb = Framebuffer::new(width, height, 0);
+            w.paint(&mut fb, theme, &fonts);
+            let file = out.join(format!("{}-{name}-colors.png", if era == Era::Win98 { "98" } else { "2000" }));
+            std::fs::write(&file, png_bytes(&fb)).unwrap();
+            let colors: std::collections::BTreeSet<u32> = fb.pixels.iter().map(|p| p & 0xFF_FFFF).collect();
+            println!("{}: {} colors", file.display(), colors.len());
+        }
+    }
+}
+
 // ---- the comparison with the Reference PCs ----
 
 fn refs_dir() -> Option<PathBuf> {

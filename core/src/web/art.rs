@@ -40,6 +40,20 @@ pub fn picture(era: Era, name: &str) -> Option<Icon> {
     Some(Icon { width: w, height: h, pixels: bytes.chunks(4).map(pixel).collect() })
 }
 
+/// The browser's own small picture in `era` (its window's title picture), for the Programs menu
+/// and Quick Search (brief 124); the 95 look takes 98's, as the browser itself does.
+pub fn title_picture(era: Era) -> Icon {
+    let era = if era == Era::Win95 { Era::Win98 } else { era };
+    picture(era, "title").unwrap_or_else(|| Icon { width: 16, height: 16, pixels: vec![0; 256] })
+}
+
+/// The program file's own icon (brief 124): Internet Explorer's 4-bit picture from Windows 98's
+/// IEXPLORE.EXE (group 32528, 16x16; the one its Quick Launch band showed in 16 colors), the
+/// only 16-color one the owner's files give (no 32x32 16-color picture: the 16 stands for it).
+pub fn exe_icon() -> Icon {
+    crate::colors16_art::internet_explorer_16()
+}
+
 /// How many different frames the logo turns through: 98's strip has 43; 2000's 41, its last
 /// being its first again (measured on IE 5: frames 1 to 39, then 0, `private/probes/ie/survey.md`
 /// part 7).

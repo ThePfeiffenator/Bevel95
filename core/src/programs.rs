@@ -105,7 +105,7 @@ pub struct OwnProgram {
 
 /// Bevel95's own programs as the Programs menu lists them (the Help viewer is not one: it is
 /// opened from Help).
-pub const OWN_PROGRAMS: [OwnProgram; 4] = [
+pub const OWN_PROGRAMS: [OwnProgram; 5] = [
     OwnProgram {
         name: crate::minefield::form::TITLE,
         file: "minefield.exe",
@@ -131,6 +131,16 @@ pub const OWN_PROGRAMS: [OwnProgram; 4] = [
         file: "folders.exe",
         folder: |era| if era == Era::Win2000 { &[ACCESSORIES] } else { &[] },
         icon: crate::folder::tree_art::explorer,
+    },
+    // Internet Explorer (brief 124, `programs/explorer-web`): 98's Programs > Internet Explorer >
+    // Internet Explorer, 2000's Programs > Internet Explorer (`*-truecolor-explorer-programs-menu`);
+    // the 95 look shows the 98 version and its place (PROVISIONAL: plain 95 had no Internet
+    // Explorer). Its picture is the browser window's own title picture.
+    OwnProgram {
+        name: "Internet Explorer",
+        file: "explorer-web.exe",
+        folder: |era| if era == Era::Win2000 { &[] } else { &["Internet Explorer"] },
+        icon: |era| crate::web::art::title_picture(era),
     },
 ];
 

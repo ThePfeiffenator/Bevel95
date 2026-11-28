@@ -56,6 +56,12 @@ fn key(icon: &Icon) -> u64 {
 }
 
 /// `era`'s own 16-color drawing of `icon` (a True Color picture Bevel95 draws), if it had one.
+/// Windows 98's Internet Explorer in 16 colors (the 4-bit image of IEXPLORE.EXE's icon), the
+/// browser program's own file icon (`web::art::exe_icon`).
+pub(crate) fn internet_explorer_16() -> Icon {
+    W98_QL_INTERNET.icon()
+}
+
 pub(crate) fn own(era: Era, icon: &Icon) -> Option<Icon> {
     static MAP: OnceLock<HashMap<(u8, u64), Icon>> = OnceLock::new();
     let map = MAP.get_or_init(|| {

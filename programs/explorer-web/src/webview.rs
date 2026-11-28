@@ -1339,5 +1339,6 @@ impl Drop for Page {
     }
 }
 
-/// The data folder's name inside Bevel95's data folder.
-pub const DATA_FOLDER: &str = "Web data";
+/// The data folder's name inside Bevel95's data folder (one name for the browser and Setup's
+/// Remove: `state_file::WEB_DATA`).
+pub const DATA_FOLDER: &str = bevel_winkit::state_file::WEB_DATA;
