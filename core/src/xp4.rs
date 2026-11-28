@@ -51,7 +51,8 @@ pub enum Master {
     TaskFlash,
     Tray,
     MenuBand,
-    /// The band's middle column (laid under its see-through corners).
+    /// The band's middle column (laid under its see-through corners until brief 125 made them
+    /// truly see-through; no longer laid, kept for the kit's masters' test).
     MenuBandMiddle,
     MenuFrame,
     MenuLeft,
@@ -444,10 +445,17 @@ fn times(scale: Scale, v: i32) -> i32 {
 
 /// The final picture at `scale` of a 1x painting `full` whose parts with masters were `ops`.
 pub fn upscale(full: &Framebuffer, ops: &[Op], scale: Scale) -> Framebuffer {
+    upscale_on(full, &Framebuffer::new(full.width, full.height, 0), ops, scale)
+}
+
+/// `upscale` of a 1x painting `full` that was made over `under` (the 1x picture its see-through
+/// parts lie on: the Start menu's rounded corners over what is behind the menu, brief 125), so
+/// that where a part lets `under` through at 1x its master's soft edge lies over `under` enlarged.
+pub fn upscale_on(full: &Framebuffer, under: &Framebuffer, ops: &[Op], scale: Scale) -> Framebuffer {
     let exact = scale.enlarge(full);
     let mut big = exact.clone();
     // The parts laid again at 1x: what they explain of the 1x picture.
-    let mut bg = Framebuffer::new(full.width, full.height, 0);
+    let mut bg = if (under.width, under.height) == (full.width, full.height) { under.clone() } else { Framebuffer::new(full.width, full.height, 0) };
     for op in ops {
         crate::xp::paint_part(&mut bg, &op.pic, op.states, op.state, op.margins, op.rect, op.tile);
     }

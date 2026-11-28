@@ -200,6 +200,42 @@ impl Framebuffer {
     }
 }
 
+/// How much of each pixel a painting covers, from the same painting made twice, once over black
+/// and once over white (A, brief 125: the see-through corners of XP's and 7's Start menus): 255
+/// where nothing of the background shows, 0 where all of it does, and between by how much of the
+/// white came through (a premultiplied picture laid by `over_premultiplied` lets exactly
+/// `255 - a` of it through). Two paintings of different sizes give nothing.
+pub fn coverage(over_black: &Framebuffer, over_white: &Framebuffer) -> Vec<u8> {
+    if (over_black.width, over_black.height) != (over_white.width, over_white.height) {
+        return Vec::new();
+    }
+    over_black
+        .pixels
+        .iter()
+        .zip(&over_white.pixels)
+        .map(|(&b, &w)| {
+            let through = [16, 8, 0].iter().map(|&s| ((w >> s) & 255).saturating_sub((b >> s) & 255)).max().unwrap_or(0);
+            (255 - through.min(255)) as u8
+        })
+        .collect()
+}
+
+/// The painting over black with `coverage` as its alpha, premultiplied (no colour above its
+/// alpha), as Windows' layered windows take a picture: `0xAARRGGBB`. A missing coverage counts
+/// as opaque.
+pub fn premultiplied(over_black: &Framebuffer, coverage: &[u8]) -> Vec<u32> {
+    over_black
+        .pixels
+        .iter()
+        .enumerate()
+        .map(|(i, &p)| {
+            let a = u32::from(coverage.get(i).copied().unwrap_or(255));
+            let c = |s: u32| ((p >> s) & 255).min(a) << s;
+            a << 24 | c(16) | c(8) | c(0)
+        })
+        .collect()
+}
+
 /// `src` (straight alpha) over `dst` (opaque). Integer math, so results are exact.
 fn blend(dst: u32, src: u32) -> u32 {
     let a = src >> 24;
@@ -220,6 +256,27 @@ fn blend(dst: u32, src: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A picture laid over black and over white gives back its own see-through share and its
+    /// premultiplied colour: opaque, see-through and half see-through pixels (brief 125).
+    #[test]
+    fn coverage_comes_back_from_black_and_white() {
+        let pic = [0xFF12_3456, 0x0000_0000, 0x8040_2010];
+        let paint = |back: u32| {
+            let mut fb = Framebuffer::new(3, 1, back);
+            for (x, &p) in pic.iter().enumerate() {
+                fb.over_premultiplied(x as i32, 0, p);
+            }
+            fb
+        };
+        let (black, white) = (paint(0xFF00_0000), paint(0xFFFF_FFFF));
+        let cover = coverage(&black, &white);
+        assert_eq!(cover, [255, 0, 128]);
+        assert_eq!(premultiplied(&black, &cover), [0xFF12_3456, 0x0000_0000, 0x8040_2010]);
+        // Different sizes: nothing, and the painting stays opaque.
+        assert!(coverage(&black, &Framebuffer::new(1, 1, 0)).is_empty());
+        assert_eq!(premultiplied(&black, &[])[1], 0xFF00_0000);
+    }
 
     #[test]
     fn frame_gives_bottom_right_the_corners() {

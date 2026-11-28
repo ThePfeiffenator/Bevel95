@@ -323,7 +323,11 @@ fn compare_menu(name: &str, menu: &bevel_core::paint::Menu) -> Vec<String> {
     let shot = capture(name);
     let menu = menu.clone();
     let layout = xp_start::layout(&menu);
+    // Over the owner's desktop where the menu stands (the same wallpaper, captured without the
+    // menu): the rounded corners are see-through since brief 125 and are counted.
+    let desktop = capture("desktop");
     let mut fb = Framebuffer::new(xp_start::WIDTH, layout.height, 0xFF00_0000);
+    fb.blit_part(&desktop, Rect::new(0, MENU_TOP, xp_start::WIDTH, layout.height), 0, 0);
     fonts_and(|fonts| xp_start::paint(&mut fb, fonts, &menu, &layout));
     let mut rows = Counts::new();
     for y in 0..layout.height {
@@ -338,11 +342,12 @@ fn compare_menu(name: &str, menu: &bevel_core::paint::Menu) -> Vec<String> {
                 None => false,
             } || ((9..57).contains(&x) && (9..57).contains(&y))
                 || ((60..300).contains(&x) && (10..50).contains(&y))
-                // the rounded corners (the desktop shows there on XP; the menu window is square)
-                || (y < 12 && !(12..368).contains(&x))
                 // below Control Panel: SP3's "Set Program Access and Defaults" stands there
                 || (x >= 190 && (256..437).contains(&y));
-            let part = if y < 64 {
+            // (the rounded corners: the desktop shows there, brief 125)
+            let part = if y < 12 && !(12..368).contains(&x) {
+                "rounded corners (over the desktop)"
+            } else if y < 64 {
                 "band"
             } else if y >= layout.height - 40 {
                 "bottom band"

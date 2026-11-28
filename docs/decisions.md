@@ -7188,7 +7188,8 @@ screenshots and the first pass, this paragraph overrides it.
   programs' pictures, the user picture and the rounded corners; the states under the pointer
   reported (infotips lie over those captures).
 - **Not done in brief 117**, said plainly: the rounded corners see-through (Bevel95's menu window is
-  square: the band's own colour stands there); the user name in Franklin Gothic Medium (the font
+  square: the band's own colour stands there; done in brief 125, "The Start menus' rounded corners
+  see-through"); the user name in Franklin Gothic Medium (the font
   file is in `private/probes/xp-pc/files/installed/WINDOWS/Fonts/framd.ttf`; the stand-in, Tahoma
   bold, stays); the menu's height by its taller column (it stays 478, the owner's for a fresh
   account, shrinking on a short screen as before); All Programs in XP's own white look and the
@@ -7266,7 +7267,8 @@ the Start menu's rounded corners was made see-through.
   starts empty; at most 50 kept (`xp_start::often_counted`, `often_top`).
 - **PROVISIONAL in the Start menu**: the fill under the pointer 316AC5 with white letters (the
   survey's guess); Log Off and Turn Off show a white frame under the pointer (not seen); square
-  corners (the outside of the rounding shows the band's color: no see-through window here); the
+  corners (the outside of the rounding shows the band's color: no see-through window here; truly
+  see-through since brief 125); the
   user's name in Tahoma 17px bold (the nearest stored face to the survey's ~15 px) with a
   one-pixel shadow; the user picture the stranger's cut from the screenshot; the pinned programs'
   pictures are the shell's 16x16 doubled; the menu's size is fixed (XP grew it with its contents).
@@ -7602,7 +7604,8 @@ written by another worker on the branch `seven-bar` (`core::seven`, `core::seven
   - **Tooltips**: the theme's Tooltip face (881) with letters in 575757 (TooltipStyle), 12 wider
     than the letters and 21 high at 100% (other scales times the scale: PROVISIONAL), placed as
     before; exact against the clock's tooltip at 100% but its see-through corners (they stand over
-    white: PROVISIONAL, Windows shows what is under them).
+    white: PROVISIONAL, Windows shows what is under them; since brief 125 its wholly see-through
+    pixels show what is behind it, the soft ones stay over white, exact).
   - Bevel95's own windows (Settings, Shut Down, Run, Quick Search) stay 2000's.
 - **Thicker lines at larger sizes** (brief 120, step 4; the owner's idea, 2026-11-26: "The current
   1.5 and 2 btw look good to me though the lines can start look too thin. So I could imagine making
@@ -7689,7 +7692,7 @@ written by another worker on the branch `seven-bar` (`core::seven`, `core::seven
 - Proof: `core/tests/seven_pc.rs` (ignored: the captures are private): `seven_bar_matches_the_owners_pc`
   and `seven_menu_matches_the_owners_pc` report every part's equal, differing and masked pixels
   (masked: the stand-in letters, the live program pictures, the menu's rounded corners where the
-  desktop shows); the published screenshots' old comparisons in `seven.rs` and `seven_menu.rs` are
+  desktop shows; since brief 125 the corners are counted over the owner's desktop capture); the published screenshots' old comparisons in `seven.rs` and `seven_menu.rs` are
   gone with the first pass.
 
 - **The style**: `BarStyle::Seven`, `bar_style = 7`; the Theme menus and Bevel95 Settings list
@@ -7922,6 +7925,60 @@ left column at its final size, and 7's slots.
   kit). 7's running slots keep their order (program file, window's large picture, its small one
   doubled); its pinned slots get the default.
 - Tests: `store_apps_and_the_default_are_asked_about` (a made-up app), `a_made_up_store_app_is_an_app_target`.
+
+### The Start menus' rounded corners see-through (2026-11-27, brief 125)
+
+The owner: "for xp and 7, the start menu should be rounded but we have an extra fill to the sharp
+corners instead".
+
+- **What shows in the corners**: under the XP and 7 styles the Start menu's rounded corners now
+  show what is behind the menu, at every size and in both of XP's ways. The painting itself lays
+  the corners over whatever the picture is painted on: XP's band no longer has its middle column
+  laid under it (`xp_start::paint`; its 1x corners are Luna's key colour, so wholly see-through;
+  upscaled, `xp4::upscale_on` lays the band master's soft edge over what is under the 1x
+  picture), and 7's frame pictures are laid over the canvas instead of over the border colour
+  (`seven::menu::part_at`, `paint`).
+- **The window** (`platform/win/src/layered.rs`, `popup.rs`): for these two menus only, a layered
+  window (`WS_EX_LAYERED`) given its whole picture by `UpdateLayeredWindow`, each pixel with its
+  own see-through share, premultiplied (`fb::coverage`, `fb::premultiplied`), as Monitor Lines
+  are. The share is found by painting the menu twice, over black and over white (what came
+  through the white is the share), once when the menu opens: the corners never change while it
+  shows. Every later change (the entry under the pointer, All Programs in place, a scroll) paints
+  once over black, as cheap as before. Windows sends a layered window no WM_PAINT (found by
+  `layered::tests`), so a change is posted to the menu's own window (`WM_MENU_PRESENT`, once
+  however many changes come in a row) and presented when the change is complete. A menu taken
+  off the screen at a click (`vanish`) is made wholly see-through instead of given an empty
+  region. The window keeps its place and size, so XP's All Programs cascade and what else opens
+  from the menu stand against it as before; the classic looks' menus and every submenu keep
+  their plain windows.
+- **A click in a corner**: Windows lets the pointer through a wholly see-through pixel of a
+  layered window, so a click in a corner's outside goes to what is behind (as on XP and 7: their
+  menus' shape was cut there); the menu loses the focus and closes, as at any click elsewhere. A
+  pixel with any share of the menu (XP's upscaled soft edge) is the menu's.
+- **7's one soft pixel**: the frame pictures (781, 777, 771, 783, 769) are wholly opaque or wholly
+  see-through but one pixel, 781's (2, 1) with alpha 2; every capture of the owner's (100 to 200%)
+  shows the desktop unchanged there, as a shape cut where a picture is not wholly opaque would. So
+  that pixel is see-through too (`part_at`). The corners on the owner's 7 have no soft edge.
+- **7's tooltip, done the same way** (small): its theme picture (881) has soft corners. The
+  owner's clock tooltip shows the wholly see-through pixels as the desktop and the soft ones laid
+  over white (exact: 32 counted pixels, 0 differing), so the tooltip window (already layered, made
+  opaque once until now) is given its picture by `UpdateLayeredWindow` too: under 7 its
+  see-through pixels let what is behind show, the rest as before over white (`tip::picture`); the
+  classic looks' and XP's tooltips are drawn as before, wholly opaque. 7's popup menus (975) and a
+  stack's list (1045) have square, opaque frames: nothing to do.
+- **Counted against the captures** (the corners no longer masked where the background is known:
+  the menu painted over the owner's desktop capture at the same scale, used only where the capture
+  shows that desktop beside the menu's top): XP `start-open` and the three hot captures, 279
+  corner pixels each, 0 differing (9 more lie under the user picture's mask); 7's Start menu at
+  100, 125, 150 (dpi150), 175 and 200%, 15 captures, 96 corner pixels each, 0 differing; All
+  Programs at five scales, 36 each, 0 differing; the s150 captures have a window behind the menu
+  (masked, as the published 485-row screenshot). Golden pictures over a made-up two-coloured
+  background (new): `winxp-start-menu-corners` (1x), `-exact-200`, `-upscaled-150`, `-upscaled-200`,
+  `win7-start-menu-corners-100`, `-150`, `-200`; the menus' other golden pictures changed only in
+  the corners (they now show what they were painted over: the scene's desktop, or black).
+- Not tried with the real mouse by the worker (the owner's bar is not switched by a worker); the
+  layered window's hit test and the missing WM_PAINT are proven by `layered::tests` on windows of
+  the test's own, off every screen.
 
 ### After the owner's first live runs of XP and 7 (2026-11-25)
 

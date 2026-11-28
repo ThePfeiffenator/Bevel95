@@ -38,7 +38,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetForegroundWindow, IsWindow, KillTimer, MA_NOACTIVATE,
     PostMessageW, SW_SHOW, SW_SHOWNA, SetTimer, ShowWindow, WA_INACTIVE, WM_ACTIVATE, WM_CHAR,
     WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_TIMER, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 use crate::bar::{BAR_HWND, WM_BAR_COLORS, WM_BAR_COMMAND, WM_BAR_SIZE, WM_BAR_THEME, WM_START_ACTION, with_app};
@@ -53,6 +53,11 @@ const HOVER_MS: u32 = 300;
 const HOVER_TIMER: usize = 1;
 /// A scrolling menu steps while the pointer rests on one of its strips (`paint::scroll_pace`).
 const SCROLL_TIMER: usize = 2;
+/// A layered menu (XP's and 7's Start menus, brief 125) presents its picture again: posted to the
+/// menu's own window by `repaint` (Windows sends a layered window no WM_PAINT), so the picture
+/// shows the menu as it stands once the change being handled is complete. Private to the menu
+/// window's class.
+const WM_MENU_PRESENT: u32 = windows_sys::Win32::UI::WindowsAndMessaging::WM_APP + 1;
 
 /// What a menu is for, which decides what choosing an entry does.
 #[derive(Clone, Debug)]
@@ -151,6 +156,13 @@ pub struct Popup {
     /// XP's and 7's Start menus above size 1: the program pictures drawn at their final size over
     /// the enlarged menu (1x box, true picture; `start_finals`).
     finals: Vec<(Rect, bevel_core::fb::Icon)>,
+    /// XP's and 7's Start menus (brief 125): a layered window whose rounded corners let what is
+    /// behind it show (`layered`), and each pixel's see-through share, made at its first showing
+    /// (`present`; the corners never change while it shows).
+    layered: bool,
+    coverage: Vec<u8>,
+    /// A layered menu's change waits to be presented (`repaint`, `WM_MENU_PRESENT`).
+    pending: bool,
 }
 
 impl Popup {
@@ -626,14 +638,21 @@ fn start_finals(kind: &Kind, menu: &mut Menu, layout: &MenuLayout, style: MenuSt
 
 /// Shows a root menu laid out and placed (screen pixels), taking the focus.
 fn show_root(bar: HWND, kind: Kind, menu: Menu, style: MenuStyle, layout: MenuLayout, rect: Rect, previous: HWND) {
-    let Some(hwnd) = create(bar, rect, false) else {
+    // XP's and 7's Start menus only: their rounded corners see-through (brief 125). Every other
+    // menu, the classic looks' all, keeps its plain window.
+    let layered = matches!(style, MenuStyle::XpStart | MenuStyle::SevenStart);
+    let Some(hwnd) = create(bar, rect, false, layered) else {
         return;
     };
     let start = matches!(kind, Kind::Start | Kind::XpStart(..) | Kind::SevenStart(..) | Kind::QuickList(_));
     let mut menu = menu;
     let finals = start_finals(&kind, &mut menu, &layout, style);
-    let popup = Popup { hwnd, kind, menu, style, layout, rect, parent_entry: None, previous, tracking: false, finals };
+    let popup = Popup { hwnd, kind, menu, style, layout, rect, parent_entry: None, previous, tracking: false, finals, layered, coverage: Vec::new(), pending: false };
     with_app(|app| app.menus.push(popup));
+    if layered {
+        // A layered window shows nothing until it is given its picture.
+        present(hwnd);
+    }
     // SAFETY: our own windows.
     unsafe {
         ShowWindow(hwnd, SW_SHOW);
@@ -842,8 +861,7 @@ fn seven_change(level: usize, change: impl FnOnce(&mut Menu)) {
     })
     .flatten();
     if let Some(hwnd) = hwnd {
-        // SAFETY: our own window.
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        repaint(hwnd);
     }
 }
 
@@ -980,8 +998,7 @@ fn open_child(level: usize, index: usize, highlight_first: bool) {
     })
     .flatten();
     if let Some(hwnd) = moved {
-        // SAFETY: our own window.
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        repaint(hwnd);
     }
     let Some((parent_rect, entry_rect, in_columns, bar)) = with_app(|app| {
         let parent = app.menus.get(level)?;
@@ -1015,7 +1032,7 @@ fn open_child(level: usize, index: usize, highlight_first: bool) {
     }
     let (w, h) = (scale.len(layout.width), scale.len(layout.height));
     let rect = Rect::new(left, top, w, h);
-    let Some(hwnd) = create(bar, rect, true) else {
+    let Some(hwnd) = create(bar, rect, true, false) else {
         return;
     };
     let popup = Popup {
@@ -1029,6 +1046,9 @@ fn open_child(level: usize, index: usize, highlight_first: bool) {
         previous: null_mut(),
         tracking: false,
         finals: Vec::new(),
+        layered: false,
+        coverage: Vec::new(),
+        pending: false,
     };
     with_app(|app| app.menus.push(popup));
     // Opened by a key on its first entry: a scrolling menu shows it.
@@ -1116,9 +1136,11 @@ fn place_still_there(app: &crate::bar::App, key: &str) -> bool {
     }
     true
 }
-fn create(owner: HWND, rect: Rect, submenu: bool) -> Option<HWND> {
+/// A menu's window at `rect`; `layered`: one whose picture carries see-through pixels (brief 125:
+/// a wholly see-through pixel lets the pointer through to what is behind, as Windows does).
+fn create(owner: HWND, rect: Rect, submenu: bool, layered: bool) -> Option<HWND> {
     let class = wide(MENU_CLASS);
-    let ex = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | if submenu { WS_EX_NOACTIVATE } else { 0 };
+    let ex = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | if submenu { WS_EX_NOACTIVATE } else { 0 } | if layered { WS_EX_LAYERED } else { 0 };
     // SAFETY: a registered class; the bar owns the menus so they stay above it.
     let hwnd = unsafe {
         CreateWindowExW(
@@ -1176,6 +1198,11 @@ pub fn close(give_back_focus: bool) {
 fn vanish() -> Vec<Popup> {
     let menus = with_app(|app| std::mem::take(&mut app.menus)).unwrap_or_default();
     for popup in &menus {
+        if popup.layered {
+            // (XP's and 7's Start menus: wholly see-through, the pointer passing them by)
+            crate::layered::vanish(popup.hwnd);
+            continue;
+        }
         // SAFETY: our own windows; the system owns the region from here on.
         unsafe { SetWindowRgn(popup.hwnd, CreateRectRgn(0, 0, 0, 0), 1) };
     }
@@ -1601,8 +1628,7 @@ fn set_hover(level: usize, entry: Option<usize>) -> bool {
     })
     .flatten();
     if let Some(hwnd) = changed {
-        // SAFETY: our own window.
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        repaint(hwnd);
     }
     changed.is_some()
 }
@@ -1676,8 +1702,7 @@ fn set_strip(level: usize, strip: Option<Strip>) -> bool {
     })
     .flatten();
     if let Some((hwnd, true)) = changed {
-        // SAFETY: our own window.
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        repaint(hwnd);
     }
     changed.is_some()
 }
@@ -1711,8 +1736,7 @@ fn scroll_step(hwnd: HWND) {
     };
     if moved {
         close_from(level + 1);
-        // SAFETY: our own window.
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        repaint(hwnd);
     }
     // SAFETY: our own window's timer (set anew: the pace after the first step).
     unsafe {
@@ -1740,8 +1764,7 @@ fn reveal_hover(level: usize) {
     .flatten();
     if let Some(hwnd) = hwnd {
         close_from(level + 1);
-        // SAFETY: our own window.
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        repaint(hwnd);
     }
 }
 
@@ -1783,8 +1806,7 @@ fn show_keys() {
     })
     .unwrap_or_default();
     for hwnd in windows {
-        // SAFETY: our own windows.
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        repaint(hwnd);
     }
 }
 
@@ -1989,28 +2011,101 @@ fn seven_wheel(hwnd: HWND, delta: i16) {
     seven_scroll_to(level, |top, _, _| (top as i32 + rows).max(0) as usize);
 }
 
+/// The menu's picture at its window's size, painted over `back` (what its see-through pixels show:
+/// none but XP's and 7's Start menus have any).
+fn render(app: &crate::bar::App, popup: &Popup, back: u32) -> Framebuffer {
+    let under = Framebuffer::new(popup.layout.width, popup.layout.height, back);
+    let mut fb = under.clone();
+    let scale = popup_scale(app, popup.style);
+    // XP's Start menu above size 1 upscaled (brief 121): its parts with masters drawn again.
+    let upscaled = popup.style == MenuStyle::XpStart && app.xp_upscaled && scale.quarters() > 4;
+    let ((), ops) = bevel_core::xp4::record(|| paint::paint_menu(&mut fb, app.theme, &app.fonts(), &popup.menu, popup.style, &popup.layout));
+    let mut big = if upscaled { bevel_core::xp4::upscale_on(&fb, &under, &ops, scale) } else { scale.enlarge(&fb) };
+    // XP's and 7's program pictures at their final size (the owner, 2026-11-25).
+    for (r, icon) in &popup.finals {
+        paint::draw_final_icon(&mut big, scale, *r, icon);
+    }
+    big
+}
+
 fn paint_menu(hwnd: HWND) {
     let mut ps = PAINTSTRUCT::default();
     // SAFETY: paired BeginPaint/EndPaint on our own window.
     let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
-    with_app(|app| {
-        let Some(popup) = app.menus.iter().find(|p| p.hwnd == hwnd) else {
-            return;
-        };
-        let mut fb = Framebuffer::new(popup.layout.width, popup.layout.height, 0);
-        let scale = popup_scale(app, popup.style);
-        // XP's Start menu above size 1 upscaled (brief 121): its parts with masters drawn again.
-        let upscaled = popup.style == MenuStyle::XpStart && app.xp_upscaled && scale.quarters() > 4;
-        let ((), ops) = bevel_core::xp4::record(|| paint::paint_menu(&mut fb, app.theme, &app.fonts(), &popup.menu, popup.style, &popup.layout));
-        let mut big = if upscaled { bevel_core::xp4::upscale(&fb, &ops, scale) } else { scale.enlarge(&fb) };
-        // XP's and 7's program pictures at their final size (the owner, 2026-11-25).
-        for (r, icon) in &popup.finals {
-            paint::draw_final_icon(&mut big, scale, *r, icon);
+    let layered = with_app(|app| {
+        let popup = app.menus.iter().find(|p| p.hwnd == hwnd)?;
+        if popup.layered {
+            return Some(true);
         }
+        let big = render(app, popup, 0);
         blit(hdc, &big, big.width);
-    });
+        Some(false)
+    })
+    .flatten();
     // SAFETY: see above.
     unsafe { EndPaint(hwnd, &ps) };
+    if layered == Some(true) {
+        present(hwnd);
+    }
+}
+
+/// The menu at `hwnd` shows its change: a plain window is painted again (WM_PAINT); a layered one
+/// (XP's and 7's Start menus, brief 125) gets no WM_PAINT and presents its picture itself, once
+/// the change being handled is complete (`WM_MENU_PRESENT`, posted once however many changes come
+/// meanwhile).
+fn repaint(hwnd: HWND) {
+    let post = with_app(|app| {
+        let popup = app.menus.iter_mut().find(|p| p.hwnd == hwnd)?;
+        if !popup.layered {
+            return Some(false);
+        }
+        let first = !popup.pending;
+        popup.pending = true;
+        first.then_some(true)
+    })
+    .flatten();
+    match post {
+        // SAFETY: our own window.
+        Some(true) => {
+            if unsafe { PostMessageW(hwnd, WM_MENU_PRESENT, 0, 0) } == 0 {
+                log_win32("PostMessageW(menu present)");
+                present(hwnd);
+            }
+        }
+        // SAFETY: our own window.
+        Some(false) => unsafe {
+            InvalidateRect(hwnd, null(), 0);
+        },
+        None => {}
+    }
+}
+
+/// Gives the layered menu at `hwnd` its picture (brief 125): painted over black, each pixel's
+/// see-through share found once from a second painting over white (`fb::coverage`), so a corner
+/// shows what is behind the menu, with its soft edge, at every size and in both of XP's ways. Its
+/// window stays where it is (`Popup::rect`), so what it opens still stands against it.
+fn present(hwnd: HWND) {
+    let picture = with_app(|app| {
+        let i = app.menus.iter().position(|p| p.hwnd == hwnd)?;
+        app.menus[i].pending = false;
+        let black = render(app, &app.menus[i], 0xFF00_0000);
+        if app.menus[i].coverage.is_empty() {
+            let white = render(app, &app.menus[i], 0xFFFF_FFFF);
+            app.menus[i].coverage = bevel_core::fb::coverage(&black, &white);
+        }
+        let popup = &app.menus[i];
+        // (the picture at the window's own size: `layered::present` takes nothing else)
+        if (black.width, black.height) == (popup.rect.w, popup.rect.h) {
+            return Some((popup.rect, black, popup.coverage.clone()));
+        }
+        let mut exact = Framebuffer::new(popup.rect.w, popup.rect.h, 0xFF00_0000);
+        exact.blit(&black, 0, 0);
+        Some((popup.rect, exact, Vec::new()))
+    })
+    .flatten();
+    if let Some((rect, picture, coverage)) = picture {
+        crate::layered::present(hwnd, rect, &picture, &coverage);
+    }
 }
 
 pub unsafe extern "system" fn menu_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -2018,6 +2113,10 @@ pub unsafe extern "system" fn menu_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lp
         WM_ERASEBKGND => return 1,
         WM_PAINT => {
             paint_menu(hwnd);
+            return 0;
+        }
+        WM_MENU_PRESENT => {
+            present(hwnd);
             return 0;
         }
         // Clicking a submenu must not take the focus from the root menu.

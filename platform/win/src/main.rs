@@ -35,6 +35,7 @@ mod fullscreen;
 mod install;
 mod keys;
 mod kit;
+mod layered;
 mod monitor_lines;
 mod often;
 mod own_icon;

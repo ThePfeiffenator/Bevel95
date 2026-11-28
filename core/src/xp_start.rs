@@ -15,8 +15,7 @@
 //!
 //! PROVISIONAL, and listed in decisions.md: the item under the pointer is filled 316AC5 with white
 //! letters (the survey's guess); the bottom band's buttons show a white frame under the pointer (no
-//! screenshot shows them); the corners are square (the rounded corners' outside is the band's
-//! color); the user's name is Tahoma 17px bold (the nearest stored face to the survey's ~15 px)
+//! screenshot shows them); the user's name is Tahoma 17px bold (the nearest stored face to the survey's ~15 px)
 //! with a one-pixel shadow; the user picture is the one cut from the screenshot.
 
 use crate::fb::{Framebuffer, Icon, Rect};
@@ -337,12 +336,10 @@ fn text(fb: &mut Framebuffer, font: &Font, x: i32, cap_top: i32, label: &str, co
 
 /// Paints the XP Start menu (`fb` `WIDTH`×`HEIGHT`).
 pub fn paint(fb: &mut Framebuffer, fonts: &Fonts, menu: &Menu, layout: &MenuLayout) {
-    // The user band (StartUserPanel, margins 59, 60, 62, 0). Its rounded corners are see-through on
-    // XP (the desktop shows); Bevel95's menu window is square, so the band's own middle column
-    // stands under them (PROVISIONAL).
+    // The user band (StartUserPanel, margins 59, 60, 62, 0). Its rounded top corners are
+    // see-through (Luna's key colour): what `fb` held shows there, as the desktop does on XP; the
+    // bar's menu window lets what is behind it through there (brief 125).
     let band = pic(BAND_PIC, 120);
-    let middle = Icon { width: 1, height: band.height, pixels: (0..band.height).map(|y| band.pixels[(y * 120 + 60) as usize]).collect() };
-    crate::xp4::paint_part_as(crate::xp4::Master::MenuBandMiddle, fb, &middle, 1, 0, (0, 0, 62, 0), Rect::new(0, 0, WIDTH, BAND_H), false);
     crate::xp4::paint_part_as(crate::xp4::Master::MenuBand, fb, &band, 1, 0, (59, 60, 62, 0), Rect::new(0, 0, WIDTH, BAND_H), false);
     // The user picture (chess, one of XP's stock pictures) in its frame (UserTileBackground,
     // margins 6, 10, 6, 10: 62 square at 1, 1, the picture at 9, 9 on the owner's XP).

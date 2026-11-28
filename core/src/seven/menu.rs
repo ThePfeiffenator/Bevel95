@@ -682,11 +682,18 @@ fn at_size(fb: &mut Framebuffer, pic: Pic, state: i32, x: i32, y: i32) {
     }
 }
 
-/// The menu behind its letters and pictures at (x, y) of a menu `h` rows high at scale `g`: the
-/// left part 781 / 771 / 783, the right part 777 / 769 (see the module's notes); the rounded
-/// corners' see-through pixels stand over the border colour (PROVISIONAL: Windows shows the desktop
-/// there).
+/// The menu behind its letters and pictures at (x, y) of a menu `h` rows high at scale `g`, laid
+/// over the border colour (`part_at` over `BORDER`).
 pub fn background(g: &Geo, x: i32, y: i32, h: i32) -> u32 {
+    over(BORDER, part_at(g, x, y, h))
+}
+
+/// The theme's picture at (x, y) of a menu `h` rows high at scale `g`, premultiplied as stored:
+/// the left part 781 / 771 / 783, the right part 777 / 769 (see the module's notes). The rounded
+/// top corners' pixels are see-through there (alpha 0, and a soft edge): `paint` lays them over
+/// what the menu is painted on, and the bar's menu window lets what is behind it through
+/// (brief 125).
+pub fn part_at(g: &Geo, x: i32, y: i32, h: i32) -> u32 {
     let band_top = h - g.band_h;
     let all_top = band_top - g.all_h;
     let (pic, m, x0, w, y0, ph) = if x < g.left_w {
@@ -704,7 +711,11 @@ pub fn background(g: &Geo, x: i32, y: i32, h: i32) -> u32 {
     };
     let sx = col_t(x - x0, w, pic.w, m.0, m.1, g.thick);
     let sy = row_t(y - y0, ph, pic.h, m.2, m.3, g.thick);
-    over(BORDER, pic.px(sx, sy))
+    // The window's shape is cut by the pictures' alpha: the one pixel of them neither opaque nor
+    // see-through (781's (2, 1), alpha 2) shows the desktop unchanged in every capture of the
+    // owner's at 100..200% (brief 125), as a shape cut where a picture is not wholly opaque would.
+    let p = pic.px(sx, sy);
+    if p >> 24 < 255 { 0 } else { p }
 }
 
 /// The row in a font's cell where capital letters start, and how tall they are.
@@ -827,14 +838,15 @@ fn paint_list(fb: &mut Framebuffer, menu: &SevenMenu, list: &List, l: &MenuLayou
 }
 
 /// Paints the menu into `fb` (at least the layout's width x `menu.height`) with its top left at
-/// (0, 0), its letters Windows 7's own at the menu's scale (`Dpi::letters`).
+/// (0, 0), its letters Windows 7's own at the menu's scale (`Dpi::letters`). The rounded corners
+/// show what `fb` held there (brief 125).
 pub fn paint(fb: &mut Framebuffer, menu: &SevenMenu, l: &MenuLayout) {
     let (font, italic) = (menu.dpi.letters(false), menu.dpi.letters(true));
     let g = &l.geo;
     let h = menu.height;
     for y in 0..h {
         for x in 0..g.width {
-            fb.set(x, y, background(g, x, y, h));
+            fb.over_premultiplied(x, y, part_at(g, x, y, h));
         }
     }
     if let Some(list) = &menu.list {

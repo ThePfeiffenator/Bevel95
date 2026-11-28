@@ -2565,9 +2565,149 @@ fn xp_start_upscaled_at(quarters: i32, item: Option<bevel_core::xp_start::Item>)
         None => Some(4),
     };
     let layout = bevel_core::xp_start::layout(&menu);
-    let mut fb = Framebuffer::new(layout.width, layout.height, 0);
+    // (over the made-up desktop's blue, which its see-through corners show: brief 125)
+    let under = Framebuffer::new(layout.width, layout.height, rgb(0x5791F5));
+    let mut fb = under.clone();
     let ((), ops) = bevel_core::xp4::record(|| paint::paint_menu(&mut fb, theme, &fonts, &menu, MenuStyle::XpStart, &layout));
-    bevel_core::xp4::upscale(&fb, &ops, bevel_core::scale::Scale::from_quarters(quarters))
+    bevel_core::xp4::upscale_on(&fb, &under, &ops, bevel_core::scale::Scale::from_quarters(quarters))
+}
+
+/// Brief 125: a made-up background of two colours in squares `side` pixels wide, so that what
+/// shows through a menu's see-through corners can be seen.
+fn two_colours(w: i32, h: i32, side: i32) -> Framebuffer {
+    let mut fb = Framebuffer::new(w, h, 0);
+    for y in 0..h {
+        for x in 0..w {
+            fb.set(x, y, if (x / side + y / side) % 2 == 0 { rgb(0xC0392B) } else { rgb(0xF7DC6F) });
+        }
+    }
+    fb
+}
+
+/// The part `r` of `fb` as a picture of its own.
+fn part_of(fb: &Framebuffer, r: Rect) -> Framebuffer {
+    let mut out = Framebuffer::new(r.w, r.h, 0);
+    out.blit_part(fb, r, 0, 0);
+    out
+}
+
+/// The XP Start menu (made-up names, nothing under the pointer) over `two_colours` with a margin
+/// of 6, at `quarters`: at 1x as painted, above it enlarged the EXACT way or UPSCALED (brief 125:
+/// its rounded top corners see-through in both ways).
+fn xp_corners(quarters: i32, upscaled: bool) -> Framebuffer {
+    let theme = &bevel_core::theme::WINXP;
+    let (regular, bold) = (load_font(theme, false), load_font(theme, true));
+    let fonts = Fonts { regular: &regular, bold: &bold };
+    let pinned = vec![("Web Browser".to_string(), Some(icon(&COMPUTER, 2))), ("Mail".to_string(), Some(icon(&MAIL, 2)))];
+    let often: Vec<(String, Option<Icon>)> = [("Notes", &DOCUMENT), ("Calculator", &COMPUTER)].iter().map(|(n, a)| (n.to_string(), Some(icon(a, 2)))).collect();
+    let menu = bevel_core::xp_start::menu("User", &pinned, &often);
+    let layout = bevel_core::xp_start::layout(&menu);
+    let m = 6;
+    let canvas = two_colours(layout.width + 2 * m, layout.height + 2 * m, 3);
+    let under = part_of(&canvas, Rect::new(m, m, layout.width, layout.height));
+    let mut fb = under.clone();
+    let ((), ops) = bevel_core::xp4::record(|| paint::paint_menu(&mut fb, theme, &fonts, &menu, MenuStyle::XpStart, &layout));
+    let scale = bevel_core::scale::Scale::from_quarters(quarters);
+    let big = if upscaled { bevel_core::xp4::upscale_on(&fb, &under, &ops, scale) } else { scale.enlarge(&fb) };
+    let mut screen = scale.enlarge(&canvas);
+    screen.blit(&big, scale.len(m), scale.len(m));
+    screen
+}
+
+/// The 7 Start menu (made-up names) at `dpi` over `two_colours` with a margin of 8 (brief 125: its
+/// rounded top corners see-through, their soft edge over what is behind).
+fn seven_corners(dpi: bevel_core::seven::Dpi) -> Framebuffer {
+    let theme = &bevel_core::theme::WIN7;
+    let (regular, bold) = (load_font(theme, false), load_font(theme, true));
+    let fonts = Fonts { regular: &regular, bold: &bold };
+    let programs: Vec<(String, Option<Icon>)> = [("Notes", &DOCUMENT), ("Mail", &MAIL), ("Calculator", &COMPUTER)].iter().map(|(n, a)| (n.to_string(), Some(icon(a, 2)))).collect();
+    let menu = bevel_core::seven_start::menu("User", &programs, 2000, dpi);
+    let layout = bevel_core::seven_start::layout(&menu);
+    let m = 8;
+    let mut screen = two_colours(layout.width + 2 * m, layout.height + 2 * m, 4);
+    let mut fb = part_of(&screen, Rect::new(m, m, layout.width, layout.height));
+    paint::paint_menu(&mut fb, theme, &fonts, &menu, MenuStyle::SevenStart, &layout);
+    screen.blit(&fb, m, m);
+    screen
+}
+
+/// The pictures for the owner (brief 125, not golden pictures: written into `private`): the
+/// menus' top left corner over the two colours at 2x, before (the corners filled: XP's band's
+/// middle column, 7's border colour) and after, side by side, at most 560 wide for a phone, and the
+/// whole menus at 2x after.
+#[test]
+#[ignore = "writes the owner's pictures into private/"]
+fn write_owners_corner_pictures() {
+    let private = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("private");
+    let theme = &bevel_core::theme::WINXP;
+    let (regular, bold) = (load_font(theme, false), load_font(theme, true));
+    let fonts = Fonts { regular: &regular, bold: &bold };
+    // XP before: the menu over its band's own middle column (as it was painted until brief 125).
+    let pinned = vec![("Web Browser".to_string(), Some(icon(&COMPUTER, 2))), ("Mail".to_string(), Some(icon(&MAIL, 2)))];
+    let often: Vec<(String, Option<Icon>)> = [("Notes", &DOCUMENT), ("Calculator", &COMPUTER)].iter().map(|(n, a)| (n.to_string(), Some(icon(a, 2)))).collect();
+    let menu = bevel_core::xp_start::menu("User", &pinned, &often);
+    let layout = bevel_core::xp_start::layout(&menu);
+    let m = 6;
+    let mut canvas = two_colours(layout.width + 2 * m, layout.height + 2 * m, 3);
+    let mut band_only = Framebuffer::new(layout.width, layout.height, 0);
+    paint::paint_menu(&mut band_only, theme, &fonts, &menu, MenuStyle::XpStart, &layout);
+    let middle: Vec<u32> = (0..64).map(|y| band_only.get(layout.width / 2, y)).collect();
+    for y in 0..64 {
+        for x in 0..layout.width {
+            canvas.set(m + x, m + y, middle[y as usize]);
+        }
+    }
+    let under = part_of(&canvas, Rect::new(m, m, layout.width, layout.height));
+    let mut fb = under.clone();
+    let ((), ops) = bevel_core::xp4::record(|| paint::paint_menu(&mut fb, theme, &fonts, &menu, MenuStyle::XpStart, &layout));
+    let s2 = bevel_core::scale::Scale::whole(2);
+    let mut xp_before = s2.enlarge(&two_colours(layout.width + 2 * m, layout.height + 2 * m, 3));
+    xp_before.blit(&bevel_core::xp4::upscale_on(&fb, &under, &ops, s2), 2 * m, 2 * m);
+    let xp_after = xp_corners(8, true);
+    let seven_before = {
+        let after = seven_corners(bevel_core::seven::Dpi::P200);
+        let mut before = after.clone();
+        // (the border colour under the corners, as until brief 125)
+        let menu_w = after.width - 16;
+        let theme7 = &bevel_core::theme::WIN7;
+        let (r7, b7) = (load_font(theme7, false), load_font(theme7, true));
+        let fonts7 = Fonts { regular: &r7, bold: &b7 };
+        let programs: Vec<(String, Option<Icon>)> = [("Notes", &DOCUMENT), ("Mail", &MAIL), ("Calculator", &COMPUTER)].iter().map(|(n, a)| (n.to_string(), Some(icon(a, 2)))).collect();
+        let menu = bevel_core::seven_start::menu("User", &programs, 2000, bevel_core::seven::Dpi::P200);
+        let layout = bevel_core::seven_start::layout(&menu);
+        let mut fb = Framebuffer::new(layout.width, layout.height, bevel_core::seven::menu::BORDER);
+        paint::paint_menu(&mut fb, theme7, &fonts7, &menu, MenuStyle::SevenStart, &layout);
+        assert_eq!(fb.width, menu_w);
+        before.blit(&fb, 8, 8);
+        before
+    };
+    // The top left corners, 136 wide and 96 high, each enlarged 2 more times so the pixels show.
+    let corner = |pic: &Framebuffer| {
+        let small = part_of(pic, Rect::new(0, 0, 68, 48));
+        bevel_core::scale::Scale::whole(4).enlarge(&small)
+    };
+    let pair = |before: &Framebuffer, after: &Framebuffer| {
+        let (b, a) = (corner(before), corner(after));
+        let mut out = Framebuffer::new(b.width + 8 + a.width, b.height, rgb(0xFFFFFF));
+        out.blit(&b, 0, 0);
+        out.blit(&a, b.width + 8, 0);
+        out
+    };
+    let xp_dir = private.join("probes").join("xp-assets").join("v1-built");
+    let seven_dir = private.join("probes").join("win7-pc").join("for-owner");
+    std::fs::create_dir_all(&xp_dir).unwrap();
+    std::fs::create_dir_all(&seven_dir).unwrap();
+    let small = pair(&xp_before, &xp_after);
+    assert!(small.width <= 560);
+    write_png(&xp_dir.join("00-corners-small-for-phone.png"), &small);
+    write_png(&xp_dir.join("10-corners-before-2x.png"), &xp_before);
+    write_png(&xp_dir.join("11-corners-after-upscaled-2x.png"), &xp_after);
+    write_png(&xp_dir.join("12-corners-after-exact-2x.png"), &xp_corners(8, false));
+    let small = pair(&seven_before, &seven_corners(bevel_core::seven::Dpi::P200));
+    assert!(small.width <= 560);
+    write_png(&seven_dir.join("00-corners-small-for-phone.png"), &small);
+    write_png(&seven_dir.join("10-corners-before-2x.png"), &seven_before);
+    write_png(&seven_dir.join("11-corners-after-2x.png"), &seven_corners(bevel_core::seven::Dpi::P200));
 }
 
 fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
@@ -2599,6 +2739,10 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
         Scene { section, name: "winxp-start-menu-upscaled-200-hot-logoff".into(), caption: "XP upscaled at 2: Log Off under the pointer, the theme's lighter picture made at 48 from the icon (Bevel95's stand-in)", image: xp_start_upscaled_at(8, Some(bevel_core::xp_start::Item::LogOff)) },
         Scene { section, name: "winxp-start-menu-upscaled-200-hot-turnoff".into(), caption: "XP upscaled at 2: Turn Off Computer under the pointer, likewise", image: xp_start_upscaled_at(8, Some(bevel_core::xp_start::Item::TurnOff)) },
         Scene { section, name: "winxp-start-menu-upscaled-200-hot-allprograms".into(), caption: "XP upscaled at 2: All Programs under the pointer, its arrow's hot master (no fill, as XP)", image: xp_start_upscaled_at(8, Some(bevel_core::xp_start::Item::AllPrograms)) },
+        Scene { section, name: "winxp-start-menu-corners".into(), caption: "XP Start menu at 1x over a made-up two-coloured background (brief 125): the user band's rounded top corners see-through by Luna's key colour", image: xp_corners(4, false) },
+        Scene { section, name: "winxp-start-menu-corners-exact-200".into(), caption: "The same at 2, the EXACT way: the 1x corners enlarged", image: xp_corners(8, false) },
+        Scene { section, name: "winxp-start-menu-corners-upscaled-150".into(), caption: "The same at 1.5, UPSCALED: the corners by the master's soft edge", image: xp_corners(6, true) },
+        Scene { section, name: "winxp-start-menu-corners-upscaled-200".into(), caption: "The same at 2, UPSCALED", image: xp_corners(8, true) },
         Scene {
             section: "Windows 7 (bar style)",
             name: "win7-bar-slots".into(),
@@ -2606,6 +2750,9 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
             image: seven_bar_scene(),
         },
         Scene { section: "Windows 7 (bar style)", name: "win7-start-menu".into(), caption: "7 bar style: the Start menu over the bar (made-up names; the user \"User\")", image: seven_start_scene() },
+        Scene { section: "Windows 7 (bar style)", name: "win7-start-menu-corners-100".into(), caption: "7 Start menu at 100% over a made-up two-coloured background (brief 125): its rounded top corners see-through", image: seven_corners(bevel_core::seven::Dpi::P100) },
+        Scene { section: "Windows 7 (bar style)", name: "win7-start-menu-corners-150".into(), caption: "The same at 150%", image: seven_corners(bevel_core::seven::Dpi::P150) },
+        Scene { section: "Windows 7 (bar style)", name: "win7-start-menu-corners-200".into(), caption: "The same at 200%", image: seven_corners(bevel_core::seven::Dpi::P200) },
         Scene {
             section: "Windows 7 (bar style)",
             name: "win7-bar-soft-icons".into(),
@@ -2708,7 +2855,8 @@ fn seven_start_scene() -> Framebuffer {
     let programs: Vec<(String, Option<Icon>)> = [("Notes", &DOCUMENT), ("Mail", &MAIL), ("Calculator", &COMPUTER)].iter().map(|(n, a)| (n.to_string(), Some(icon(a, 2)))).collect();
     let menu = bevel_core::seven_start::menu("User", &programs, 560, bevel_core::seven::Dpi::P100);
     let layout = bevel_core::seven_start::layout(&menu);
-    let mut fb = Framebuffer::new(layout.width, layout.height, 0);
+    // (over the screen: its see-through corners show the desktop, brief 125)
+    let mut fb = part_of(&screen, Rect::new(0, 560 - layout.height, layout.width, layout.height));
     paint::paint_menu(&mut fb, theme, &fonts, &menu, MenuStyle::SevenStart, &layout);
     screen.blit(&fb, 0, 560 - layout.height);
     screen
@@ -2732,7 +2880,8 @@ fn xp_start_scene(hover: Option<usize>) -> Framebuffer {
     let mut menu = bevel_core::xp_start::menu("User", &pinned, &often);
     menu.hover = hover;
     let layout = bevel_core::xp_start::layout(&menu);
-    let mut fb = Framebuffer::new(layout.width, layout.height, 0);
+    // (over the screen: its see-through corners show the desktop, brief 125)
+    let mut fb = part_of(&screen, Rect::new(0, 570 - layout.height, layout.width, layout.height));
     paint::paint_menu(&mut fb, theme, &fonts, &menu, MenuStyle::XpStart, &layout);
     screen.blit(&fb, 0, 570 - layout.height);
     screen

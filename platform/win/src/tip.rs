@@ -2,7 +2,6 @@
 //! what the pointer rests on (a notification icon, the clock). It never takes the focus and
 //! clicks go through it.
 
-use std::cell::RefCell;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -10,18 +9,18 @@ use bevel_core::fb::{Framebuffer, Rect};
 use bevel_core::scale::Scale;
 use bevel_core::tooltip;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
-use windows_sys::Win32::Graphics::Gdi::{BeginPaint, EndPaint, InvalidateRect, PAINTSTRUCT};
+use windows_sys::Win32::Graphics::Gdi::{BeginPaint, EndPaint, PAINTSTRUCT};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, HTTRANSPARENT, HWND_TOPMOST, MA_NOACTIVATE, SW_HIDE,
     SWP_NOACTIVATE, SWP_SHOWWINDOW, SetWindowPos, ShowWindow, WM_ERASEBKGND, WM_MOUSEACTIVATE, WM_NCHITTEST,
-    LWA_ALPHA, SetLayeredWindowAttributes, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_PAINT, WM_RBUTTONDOWN, WS_EX_LAYERED,
+    WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_PAINT, WM_RBUTTONDOWN, WS_EX_LAYERED,
     WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
 use crate::bar::with_app;
 use crate::log::log_win32;
-use crate::util::{blit, rect_h, rect_w, wide};
+use crate::util::{rect_h, rect_w, wide};
 
 pub const TIP_CLASS: &str = "Bevel95Tip";
 
@@ -30,10 +29,6 @@ pub const TIP_CLASS: &str = "Bevel95Tip";
 const BELOW_POINTER: i32 = 20;
 
 static TIP: AtomicUsize = AtomicUsize::new(0);
-
-thread_local! {
-    static TEXT: RefCell<String> = const { RefCell::new(String::new()) };
-}
 
 /// Shows `text` for the pointer at `pointer` over `tool` (both in screen pixels).
 pub fn show(owner: HWND, text: &str, pointer: POINT, tool: Rect) {
@@ -51,25 +46,42 @@ pub fn show_quick_launch(owner: HWND, text: &str, pointer: POINT, tool: Rect) {
 
 type Placer<'a> = dyn Fn(i32, i32, Rect, Rect, bevel_core::theme::Era, i32, Scale) -> (i32, i32) + 'a;
 
-fn show_placed(owner: HWND, text: &str, place: &Placer) {
-    let Some((w, h, screen, work, era, bar_top, scale)) = with_app(|app| {
-        // Under the 7 style Windows 7's own tooltip, at the scale in the screen's own pixels
-        // (brief 120); else the look's, enlarged.
-        let (w, h) = match app.seven_menu_dpi() {
-            Some(dpi) => bevel_core::seven::popup::tooltip_size(dpi, text),
-            None => {
-                let (w, h) = tooltip::size(app.fonts().regular, text);
-                (app.scale.len(w), app.scale.len(h))
-            }
+/// The tooltip's picture for `text` and each pixel's see-through share: under the 7 style Windows
+/// 7's own tooltip at the scale in the screen's own pixels (brief 120), its rounded corners as
+/// the owner's capture shows them (brief 125): the theme picture's wholly see-through pixels show
+/// what is behind, its soft edge pixels are laid over white (Windows cut the window's shape where
+/// the picture is see-through and drew the rest over the tooltip's white: exact on the clock's
+/// tooltip at 100%); else the look's, enlarged, opaque.
+fn picture(app: &crate::bar::App, text: &str) -> (Framebuffer, Vec<u8>) {
+    if let Some(dpi) = app.seven_menu_dpi() {
+        let (w, h) = bevel_core::seven::popup::tooltip_size(dpi, text);
+        let paint = |fb: &mut Framebuffer| {
+            let behind = fb.pixels.first().copied().unwrap_or(0xFF00_0000);
+            bevel_core::seven::popup::tooltip_paint(fb, dpi, text, behind);
         };
+        let shape: Vec<u8> = crate::layered::coverage_of(w, h, paint).into_iter().map(|c| if c == 0 { 0 } else { 255 }).collect();
+        let mut fb = Framebuffer::new(w, h, 0xFFFF_FFFF);
+        paint(&mut fb);
+        return (fb, shape);
+    }
+    let font = app.fonts().regular;
+    let (w, h) = tooltip::size(font, text);
+    let mut fb = Framebuffer::new(w, h, 0);
+    tooltip::paint(&mut fb, app.theme, font, text);
+    (app.scale.enlarge(&fb), Vec::new())
+}
+
+fn show_placed(owner: HWND, text: &str, place: &Placer) {
+    let Some((pic, coverage, screen, work, era, bar_top, scale)) = with_app(|app| {
+        let (pic, coverage) = picture(app, text);
         let m = app.monitor;
         let screen = Rect::new(m.left, m.top, rect_w(&m), rect_h(&m));
         let work = Rect::new(m.left, m.top, rect_w(&m), app.bar_top_on_screen() - m.top);
-        (w, h, screen, work, app.era, app.bar_top_on_screen(), app.scale)
+        (pic, coverage, screen, work, app.era, app.bar_top_on_screen(), app.scale)
     }) else {
         return;
     };
-    TEXT.with(|t| *t.borrow_mut() = text.to_string());
+    let (w, h) = (pic.width, pic.height);
     let (x, y) = place(w, h, screen, work, era, bar_top, scale);
     let mut hwnd = TIP.load(Ordering::SeqCst) as HWND;
     if hwnd.is_null() {
@@ -98,17 +110,15 @@ fn show_placed(owner: HWND, text: &str, place: &Placer) {
             log_win32("CreateWindowExW(tooltip)");
             return;
         }
-        // Fully opaque: it looks as before (a layered window shows nothing until this is set).
-        // SAFETY: our own window.
-        if unsafe { SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA) } == 0 {
-            log_win32("SetLayeredWindowAttributes(tooltip)");
-        }
         TIP.store(hwnd as usize, Ordering::SeqCst);
     }
+    // Its picture with each pixel's see-through share (brief 125; before, the whole window was
+    // made opaque once): a layered window shows nothing until it is given one, and gets no
+    // WM_PAINT after.
+    crate::layered::present(hwnd, Rect::new(x, y, w, h), &pic, &coverage);
     // SAFETY: our own window, shown without taking the focus.
     unsafe {
         SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-        InvalidateRect(hwnd, null(), 0);
     }
     // Under the Monitor Lines at once (brief 102).
     crate::monitor_lines::raise();
@@ -132,30 +142,15 @@ pub fn destroy() {
     }
 }
 
+/// A layered window given its picture gets no WM_PAINT; one that comes all the same is only
+/// validated (the picture is `show_placed`'s).
 fn paint(hwnd: HWND) {
     let mut ps = PAINTSTRUCT::default();
     // SAFETY: paired BeginPaint/EndPaint on our own window.
-    let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
-    let text = TEXT.with(|t| t.borrow().clone());
-    with_app(|app| {
-        if let Some(dpi) = app.seven_menu_dpi() {
-            // Windows 7's tooltip: its see-through corners over white (PROVISIONAL: Windows shows
-            // what is under them).
-            let (w, h) = bevel_core::seven::popup::tooltip_size(dpi, &text);
-            let mut fb = Framebuffer::new(w, h, 0);
-            bevel_core::seven::popup::tooltip_paint(&mut fb, dpi, &text, 0xFFFF_FFFF);
-            blit(hdc, &fb, fb.width);
-            return;
-        }
-        let font = app.fonts().regular;
-        let (w, h) = tooltip::size(font, &text);
-        let mut fb = Framebuffer::new(w, h, 0);
-        tooltip::paint(&mut fb, app.theme, font, &text);
-        let big = app.scale.enlarge(&fb);
-        blit(hdc, &big, big.width);
-    });
-    // SAFETY: see above.
-    unsafe { EndPaint(hwnd, &ps) };
+    unsafe {
+        BeginPaint(hwnd, &mut ps);
+        EndPaint(hwnd, &ps);
+    }
 }
 
 /// The tooltip window's extended style (see show_placed).

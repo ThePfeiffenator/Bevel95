@@ -638,13 +638,52 @@ fn compare_menu(shot: &Framebuffer, top: i32, menu: &SevenMenu) -> Counts {
     compare_menu_known(shot, top, menu, &[])
 }
 
+/// The owner's desktop at scale `q` captured without the menu (the same wallpaper as the menu's
+/// captures at that scale): what the menu's see-through corners show (brief 125).
+fn desktop_at(q: i32) -> Option<Framebuffer> {
+    let name = match q {
+        4 => "desktop",
+        5 => "dpi125-desktop",
+        6 => "dpi150-desktop",
+        7 => "s175-desktop",
+        8 => "s200-desktop",
+        _ => return None,
+    };
+    Some(capture(name))
+}
+
+/// The menu painted over `under` at (0, `top`), or over black when it is not known; and whether it
+/// was known: the desktop capture is what lies behind the menu in `shot` only where `shot` shows it
+/// beside the menu's top (8 columns right of it over its first 6 rows, and the row above it when
+/// there is one). Some captures have a window behind the menu (the s150 ones): there the corners
+/// stay masked.
+fn menu_over(shot: &Framebuffer, under: Option<&Framebuffer>, w: i32, h: i32, top: i32) -> (Framebuffer, bool) {
+    let mut fb = Framebuffer::new(w, h, 0xFF00_0000);
+    let Some(d) = under.filter(|d| d.width >= w + 9 && d.height >= top + h && (d.width, d.height) == (shot.width, shot.height)) else {
+        return (fb, false);
+    };
+    let beside = (top..top + 6).all(|y| (w + 1..w + 9).all(|x| rgb(d.get(x, y)) == rgb(shot.get(x, y))));
+    let above = top == 0 || (0..w).all(|x| rgb(d.get(x, top - 1)) == rgb(shot.get(x, top - 1)));
+    if !(beside && above) {
+        return (fb, false);
+    }
+    fb.blit_part(d, Rect::new(0, top, w, h), 0, 0);
+    (fb, true)
+}
+
 /// `compare_menu` with places of a capture known to hold something else (the pointer's trace, a
-/// state the menu does not draw), reported as `(rectangle, what)` and not counted.
+/// state the menu does not draw), reported as `(rectangle, what)` and not counted. The rounded
+/// corners are counted over the owner's desktop at the menu's scale (`desktop_at`; brief 125).
 fn compare_menu_known(shot: &Framebuffer, top: i32, menu: &SevenMenu, known: &[(Rect, &str)]) -> Counts {
+    compare_menu_over(shot, top, menu, known, desktop_at(menu.dpi.quarters()).as_ref())
+}
+
+/// `compare_menu_known` over `under` (None: the background is not known, the corners are masked).
+fn compare_menu_over(shot: &Framebuffer, top: i32, menu: &SevenMenu, known: &[(Rect, &str)], under: Option<&Framebuffer>) -> Counts {
     let h = menu.height;
     let l = sm::layout(menu, top + h);
     let g = l.geo;
-    let mut fb = Framebuffer::new(g.width, h, 0xFF00_0000);
+    let (mut fb, background_known) = menu_over(shot, under, g.width, h, top);
     let font = menu.dpi.letters(false);
     let px = menu.dpi.segoe_px();
     sm::paint(&mut fb, menu, &l);
@@ -684,6 +723,8 @@ fn compare_menu_known(shot: &Framebuffer, top: i32, menu: &SevenMenu, known: &[(
             let trace = known.iter().find(|(r, _)| r.contains(x, top + y)).map(|(_, what)| *what);
             let part = if let Some(what) = trace {
                 what
+            } else if corner {
+                "rounded corners (over the desktop)"
             } else if names {
                 "letters: program names"
             } else if entries {
@@ -715,7 +756,7 @@ fn compare_menu_known(shot: &Framebuffer, top: i32, menu: &SevenMenu, known: &[(
             } else {
                 "right column"
             };
-            let masked = icon || tenth || corner;
+            let masked = icon || tenth || (corner && !background_known);
             let equal = rgb(fb.get(x, y)) == rgb(shot.get(x, top + y));
             if !masked && !equal && std::env::var_os("DIFFS").is_some_and(|v| v.to_string_lossy() == part || v == "all") {
                 println!("    {part} differ at {x},{y}: mine {:06X} shot {:06X}", rgb(fb.get(x, y)), rgb(shot.get(x, top + y)));
@@ -868,7 +909,8 @@ fn seven_menu_matches_the_owners_pc() {
         height: 485,
         ..Default::default()
     };
-    let rows = compare_menu(&shot, 860 - 485, &other);
+    // (its desktop is not known: the corners stay masked there)
+    let rows = compare_menu_over(&shot, 860 - 485, &other, &[], None);
     print_counts("the screenshot at 485 rows (the frame and gradients only count)", &rows, &mut Vec::new());
     println!("reported, not counted: {known:?}");
     assert!(wrong.is_empty(), "\n{}\n", wrong.join("\n"));
@@ -931,7 +973,8 @@ fn compare_all_programs(shot: &Framebuffer, top: i32, menu: &SevenMenu) -> Count
     let h = menu.height;
     let l = sm::layout(menu, top + h);
     let g = l.geo;
-    let mut fb = Framebuffer::new(g.width, h, 0xFF00_0000);
+    // (over the owner's desktop: the rounded corners counted, brief 125)
+    let (mut fb, background_known) = menu_over(shot, desktop_at(menu.dpi.quarters()).as_ref(), g.width, h, top);
     sm::paint(&mut fb, menu, &l);
     let font = menu.dpi.letters(false);
     let px = menu.dpi.segoe_px();
@@ -949,7 +992,9 @@ fn compare_all_programs(shot: &Framebuffer, top: i32, menu: &SevenMenu) -> Count
             });
             let back_letters = y > l.line_row && (name_x - 4..name_x + 8 + font.measure(&menu.back) * 6 / 5).contains(&x) && ((l.all_rows.y + g.all_h / 2 - px)..(l.all_rows.y + g.all_h / 2 + px)).contains(&y);
             let corner = !(6..g.width - 6).contains(&x) && y < 6;
-            let part = if l.scroll.is_some_and(|s| s.bar.contains(x, y)) {
+            let part = if corner {
+                "rounded corners (over the desktop)"
+            } else if l.scroll.is_some_and(|s| s.bar.contains(x, y)) {
                 "scroll bar"
             } else if letters {
                 "letters: list"
@@ -962,7 +1007,7 @@ fn compare_all_programs(shot: &Framebuffer, top: i32, menu: &SevenMenu) -> Count
             } else {
                 "left frame"
             };
-            let masked = icon || corner;
+            let masked = icon || (corner && !background_known);
             let equal = rgb(fb.get(x, y)) == rgb(shot.get(x, top + y));
             if !masked && !equal && std::env::var_os("DIFFS").is_some_and(|v| v.to_string_lossy() == part || v == "all") {
                 println!("    {part} differ at {x},{y}: mine {:06X} shot {:06X}", rgb(fb.get(x, y)), rgb(shot.get(x, top + y)));
@@ -1125,13 +1170,44 @@ fn seven_popups_match_the_owners_pc() {
     // The clock's tooltip.
     let text = "Wednesday, November 25, 2026";
     let (w, h) = popup::tooltip_size(Dpi::P100, text);
-    let mut fb = Framebuffer::new(w, h, 0);
-    popup::tooltip_paint(&mut fb, Dpi::P100, text, 0xFF00_0000);
     let at = (1024 - w, 728 - h);
-    let rows = count_parts(&fb, &capture("tray-clock-tooltip"), at, |x, y| {
-        // (the rounded corners: see-through over what the capture shows there)
+    // Its corners see-through since brief 125, as the bar's tooltip window shows them (`tip.rs`):
+    // the picture's wholly see-through pixels (found by painting over black and white) show the
+    // owner's desktop, its soft edge stands over white.
+    let paint_over = |back: u32| {
+        let mut fb = Framebuffer::new(w, h, back);
+        popup::tooltip_paint(&mut fb, Dpi::P100, text, back);
+        fb
+    };
+    let white = paint_over(0xFFFF_FFFF);
+    let cover = bevel_core::fb::coverage(&paint_over(0xFF00_0000), &white);
+    let desktop = capture("desktop");
+    let mut fb = white.clone();
+    for y in 0..h {
+        for x in 0..w {
+            if cover[(y * w + x) as usize] == 0 {
+                fb.set(x, y, desktop.get(at.0 + x, at.1 + y));
+            }
+        }
+    }
+    let shot = capture("tray-clock-tooltip");
+    // A corner counts where the capture shows the desktop just outside it: the 4 pixels of the row
+    // above (or below) it and, inside the screen, the column beside it over those rows. On the
+    // tooltip's left a window of Windows' lay behind it, under it the bar (not the desktop
+    // capture's): those corners are masked.
+    let same = |x: i32, y: i32| (0..shot.width).contains(&x) && (0..shot.height).contains(&y) && rgb(desktop.get(x, y)) == rgb(shot.get(x, y));
+    let corner_known = |left: bool, top: bool| {
+        let xs = if left { at.0..at.0 + 4 } else { at.0 + w - 4..at.0 + w };
+        let row = if top { at.1 - 1 } else { at.1 + h };
+        let ys = if top { at.1..at.1 + 4 } else { at.1 + h - 4..at.1 + h };
+        let side = if left { at.0 - 1 } else { at.0 + w };
+        xs.clone().all(|x| same(x, row)) && (!(0..shot.width).contains(&side) || ys.clone().all(|y| same(side, y)))
+    };
+    let known = [[corner_known(true, true), corner_known(true, false)], [corner_known(false, true), corner_known(false, false)]];
+    let rows = count_parts(&fb, &shot, at, |x, y| {
+        // (the rounded corners: see-through over the owner's desktop there)
         if (x < 4 || x >= w - 4) && (y < 4 || y >= h - 4) {
-            None
+            known[usize::from(x >= 4)][usize::from(y >= 4)].then_some("tooltip corners (over the desktop)")
         } else if (5..w - 5).contains(&x) && (3..h - 3).contains(&y) {
             Some("letters: tooltip")
         } else {
