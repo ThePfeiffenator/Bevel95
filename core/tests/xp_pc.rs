@@ -744,6 +744,141 @@ fn xp_upscaled_against_the_kits_target() {
     save_png(&dir.join("kit-target-compare-2x.png"), &out);
 }
 
+/// Brief 122: the Start menu's right column and bottom band at 2, UPSCALED (XP's own native 48 in
+/// each 24 box doubled), against the kit's target `check/06-start-menu-icons-2x-native-48.png` (its
+/// left half the real 1x enlarged by pixels, its right half the same with each native 48 in
+/// place). The target's place in the menu is found from its left half (our EXACT 2x My Documents
+/// box, cut from the same capture, lies there pixel for pixel); each icon's box is then compared,
+/// ours at our 1x box times 2, the target's at the kit's 1x box (the owner's SP3 menu has Set
+/// Program Access, which Bevel95 leaves out, so the rows below it stand 30 lower there).
+/// Reported. Also writes the owner's pictures to `v1-built`.
+#[test]
+#[ignore = "reads the private XP kit"]
+fn xp_menu_icons_against_the_kits_target() {
+    use bevel_core::xp_start::{self, Item, Right};
+    let target = read_png(&private().join("probes").join("xp-assets").join("v1-kit").join("check").join("06-start-menu-icons-2x-native-48.png"));
+    let names = |n: usize| (0..n).map(|i| (format!("Program {i}"), None)).collect::<Vec<(String, Option<Icon>)>>();
+    let menu = xp_start::menu("User", &names(2), &names(5));
+    let layout = xp_start::layout(&menu);
+    let mut fb = Framebuffer::new(xp_start::WIDTH, layout.height, 0xFF00_0000);
+    let ((), ops) = bevel_core::xp4::record(|| fonts_and(|fonts| xp_start::paint(&mut fb, fonts, &menu, &layout)));
+    let two = bevel_core::scale::Scale::whole(2);
+    let (exact, up) = (two.enlarge(&fb), bevel_core::xp4::upscale(&fb, &ops, two));
+    // Our 1x boxes and the kit's.
+    let kit_box = |item: Item| match item {
+        Item::Right(r) => {
+            let y = match r {
+                Right::MyDocuments => 74,
+                Right::MyRecentDocuments => 104,
+                Right::MyPictures => 134,
+                Right::MyMusic => 164,
+                Right::MyComputer => 194,
+                Right::ControlPanel => 232,
+                Right::Printers => 292,
+                Right::Help => 330,
+                Right::Search => 360,
+                Right::Run => 390,
+            };
+            (198, y)
+        }
+        Item::LogOff => (176, 445),
+        _ => (251, 445),
+    };
+    let ours: Vec<(Item, (i32, i32))> = (0..menu.entries.len())
+        .filter_map(|i| {
+            let r = layout.rects[i];
+            match xp_start::item_at(&menu, i)? {
+                item @ Item::Right(_) => Some((item, (r.x + 7, r.y + 3))),
+                item @ (Item::LogOff | Item::TurnOff) => Some((item, (r.x + 6, r.y + 2))),
+                _ => None,
+            }
+        })
+        .collect();
+    assert_eq!(ours.len(), 12);
+    // Where the target's left half lies in the menu at 2: our exact My Documents box.
+    let (bx, by) = (2 * ours[0].1 .0, 2 * ours[0].1 .1);
+    let mut best = (usize::MAX, 0, 0);
+    for ty in 0..target.height - 48 {
+        for tx in 0..450 - 48 {
+            let mut bad = 0;
+            'px: for y in 0..48 {
+                for x in 0..48 {
+                    if rgb(target.get(tx + x, ty + y)) != rgb(exact.get(bx + x, by + y)) {
+                        bad += 1;
+                        if bad >= best.0 {
+                            break 'px;
+                        }
+                    }
+                }
+            }
+            if bad < best.0 {
+                best = (bad, tx, ty);
+            }
+        }
+    }
+    let (cx, cy) = (bx - best.1, by - best.2);
+    println!("the target's left half at menu (2x) {cx}, {cy}: {} of 2304 differ there", best.0);
+    // The right half: the left one shifted by its width (the two equal outside the icons).
+    let dx = (440..=470)
+        .max_by_key(|&dx| (0..target.height).flat_map(|y| (0..440).map(move |x| (x, y))).filter(|&(x, y)| x + dx < target.width && target.get(x, y) == target.get(x + dx, y)).count())
+        .unwrap();
+    println!("the right half {dx} to the right");
+    let (mut all_ne, mut all_most, mut solid_ne) = (0, 0, 0);
+    for (item, (x1, y1)) in &ours {
+        let (kx, ky) = kit_box(*item);
+        let (mut ne, mut most, mut solid) = (0, 0, 0);
+        let native = bevel_core::xp4::menu_icon(match item {
+            Item::Right(_) => ours.iter().position(|o| o.0 == *item).unwrap() as u8,
+            Item::LogOff => 10,
+            _ => 11,
+        }, 48);
+        for y in 0..48 {
+            for x in 0..48 {
+                let a = rgb(up.get(2 * x1 + x, 2 * y1 + y));
+                let b = rgb(target.get(2 * kx + x - cx + dx, 2 * ky + y - cy));
+                let d = [16, 8, 0].iter().map(|&s| ((a >> s) & 255).abs_diff((b >> s) & 255)).max().unwrap();
+                if d > 0 {
+                    ne += 1;
+                    most = most.max(d);
+                    if native.pixels[(y * 48 + x) as usize] >> 24 == 255 {
+                        solid += 1;
+                    }
+                }
+            }
+        }
+        // (a check of the places: the shift, within 6 pixels, at which the box fits best)
+        let fit = (-6..=6)
+            .flat_map(|sy| (-6..=6).map(move |sx| (sx, sy)))
+            .min_by_key(|&(sx, sy)| {
+                (0..48 * 48).filter(|&i| rgb(up.get(2 * x1 + i % 48, 2 * y1 + i / 48)) != rgb(target.get(2 * kx + i % 48 - cx + dx + sx, 2 * ky + i / 48 - cy + sy))).count()
+            })
+            .unwrap();
+        println!("  {:<28} differ {ne:>5} of 2304 (largest {most:>3}; {solid} where the icon is opaque; best fit at {fit:?})", format!("{item:?}"));
+        (all_ne, all_most, solid_ne) = (all_ne + ne, all_most.max(most), solid_ne + solid);
+    }
+    println!("  all twelve: {all_ne} of {} differ, largest {all_most}, {solid_ne} where the icons are opaque", 12 * 2304);
+    // The owner's pictures: the right column at 2 (the bottom band's two from x 344), exact beside
+    // upscaled, at most 560 wide; and the whole menu at 2 both ways.
+    let dir = private().join("probes").join("xp-assets").join("v1-built");
+    std::fs::create_dir_all(&dir).unwrap();
+    let (x0, w, top) = (344, 270, 2 * 64);
+    let h = exact.height - top;
+    let mut phone = Framebuffer::new(2 * w + 10, h + 20, 0xFFFF_FFFF);
+    fonts_and(|fonts| {
+        fonts.regular.draw(&mut phone, 4, 4, "Exactly as it was", 0xFF00_0000);
+        fonts.regular.draw(&mut phone, w + 14, 4, "Upscaled, smooth", 0xFF00_0000);
+    });
+    for y in 0..h {
+        for x in 0..w {
+            phone.set(x, y + 20, exact.get(x0 + x, top + y));
+            phone.set(w + 10 + x, y + 20, up.get(x0 + x, top + y));
+        }
+    }
+    save_png(&dir.join("00-menu-small-for-phone.png"), &phone);
+    save_png(&dir.join("01-menu-2x-exactly-as-it-was.png"), &exact);
+    save_png(&dir.join("02-menu-2x-upscaled-smooth.png"), &up);
+}
+
 /// Writes an opaque PNG.
 fn save_png(path: &Path, fb: &Framebuffer) {
     let mut bytes = Vec::new();

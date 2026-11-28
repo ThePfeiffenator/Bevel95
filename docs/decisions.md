@@ -7802,10 +7802,32 @@ code as an option".
     unsmoothed Tahoma, which is what people remember; a smooth enlargement of fitted letters, as
     was done for "start", is an open point.
   - Bevel95's and the programs' pictures (the live ones at their final size, as before).
-  - the parts with no master: the Log Off and Turn Off pictures, the hide-icons arrow, the grouped
-    button's count, the scroll arrows, the Start menu's separators (capture cuts), its right
-    column's icons and the user picture.
+  - the parts with no master: the hide-icons arrow, the grouped button's count, the scroll
+    arrows, the Start menu's separators (capture cuts) and the user picture.
+  - the Start menu's fixed pictures under the pointer (the 1x capture's look enlarged).
   - XP's All Programs cascade (the 2000 look).
+- **The Start menu's fixed pictures are XP's own icons at the final size** (brief 122; the owner,
+  2026-11-27: "Yes let's pull the full size icons. We'll need them later for emulating other parts
+  of the system anyway. ... They should theoretically downsample to exactly that part of the 1x
+  start menu"). Every native size of each Start menu icon, from the owner's own XP files, is in
+  `art` (`xp4/icon/<icon>-<size>`, 78 pictures of 22 icons; `tools/dev/xp-kit.ps1` brings them in
+  with the masters). Drawn now: the right column's ten and the bottom band's Log Off and Turn Off,
+  in their plain state (`xp4::Master::MenuIcon`, `xp4::menu_icon`). At the final size N (the 1x
+  size times the size): the native N untouched (at 2 the native 48 for the 24s), else the next
+  larger shrunk by area (36 at 1.5 from the 48), above 48 the 48 enlarged smoothly; laid in the 1x
+  box times the size, so width, height, margins and spacing are the 1x menu's. XP's small drawings
+  are retouched by hand, so a 48 shrunk to 24 is not the 1x picture; at exactly 1x, and in the
+  EXACT way, XP's own 1x pixels stay (the XP comparison's counts and the 1x golden pictures are
+  unchanged). The left column's defaults and the All Programs menu's folder are in `art` for
+  later; the left column's live pictures were already drawn at the final size.
+  - Against the kit's target (`xp_menu_icons_against_the_kits_target`, check/06 at 2): every box in
+    the same place, every pixel where the icon is opaque equal; 1346 of 27648 pixels differ, only
+    where the icon is see-through or partly so, by at most 1 level in the right column and 6 in
+    the bottom band (the band behind them: Bevel95's upscaled master against the 1x band doubled).
+- **The task button masters replaced** (brief 122): the owner had the normal one redrawn by hand
+  with a tool (its see-through corners XP's own shape); in front and in front + hot are derived
+  from it, hot stays the stand-in. Brought in by running `tools/dev/xp-kit.ps1` alone: the first
+  use of "replace a master in the kit and run the script".
 - **Against the kit's own target** (`xp_upscaled_against_the_kits_target`, the kit's
   check/04 bar at 2 laid the same way): every part within 1 or 2 levels, the Start button within
   10 (both are the same masters shrunk; the resamplers round differently, and the kit tiles the

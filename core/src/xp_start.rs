@@ -57,6 +57,15 @@ fn lay(fb: &mut Framebuffer, p: &Icon, x: i32, y: i32) {
     paint_part(fb, p, 1, 0, (0, 0, 0, 0), Rect::new(x, y, p.width, p.height), false);
 }
 
+/// Lays the 1x picture `p` at (x, y), recorded as XP's own icon `upscaled` (`xp4::MenuIcon`'s
+/// number) when given: the UPSCALED way then draws that icon at the final size (brief 122).
+fn lay_icon(fb: &mut Framebuffer, p: &Icon, upscaled: Option<u8>, x: i32, y: i32) {
+    match upscaled {
+        Some(k) => crate::xp4::paint_part_as(crate::xp4::Master::MenuIcon(k), fb, p, 1, 0, (0, 0, 0, 0), Rect::new(x, y, p.width, p.height), false),
+        None => lay(fb, p, x, y),
+    }
+}
+
 /// The right column's entries, top to bottom.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Right {
@@ -365,8 +374,9 @@ pub fn paint(fb: &mut Framebuffer, fonts: &Fonts, menu: &Menu, layout: &MenuLayo
                     RIGHT_TEXT
                 };
                 // The icon as cut on the column's blue (under the pointer that blue shows around
-                // it: PROVISIONAL).
-                lay(fb, &part(&pic(RIGHT_ICONS_PIC, 24), icon, 24), r.x + 7, r.y + 3);
+                // it: PROVISIONAL). Plain, it is XP's own icon at the final size when upscaled.
+                let p = part(&pic(RIGHT_ICONS_PIC, 24), icon, 24);
+                lay_icon(fb, &p, (!hot).then_some(icon as u8), r.x + 7, r.y + 3);
                 let font = if bold { fonts.bold } else { fonts.regular };
                 text(fb, font, r.x + 34, r.y + 11, &entry.label, color, keys);
                 if which == Right::MyRecentDocuments {
@@ -383,7 +393,7 @@ pub fn paint(fb: &mut Framebuffer, fonts: &Fonts, menu: &Menu, layout: &MenuLayo
                 let k = if item == Item::LogOff { 1 } else { 2 };
                 let state = i32::from(hot);
                 let icon = Icon { width: 24, height: 24, pixels: (0..24 * 24).map(|i| buttons.pixels[((state * 24 + i / 24) * 72 + k * 24 + i % 24) as usize]).collect() };
-                lay(fb, &icon, r.x + 6, r.y + 2);
+                lay_icon(fb, &icon, (!hot).then_some(9 + k as u8), r.x + 6, r.y + 2);
                 let label = if item == Item::LogOff { "Log Off" } else { "Turn Off Computer" };
                 text(fb, fonts.regular, r.x + 33, r.y + 10, label, rgb(0xFFFFFF), false);
             }

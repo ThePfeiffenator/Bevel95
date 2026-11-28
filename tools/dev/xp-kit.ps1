@@ -58,4 +58,27 @@ foreach ($p in $parts) {
         "  $($p[1]).rgba  ($w x $h)"
     } finally { $b.Dispose() }
 }
-"Done: $($parts.Count) masters in art\assets\xp4. Now build and install (tools\install.ps1)."
+# The icons (brief 122): every native size of each icon in the kit's icons folder, as XP stores it
+# (not 4x masters: <icon>-<size>.png, square, the icon's own alpha), to art\assets\xp4\icons. A new
+# icon also needs its lines in art\src\xp.rs and in the private art inventory.
+$icons = Join-Path $Kit 'icons'
+$iconsOut = Join-Path $out 'icons'
+New-Item -ItemType Directory -Force $iconsOut | Out-Null
+$n = 0
+foreach ($f in Get-ChildItem -LiteralPath $icons -Filter '*.png' | Sort-Object Name) {
+    if ($f.BaseName -notmatch '^[a-z0-9-]+-(16|24|32|48)$') { throw "an icon's name must end in its size: $($f.Name)" }
+    $size = [int]$Matches[1]
+    $b = [Drawing.Bitmap]::new($f.FullName)
+    try {
+        if ($b.Width -ne $size -or $b.Height -ne $size) { throw "$($f.Name) is $($b.Width)x$($b.Height), not $size square" }
+        $data = $b.LockBits([Drawing.Rectangle]::new(0, 0, $size, $size), 'ReadOnly', [Drawing.Imaging.PixelFormat]::Format32bppArgb)
+        $bytes = New-Object byte[] ($size * $size * 4)
+        [Runtime.InteropServices.Marshal]::Copy($data.Scan0, $bytes, 0, $bytes.Length)
+        $b.UnlockBits($data)
+        for ($i = 0; $i -lt $bytes.Length; $i += 4) { $t = $bytes[$i]; $bytes[$i] = $bytes[$i + 2]; $bytes[$i + 2] = $t }
+        [IO.File]::WriteAllBytes((Join-Path $iconsOut "$($f.BaseName).rgba"), $bytes)
+        $n++
+    } finally { $b.Dispose() }
+}
+"  $n icons in art\assets\xp4\icons"
+"Done: $($parts.Count) masters and $n icons in art\assets\xp4. Now build and install (tools\install.ps1)."

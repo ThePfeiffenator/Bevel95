@@ -12,9 +12,17 @@
 //! own pictures, the parts with no master, the menu's shadow) comes from the EXACT way's picture
 //! at that size. So the letters stay XP's unsmoothed Tahoma as the EXACT way enlarges it (an open
 //! point: a smooth enlargement of fitted letters is a possible later step), and so do the parts
-//! with no master: the Log Off and Turn Off pictures, the hide-icons arrow, the grouped button's
-//! count, the scroll arrows, the separators of the Start menu (capture cuts), its right column's
-//! icons and the user picture. Shrunk masters are made once per size and kept.
+//! with no master: the hide-icons arrow, the grouped button's count, the scroll arrows, the
+//! separators of the Start menu (capture cuts), the user picture, and the Start menu's fixed
+//! pictures under the pointer. Shrunk masters are made once per size and kept.
+//!
+//! The Start menu's fixed pictures in their plain state (the right column's ten, Log Off and Turn
+//! Off; brief 122, the owner: "They should theoretically downsample to exactly that part of the
+//! 1x start menu") are XP's own icons, every native size from the owner's files (`MenuIcon`,
+//! `menu_icon`): at the final size N (the 1x size times the size) the native N untouched, else the
+//! next larger shrunk by area, above 48 the 48 enlarged smoothly; laid in the 1x box times the
+//! size. XP's small drawings are retouched by hand, so a 48 shrunk to 24 is not the 1x picture;
+//! at exactly 1x XP's own pixels stay.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -49,6 +57,21 @@ pub enum Master {
     /// The Start menu's drop shadow on the bar's top rows while it is open (laid whole at the size,
     /// enlarged smoothly from its 1x share of black: no master needed for a shadow).
     MenuShadow,
+    /// A fixed picture of the Start menu in its plain state, drawn from XP's own icon at the final
+    /// size (`ICONS`' row; brief 122): the right column's ten, Log Off (10) and Turn Off (11).
+    MenuIcon(u8),
+}
+
+/// The native sizes of every row of `ICONS`.
+const ICON_SIZES: [i32; 4] = [16, 24, 32, 48];
+
+/// The icon of `ICONS` row `k` at `n` square by the kit's rule: a native size untouched when `n` is
+/// one, else the next larger shrunk by area, above the largest the largest enlarged smoothly.
+pub fn menu_icon(k: u8, n: i32) -> Icon {
+    let row = &ICONS[usize::from(k).min(ICONS.len() - 1)];
+    let i = ICON_SIZES.iter().position(|&s| s >= n).unwrap_or(ICON_SIZES.len() - 1);
+    let native = rgba(row[i], ICON_SIZES[i]);
+    resample(&native, n, n)
 }
 
 /// One recorded part: what `xp::paint_part` was asked to lay.
@@ -111,6 +134,85 @@ const MENU_ARROW_HOT: &[u8] = crate::art::exactly::<{ 64 * 96 * 4 }>("xp4/menu-m
 const SHADOW: &[u8] = crate::art::exactly::<{ 391 * 5 * 4 }>("xp/start-menu-shadow", Look::WinXp);
 const MENU_LOGOFF: &[u8] = crate::art::exactly::<{ 388 * 156 * 4 }>("xp4/menu-logoff", Look::WinXp);
 
+/// The Start menu's fixed pictures that have XP's own icon in every native size (brief 122), by
+/// `Master::MenuIcon`'s number: the right column's ten in `xp_start::RIGHT`'s order, then Log Off and
+/// Turn Off. Each row the sizes 16, 24, 32 and 48.
+#[rustfmt::skip]
+const ICONS: [[&[u8]; 4]; 12] = [
+    [
+        crate::art::exactly::<{ 16 * 16 * 4 }>("xp4/icon/my-documents-16", Look::WinXp),
+        crate::art::exactly::<{ 24 * 24 * 4 }>("xp4/icon/my-documents-24", Look::WinXp),
+        crate::art::exactly::<{ 32 * 32 * 4 }>("xp4/icon/my-documents-32", Look::WinXp),
+        crate::art::exactly::<{ 48 * 48 * 4 }>("xp4/icon/my-documents-48", Look::WinXp),
+    ],
+    [
+        crate::art::exactly::<{ 16 * 16 * 4 }>("xp4/icon/my-recent-documents-16", Look::WinXp),
+        crate::art::exactly::<{ 24 * 24 * 4 }>("xp4/icon/my-recent-documents-24", Look::WinXp),
+        crate::art::exactly::<{ 32 * 32 * 4 }>("xp4/icon/my-recent-documents-32", Look::WinXp),
+        crate::art::exactly::<{ 48 * 48 * 4 }>("xp4/icon/my-recent-documents-48", Look::WinXp),
+    ],
+    [
+        crate::art::exactly::<{ 16 * 16 * 4 }>("xp4/icon/my-pictures-16", Look::WinXp),
+        crate::art::exactly::<{ 24 * 24 * 4 }>("xp4/icon/my-pictures-24", Look::WinXp),
+        crate::art::exactly::<{ 32 * 32 * 4 }>("xp4/icon/my-pictures-32", Look::WinXp),
+        crate::art::exactly::<{ 48 * 48 * 4 }>("xp4/icon/my-pictures-48", Look::WinXp),
+    ],
+    [
+        crate::art::exactly::<{ 16 * 16 * 4 }>("xp4/icon/my-music-16", Look::WinXp),
+        crate::art::exactly::<{ 24 * 24 * 4 }>("xp4/icon/my-music-24", Look::WinXp),
+        crate::art::exactly::<{ 32 * 32 * 4 }>("xp4/icon/my-music-32", Look::WinXp),
+        crate::art::exactly::<{ 48 * 48 * 4 }>("xp4/icon/my-music-48", Look::WinXp),
+    ],
+    [
+        crate::art::exactly::<{ 16 * 16 * 4 }>("xp4/icon/my-computer-16", Look::WinXp),
+        crate::art::exactly::<{ 24 * 24 * 4 }>("xp4/icon/my-computer-24", Look::WinXp),
+        crate::art::exactly::<{ 32 * 32 * 4 }>("xp4/icon/my-computer-32", Look::WinXp),
+        crate::art::exactly::<{ 48 * 48 * 4 }>("xp4/icon/my-computer-48", Look::WinXp),
+    ],
+    [
+        crate::art::exactly::<{ 16 * 16 * 4 }>("xp4/icon/control-panel-16", Look::WinXp),
+        crate::art::exactly::<{ 24 * 24 * 4 }>("xp4/icon/control-panel-24", Look::WinXp),
+        crate::art::exactly::<{ 32 * 32 * 4 }>("xp4/icon/control-panel-32", Look::WinXp),
+        crate::art::exactly::<{ 48 * 48 * 4 }>("xp4/icon/control-panel-48", Look::WinXp),
+    ],
+    [
+        crate::art::exactly::<{ 16 * 16 * 4 }>("xp4/icon/printers-and-faxes-16", Look::WinXp),
+        crate::art::exactly::<{ 24 * 24 * 4 }>("xp4/icon/printers-and-faxes-24", Look::WinXp),
+        crate::art::exactly::<{ 32 * 32 * 4 }>("xp4/icon/printers-and-faxes-32", Look::WinXp),
+        crate::art::exactly::<{ 48 * 48 * 4 }>("xp4/icon/printers-and-faxes-48", Look::WinXp),
+    ],
+    [
+        crate::art::exactly::<{ 16 * 16 * 4 }>("xp4/icon/help-and-support-16", Look::WinXp),
+        crate::art::exactly::<{ 24 * 24 * 4 }>("xp4/icon/help-and-support-24", Look::WinXp),
+        crate::art::exactly::<{ 32 * 32 * 4 }>("xp4/icon/help-and-support-32", Look::WinXp),
+        crate::art::exactly::<{ 48 * 48 * 4 }>("xp4/icon/help-and-support-48", Look::WinXp),
+    ],
+    [
+        crate::art::exactly::<{ 16 * 16 * 4 }>("xp4/icon/search-16", Look::WinXp),
+        crate::art::exactly::<{ 24 * 24 * 4 }>("xp4/icon/search-24", Look::WinXp),
+        crate::art::exactly::<{ 32 * 32 * 4 }>("xp4/icon/search-32", Look::WinXp),
+        crate::art::exactly::<{ 48 * 48 * 4 }>("xp4/icon/search-48", Look::WinXp),
+    ],
+    [
+        crate::art::exactly::<{ 16 * 16 * 4 }>("xp4/icon/run-16", Look::WinXp),
+        crate::art::exactly::<{ 24 * 24 * 4 }>("xp4/icon/run-24", Look::WinXp),
+        crate::art::exactly::<{ 32 * 32 * 4 }>("xp4/icon/run-32", Look::WinXp),
+        crate::art::exactly::<{ 48 * 48 * 4 }>("xp4/icon/run-48", Look::WinXp),
+    ],
+    [
+        crate::art::exactly::<{ 16 * 16 * 4 }>("xp4/icon/log-off-16", Look::WinXp),
+        crate::art::exactly::<{ 24 * 24 * 4 }>("xp4/icon/log-off-24", Look::WinXp),
+        crate::art::exactly::<{ 32 * 32 * 4 }>("xp4/icon/log-off-32", Look::WinXp),
+        crate::art::exactly::<{ 48 * 48 * 4 }>("xp4/icon/log-off-48", Look::WinXp),
+    ],
+    [
+        crate::art::exactly::<{ 16 * 16 * 4 }>("xp4/icon/turn-off-16", Look::WinXp),
+        crate::art::exactly::<{ 24 * 24 * 4 }>("xp4/icon/turn-off-24", Look::WinXp),
+        crate::art::exactly::<{ 32 * 32 * 4 }>("xp4/icon/turn-off-32", Look::WinXp),
+        crate::art::exactly::<{ 48 * 48 * 4 }>("xp4/icon/turn-off-48", Look::WinXp),
+    ],
+];
+
 /// The master's picture for `master` in `state`, at 4x.
 fn master_pic(master: Master, state: i32) -> Icon {
     let (bytes, w): (&[u8], i32) = match (master, state) {
@@ -134,6 +236,8 @@ fn master_pic(master: Master, state: i32) -> Icon {
         (Master::MenuLogoff, _) => (MENU_LOGOFF, 388),
         (Master::StartWord, _) => (WORD, 164),
         (Master::MenuShadow, _) => (SHADOW, 391),
+        // (not a master: laid by `menu_icon`; its 4x size for completeness)
+        (Master::MenuIcon(k), _) => return menu_icon(k, 4 * 24),
     };
     let pic = rgba(bytes, w);
     if master == Master::MenuBandMiddle {
@@ -238,11 +342,16 @@ pub fn resample(src: &Icon, w: i32, h: i32) -> Icon {
 
 /// The master for `master`/`state` shrunk to `w` x `h`, made once and kept.
 fn shrunk(master: Master, state: i32, w: i32, h: i32) -> Icon {
+    shrunk_with(master, state, w, h, || resample(&master_pic(master, state), w, h))
+}
+
+/// The picture `make` gives for `master`/`state` at `w` x `h`, made once and kept.
+fn shrunk_with(master: Master, state: i32, w: i32, h: i32, make: impl FnOnce() -> Icon) -> Icon {
     let key = (master, state, w, h);
     if let Some(p) = SHRUNK.with(|s| s.borrow().get(&key).cloned()) {
         return p;
     }
-    let p = resample(&master_pic(master, state), w, h);
+    let p = make();
     SHRUNK.with(|s| {
         let mut s = s.borrow_mut();
         if s.len() > 256 {
@@ -282,6 +391,14 @@ pub fn upscale(full: &Framebuffer, ops: &[Op], scale: Scale) -> Framebuffer {
             // The whole shadow (over the masters' word too), its 1x share enlarged smoothly.
             let p = shrunk(Master::MenuShadow, 0, times(scale, 391), times(scale, 5));
             crate::xp::paint_part(&mut big, &p, 1, 0, (0, 0, 0, 0), Rect::new(0, 0, p.width, r.h), false);
+            continue;
+        }
+        if let Master::MenuIcon(k) = op.master {
+            // XP's own icon at the final size (the 1x size times the size), in the 1x box times the
+            // size: width, height, margins and spacing as the 1x menu's.
+            let n = times(scale, op.pic.width);
+            let p = shrunk_with(op.master, 0, n, n, || menu_icon(k, n));
+            crate::xp::paint_part(&mut big, &p, 1, 0, (0, 0, 0, 0), Rect::new(r.x, r.y, n, n), false);
             continue;
         }
         let sh = op.pic.height / op.states.max(1);
@@ -324,6 +441,22 @@ mod tests {
         let small = resample(&one(Master::Taskbar, 0), 50, 28);
         assert_eq!((small.width, small.height), (50, 28));
         assert!(small.pixels.iter().all(|p| p >> 24 == 255), "the bar's band opaque");
+    }
+
+    /// Brief 122, the kit's rule: a native size untouched (the 24 at 1x, the 48 at 2x), between two
+    /// the next larger shrunk by area (36 at 1.5, 30 at 1.25: from the 48 and the 32), above 48 the
+    /// 48 enlarged smoothly (72 at 3).
+    #[test]
+    fn menu_icons_follow_the_kits_rule() {
+        for k in 0..12u8 {
+            let native = |i: usize| rgba(ICONS[usize::from(k)][i], ICON_SIZES[i]);
+            assert_eq!(menu_icon(k, 24).pixels, native(1).pixels, "{k}: the native 24 at 1x");
+            assert_eq!(menu_icon(k, 48).pixels, native(3).pixels, "{k}: the native 48 at 2x");
+            assert_eq!(menu_icon(k, 36).pixels, resample(&native(3), 36, 36).pixels, "{k}");
+            assert_eq!(menu_icon(k, 30).pixels, resample(&native(2), 30, 30).pixels, "{k}");
+            assert_eq!(menu_icon(k, 72).pixels, resample(&native(3), 72, 72).pixels, "{k}");
+            assert!(native(3).pixels.iter().any(|p| p >> 24 == 0) && native(3).pixels.iter().any(|p| p >> 24 == 255), "{k}: its own alpha");
+        }
     }
 
     /// Area shrinking keeps a flat colour flat and its see-through share; enlarging too.
