@@ -55,13 +55,13 @@ fn key(icon: &Icon) -> u64 {
     h
 }
 
-/// `era`'s own 16-color drawing of `icon` (a True Color picture Bevel95 draws), if it had one.
-/// Windows 98's Internet Explorer in 16 colors (the 4-bit image of IEXPLORE.EXE's icon), the
-/// browser program's own file icon (`web::art::exe_icon`).
-pub(crate) fn internet_explorer_16() -> Icon {
-    W98_QL_INTERNET.icon()
+/// Windows 98's Internet Explorer in 16 colors (the 4-bit images of IEXPLORE.EXE's icon, 16x16
+/// and 32x32), the browser program's own file icon (`web::art::exe_icon`).
+pub(crate) fn internet_explorer_16() -> (Icon, Icon) {
+    (W98_QL_INTERNET.icon(), W98_INTERNET_32.icon())
 }
 
+/// `era`'s own 16-color drawing of `icon` (a True Color picture Bevel95 draws), if it had one.
 pub(crate) fn own(era: Era, icon: &Icon) -> Option<Icon> {
     static MAP: OnceLock<HashMap<(u8, u64), Icon>> = OnceLock::new();
     let map = MAP.get_or_init(|| {
@@ -190,6 +190,9 @@ static W98_QL_SHOW_DESKTOP: Drawing = Drawing::art("16-colors/quick-launch-show-
 static W2K_QL_INTERNET: Drawing = Drawing::art("16-colors/quick-launch-internet-explorer", Look::Win2000);
 static W2K_QL_OUTLOOK: Drawing = Drawing::art("16-colors/quick-launch-outlook-express", Look::Win2000);
 static W2K_QL_SHOW_DESKTOP: Drawing = Drawing::art("16-colors/quick-launch-show-desktop", Look::Win2000);
+// Internet Explorer's 32x32 program picture: IEXPLORE.EXE's own 4-bit images (art/src/internet.rs).
+static W98_INTERNET_32: Drawing = Drawing::art("16-colors/internet-32", Look::Win98);
+static W2K_INTERNET_32: Drawing = Drawing::art("16-colors/internet-32", Look::Win2000);
 
 /// Each True Color picture (by the function that draws it) and its look's own 16-color drawing.
 #[rustfmt::skip]
@@ -414,4 +417,6 @@ static OWN: &[Own] = &[
     (Era::Win2000, || crate::quick_launch::picture(Era::Win2000, crate::quick_launch::Builtin::InternetExplorer), &W2K_QL_INTERNET),
     (Era::Win2000, || crate::quick_launch::picture(Era::Win2000, crate::quick_launch::Builtin::OutlookExpress), &W2K_QL_OUTLOOK),
     (Era::Win2000, || crate::quick_launch::picture(Era::Win2000, crate::quick_launch::Builtin::ShowDesktop), &W2K_QL_SHOW_DESKTOP),
+    (Era::Win98, || Some(crate::web::art::program_picture_32(Era::Win98)), &W98_INTERNET_32),
+    (Era::Win2000, || Some(crate::web::art::program_picture_32(Era::Win2000)), &W2K_INTERNET_32),
 ];

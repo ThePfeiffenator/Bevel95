@@ -30,8 +30,8 @@ fn main() {
             bevel_core::folder::art::small(Era::Win95, bevel_core::folder::art::Small::Folder),
             bevel_core::desktop_art::picture(Era::Win95, bevel_core::desktop_art::Art::Folder, false, 0).unwrap(),
         ),
-        // Internet Explorer's 4-bit 16x16 picture (the owner's files have no 16-color 32x32).
-        "explorer-web" => (bevel_core::web::art::exe_icon(), bevel_core::web::art::exe_icon()),
+        // Internet Explorer's own 4-bit 16x16 and 32x32 pictures (Windows 98's IEXPLORE.EXE).
+        "explorer-web" => bevel_core::web::art::exe_icon(),
         _ => panic!("no executable icon for {program}"),
     };
 

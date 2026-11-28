@@ -27,6 +27,7 @@ mod explorer;
 mod file_icons;
 mod folder;
 mod html_help;
+mod internet;
 mod pointers;
 mod quick_launch;
 mod seven;
@@ -119,6 +120,7 @@ const GROUPS: &[&[Entry]] = &[
     folder::ENTRIES,
     explorer::ENTRIES,
     web::ENTRIES,
+    internet::ENTRIES,
     file_icons::ENTRIES,
     controls::ENTRIES,
     pointers::ENTRIES,

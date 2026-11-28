@@ -5,6 +5,7 @@
 
 use crate::art::{self, Look};
 use crate::fb::Icon;
+use crate::icons::ClassicIcon;
 use crate::theme::Era;
 
 const SHEET_98: &[u8] = art::bytes("web/sheet", Look::Win98);
@@ -40,17 +41,44 @@ pub fn picture(era: Era, name: &str) -> Option<Icon> {
     Some(Icon { width: w, height: h, pixels: bytes.chunks(4).map(pixel).collect() })
 }
 
-/// The browser's own small picture in `era` (its window's title picture), for the Programs menu
-/// and Quick Search (brief 124); the 95 look takes 98's, as the browser itself does.
+/// The browser window's own title picture in `era` (the page with the "e"), which its title bar
+/// and task button show, as the originals did (`<era>-truecolor-ie-open`); the 95 look takes
+/// 98's, as the browser itself does.
 pub fn title_picture(era: Era) -> Icon {
     let era = if era == Era::Win95 { Era::Win98 } else { era };
     picture(era, "title").unwrap_or_else(|| Icon { width: 16, height: 16, pixels: vec![0; 256] })
 }
 
-/// The program file's own icon (brief 124): Internet Explorer's 4-bit picture from Windows 98's
-/// IEXPLORE.EXE (group 32528, 16x16; the one its Quick Launch band showed in 16 colors), the
-/// only 16-color one the owner's files give (no 32x32 16-color picture: the 16 stands for it).
-pub fn exe_icon() -> Icon {
+static W95_PROGRAM: ClassicIcon = ClassicIcon::art("internet/program-16", Look::Win95);
+static W95_DESKTOP: ClassicIcon = ClassicIcon::art("internet/desktop", Look::Win95);
+static W98_DESKTOP: ClassicIcon = ClassicIcon::art("internet/desktop", Look::Win98);
+static W2K_DESKTOP: ClassicIcon = ClassicIcon::art("internet/desktop", Look::Win2000);
+
+/// The PROGRAM's own small picture in `era` (brief 125), wherever the program is shown (the
+/// Programs menu, Quick Search, Quick Launch): 98's and 2000's blue "e" (IEXPLORE.EXE's icon as
+/// their Quick Launch band drew it), 95's "The Internet" globe (its own IEXPLORE.EXE's icon).
+pub fn program_picture(era: Era) -> Icon {
+    match era {
+        Era::Win95 => W95_PROGRAM.icon(),
+        _ => crate::quick_launch::picture(era, crate::quick_launch::Builtin::InternetExplorer)
+            .unwrap_or_else(|| Icon { width: 16, height: 16, pixels: vec![0; 256] }),
+    }
+}
+
+/// The program's own 32x32 picture in `era`, as the desktop showed it (98 and 2000: "Internet
+/// Explorer"; 95: "The Internet").
+pub fn program_picture_32(era: Era) -> Icon {
+    match era {
+        Era::Win95 => W95_DESKTOP.icon(),
+        Era::Win98 => W98_DESKTOP.icon(),
+        Era::Win2000 => W2K_DESKTOP.icon(),
+    }
+}
+
+/// The program file's own icon (brief 124, 125): Internet Explorer's 4-bit pictures from Windows
+/// 98's IEXPLORE.EXE (group 32528), 16x16 and 32x32; the build script takes pictures of 16
+/// colors or fewer.
+pub fn exe_icon() -> (Icon, Icon) {
     crate::colors16_art::internet_explorer_16()
 }
 
@@ -95,6 +123,35 @@ mod tests {
             for k in 0..logo_frames(era) {
                 assert!(logo_frame(era, k).is_some(), "{era:?} frame {k}");
             }
+        }
+    }
+
+    #[test]
+    fn the_program_is_shown_by_its_own_picture_not_the_page() {
+        for era in [Era::Win95, Era::Win98, Era::Win2000] {
+            let small = program_picture(era);
+            let large = program_picture_32(era);
+            assert_eq!((small.width, small.height, large.width, large.height), (16, 16, 32, 32), "{era:?}");
+            assert!(small.pixels.iter().any(|p| p >> 24 != 0) && large.pixels.iter().any(|p| p >> 24 != 0), "{era:?}");
+            assert_ne!(small.pixels, title_picture(era).pixels, "{era:?}: the page picture is the window's");
+        }
+        // 98 and 2000 draw their Quick Launch "e"; 95 its own globe.
+        let ql = |era| crate::quick_launch::picture(era, crate::quick_launch::Builtin::InternetExplorer).unwrap().pixels;
+        assert_eq!(program_picture(Era::Win98).pixels, ql(Era::Win98));
+        assert_eq!(program_picture(Era::Win2000).pixels, ql(Era::Win2000));
+        // In 16 colors each look's 32x32 has its file's own drawing.
+        for era in [Era::Win98, Era::Win2000] {
+            let own = crate::colors16_art::own(era, &program_picture_32(era)).expect("a 16-color drawing");
+            assert_eq!((own.width, own.height), (32, 32));
+        }
+        // The program file's icon: 16 colors or fewer, both sizes.
+        let (s, l) = exe_icon();
+        for (icon, side) in [(s, 16), (l, 32)] {
+            assert_eq!(icon.width, side);
+            let mut colors: Vec<u32> = icon.pixels.iter().filter(|p| *p >> 24 != 0).map(|p| p & 0xFF_FFFF).collect();
+            colors.sort_unstable();
+            colors.dedup();
+            assert!(colors.len() <= 16);
         }
     }
 

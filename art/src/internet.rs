@@ -1,0 +1,247 @@
+//! Internet Explorer's program pictures (brief 125): the look's own "e" (95: "The Internet"'s
+//! globe) wherever the PROGRAM is shown: the desktop's icon, the Programs menu, Quick Search and
+//! the program file. The browser's window and task button keep the page picture (`web.rs`
+//! "title"), as the originals showed them (`<era>-truecolor-ie-open`).
+//!
+//! - The desktop's 32x32: Windows 98's and 2000's cut from the Reference PCs' desktops (98:
+//!   `win98-truecolor-ie-about-blank` at 96,2; 2000: `win2000-truecolor-desktop` at 21,302), the
+//!   colors from the capture (their shell's image list rounds colors), the see-through pixels
+//!   from IEXPLORE.EXE's icon group 32528 (8-bit 32x32), plus three pixels Windows 2000 drew
+//!   outside that mask. Windows 95's is "The Internet" (`win95-truecolor-desktop` at 21,227),
+//!   IEXPLORE.EXE group 32528's 4-bit 32x32 of the owner's 95, equal to the capture pixel for
+//!   pixel.
+//! - Windows 95's 16x16: the same file's 4-bit 16x16 (95 draws a file's colors exactly).
+//!   Windows 98's and 2000's 16x16 are Quick Launch's (`quick_launch.rs`).
+//! - 16 colors: the files' 4-bit 32x32 images of group 32528 (98, 2000), each color as its number
+//!   among Windows' 16 in hexadecimal, '.' see-through.
+
+use crate::{Art, Depth, Entry, Look, Rows};
+#[rustfmt::skip]
+const W95_DESKTOP: Rows = Rows {
+    w: 32,
+    h: 32,
+    palette: &[(b'a', 0x808080), (b'b', 0xFFFFFF), (b'c', 0x008080), (b'd', 0x0000FF), (b'e', 0xC0C0C0), (b'f', 0x008000), (b'g', 0x000000), (b'h', 0x000080), (b'i', 0x00FFFF), (b'j', 0x800000), (b'k', 0xFF0000), (b'l', 0xFF00FF)],
+    rows: &[
+        "...........aaaaaaaaa............",
+        ".........aabccbcdcccaa..........",
+        ".......aabefbdfffcdfffaa........",
+        "......abbccbddffffffffffg.......",
+        ".....abebbbdhdfffffffffffg......",
+        "....abbbfbcfdffffffffffffhg.....",
+        "...abcfefdffffffffffffffffhg....",
+        "..abcedbbffffffffffffffffhfhg...",
+        "..aebbebffffffddcddfdcffffhfg...",
+        ".abebbbbbffdddddfdddhdfffffhfg..",
+        ".aebbbeffchddhfdffffffffffhfhg..",
+        "abcbbbffddeddddddddfhdcffffhfhg.",
+        "acbbbbeddbfffdddffaaahdddhdfhfg.",
+        "acebbbbbffffffffaaeieaghddddfhg.",
+        "acbbbbdfbffffffaebibiecgdddhdfg.",
+        "aecbbbebffffffaebibieiecgdhhfhg.",
+        "acecbdbebfffffabibieieiegddhfhg.",
+        "aeceddeffffffaeibbeieieicghdhhg.",
+        "aceceddeeffffaibibieieiecgdhhhg.",
+        "aecedddddeccfaeibieieieicghhhhg.",
+        ".afdcdddddddffabibieieicghdhhg..",
+        ".affcdddddddffacbieieiccgdhhhg..",
+        "..afddddddddfffaceieiccgaghhg...",
+        "..acdddddddddfffggcccggeaaghg...",
+        "...acdddddddcfffffgggaebeajg....",
+        "....adddddddcffffhddhdaebkjjg...",
+        ".....ahdddddhchfdhdhdhdakekjjg..",
+        "......ahdhdhdhfhhhhhhhhhjkekjjg.",
+        ".......ggdhdhhhhhhhhhhgg.jklkjjg",
+        ".........gghhhhhhhhhgg....jklkjg",
+        "...........ggggggggg.......jkkjg",
+        "............................ggg.",
+    ],
+};
+
+#[rustfmt::skip]
+const W98_DESKTOP: Rows = Rows {
+    w: 32,
+    h: 32,
+    palette: &[(b'a', 0x3060FF), (b'b', 0x0060CF), (b'c', 0x0060FF), (b'd', 0x309FCF), (b'e', 0x009FFF), (b'f', 0x30609F), (b'g', 0x609F9F), (b'h', 0x3030CF), (b'i', 0x609FCF), (b'j', 0xCFCF9F), (b'k', 0x00CFFF), (b'l', 0x3060CF), (b'm', 0xB0B0B0), (b'n', 0xFFFFCF), (b'o', 0x30CFFF), (b'p', 0x309FFF), (b'q', 0x30309F), (b'r', 0x00609F), (b's', 0xFFFF9F), (b't', 0x00009F), (b'u', 0x6060CF), (b'v', 0x60FFFF), (b'w', 0x00309F), (b'x', 0x9FFFFF), (b'y', 0x30FFFF), (b'z', 0xCFCF60), (b'A', 0xFFCF9F), (b'B', 0x60CFFF), (b'C', 0x303060), (b'D', 0x9F9F60), (b'E', 0x000080), (b'F', 0x707070), (b'G', 0xAFAF90), (b'H', 0xCF9F60), (b'I', 0x909090), (b'J', 0x606060), (b'K', 0x9F9F30), (b'L', 0x606030), (b'M', 0x60609F), (b'N', 0x505050), (b'O', 0x5F5F5F), (b'P', 0x009FCF), (b'Q', 0x4F4F4F), (b'R', 0x000060), (b'S', 0x3F3F3F), (b'T', 0x2F2F2F), (b'U', 0x101010), (b'V', 0x0030CF), (b'W', 0x303030), (b'X', 0x003060)],
+    rows: &[
+        "........................aaaaab..",
+        "......................aba....bb.",
+        "...................caca.......bb",
+        ".............bbbbbbadbb........b",
+        "..........bbbaaaaadedeebb......b",
+        "........fbbbaagaadadeeeeebb....b",
+        ".......hbbbaijiaaadeeekkeeeb...b",
+        "......hbbblmniadadedekeokpeeb..b",
+        ".....hqrbgnsladadcpeeeoookkec.b.",
+        "....htbbmsjuapabhhhbeoovovoeebl.",
+        "....twrjsjlaplb....hbeoovvxkeb..",
+        "...htrjsjuaalb......wbeooxxyeb..",
+        "...tqzAzuaaab........tbovvxBkb..",
+        "..hCDzzuaaaab........tboevBveeb.",
+        "..EFGHIlaaaabbbbbbbbbbbeooekkeb.",
+        "..JKDDlaabaaaaaaadpdeeeeeekeoeb.",
+        "..LFKMaalbaaaaaadadedeeeeeeeeeb.",
+        ".FLFFaacrbaaaaaaadadedeeeeeeeeb.",
+        ".FLJaalrqraattttttttttttttttttt.",
+        "FNOMaarqrbaab...................",
+        "FNNcarqfhbbab.........hlaaaaaar.",
+        "ONNaartqrrbaab.......hradePdebr.",
+        "OOMabwEqhfbbaab.....hraaaPpPar..",
+        "QOaarREtrhrbaaarrrrraaaaaaaabr..",
+        "QOaarSwEqfhfbbaabbbaaaaaaaaar...",
+        "QOaar.Twthrhrbbaaaaaaaaaaaar....",
+        "OOar...UUtqfhfrrbbaaaaaaarr.....",
+        ".Oar.....UUtwVrlfrbbbaarr.......",
+        ".Olr.......UUttVrrrrrrr.........",
+        ".Ohlr.....rrWTUXEthh............",
+        "..Xhhrrrrrtt....................",
+        "....XXXXXt......................",
+    ],
+};
+
+#[rustfmt::skip]
+const W2K_DESKTOP: Rows = Rows {
+    w: 32,
+    h: 32,
+    palette: &[(b'a', 0x3163FF), (b'b', 0x0063CE), (b'c', 0x0063FF), (b'd', 0x319CCE), (b'e', 0x009CFF), (b'f', 0x31639C), (b'g', 0x639C9C), (b'h', 0x3131CE), (b'i', 0x639CCE), (b'j', 0xCECE9C), (b'k', 0x00CEFF), (b'l', 0x3163CE), (b'm', 0xB5B5B5), (b'n', 0xFFFFCE), (b'o', 0x31CEFF), (b'p', 0x319CFF), (b'q', 0x31319C), (b'r', 0x00639C), (b's', 0xFFFF9C), (b't', 0x00009C), (b'u', 0x6363CE), (b'v', 0x63FFFF), (b'w', 0x00319C), (b'x', 0x9CFFFF), (b'y', 0x31FFFF), (b'z', 0xCECE63), (b'A', 0xFFCE9C), (b'B', 0x63CEFF), (b'C', 0x313163), (b'D', 0x9C9C63), (b'E', 0x000084), (b'F', 0x737373), (b'G', 0xADAD94), (b'H', 0xCE9C63), (b'I', 0x949494), (b'J', 0x636363), (b'K', 0x9C9C31), (b'L', 0x636331), (b'M', 0x63639C), (b'N', 0x525252), (b'O', 0x5A5A5A), (b'P', 0x009CCE), (b'Q', 0x4A4A4A), (b'R', 0x000063), (b'S', 0x393939), (b'T', 0x292929), (b'U', 0x101010), (b'V', 0x0031CE), (b'W', 0x313131), (b'X', 0x003163)],
+    rows: &[
+        "........................aaaaab..",
+        "......................aba....bb.",
+        "...................caca.......bb",
+        ".............bbbbbbadbb........b",
+        "..........bbbaaaaadedeebb......b",
+        "........fbbbaagaadadeeeeebb....b",
+        ".......hbbbaijiaaadeeekkeeeb...b",
+        "......hbbblmniadadedekeokpeeb..b",
+        ".....hqrbgnsladadcpeeeoookkec.b.",
+        "....htbbmsjuapabhhhbeoovovoeebl.",
+        "....twrjsjlaplb....hbeoovvxkeb..",
+        "...htrjsjuaalb......wbeooxxyeb..",
+        "...tqzAzuaaab........tbovvxBkb..",
+        "..hCDzzuaaaab........tboevBveeb.",
+        "..EFGHIlaaaabbbbbbbbbbbeooekkeb.",
+        "..JKDDlaabaaaaaaadpdeeeeeekeoeb.",
+        "..LFKMaalbaaaaaadadedeeeeeeeeeb.",
+        ".FLFFaacrbaaaaaaadadedeeeeeeeeb.",
+        ".FLJaalrqraattttttttttttttttttt.",
+        "FNOMaarqrbaab...................",
+        "FNNcarqfhbbab.........hlaaaaaar.",
+        "ONNaartqrrbaab.......hradePdebr.",
+        "OOMabwEqhfbbaab.....hraaaPpPar..",
+        "QOaarREtrhrbaaarrrrraaaaaaaabr..",
+        "QOaarSwEqfhfbbaabbbaaaaaaaaar...",
+        "QOaar.Twthrhrbbaaaaaaaaaaaar....",
+        "OOar...UUtqfhfrrbbaaaaaaarr.....",
+        ".Oar.....UUtwVrlfrbbbaarr.......",
+        ".Olr.......UUttVrrrrrrr.........",
+        ".Ohlr.....rrWTUXEthh............",
+        "..Xhhrrrrrtt....................",
+        "....XXXXXt......................",
+    ],
+};
+
+#[rustfmt::skip]
+const W95_PROGRAM: Rows = Rows {
+    w: 16,
+    h: 16,
+    palette: &[(b'a', 0x808080), (b'b', 0xC0C0C0), (b'c', 0xFFFFFF), (b'd', 0x0000FF), (b'e', 0x008080), (b'f', 0x008000), (b'g', 0x000080), (b'h', 0x000000), (b'i', 0x00FFFF), (b'j', 0xFF0000), (b'k', 0x800000), (b'l', 0xFF00FF)],
+    rows: &[
+        ".....aaaaa......",
+        "...aabcdeeaa....",
+        "..acbcdfffffg...",
+        ".acbeffffffffh..",
+        ".abcffdddfeffh..",
+        "abcbcddaaheffdh.",
+        "acccdfacibhddeh.",
+        "abcbbacibibhdgh.",
+        "aebbbaibibihggh.",
+        "aebdeabibibhdgh.",
+        "afdddbabibhaagh.",
+        ".dfdddfahhacjk..",
+        ".gdddddfdgekljk.",
+        "..gddggdgdggkljk",
+        "...ggggggghh.kjh",
+        ".....hhhhh....hh",
+    ],
+};
+
+
+#[rustfmt::skip]
+const W98_PROGRAM_32_16: Rows = Rows { w: 32, h: 32, palette: &[], rows: &[
+    "........................CCCCCC..",
+    "......................CCC....CC.",
+    "...................CCCC.......CC",
+    ".............CCCCCCCCC4........C",
+    "..........CCCCCCCCCCCCC44......C",
+    "........CCCCCCCCCCCCCCCCC44....C",
+    ".......4CCCCCB3CCCCCCCCCCCC4...C",
+    "......4CCCC3BCCCCCCCCCCCCCCC4..C",
+    ".....44CC37BCCCCCCCCCCCCCCCC4.C.",
+    "....44CC3BBCCCC400044CCCCCCCC4C.",
+    "....44C3FBCCCC4....044CCCCCCC4..",
+    "...4443BBCCCC4......044CCCCCC4..",
+    "...443FBCCCC4........04CCCCCC4..",
+    "..443BBCCCCC4........04CCCCCCC4.",
+    "..43BF8CCCCC44444444444CCCCCCC4.",
+    "..3B37CCCCCCCCCCCCCCCCCCCCCCCC4.",
+    "..33BCCCCCCCCCCCCCCCCCCCCCCCCC4.",
+    ".3773CCC4CCCCCCCCCCCCCCCCCCCCC4.",
+    ".373CCC4CCCC0000000000000000000.",
+    "3373CCC44CCC4...................",
+    "373CCC44CCCC4.........044444444.",
+    "333CCC44C4CCC4.......044CCCCCC4.",
+    "373CC4444CCCCC4.....04CCCCCCC4..",
+    "33CCC4444C4CCCC44444CCCCCCCCC4..",
+    "33CC404444C4CCCCCCCCCCCCCCCC4...",
+    "33CC4.04444C4CCCCCCCCCCCCCC4....",
+    "33C4...004444C4CCCCCCCCCC44.....",
+    ".3C4.....004444C4C4CCCC44.......",
+    ".3C4.......0444444C4444.........",
+    ".3CC4.....CC00000000............",
+    "..44CCCCCC44....................",
+    "....000000......................",
+]};
+
+#[rustfmt::skip]
+const W2K_PROGRAM_32_16: Rows = Rows { w: 32, h: 32, palette: &[], rows: &[
+    "........................CCCCCC..",
+    "......................CCC....CC.",
+    "...................CCCC.......CC",
+    ".............CCCCCCCCC4........C",
+    "..........CCCCCCCCCCCCC44......C",
+    "........CCCCCCCCCCCCCCCCC44....C",
+    ".......4CCCCCB3CCCCCCCCCCCC4...C",
+    "......4CCCC3BCCCCCCCCCCCCCCC4...",
+    ".....44CC37BCCCCCCCCCCCCCCCC4...",
+    "....44CC3BBCCCC400044CCCCCCCC4..",
+    "....44C3FBCCCC4....044CCCCCCC4..",
+    "...4443BBCCCC4......044CCCCCC4..",
+    "...443FBCCCC4........04CCCCCC4..",
+    "..443BBCCCCC4........04CCCCCCC4.",
+    "..43BF8CCCCC44444444444CCCCCCC4.",
+    "..3B37CCCCCCCCCCCCCCCCCCCCCCCC4.",
+    "..33BCCCCCCCCCCCCCCCCCCCCCCCCC4.",
+    ".3773CCC4CCCCCCCCCCCCCCCCCCCCC4.",
+    ".373CCC4CCCC0000000000000000000.",
+    "3373CCC44CCC4...................",
+    "373CCC44CCCC4.........044444444.",
+    "333CCC44C4CCC4.......044CCCCCC4.",
+    "373CC4444CCCCC4.....04CCCCCCC4..",
+    "33CCC4444C4CCCC44444CCCCCCCCC4..",
+    "33CC404444C4CCCCCCCCCCCCCCCC4...",
+    "33CC4.04444C4CCCCCCCCCCCCCC4....",
+    "33C4...004444C4CCCCCCCCCC44.....",
+    ".3C4.....004444C4C4CCCC44.......",
+    ".3C4.......0444444C4444.........",
+    ".3CC4.....CC00000000............",
+    "..44CCCCCC44....................",
+    "....000000......................",
+]};
+
+pub(crate) const ENTRIES: &[Entry] = &[
+    Entry { what: "internet/desktop", looks: &[Look::Win95], depth: Depth::TrueColor, art: Art::Rows(&W95_DESKTOP) },
+    Entry { what: "internet/desktop", looks: &[Look::Win98], depth: Depth::TrueColor, art: Art::Rows(&W98_DESKTOP) },
+    Entry { what: "internet/desktop", looks: &[Look::Win2000], depth: Depth::TrueColor, art: Art::Rows(&W2K_DESKTOP) },
+    Entry { what: "internet/program-16", looks: &[Look::Win95], depth: Depth::TrueColor, art: Art::Rows(&W95_PROGRAM) },
+    Entry { what: "16-colors/internet-32", looks: &[Look::Win98], depth: Depth::Sixteen, art: Art::Rows(&W98_PROGRAM_32_16) },
+    Entry { what: "16-colors/internet-32", looks: &[Look::Win2000], depth: Depth::Sixteen, art: Art::Rows(&W2K_PROGRAM_32_16) },
+];
