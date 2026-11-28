@@ -492,6 +492,7 @@ fn properties_scene_with(theme: &Theme, era: Era, fonts: &Fonts, sheet: properti
         battery_percent: false,
         windows_display: false,
         seven_thick: false,
+        xp_upscaled: false,
         monitor_lines: bevel_core::monitor_lines::Strength::Off,
         folder_tabs: bevel_core::folder::tabs::Place::Off,
         folder_tabs_close: bevel_core::folder::tabs::CloseAt::End,
@@ -527,6 +528,7 @@ fn quarter_size_scene(theme: &Theme, era: Era, fonts: &Fonts, open: Option<prope
         battery_percent: false,
         windows_display: false,
         seven_thick: false,
+        xp_upscaled: false,
         monitor_lines: bevel_core::monitor_lines::Strength::Off,
         folder_tabs: bevel_core::folder::tabs::Place::Off,
         folder_tabs_close: bevel_core::folder::tabs::CloseAt::End,
@@ -646,6 +648,7 @@ fn programs_scene(theme: &Theme, era: Era, fonts: &Fonts, shown: Shown) -> Frame
         battery_percent: false,
         windows_display: false,
         seven_thick: false,
+        xp_upscaled: false,
         monitor_lines: bevel_core::monitor_lines::Strength::Off,
         folder_tabs: bevel_core::folder::tabs::Place::Off,
         folder_tabs_close: bevel_core::folder::tabs::CloseAt::End,
@@ -2463,8 +2466,45 @@ fn xp_bar_states(pointer: bevel_core::paint::PointerPart, down: bool) -> Framebu
     fb
 }
 
-fn xp_scenes() -> Vec<Scene> {
-    use bevel_core::paint::PointerPart;
+/// Brief 121: the XP bar (three buttons, the second in front, the third flashing; Start pressed
+/// or not) at `quarters` drawn the UPSCALED way: the parts with masters from Bevel95's own 4x
+/// masters, the letters and the rest as the EXACT way enlarges them.
+fn xp_bar_upscaled(quarters: i32, pressed: bool) -> Framebuffer {
+    let theme = &bevel_core::theme::WINXP;
+    let (regular, bold) = (load_font(theme, false), load_font(theme, true));
+    let fonts = Fonts { regular: &regular, bold: &bold };
+    let mut fb = Framebuffer::new(800, theme.bar.height, 0);
+    let tasks = vec![
+        task("My Computer", &COMPUTER, TaskState::Normal),
+        task("Untitled - Notepad", &DOCUMENT, TaskState::Active),
+        task("Inbox - Outlook Express", &MAIL, TaskState::Flashing),
+    ];
+    let bar = Bar { start_pressed: pressed, tasks, tray: vec![Some(icon(&COMPUTER, 1))], clock: "10:35 AM".into(), clock_widest: WIDEST.to_string(), ..Bar::default() };
+    let (_, ops) = bevel_core::xp4::record(|| paint::paint_bar(&mut fb, theme, &fonts, &bar));
+    bevel_core::xp4::upscale(&fb, &ops, bevel_core::scale::Scale::from_quarters(quarters))
+}
+
+/// Brief 121: the XP Start menu (as `xp_start_scene`, the pointer on an often-used program) at
+/// `quarters` drawn the UPSCALED way.
+fn xp_start_upscaled(quarters: i32) -> Framebuffer {
+    let theme = &bevel_core::theme::WINXP;
+    let (regular, bold) = (load_font(theme, false), load_font(theme, true));
+    let fonts = Fonts { regular: &regular, bold: &bold };
+    let pinned = vec![("Web Browser".to_string(), Some(icon(&COMPUTER, 2))), ("Mail".to_string(), Some(icon(&MAIL, 2)))];
+    let often: Vec<(String, Option<Icon>)> =
+        [("Notes", &DOCUMENT), ("Pictures Viewer", &FOLDER), ("Calculator", &COMPUTER), ("Paint", &DOCUMENT), ("Games", &FOLDER), ("Address Book", &MAIL)]
+            .iter()
+            .map(|(n, a)| (n.to_string(), Some(icon(a, 2))))
+            .collect();
+    let mut menu = bevel_core::xp_start::menu("User", &pinned, &often);
+    menu.hover = Some(4);
+    let layout = bevel_core::xp_start::layout(&menu);
+    let mut fb = Framebuffer::new(layout.width, layout.height, 0);
+    let ((), ops) = bevel_core::xp4::record(|| paint::paint_menu(&mut fb, theme, &fonts, &menu, MenuStyle::XpStart, &layout));
+    bevel_core::xp4::upscale(&fb, &ops, bevel_core::scale::Scale::from_quarters(quarters))
+}
+
+fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
     let section = "Windows XP (bar style)";
     let three = vec![
         task("My Computer", &COMPUTER, TaskState::Normal),
@@ -2485,6 +2525,10 @@ fn xp_scenes() -> Vec<Scene> {
         Scene { section, name: "winxp-bar-overfull".into(), caption: "XP bar style: more buttons than fit, the 2000 look's arrows (PROVISIONAL)", image: xp_bar(overfull(), true, "10:58 AM") },
         Scene { section, name: "winxp-start-menu".into(), caption: "XP bar style: the Start menu (made-up names), as Toasty Tech's default desktop", image: xp_start_scene(None) },
         Scene { section, name: "winxp-start-menu-hot".into(), caption: "XP bar style: the Start menu, the pointer on an often-used program (316AC5, PROVISIONAL)", image: xp_start_scene(Some(4)) },
+        Scene { section, name: "winxp-bar-upscaled-150".into(), caption: "XP above size 1, upscaled (brief 121): the bar at 1.5 from Bevel95's own 4x masters, letters as enlarged", image: xp_bar_upscaled(6, false) },
+        Scene { section, name: "winxp-bar-upscaled-200".into(), caption: "XP above size 1, upscaled: the bar at 2, Start pressed (the menu's shadow enlarged)", image: xp_bar_upscaled(8, true) },
+        Scene { section, name: "winxp-start-menu-upscaled-150".into(), caption: "XP above size 1, upscaled: the Start menu at 1.5", image: xp_start_upscaled(6) },
+        Scene { section, name: "winxp-start-menu-upscaled-200".into(), caption: "XP above size 1, upscaled: the Start menu at 2", image: xp_start_upscaled(8) },
         Scene {
             section: "Windows 7 (bar style)",
             name: "win7-bar-slots".into(),
@@ -4544,4 +4588,71 @@ fn draw_own_picture_sheet() {
     label_font.draw(&mut sheet, gap, height - 16, "Every picture at true size (view at 100%), drawn by Bevel95's own code at the look's 1x pixels. The test picture is one the test draws itself (a gradient, a sun, a dark line every 9 pixels).", rgb(0x808080));
     write_png(Path::new(&path), &sheet);
     println!("wrote the sheet");
+}
+/// Brief 121: pictures for the owner in the private folder `probes/xp-assets/v1-built`: a small one
+/// for a phone (the bar's left part with a task button at 2, EXACT above UPSCALED, at most 560
+/// wide), and the bar and the Start menu at 1.5 and 2 in both ways, at their real size.
+#[test]
+#[ignore = "writes pictures for the owner into the private folder"]
+fn make_xp_upscaled_pictures() {
+    let private = std::env::var("BEVEL95_PRIVATE").map(std::path::PathBuf::from).unwrap_or_else(|_| {
+        Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().map(|a| a.join("private")).find(|d| d.join("probes").exists()).expect("the private folder")
+    });
+    let dir = private.join("probes").join("xp-assets").join("v1-built");
+    std::fs::create_dir_all(&dir).unwrap();
+    let theme = &bevel_core::theme::WINXP;
+    let exact_bar = |q: i32| {
+        let (regular, bold) = (load_font(theme, false), load_font(theme, true));
+        let fonts = Fonts { regular: &regular, bold: &bold };
+        let mut fb = Framebuffer::new(800, theme.bar.height, 0);
+        let tasks = vec![
+            task("My Computer", &COMPUTER, TaskState::Normal),
+            task("Untitled - Notepad", &DOCUMENT, TaskState::Active),
+            task("Inbox - Outlook Express", &MAIL, TaskState::Flashing),
+        ];
+        let bar = Bar { tasks, tray: vec![Some(icon(&COMPUTER, 1))], clock: "10:35 AM".into(), clock_widest: WIDEST.to_string(), ..Bar::default() };
+        paint::paint_bar(&mut fb, theme, &fonts, &bar);
+        bevel_core::scale::Scale::from_quarters(q).enlarge(&fb)
+    };
+    let exact_menu = |q: i32| {
+        let (regular, bold) = (load_font(theme, false), load_font(theme, true));
+        let fonts = Fonts { regular: &regular, bold: &bold };
+        let pinned = vec![("Web Browser".to_string(), Some(icon(&COMPUTER, 2))), ("Mail".to_string(), Some(icon(&MAIL, 2)))];
+        let often: Vec<(String, Option<Icon>)> =
+            [("Notes", &DOCUMENT), ("Pictures Viewer", &FOLDER), ("Calculator", &COMPUTER), ("Paint", &DOCUMENT), ("Games", &FOLDER), ("Address Book", &MAIL)]
+                .iter()
+                .map(|(n, a)| (n.to_string(), Some(icon(a, 2))))
+                .collect();
+        let mut menu = bevel_core::xp_start::menu("User", &pinned, &often);
+        menu.hover = Some(4);
+        let layout = bevel_core::xp_start::layout(&menu);
+        let mut fb = Framebuffer::new(layout.width, layout.height, 0);
+        paint::paint_menu(&mut fb, theme, &fonts, &menu, MenuStyle::XpStart, &layout);
+        bevel_core::scale::Scale::from_quarters(q).enlarge(&fb)
+    };
+    let stack = |a: &Framebuffer, b: &Framebuffer, gap: i32| {
+        let mut out = Framebuffer::new(a.width.max(b.width), a.height + gap + b.height, 0xFFFF_FFFF);
+        out.blit(a, 0, 0);
+        out.blit(b, 0, a.height + gap);
+        out
+    };
+    let crop = |src: &Framebuffer, w: i32| {
+        let mut out = Framebuffer::new(w.min(src.width), src.height, 0);
+        for y in 0..src.height {
+            for x in 0..out.width {
+                out.set(x, y, src.get(x, y));
+            }
+        }
+        out
+    };
+    write_png(&dir.join("00-small-for-phone.png"), &stack(&crop(&exact_bar(8), 560), &crop(&xp_bar_upscaled(8, false), 560), 8));
+    for q in [6, 8] {
+        let size = if q == 6 { "150" } else { "200" };
+        write_png(&dir.join(format!("bar-{size}-exact-above-upscaled.png")), &stack(&exact_bar(q), &xp_bar_upscaled(q, false), 12));
+        let (e, u) = (exact_menu(q), xp_start_upscaled(q));
+        let mut side = Framebuffer::new(e.width + 16 + u.width, e.height.max(u.height), 0xFFFF_FFFF);
+        side.blit(&e, 0, 0);
+        side.blit(&u, e.width + 16, 0);
+        write_png(&dir.join(format!("start-menu-{size}-exact-left-upscaled-right.png")), &side);
+    }
 }

@@ -180,7 +180,7 @@ pub fn paint_bar(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, bar: &Bar) 
     let layout = bar_layout(theme, fonts, fb.width, bar);
     let h = theme.bar.height;
     // The band: TaskbarBackground tiled, its rows 15 and 16 repeated to the height.
-    paint_part(fb, &luna(TASKBAR_PIC, 50), 1, 0, (0, 0, 15, 11), Rect::new(0, 0, fb.width, h), true);
+    crate::xp4::paint_part_as(crate::xp4::Master::Taskbar, fb, &luna(TASKBAR_PIC, 50), 1, 0, (0, 0, 15, 11), Rect::new(0, 0, fb.width, h), true);
     // The Start button: StartButton's state (normal, under the pointer, pressed: also while the
     // menu is open), 99 wide and 32 tall from the bar's top (its last 2 rows below the bar), the
     // flag and the word as Windows drew them on that state (cut from the owner's captures).
@@ -189,8 +189,8 @@ pub fn paint_bar(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, bar: &Bar) 
         (false, true, false) => 1,
         _ => 0,
     };
-    paint_part(fb, &luna(START_PIC, 99), 3, start, (6, 52, 13, 14), Rect::new(0, 0, 99, 32), false);
-    paint_part(fb, &luna(WORD_PIC, 72), 3, start, (0, 0, 0, 0), Rect::new(8, 0, 72, 30), false);
+    crate::xp4::paint_part_as(crate::xp4::Master::StartButton, fb, &luna(START_PIC, 99), 3, start, (6, 52, 13, 14), Rect::new(0, 0, 99, 32), false);
+    crate::xp4::paint_part_as(crate::xp4::Master::StartWord, fb, &luna(WORD_PIC, 72), 3, start, (0, 0, 0, 0), Rect::new(8, 0, 72, 30), false);
     let shown: Vec<(usize, &crate::paint::Task, Rect)> = bar
         .tasks
         .iter()
@@ -215,17 +215,20 @@ pub fn paint_bar(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, bar: &Bar) 
     // bar's top 5 rows under it, as in every capture of the owner's (the fault of 2026-11-26: the
     // flag's cut held it, so a band of it stood over the word alone).
     if start == 2 {
-        let shadow = luna(SHADOW_PIC, 391);
+        let mut shadow = luna(SHADOW_PIC, 391);
         let word = luna(WORD_PIC, 72);
-        for y in 0..shadow.height.min(h) {
-            for x in 0..shadow.width.min(fb.width) {
+        for y in 0..shadow.height {
+            for x in 8..80 {
                 // (the flag's and the word's cut pixels hold it already: cut under the open menu)
-                if (8..80).contains(&x) && word.pixels[((2 * 30 + y) * 72 + x - 8) as usize] >> 24 != 0 {
-                    continue;
+                if word.pixels[((2 * 30 + y) * 72 + x - 8) as usize] >> 24 != 0 {
+                    shadow.pixels[(y * shadow.width + x) as usize] = 0;
                 }
-                fb.over_premultiplied(x, y, shadow.pixels[(y * shadow.width + x) as usize]);
             }
         }
+        // (black, so straight and premultiplied are one; recorded for the upscaled way, which lays
+        // the whole shadow at the size over the masters' button and word: brief 121)
+        let r = Rect::new(0, 0, shadow.width, shadow.height.min(h));
+        crate::xp4::paint_part_as(crate::xp4::Master::MenuShadow, fb, &shadow, 1, 0, (0, 0, 0, 0), r, false);
     }
     layout
 }
@@ -267,10 +270,10 @@ pub fn task_state(front: bool, hot: bool, pressed: bool) -> i32 {
 fn paint_task(fb: &mut Framebuffer, fonts: &Fonts, r: Rect, task: &crate::paint::Task, icon_later: bool, hot: bool, pressed: bool, h: i32) {
     let whole = Rect::new(r.x, 0, r.w, h);
     if task.state == TaskState::Flashing && !hot && !pressed {
-        paint_part(fb, &luna(FLASH_PIC, 26), 1, 0, (4, 4, 4, 4), whole, false);
+        crate::xp4::paint_part_as(crate::xp4::Master::TaskFlash, fb, &luna(FLASH_PIC, 26), 1, 0, (4, 4, 4, 4), whole, false);
     } else {
         let state = task_state(task.state != TaskState::Normal, hot, pressed);
-        paint_part(fb, &luna(TASK_PIC, 26), 6, state, (17, 5, 15, 8), whole, false);
+        crate::xp4::paint_part_as(crate::xp4::Master::TaskButton, fb, &luna(TASK_PIC, 26), 6, state, (17, 5, 15, 8), whole, false);
     }
     let x = match &task.icon {
         Some(icon) => {
@@ -299,7 +302,7 @@ fn paint_tray(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, layout: &BarLa
     // TaskbarTray (margins 34, 10, 12, 12; red see-through): its first 9 columns see-through, so
     // it is laid from 9 columns left of the area's dark line (found on the owner's XP: exact).
     let r = Rect::new(layout.well.x - TRAY_LEFT, 0, layout.well.w + TRAY_LEFT, theme.bar.height);
-    paint_part(fb, &luna(TRAY_PIC, 110), 1, 0, (34, 10, 12, 12), r, false);
+    crate::xp4::paint_part_as(crate::xp4::Master::Tray, fb, &luna(TRAY_PIC, 110), 1, 0, (34, 10, 12, 12), r, false);
     for (icon, r) in bar.tray.iter().zip(&layout.tray) {
         if let Some(icon) = icon {
             fb.draw_icon(icon, r.x, r.y);

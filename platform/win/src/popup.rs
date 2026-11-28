@@ -1987,9 +1987,11 @@ fn paint_menu(hwnd: HWND) {
             return;
         };
         let mut fb = Framebuffer::new(popup.layout.width, popup.layout.height, 0);
-        paint::paint_menu(&mut fb, app.theme, &app.fonts(), &popup.menu, popup.style, &popup.layout);
         let scale = popup_scale(app, popup.style);
-        let mut big = scale.enlarge(&fb);
+        // XP's Start menu above size 1 upscaled (brief 121): its parts with masters drawn again.
+        let upscaled = popup.style == MenuStyle::XpStart && app.xp_upscaled && scale.quarters() > 4;
+        let ((), ops) = bevel_core::xp4::record(|| paint::paint_menu(&mut fb, app.theme, &app.fonts(), &popup.menu, popup.style, &popup.layout));
+        let mut big = if upscaled { bevel_core::xp4::upscale(&fb, &ops, scale) } else { scale.enlarge(&fb) };
         // XP's and 7's program pictures at their final size (the owner, 2026-11-25).
         for (r, icon) in &popup.finals {
             paint::draw_final_icon(&mut big, scale, *r, icon);

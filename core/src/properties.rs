@@ -75,6 +75,9 @@ pub struct Values {
     /// Bevel95's own "Thicker lines at larger sizes" under the 7 style (General page, in the place
     /// of the quarter sizes' box; `seven_thick_lines`; brief 120, step 4).
     pub seven_thick: bool,
+    /// Windows XP above size 1 drawn from Bevel95's own 4x masters (`xp_drawn = upscaled`; brief 121):
+    /// the General page's Drawn as list's last choice under the XP style.
+    pub xp_upscaled: bool,
 }
 
 /// The check boxes.
@@ -387,6 +390,7 @@ fn size_choices(quarters: bool, style: BarStyle) -> Vec<Scale> {
 fn list_choices(list: Part, quarters: bool, style: BarStyle) -> Vec<String> {
     match list {
         Part::SizeList => size_choices(quarters, style).into_iter().map(size_text).collect(),
+        Part::WayList if style == BarStyle::Xp => Way::ALL.iter().map(|w| w.title().to_string()).chain([XP_UPSCALED.to_string()]).collect(),
         Part::WayList => Way::ALL.iter().map(|w| w.title().to_string()).collect(),
         Part::TabsList => crate::folder::tabs::Place::ALL.iter().map(|p| p.label().to_string()).collect(),
         Part::TabsCloseList => crate::folder::tabs::CloseAt::ALL.iter().map(|c| c.label().to_string()).collect(),
@@ -578,6 +582,10 @@ impl Properties {
 
     /// Whether the 7 style is shown: every size is Windows 7's own rule there (brief 118), so the
     /// box and "Drawn as" act on nothing and are grey.
+    fn xp(&self) -> bool {
+        self.values.bar_style == BarStyle::Xp
+    }
+
     fn seven(&self) -> bool {
         self.values.bar_style == BarStyle::Seven
     }
@@ -592,6 +600,7 @@ impl Properties {
     pub fn list_chosen(&self, list: Part) -> Option<usize> {
         match list {
             Part::SizeList => size_choices(self.quarters, self.values.bar_style).iter().position(|s| s.quarters() == self.values.scale.quarters()),
+            Part::WayList if self.xp() && self.values.xp_upscaled => Some(Way::ALL.len()),
             Part::WayList => Way::ALL.iter().position(|&w| w == self.values.scale.way),
             Part::TabsList => crate::folder::tabs::Place::ALL.iter().position(|&p| p == self.values.folder_tabs),
             Part::TabsCloseList => crate::folder::tabs::CloseAt::ALL.iter().position(|&c| c == self.values.folder_tabs_close),
@@ -615,6 +624,7 @@ impl Properties {
     pub fn list_text(&self, list: Part) -> String {
         match list {
             Part::SizeList => size_text(self.values.scale),
+            Part::WayList if self.xp() && self.values.xp_upscaled => XP_UPSCALED.to_string(),
             Part::WayList => self.values.scale.way.title().to_string(),
             Part::TabsList => self.values.folder_tabs.label().to_string(),
             Part::TabsCloseList => self.values.folder_tabs_close.label().to_string(),
@@ -625,14 +635,22 @@ impl Properties {
     /// Entry `i` of drop-down list `list` is chosen. False if it does not have one.
     pub fn choose_entry(&mut self, list: Part, i: usize) -> bool {
         let sizes = size_choices(self.quarters, self.values.bar_style);
+        let xp = self.xp();
         let v = &mut self.values;
         match list {
             Part::SizeList => match sizes.get(i) {
                 Some(s) => v.scale = s.with_way(v.scale.way),
                 None => return false,
             },
+            // Under XP the last choice draws it from the masters (brief 121); a way draws it exactly.
+            Part::WayList if xp && i == Way::ALL.len() => v.xp_upscaled = true,
             Part::WayList => match Way::ALL.get(i) {
-                Some(&way) => v.scale = v.scale.with_way(way),
+                Some(&way) => {
+                    v.scale = v.scale.with_way(way);
+                    if xp {
+                        v.xp_upscaled = false;
+                    }
+                }
                 None => return false,
             },
             Part::TabsList => match crate::folder::tabs::Place::ALL.get(i) {
@@ -784,6 +802,8 @@ impl Properties {
             Part::Check(Check::PersonalizedMenus) => false,
             // How a size is drawn matters only between whole numbers, and never under 7 (every
             // size drawn by Windows 7's own rule: brief 118); nor does the box there.
+            // Under XP every size above 1 offers the upscaled way too (brief 121).
+            Part::WayList if self.xp() => self.values.scale.quarters() > 4,
             Part::WayList => !self.seven() && self.quarters && !self.values.scale.is_whole(),
             Part::Check(Check::QuarterSizes) if self.seven() => false,
             Part::Check(Check::ThickLines) => self.seven(),
@@ -1353,6 +1373,9 @@ fn general(p: &Properties) -> &'static General {
 
 /// Under the Look and Colors groups while XP and 7 are offered: what they are, in one plain line.
 const XP_NOTE: &str = "XP and 7: their taskbar and Start menu only, a first version.";
+/// The Drawn as list's choice under XP (brief 121), and the line that says what it is.
+const XP_UPSCALED: &str = "Upscaled, smooth";
+const XP_UPSCALED_NOTE: &str = "XP upscaled: Bevel95's own enlargement, not Microsoft's.";
 const SIZE_LABEL_X: i32 = 36;
 const WAY_LABEL_X: i32 = 132;
 /// An open list's rows (as Shut Down's in Windows 2000).
@@ -1928,7 +1951,9 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, p: &Properties,
             }
             // Brief 112: one plain line under the looks, while XP and 7 are offered.
             if let Some(y) = g.note_y {
-                lines(fb, LOOK_GROUP.x, y, &[XP_NOTE]);
+                // Under XP drawn upscaled, the line says whose pictures those are (brief 121).
+                let note = if p.values.bar_style == BarStyle::Xp && p.values.xp_upscaled { XP_UPSCALED_NOTE } else { XP_NOTE };
+                lines(fb, LOOK_GROUP.x, y, &[note]);
             }
             group_box(fb, c, font, COLORS_GROUP, "Colors", false);
             for (d, x, y) in COLORS_ROWS {
@@ -2524,6 +2549,7 @@ mod tests {
             battery_percent: false,
             windows_display: false,
             seven_thick: false,
+            xp_upscaled: false,
             quick_launch: false,
             monitor_lines: Strength::Off,
             folder_tabs: crate::folder::tabs::Place::Off,
@@ -3074,6 +3100,7 @@ mod tests {
         assert_eq!(crate::config::parse("bar_style = 7\n").0.bar_style, BarStyle::Seven);
         let font = Font::parse(include_str!("../tests/fixtures/tahoma-11px.font")).unwrap();
         assert!(LOOK_GROUP.x + font.measure(XP_NOTE) <= COLORS_GROUP.right(), "the line fits");
+        assert!(LOOK_GROUP.x + font.measure(XP_UPSCALED_NOTE) <= COLORS_GROUP.right(), "the upscaled line fits");
         // The review of brief 114: the Look buttons' click areas do not overlap; each row's every
         // pixel row picks its own look.
         let bold = Font::parse(include_str!("../tests/fixtures/tahoma-11px-bold.font")).unwrap();
@@ -3465,6 +3492,30 @@ mod tests {
             let group = general(&w.props).size_group;
             assert!(r.right() <= group.right() - 4, "{era:?}: the label ends at {}, the group at {}", r.right(), group.right());
         }
+    }
+
+    /// Brief 121: under XP the Drawn as list offers "Upscaled, smooth" at every size above 1, a whole
+    /// one too; choosing it draws XP from the masters, choosing a way draws it exactly again. Under
+    /// the classic looks the list is as before.
+    #[test]
+    fn xp_offers_the_upscaled_way_above_size_one() {
+        let mut v = values();
+        v.bar_style = BarStyle::Xp;
+        v.era = Era::Win2000;
+        v.scale = Scale::whole(2);
+        let mut p = Properties::new(Sheet::Bevel95, Era::Win2000, v);
+        assert!(p.enabled(Part::WayList), "at size 2 under XP");
+        let choices = p.choices(Part::WayList);
+        assert_eq!(choices.last().map(String::as_str), Some(XP_UPSCALED));
+        assert!(p.choose_entry(Part::WayList, choices.len() - 1));
+        assert!(p.values.xp_upscaled && p.list_text(Part::WayList) == XP_UPSCALED);
+        assert_eq!(p.list_chosen(Part::WayList), Some(choices.len() - 1));
+        assert!(p.choose_entry(Part::WayList, 0));
+        assert!(!p.values.xp_upscaled);
+        p.values.scale = Scale::ONE;
+        assert!(!p.enabled(Part::WayList), "nothing to choose at size 1");
+        let classic = Properties::new(Sheet::Bevel95, Era::Win2000, values());
+        assert!(!classic.choices(Part::WayList).iter().any(|c| c == XP_UPSCALED));
     }
 
     #[test]

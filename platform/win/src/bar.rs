@@ -364,6 +364,8 @@ pub struct App {
     pub windows_display_settings: bool,
     /// Bevel95's own "Thicker lines at larger sizes" under the 7 style (`seven_thick_lines`).
     pub seven_thick_lines: bool,
+    /// Windows XP above size 1 drawn from Bevel95's own 4x masters (`xp_drawn`; brief 121).
+    pub xp_upscaled: bool,
     /// Quick Launch: whether it shows, its icons, the one under the pointer and the one held down.
     pub ql: quick_launch::State,
     /// Auto hide: how many pixels of the bar are on the screen now, how many it is sliding
@@ -819,6 +821,7 @@ pub fn run() -> u32 {
             battery_percent: settings.battery_percent,
             windows_display_settings: settings.windows_display_settings,
             seven_thick_lines: settings.seven_thick_lines,
+            xp_upscaled: settings.xp_upscaled,
             ql: quick_launch::State::new(settings.quick_launch),
             shown_px: 0,
             target_px: 0,
@@ -2739,6 +2742,14 @@ pub fn apply_properties(values: bevel_core::properties::Values) {
     }
     // Bevel95's own "Thicker lines at larger sizes" under 7 (brief 120, step 4): the bar is
     // painted anew.
+    // XP above size 1: exactly as it was, or upscaled from the masters (brief 121).
+    let up = values.xp_upscaled;
+    if with_app(|app| std::mem::replace(&mut app.xp_upscaled, up) != up).unwrap_or(false) {
+        save_setting("xp_drawn", if up { "upscaled" } else { "exact" });
+        log(&format!("XP above size 1: {}", if up { "upscaled" } else { "exact" }));
+        // SAFETY: our own window.
+        unsafe { InvalidateRect(bar, null(), 0) };
+    }
     let thick = values.seven_thick;
     if with_app(|app| std::mem::replace(&mut app.seven_thick_lines, thick) != thick).unwrap_or(false) {
         save_setting("seven_thick_lines", if thick { "yes" } else { "no" });
@@ -3031,10 +3042,16 @@ fn paint_bar(bar: HWND) {
             state.task_on_top = dragged.map(|(at, _)| at);
         }
         let finals = final_pictures(app, &mut state, width_1x);
-        let layout = paint::paint_bar(&mut fb, app.theme, &app.fonts(), &state);
-        app.task_row = layout.scroll.map_or(0, |s| s.row); // within the rows there are now
         let bar_scale = app.bar_scale();
-        let mut screen = bar_scale.enlarge(&fb);
+        // XP above size 1 upscaled (brief 121): the parts with masters drawn again at the size.
+        let upscaled = app.xp() && app.xp_upscaled && bar_scale.quarters() > 4;
+        let (layout, ops) = if upscaled {
+            bevel_core::xp4::record(|| paint::paint_bar(&mut fb, app.theme, &app.fonts(), &state))
+        } else {
+            (paint::paint_bar(&mut fb, app.theme, &app.fonts(), &state), Vec::new())
+        };
+        app.task_row = layout.scroll.map_or(0, |s| s.row); // within the rows there are now
+        let mut screen = if upscaled { bevel_core::xp4::upscale(&fb, &ops, bar_scale) } else { bar_scale.enlarge(&fb) };
         // XP's and 7's live pictures at their final size over the enlarged bar (the owner,
         // 2026-11-25: a deliberate exception to "paint at 1x and enlarge").
         for (r, icon) in &finals {

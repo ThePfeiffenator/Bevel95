@@ -78,6 +78,10 @@ pub struct Config {
     /// margin lines drawn 2 wide, from 3 three wide. Windows 7 never did this. Off unless switched on;
     /// written only when changed.
     pub seven_thick_lines: bool,
+    /// `xp_drawn = exact | upscaled` (brief 121): how Windows XP's bar and Start menu are drawn above
+    /// size 1: the 1x picture enlarged as ever (`exact`, the default), or from Bevel95's own 4x
+    /// masters, shrunk smoothly to the size (`upscaled`). Written only when changed.
+    pub xp_upscaled: bool,
 }
 
 /// The line of settings.txt that keeps the size of the bar style `style`.
@@ -271,6 +275,7 @@ impl Default for Config {
             scale_7: None,
             later_looks: false,
             seven_thick_lines: false,
+            xp_upscaled: false,
         }
     }
 }
@@ -493,6 +498,11 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
                 None => warn("scaling must be even, even-light, nearest or smooth"),
             },
             // Not among the flags `flag_settings` writes: nobody writes this line.
+            "xp_drawn" => match value.as_str() {
+                "upscaled" => config.xp_upscaled = true,
+                "exact" => config.xp_upscaled = false,
+                _ => warn("xp_drawn must be exact or upscaled"),
+            },
             "seven_thick_lines" => match value.as_str() {
                 "yes" | "true" | "on" | "1" => config.seven_thick_lines = true,
                 "no" | "false" | "off" | "0" => config.seven_thick_lines = false,

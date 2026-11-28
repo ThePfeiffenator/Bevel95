@@ -114,6 +114,7 @@ fn current_values() -> Option<(Values, bevel_core::theme::Era)> {
             battery_percent: app.battery_percent,
             windows_display: app.windows_display_settings,
             seven_thick: app.seven_thick_lines,
+            xp_upscaled: app.xp_upscaled,
             monitor_lines: app.monitor_lines,
             quick_launch: app.quick_launch_setting(),
             folder_tabs: app.folder_tabs.0,

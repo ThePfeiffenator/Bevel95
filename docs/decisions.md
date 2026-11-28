@@ -7758,6 +7758,55 @@ written by another worker on the branch `seven-bar` (`core::seven`, `core::seven
   `win7-bar-slots` and `win7-start-menu`, the branch's comparisons. The owner's bar was never
   switched to 7: the first live run is theirs.
 
+### XP above size 1: exact or upscaled (2026-11-27, brief 121)
+
+The owner: XP's own larger-DPI behaviour is ignored for good ("whatever xp did there is
+horrible"); "for XP at least, we can take on a 'perceptually scaled' philosophy where we scale
+what people remember"; "we would still use the 1x as 1x"; "just keep the old 1x exact and scaled
+code as an option".
+
+- **Two ways above size 1**, the setting `xp_drawn = exact | upscaled` (default `exact` until the
+  owner decides). In Bevel95 Settings, under the XP style, the General page's Drawn as list offers
+  the ways as before and a last choice, "Upscaled, smooth". The page's plain line then says "XP
+  upscaled: Bevel95's own enlargement, not Microsoft's." At size 1 nothing changes; nothing
+  changes for the classic looks or 7.
+- **The pictures are Bevel95's own enlargements**, not Microsoft's: 4x masters, each exactly 4
+  times its 1x Luna part (`art` keys `xp4/...`).
+  - From the owner's kit (`private/probes/xp-assets/v1-kit`, its manifest): the Start button
+    derived from the owner's own master, the bar's band the owner's own, the word "start" and its
+    shadow, the flag a PLACEHOLDER, and stand-ins for the task buttons, the tray frame and the Start
+    menu's parts.
+  - `tools/dev/xp-kit.ps1` brings the kit in again: replace a PNG in the kit under its name, run
+    the script, build and install.
+- **How it is drawn** (`core::xp4`):
+  - The 1x painting runs as always, and every part laid from a picture that has a master is
+    recorded (`xp4::paint_part_as`).
+  - The final picture lays those parts again at the size. Each comes from its master shrunk by
+    area to the part's picture times the size (enlarged bilinear above 4), made once per size and
+    kept. It goes through XP's theme rule with the margins times the size, so edges and bevels
+    scale with everything else; tiled middles stay tiled.
+  - The Start button: the bare master per state, then the flag at (10, 5), the word's shadow and
+    the word at (34, 8), times the size.
+  - The Start menu's drop shadow on the bar (pressed) is laid whole at the size, its 1x share of
+    black enlarged smoothly.
+  - Every 1x pixel the recorded parts do not explain comes from the EXACT way's picture at that
+    size.
+- **What stays as the EXACT way draws it at that size:**
+  - the letters: task labels, the clock, the menu's entries, the user's name. XP's 1x letters are
+    unsmoothed Tahoma, which is what people remember; a smooth enlargement of fitted letters, as
+    was done for "start", is an open point.
+  - Bevel95's and the programs' pictures (the live ones at their final size, as before).
+  - the parts with no master: the Log Off and Turn Off pictures, the hide-icons arrow, the grouped
+    button's count, the scroll arrows, the Start menu's separators (capture cuts), its right
+    column's icons and the user picture.
+  - XP's All Programs cascade (the 2000 look).
+- **Against the kit's own target** (`xp_upscaled_against_the_kits_target`, the kit's
+  check/04 bar at 2 laid the same way): every part within 1 or 2 levels, the Start button within
+  10 (both are the same masters shrunk; the resamplers round differently, and the kit tiles the
+  bar's rows from the master's 8 rows while Bevel95 shrinks the whole master first).
+- Golden pictures: `winxp-bar-upscaled-150`, `-200` (Start pressed), `winxp-start-menu-upscaled-150`,
+  `-200`.
+
 ### After the owner's first live runs of XP and 7 (2026-11-25)
 
 The owner: "Both XP and especially 7 are huge when they first come on. I think 7 should start in

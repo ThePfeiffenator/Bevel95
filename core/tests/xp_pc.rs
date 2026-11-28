@@ -673,3 +673,86 @@ fn cut_xp_art() {
 fn icon_of(fb: &Framebuffer) -> Icon {
     Icon { width: fb.width, height: fb.height, pixels: fb.pixels.clone() }
 }
+
+/// Brief 121: the XP bar upscaled at 2 from the masters against the kit's own target picture
+/// (`private/probes/xp-assets/v1-kit/check/04-taskbar-2x-from-kit.png`: 800x30 at 1x, the Start
+/// button with the flag and the word, three task buttons at 106 + 160k, 157 wide, the second in
+/// front, made-up icons at 8, 7 in each, the tray frame at 680, 120 wide). The same parts laid at
+/// 1x through `xp4`'s recording and upscaled; counted by part, the icons masked. Reported.
+#[test]
+#[ignore = "reads the private XP kit"]
+fn xp_upscaled_against_the_kits_target() {
+    use bevel_core::xp4::{self, Master};
+    let kit = private().join("probes").join("xp-assets").join("v1-kit").join("check").join("04-taskbar-2x-from-kit.png");
+    let target = read_png(&kit);
+    let pic = |name: &str, w: i32| {
+        let bytes = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("art").join("assets").join("xp").join(format!("{name}.rgba"))).unwrap();
+        let pixels: Vec<u32> = bytes.chunks(4).map(|p| u32::from(p[3]) << 24 | u32::from(p[0]) << 16 | u32::from(p[1]) << 8 | u32::from(p[2])).collect();
+        Icon { width: w, height: pixels.len() as i32 / w, pixels }
+    };
+    let ((), ops) = xp4::record(|| {
+        let mut fb = Framebuffer::new(800, 30, 0);
+        xp4::paint_part_as(Master::Taskbar, &mut fb, &pic("taskbar", 50), 1, 0, (0, 0, 15, 11), Rect::new(0, 0, 800, 30), true);
+        xp4::paint_part_as(Master::StartButton, &mut fb, &pic("start-button", 99), 3, 0, (6, 52, 13, 14), Rect::new(0, 0, 99, 32), false);
+        xp4::paint_part_as(Master::StartWord, &mut fb, &pic("start-word", 72), 3, 0, (0, 0, 0, 0), Rect::new(8, 0, 72, 30), false);
+        for k in 0..3 {
+            let state = if k == 1 { 4 } else { 0 };
+            xp4::paint_part_as(Master::TaskButton, &mut fb, &pic("task-button", 26), 6, state, (17, 5, 15, 8), Rect::new(106 + 160 * k, 0, 157, 30), false);
+        }
+        xp4::paint_part_as(Master::Tray, &mut fb, &pic("tray", 110), 1, 0, (34, 10, 12, 12), Rect::new(680, 0, 120, 30), false);
+    });
+    // Upscaled from an empty 1x picture: every pixel from the masters (no letters to keep).
+    let mut full = Framebuffer::new(800, 30, 0);
+    for op in &ops {
+        xp::paint_part(&mut full, &op.pic, op.states, op.state, op.margins, op.rect, op.tile);
+    }
+    let big = xp4::upscale(&full, &ops, bevel_core::scale::Scale::whole(2));
+    let mut rows: std::collections::BTreeMap<&str, (usize, usize, u32)> = std::collections::BTreeMap::new();
+    for y in 0..60 {
+        for x in 0..1600 {
+            let icon = (0..3).any(|k| {
+                let x0 = 2 * (106 + 160 * k + 8);
+                (x0..x0 + 32).contains(&x) && (14..46).contains(&y)
+            });
+            if icon {
+                continue;
+            }
+            let part = match x / 2 {
+                0..=98 if y < 60 => "start button",
+                106..=262 | 266..=422 | 426..=582 => "task buttons",
+                680.. => "tray",
+                _ => "band",
+            };
+            let (a, b) = (rgb(big.get(x, y)), rgb(target.get(x, y)));
+            let d = [16, 8, 0].iter().map(|&s| ((a >> s) & 255).abs_diff((b >> s) & 255)).max().unwrap();
+            let e = rows.entry(part).or_default();
+            if d == 0 { e.0 += 1 } else { e.1 += 1; e.2 = e.2.max(d) }
+        }
+    }
+    for (part, (eq, ne, most)) in &rows {
+        println!("  {part:<14} equal {eq:>6}  differ {ne:>6}  largest {most}");
+    }
+    let mut out = Framebuffer::new(1600, 120, 0xFFFF_FFFF);
+    for y in 0..60 {
+        for x in 0..1600 {
+            out.set(x, y, big.get(x, y));
+            out.set(x, y + 60, target.get(x, y));
+        }
+    }
+    let dir = private().join("probes").join("xp-assets").join("v1-built");
+    std::fs::create_dir_all(&dir).unwrap();
+    save_png(&dir.join("kit-target-compare-2x.png"), &out);
+}
+
+/// Writes an opaque PNG.
+fn save_png(path: &Path, fb: &Framebuffer) {
+    let mut bytes = Vec::new();
+    let mut e = png::Encoder::new(&mut bytes, fb.width as u32, fb.height as u32);
+    e.set_color(png::ColorType::Rgb);
+    e.set_depth(png::BitDepth::Eight);
+    let mut w = e.write_header().unwrap();
+    let data: Vec<u8> = fb.pixels.iter().flat_map(|&p| [(p >> 16) as u8, (p >> 8) as u8, p as u8]).collect();
+    w.write_image_data(&data).unwrap();
+    w.finish().unwrap();
+    std::fs::write(path, bytes).unwrap();
+}

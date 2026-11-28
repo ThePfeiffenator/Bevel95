@@ -291,11 +291,11 @@ pub fn paint(fb: &mut Framebuffer, fonts: &Fonts, menu: &Menu, layout: &MenuLayo
     // stands under them (PROVISIONAL).
     let band = pic(BAND_PIC, 120);
     let middle = Icon { width: 1, height: band.height, pixels: (0..band.height).map(|y| band.pixels[(y * 120 + 60) as usize]).collect() };
-    paint_part(fb, &middle, 1, 0, (0, 0, 62, 0), Rect::new(0, 0, WIDTH, BAND_H), false);
-    paint_part(fb, &band, 1, 0, (59, 60, 62, 0), Rect::new(0, 0, WIDTH, BAND_H), false);
+    crate::xp4::paint_part_as(crate::xp4::Master::MenuBandMiddle, fb, &middle, 1, 0, (0, 0, 62, 0), Rect::new(0, 0, WIDTH, BAND_H), false);
+    crate::xp4::paint_part_as(crate::xp4::Master::MenuBand, fb, &band, 1, 0, (59, 60, 62, 0), Rect::new(0, 0, WIDTH, BAND_H), false);
     // The user picture (chess, one of XP's stock pictures) in its frame (UserTileBackground,
     // margins 6, 10, 6, 10: 62 square at 1, 1, the picture at 9, 9 on the owner's XP).
-    paint_part(fb, &pic(FRAME_PIC, 55), 1, 0, (6, 10, 6, 10), Rect::new(1, 1, 62, 62), false);
+    crate::xp4::paint_part_as(crate::xp4::Master::MenuFrame, fb, &pic(FRAME_PIC, 55), 1, 0, (6, 10, 6, 10), Rect::new(1, 1, 62, 62), false);
     lay(fb, &pic(USER_PIC, 48), 9, 9);
     if !menu.user.is_empty() {
         let big = crate::text::stored("Tahoma", 17, true);
@@ -311,12 +311,12 @@ pub fn paint(fb: &mut Framebuffer, fonts: &Fonts, menu: &Menu, layout: &MenuLayo
     // to the row before the bottom band (Logoff, margins 49, 47, 0, 38).
     let bottom_y = BODY_Y + shape(menu).0;
     let body = Rect::new(0, BAND_H, LEFT_W, bottom_y + 1 - BAND_H);
-    paint_part(fb, &pic(LEFT_PIC, 156), 1, 0, (2, 153, 3, 0), body, false);
-    paint_part(fb, &pic(RIGHT_PIC, 180), 1, 0, (172, 7, 3, 1), Rect { x: LEFT_W, w: WIDTH - LEFT_W, ..body }, false);
+    crate::xp4::paint_part_as(crate::xp4::Master::MenuLeft, fb, &pic(LEFT_PIC, 156), 1, 0, (2, 153, 3, 0), body, false);
+    crate::xp4::paint_part_as(crate::xp4::Master::MenuRight, fb, &pic(RIGHT_PIC, 180), 1, 0, (172, 7, 3, 1), Rect { x: LEFT_W, w: WIDTH - LEFT_W, ..body }, false);
     // All Programs' part (MorePrograms, margins 3, 0, 0, 1: its frame column 738BD0, its last row
     // the column's bottom line), the last 30 rows of the left column.
-    paint_part(fb, &pic(MORE_PIC, 4), 1, 0, (3, 0, 0, 1), Rect::new(0, bottom_y - 29, LEFT_W, 30), false);
-    paint_part(fb, &pic(LOGOFF_PIC, 97), 1, 0, (49, 47, 0, 38), Rect::new(0, bottom_y + 1, WIDTH, LOGOFF_H), false);
+    crate::xp4::paint_part_as(crate::xp4::Master::MenuMore, fb, &pic(MORE_PIC, 4), 1, 0, (3, 0, 0, 1), Rect::new(0, bottom_y - 29, LEFT_W, 30), false);
+    crate::xp4::paint_part_as(crate::xp4::Master::MenuLogoff, fb, &pic(LOGOFF_PIC, 97), 1, 0, (49, 47, 0, 38), Rect::new(0, bottom_y + 1, WIDTH, LOGOFF_H), false);
     let buttons = pic(LOGOFF_BUTTONS_PIC, 72);
     let keys = menu.show_keys;
     for (i, entry) in menu.entries.iter().enumerate() {
@@ -354,7 +354,7 @@ pub fn paint(fb: &mut Framebuffer, fonts: &Fonts, menu: &Menu, layout: &MenuLayo
                 // picture; no fill: the owner's menu-hot-allprograms).
                 let w = fonts.bold.measure("All Programs");
                 text(fb, fonts.bold, 129 - 6 - w, r.y + 13, &entry.label, LEFT_TEXT, keys);
-                lay(fb, &part(&pic(MORE_ARROW_PIC, 16), i32::from(hot), 24), 129, r.y + 6);
+                crate::xp4::paint_part_as(crate::xp4::Master::MenuMoreArrow, fb, &pic(MORE_ARROW_PIC, 16), 2, i32::from(hot), (0, 0, 0, 0), Rect::new(129, r.y + 6, 16, 24), false);
             }
             Item::Right(which) => {
                 let &(_, _, bold, icon, _) = RIGHT.iter().find(|r| r.0 == which).unwrap_or(&RIGHT[0]);
