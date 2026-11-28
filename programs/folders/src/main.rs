@@ -4428,6 +4428,8 @@ fn tool(hwnd: HWND, t: Tool) {
             let k = all.iter().position(|&m| m == now).unwrap_or(0);
             Command::View(all[(k + 1) % all.len()])
         }
+        // The browser's own buttons (`core::web`); never on a folder window's toolbar.
+        Tool::Stop | Tool::Refresh | Tool::Home => return,
     };
     run(hwnd, command, false);
 }

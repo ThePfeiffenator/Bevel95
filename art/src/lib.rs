@@ -33,6 +33,7 @@ mod seven;
 mod start;
 mod taskbar;
 mod tray;
+mod web;
 mod winhelp;
 mod xp;
 
@@ -117,6 +118,7 @@ const GROUPS: &[&[Entry]] = &[
     tray::ENTRIES,
     folder::ENTRIES,
     explorer::ENTRIES,
+    web::ENTRIES,
     file_icons::ENTRIES,
     controls::ENTRIES,
     pointers::ENTRIES,

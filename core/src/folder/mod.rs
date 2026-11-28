@@ -2010,8 +2010,9 @@ impl FolderWindow {
     }
 }
 
-/// The size grip: three white-and-gray diagonals in the corner, over the parts' edges.
-fn paint_grip(fb: &mut Framebuffer, theme: &Theme, w: i32, h: i32, f: i32) {
+/// The size grip: three white-and-gray diagonals in the corner, over the parts' edges (the
+/// browser's status bar too, `core::web`).
+pub(crate) fn paint_grip(fb: &mut Framebuffer, theme: &Theme, w: i32, h: i32, f: i32) {
     let c = &theme.colors;
     let (gx, gy) = (w - f - 13, h - f - 13);
     fb.fill(Rect::new(gx, gy, 13, 13), c.face);

@@ -68,6 +68,7 @@ pub mod tooltip;
 pub mod tray_icon;
 pub mod tree;
 pub mod volume;
+pub mod web;
 pub mod window;
 pub mod window_icons;
 pub mod window_menu;
