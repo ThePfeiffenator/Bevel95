@@ -386,6 +386,12 @@ impl<H: Hosted> Host<H> {
             WM_SETFOCUS | WM_KILLFOCUS => {
                 self.caret_on = msg == WM_SETFOCUS;
                 form.blink(self.caret_on);
+                // The keyboard went to a child window of this one (the browser's page view):
+                // the form's own field lets go of it (brief 125).
+                // SAFETY: a plain query about two window handles (either may be gone).
+                if msg == WM_KILLFOCUS && wparam != 0 && unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsChild(self.hwnd, wparam as HWND) } != 0 {
+                    form.keyboard_to_child();
+                }
                 (None, Vec::new(), true)
             }
             // In front or not (a program's title bar shows it). One of this window's own menus

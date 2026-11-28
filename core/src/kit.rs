@@ -379,6 +379,9 @@ pub trait Form {
     /// Shift and Ctrl as they are at a press of the left button (told right before `press` or
     /// `double_click`: a folder window's Ctrl+click and Shift+click).
     fn mouse_mods(&mut self, _mods: Mods) {}
+    /// The keyboard went to a window inside this one (the browser's page view, brief 125): a
+    /// focused field of the form lets go of it, as a field does when another control is clicked.
+    fn keyboard_to_child(&mut self) {}
 }
 
 /// The part held with the mouse and how (a button: whether it is drawn pushed in now).

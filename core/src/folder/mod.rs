@@ -2610,16 +2610,10 @@ impl Form for FolderWindow {
             Some(Part::Address) => {
                 let Some(font) = self.font() else { return Press::Done };
                 self.list = None;
-                if self.field.focused {
-                    // A click sets the caret (Shift: the selection grows); held, a drag selects.
-                    let (tx, _) = self.chrome.address_text_at();
-                    self.field.click(&font, x - tx, self.mods.shift);
-                    Press::Grab(Part::Address, 0)
-                } else {
-                    // The first click from elsewhere selects the whole text (survey part 3).
-                    self.field.focus();
-                    Press::Done
-                }
+                // The first click from elsewhere selects the whole text; with the keyboard a
+                // click sets the caret (Shift: the selection grows), held a drag selects.
+                let (tx, _) = self.chrome.address_text_at();
+                if self.field.press_at(&font, x - tx, self.mods.shift) { Press::Grab(Part::Address, 0) } else { Press::Done }
             }
             Some(Part::VThumb) => {
                 self.grab_at = (x, y);
@@ -2743,9 +2737,7 @@ impl Form for FolderWindow {
             // A word selected; an address without spaces is one word (survey part 3).
             Some(Part::Address) if self.field.focused => {
                 let (tx, _) = self.chrome.address_text_at();
-                let at = self.field.index_at(&font, x - tx);
-                self.field.edit.double_click(at);
-                self.field.caret_on = true;
+                self.field.double_click_at(&font, x - tx);
                 Some(Vec::new())
             }
             // In the rename box: a word selected (brief 95).
@@ -2800,10 +2792,7 @@ impl Form for FolderWindow {
             Part::Address => {
                 let Some(font) = self.font() else { return false };
                 let (tx, _) = self.chrome.address_text_at();
-                let before = (self.field.caret, self.field.anchor);
-                let at = self.field.index_at(&font, x - tx);
-                self.field.edit.drag(at);
-                before != (self.field.caret, self.field.anchor)
+                self.field.drag_at(&font, x - tx)
             }
             Part::Divider(_) => {
                 let before = self.divider_drag;

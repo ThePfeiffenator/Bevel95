@@ -27,7 +27,7 @@ pub mod scroll;
 use crate::fb::{Framebuffer, Icon, Rect};
 use crate::folder::address::{EditKey, Field};
 use crate::folder::explorer::{self, Chrome, Tool};
-use crate::kit::{Effect, Form, Key, Mods, Pointer, Press};
+use crate::kit::{Button, Effect, Form, Key, Mods, Pointer, Press};
 use crate::paint::Menu;
 use crate::text::{Font, Fonts};
 use crate::theme::{Era, Theme};
@@ -102,6 +102,8 @@ pub struct BrowserWindow {
     /// Words shown in the page's pane when no web engine shows the page.
     note: Option<String>,
     font: Option<Font>,
+    /// Shift held at the last press of the left button (Shift+click in the address bar).
+    shift_press: bool,
     /// View > Classic Scroll Bars (on unless switched off).
     pub classic: bool,
     /// What the page last reported of its scrolling (`None`: nothing yet: the bar idle).
@@ -141,6 +143,7 @@ impl BrowserWindow {
             logo: 0,
             note: None,
             font: None,
+            shift_press: false,
             classic: true,
             scroll: None,
             scroll_request: None,
@@ -817,11 +820,23 @@ impl Form for BrowserWindow {
                 Press::Grab(Part::Bar(p), 0)
             }
             Some(Part::Address) => {
-                // The first click selects the whole address (98's `address-clicked`).
-                if !self.field.focused {
-                    self.field.focus();
+                // Windows' edit box in the address bar, as the folder windows have it (brief
+                // 125): the first click from elsewhere selects the whole address (98's
+                // `address-clicked`); with the keyboard a click puts the caret at the letter
+                // clicked (Shift: the selection grows), held a drag selects.
+                // The first one is carried out too: the window takes the keyboard from the page.
+                let font = self.font.clone();
+                match font {
+                    Some(font) if self.field.focused => {
+                        let (tx, _) = self.chrome.address_text_at();
+                        self.field.press_at(&font, x - tx, self.shift_press);
+                        Press::Grab(Part::Address, 0)
+                    }
+                    _ => {
+                        self.field.focus();
+                        Press::Act(Part::Address)
+                    }
                 }
-                Press::Act(Part::Address)
             }
             Some(_) => Press::Done,
             None => Press::Nothing,
@@ -830,7 +845,13 @@ impl Form for BrowserWindow {
 
     /// The thumb dragged: the page follows (along the bar from where it was grabbed); a held arrow
     /// or track notes where the pointer is.
-    fn drag(&mut self, _part: Part, _grab_y: i32, _value: i32, x: i32, y: i32) -> bool {
+    fn drag(&mut self, part: Part, _grab_y: i32, _value: i32, x: i32, y: i32) -> bool {
+        if part == Part::Address {
+            // Dragging over the address selects (brief 125, as the folder windows).
+            let Some(font) = self.font.clone() else { return false };
+            let (tx, _) = self.chrome.address_text_at();
+            return self.field.drag_at(&font, x - tx);
+        }
         if let Some((p, along, start)) = self.grab {
             let Some((bar, _, page, total)) = self.bar_of(p) else { return false };
             let now = if p.vertical() { y } else { x };
@@ -859,6 +880,14 @@ impl Form for BrowserWindow {
     }
 
     fn double_click(&mut self, x: i32, y: i32) -> Option<Vec<Effect<Part>>> {
+        // In the address bar with the keyboard: a word selected (an address without spaces is one
+        // word), as the folder windows (brief 125).
+        if self.hit(x, y) == Some(Part::Address) && self.field.focused {
+            let font = self.font.clone()?;
+            let (tx, _) = self.chrome.address_text_at();
+            self.field.double_click_at(&font, x - tx);
+            return Some(Vec::new());
+        }
         // A double click on the title bar maximizes or restores.
         (self.hit(x, y).is_none() && self.title_rows(y)).then(|| vec![Effect::Activate(Part::Maximize)])
     }
@@ -921,6 +950,48 @@ impl Form for BrowserWindow {
 
     fn take_copy(&mut self) -> Option<String> {
         self.field.copied.take()
+    }
+
+    fn mouse_mods(&mut self, mods: Mods) {
+        self.shift_press = mods.shift;
+    }
+
+    /// The right button on the address bar (brief 125, as the folder windows): pressed, the field
+    /// takes the keyboard (everything selected when it had not); let go, the field's menu (Undo,
+    /// Cut, Copy, Paste, Delete, Select All) opens.
+    fn button(&mut self, button: Button, down: bool, x: i32, y: i32) -> Vec<Effect<Part>> {
+        if button != Button::Right || self.hit(x, y) != Some(Part::Address) {
+            return Vec::new();
+        }
+        if down {
+            if !self.field.focused {
+                self.field.focus();
+                // The window takes the keyboard from the page, as a left click does.
+                return vec![Effect::Activate(Part::Address)];
+            }
+            return Vec::new();
+        }
+        if self.field.focused { vec![Effect::FieldMenu] } else { Vec::new() }
+    }
+
+    fn field_menu(&self, clipboard_has_text: bool) -> Option<crate::paint::Menu> {
+        self.field.focused.then(|| self.field.menu(clipboard_has_text))
+    }
+
+    fn field_menu_at(&self) -> Option<(i32, i32)> {
+        crate::edit::middle(self.rect(Part::Address)?)
+    }
+
+    fn field_menu_chosen(&mut self, index: usize) -> Vec<Effect<Part>> {
+        if self.field.focused { self.field.menu_chosen(index) } else { Vec::new() }
+    }
+
+    /// The page took the keyboard (a click in it): the address bar lets go of it, so the next
+    /// click there selects the whole address again (IE's own address bar).
+    fn keyboard_to_child(&mut self) {
+        if self.field.focused {
+            self.field.blur();
+        }
     }
 }
 
@@ -1031,6 +1102,82 @@ mod tests {
         w.address_sent();
         w.with_nav(|n| n.source_changed("https://c.example/"));
         assert_eq!(w.typed_address(), "https://c.example/");
+    }
+
+    #[test]
+    fn the_address_box_is_windows_edit_box() {
+        // Brief 125 (the owner: "another click does nothing, like it doesn't unhighlight"): whole
+        // clicks through the kit's controller, as the window gets them.
+        use crate::kit::{Button, Controller};
+        for era in [Era::Win98, Era::Win2000] {
+            let mut w = window(era, (600, 410));
+            let mut c: Controller<Part> = Controller::default();
+            w.with_nav(|n| n.source_changed("https://a.example/page"));
+            let combo = w.chrome.combo;
+            let (tx, ty) = w.chrome.address_text_at();
+            let y = combo.y + combo.h / 2;
+            let font = w.font.clone().unwrap();
+            let at = |k: usize| tx + font.measure(&"https://a.example/page"[..k]);
+            let click = |w: &mut BrowserWindow, c: &mut Controller<Part>, x: i32| {
+                let mut effects = c.mouse_down(w, x, y);
+                effects.extend(c.mouse_up(w, x, y));
+                effects
+            };
+            // The first click from elsewhere selects everything, and the window takes the keyboard.
+            assert_eq!(click(&mut w, &mut c, at(5)), vec![Effect::Activate(Part::Address)], "{era:?}");
+            assert!(w.field.focused && w.field.all_selected(), "{era:?}");
+            // The second click puts the caret at the letter clicked, nothing selected.
+            assert_eq!(click(&mut w, &mut c, at(8) + 1), vec![Effect::Capture, Effect::Release], "{era:?}: held for a drag, nothing else");
+            assert_eq!((w.field.caret, w.field.selection()), (8, (8, 8)), "{era:?}");
+            // A drag selects.
+            c.mouse_down(&mut w, at(8), y);
+            c.mouse_move(&mut w, at(12), y);
+            c.mouse_up(&mut w, at(12), y);
+            assert_eq!(w.field.selection(), (8, 12), "{era:?}");
+            // Shift+click grows it.
+            w.mouse_mods(Mods { shift: true, ctrl: false });
+            click(&mut w, &mut c, at(17));
+            w.mouse_mods(Mods::default());
+            assert_eq!(w.field.selection(), (8, 17), "{era:?}");
+            // A double click selects a word (the address has no spaces: all of it).
+            click(&mut w, &mut c, at(3));
+            assert_eq!(w.double_click(at(3), y), Some(vec![]), "{era:?}");
+            assert!(w.field.all_selected(), "{era:?}");
+            // The keys: Home, Shift+End, Ctrl+A, typing, Esc gives the address back, Enter goes.
+            w.key(Key::Home, Mods::default());
+            assert_eq!(w.field.caret, 0);
+            w.key(Key::End, Mods { shift: true, ctrl: false });
+            assert!(w.field.all_selected());
+            w.key(Key::End, Mods::default());
+            w.key(Key::Left, Mods { shift: true, ctrl: false });
+            assert_eq!(w.field.selection(), (21, 22));
+            w.key(Key::Other(0x41), Mods { shift: false, ctrl: true });
+            assert!(w.field.all_selected(), "Ctrl+A");
+            w.typed('x');
+            assert_eq!(w.typed_address(), "x");
+            assert_eq!(w.key(Key::Escape, Mods::default()), Some(vec![]));
+            assert_eq!(w.typed_address(), "https://a.example/page", "Esc gives the address back");
+            assert!(w.field.all_selected());
+            assert_eq!(w.key(Key::Enter, Mods::default()), Some(vec![Effect::Activate(Part::Go)]));
+            // The right button: the field's own menu, Undo grey (nothing to undo), Select All grey
+            // (everything selected), Paste as the clipboard says.
+            assert!(!c.button(&mut w, Button::Right, true, at(4), y).contains(&Effect::FieldMenu));
+            assert!(c.button(&mut w, Button::Right, false, at(4), y).contains(&Effect::FieldMenu));
+            let menu = w.field_menu(true).unwrap();
+            let labels: Vec<(String, bool)> = menu.entries.iter().filter(|e| e.kind != crate::paint::EntryKind::Separator).map(|e| (e.label.replace('&', ""), e.disabled)).collect();
+            assert_eq!(labels.iter().map(|l| l.0.as_str()).collect::<Vec<_>>(), ["Undo", "Cut", "Copy", "Paste", "Delete", "Select All"]);
+            assert!(labels[0].1 && !labels[2].1 && !labels[3].1 && labels[5].1);
+            // Copy from the menu leaves the text for the clipboard.
+            assert_eq!(w.field_menu_chosen(3), vec![Effect::Copy]);
+            assert_eq!(w.take_copy().as_deref(), Some("https://a.example/page"));
+            assert!(w.field_menu_at().is_some_and(|(x, yy)| combo.contains(x, yy)));
+            // The page takes the keyboard: the field lets go of it; the next click selects all again.
+            w.keyboard_to_child();
+            assert!(!w.field.focused && !w.has_caret());
+            assert_eq!(click(&mut w, &mut c, at(8)), vec![Effect::Activate(Part::Address)]);
+            assert!(w.field.all_selected(), "{era:?}: back from the page, everything selected");
+            assert!(ty >= combo.y);
+        }
     }
 
     #[test]

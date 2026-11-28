@@ -239,6 +239,43 @@ impl Field {
         self.edit.press(at, shift);
         self.caret_on = true;
     }
+
+    /// The left button pressed on the field, `x` pixels into its text (the rules of Windows' edit
+    /// box in the address bar, survey part 3; the folder windows and the browser alike, brief
+    /// 125): from elsewhere the field takes the keyboard with everything selected; with the
+    /// keyboard the caret goes to the letter under the pointer and the selection goes (Shift: it
+    /// grows to there). True when the press goes on as a drag that selects (`drag_at`).
+    pub fn press_at(&mut self, font: &crate::text::Font, x: i32, shift: bool) -> bool {
+        if self.focused {
+            self.click(font, x, shift);
+            true
+        } else {
+            self.focus();
+            false
+        }
+    }
+
+    /// The button held and moved to `x`: the letters between the press and here are selected.
+    /// True when the selection changed.
+    pub fn drag_at(&mut self, font: &crate::text::Font, x: i32) -> bool {
+        let before = (self.edit.caret, self.edit.anchor);
+        let at = self.index_at(font, x);
+        self.edit.drag(at);
+        before != (self.edit.caret, self.edit.anchor)
+    }
+
+    /// A double click at `x` while the field has the keyboard: the word there is selected (an
+    /// address without spaces is one word). False without the keyboard (the first click of the
+    /// two selected everything, and that stays).
+    pub fn double_click_at(&mut self, font: &crate::text::Font, x: i32) -> bool {
+        if !self.focused {
+            return false;
+        }
+        let at = self.index_at(font, x);
+        self.edit.double_click(at);
+        self.caret_on = true;
+        true
+    }
 }
 
 /// What the address list is built from: My Computer's items (id, name, picture), the place shown,

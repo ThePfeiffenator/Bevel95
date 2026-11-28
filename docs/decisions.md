@@ -8345,3 +8345,25 @@ right click menus?"; and (brief 124) yes to "reviewed and merged so you can try 
   `desktop_icons::tests::the_internet_icon_takes_the_first_free_place_and_moves_nothing` (columns:
   nothing moves; placed icons: the first free cell, saved; Arrange Icons; 95's name; 2000's order;
   the menu; none in a folder window).
+- **The browser's address box is Windows' edit box** (brief 125, step 3; the owner: "Clicking in
+  the bar highlights all text ... but then another click does nothing, like it doesn't
+  unhighlight"). The cause: the browser's form had only the first click (it took the keyboard and
+  selected everything, as 98's `address-clicked` and the folder windows' survey part 3 show); a
+  click while it had the keyboard, a drag, a double click and the right button did nothing, and
+  Shift+F10 opened no menu (`field_menu` was not given). The folder windows' address bar did all of
+  it already; its code moved into the shared field (`folder::address::Field::press_at`, `drag_at`,
+  `double_click_at`), which both windows use now. So in the browser, as in the folder windows and
+  the old Windows: the first click from elsewhere selects everything (and the window takes the
+  keyboard from the page); a click with the keyboard puts the caret at the letter clicked and
+  clears the selection (Shift: the selection grows); a drag selects; a double click selects a word
+  (an address has no spaces: all of it); the right button opens the field's menu (Undo, Cut, Copy,
+  Paste, Delete, Select All, grey as measured), Shift+F10 and the menu key too. Already right and
+  checked again: Esc gives the page's address back (all selected), Enter goes, Ctrl+A, Home, End,
+  Shift+arrows, typing over the selection, Alt+D. **Focus leaving to the page**: a click in the page
+  gave the page the keyboard, but the field still counted as having it (its selection stayed drawn,
+  and the next click in it set the caret instead of selecting everything); now the kit's host tells
+  the form when the keyboard goes to a window inside it (`Form::keyboard_to_child`, from
+  `WM_KILLFOCUS` with `IsChild`; no other kit window has children, so nothing else changes), and the
+  browser's field lets go of it. Proof: `web::tests::the_address_box_is_windows_edit_box` (98 and
+  2000, whole clicks through the kit's controller). Not tried live (it would take the owner's
+  keyboard and pointer in a browser window).
