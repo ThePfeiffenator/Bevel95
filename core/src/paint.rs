@@ -83,6 +83,11 @@ pub struct Bar {
     pub seven_dpi: crate::seven::Dpi,
     /// Bevel95's own "Thicker lines at larger sizes" under the 7 style (brief 120, step 4).
     pub seven_thick: bool,
+    /// Under the 7 style, no notification icon is hidden in the box the arrow opens, so the arrow
+    /// is not drawn (brief 125; `tray` then holds every icon). False: the arrow shows.
+    pub tray_all_shown: bool,
+    /// Under the 7 style, the box of hidden icons is open (its arrow's button shows so).
+    pub tray_box_open: bool,
 }
 
 /// A part of the bar under the pointer (XP's and 7's styles).

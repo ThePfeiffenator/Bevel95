@@ -109,6 +109,7 @@ fn bar_scene(slots: Vec<Slot>, orb: Orb, arrow: Press, show: Press) -> SevenBar 
         slots,
         tray_icons: vec![Icon { width: 16, height: 16, pixels: vec![0; 256] }; 2],
         arrow,
+        arrow_open: false,
         show_desktop: show,
         pages: Press::Normal,
         time: String::new(),
@@ -267,6 +268,70 @@ fn seven_bar_matches_the_owners_pc() {
         print_counts(&title, &rows, if lit { &mut light } else { &mut wrong });
     }
     println!("not counted (the light): {light:?}");
+    assert!(wrong.is_empty(), "\n{}\n", wrong.join("\n"));
+}
+
+/// Brief 125: the box of hidden icons against the owner's captures at 100% (`tray-arrow-open` and
+/// `-open-hot`: two icons hidden, the box at 825, 637, Windows' "Customize..." line under its
+/// icons, which Bevel95 leaves out, so Bevel95's box is shorter): its place (the same columns; the
+/// bottom row above the bar in both), and from its top row down to the line where Windows'
+/// Customize band begins, the frame and the face round the icons' grid (the icons masked: live
+/// pictures). Also the bar with the box open: its arrow's button as `Press::Pressed` (the button's
+/// state while the box shows), every part counted as in `seven_bar_matches_the_owners_pc`.
+#[test]
+#[ignore = "reads the owner's private Windows 7 captures (BEVEL95_PRIVATE or private/)"]
+fn seven_tray_box_matches_the_owners_pc() {
+    use bevel_core::seven::overflow;
+    let mut wrong = Vec::new();
+    let zone = seven::layout(1024, 0, 2, 70).zone;
+    let l = overflow::layout(seven::Dpi::P100, 2);
+    let mut fb = Framebuffer::new(l.width, l.height, 0);
+    overflow::paint(&mut fb, &l, &[None, None]);
+    let (x, y) = overflow::place(seven::overflow_centre(seven::Dpi::P100, zone), 728, l.width, l.height, Rect::new(0, 0, 1024, 768));
+    // Windows' box (measured): columns 825..923, rows 637..727, its Customize band from row 684.
+    let (top, band) = (637, 684);
+    println!("the box: {}x{} at {x},{y} (Windows' at 825,{top}, 99 wide, its bottom row 727; Bevel95's bottom row {})", l.width, l.height, y + l.height - 1);
+    if (x, l.width, y + l.height) != (825, 99, 728) {
+        wrong.push(format!("the box's place or size: {x}, {} wide, bottom {}", l.width, y + l.height - 1));
+    }
+    for name in ["tray-arrow-open", "tray-arrow-open-hot"] {
+        let shot = capture(name);
+        let mut rows = Counts::new();
+        for yy in 0..(band - top).min(l.height - 1) {
+            for xx in 0..l.width {
+                let icon = l.icons.iter().any(|r| r.contains(xx, yy));
+                let part = if yy == 0 || xx == 0 || xx == l.width - 1 { "box: frame" } else { "box: face round the grid" };
+                count(&mut rows, part, icon, rgb(fb.get(xx, yy)) == rgb(shot.get(x + xx, top + yy)));
+            }
+        }
+        print_counts(&format!("{name} (the box)"), &rows, &mut wrong);
+    }
+    // The bar while the box is open: the arrow's button in its open state (the fourth, cut from
+    // `tray-arrow-open`), the rest as the bar's comparison does it (Explorer's slot and the icons'
+    // count that fit best). With the pointer on the button too (`-open-hot`): reported only (the
+    // pointer and a light round it there; that state is not cut).
+    let pinned = |hot: bool, pressed: bool| Slot { hot, pressed, ..Slot::new(SlotKind::Pinned, None) };
+    let mut reported = Vec::new();
+    for name in ["tray-arrow-open", "tray-arrow-open-hot"] {
+        let shot = capture(name);
+        let mut best: Option<(usize, Counts)> = None;
+        for explorer in explorer_states() {
+            for icons in [2, 3] {
+                let mut bar = bar_scene(vec![pinned(false, false), explorer.clone(), pinned(false, false)], Orb::Normal, Press::Normal, Press::Normal);
+                bar.arrow_open = true;
+                bar.tray_icons.resize(icons, Icon { width: 16, height: 16, pixels: vec![0; 256] });
+                let rows = compare_bar(&shot, 728, &bar);
+                let differ: usize = rows.values().map(|r| r.1).sum();
+                if best.as_ref().is_none_or(|b| differ < b.0) {
+                    best = Some((differ, rows));
+                }
+            }
+        }
+        let (_, rows) = best.unwrap();
+        let title = format!("{name} (the bar, the box open)");
+        print_counts(&title, &rows, if name.ends_with("hot") { &mut reported } else { &mut wrong });
+    }
+    println!("reported, not counted: {reported:?}");
     assert!(wrong.is_empty(), "\n{}\n", wrong.join("\n"));
 }
 
@@ -2217,8 +2282,8 @@ fn cut_seven_art() {
     let orb: Vec<Framebuffer> = ["desktop", "startmenu", "orb-hot", "orb-pressed"].iter().map(|n| cut(&capture(n), 0, top, 56, 40)).collect();
     write_rgba("orb", &stack(&orb));
     // The hidden-icons arrow's button (24 wide, the arrow in it, on the end zone): normal, under
-    // the pointer, pressed.
-    let arrow: Vec<Framebuffer> = ["desktop", "tray-arrow-hot", "tray-arrow-pressed"].iter().map(|n| cut(&capture(n), 864, top, 24, 40)).collect();
+    // the pointer, pressed, and (brief 125) while the box of hidden icons is open.
+    let arrow: Vec<Framebuffer> = ["desktop", "tray-arrow-hot", "tray-arrow-pressed", "tray-arrow-open"].iter().map(|n| cut(&capture(n), 864, top, 24, 40)).collect();
     write_rgba("tray-arrow-button", &stack(&arrow));
     // The page arrows of a full bar (17 wide, the fade's last 17 columns before the zone at 864):
     // normal (the same on the first and the last page: no state shows which way is left), under

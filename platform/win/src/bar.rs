@@ -378,6 +378,9 @@ pub struct App {
     clock_widest: String,
     /// The notification icons shown at the last paint, left to right.
     tray_keys: Vec<tray::Key>,
+    /// Under the 7 style, the icons in the box the arrow opens, in their order (brief 125:
+    /// `seven::overflow::split`); empty under the other styles.
+    tray_hidden: Vec<tray::Key>,
     /// Where the notification area's stand-in windows were last put (the bar, the well).
     stand_in: Option<(RECT, RECT)>,
     /// What the pointer is on, whether WM_MOUSELEAVE is armed, and whether a tooltip shows.
@@ -722,6 +725,7 @@ pub fn run() -> u32 {
         register_class(instance, tray::NOTIFY_CLASS, Some(tray::tray_proc));
         register_class(instance, tip::TIP_CLASS, Some(tip::tip_proc));
         register_class(instance, volume_popup::VOLUME_CLASS, Some(volume_popup::volume_proc));
+        register_class(instance, crate::tray_box::TRAY_BOX_CLASS, Some(crate::tray_box::box_proc));
         register_class(instance, desktop::DESKTOP_CLASS, Some(desktop::desktop_proc));
         let class = wide(BAR_CLASS);
         let title = wide("Bevel95");
@@ -828,6 +832,7 @@ pub fn run() -> u32 {
             away_ticks: 0,
             clock_widest,
             tray_keys: Vec::new(),
+            tray_hidden: Vec::new(),
             stand_in: None,
             hover: None,
             tracking: false,
@@ -1555,6 +1560,16 @@ fn tray_icon_at(x: i32, y: i32) -> Option<tray::Key> {
     .flatten()
 }
 
+/// Whether a point in the bar window is on Windows 7's hidden-icons arrow (shown only while an
+/// icon is hidden: brief 125).
+fn on_tray_arrow(x: i32, y: i32) -> bool {
+    with_app(|app| {
+        let (x, y) = (app.bar_scale().old(x), app.bar_scale().old(y));
+        app.layout.as_ref().and_then(|l| l.tray_arrow).is_some_and(|r| r.contains(x, y))
+    })
+    .unwrap_or(false)
+}
+
 /// Whether a point in the bar window is on the clock.
 fn on_clock(x: i32, y: i32) -> bool {
     with_app(|app| {
@@ -1867,6 +1882,12 @@ fn show_tip(bar: HWND) {
     unsafe { KillTimer(bar, TIP_SHOW) };
     let Some((target, tool)) = with_app(|app| {
         let target = app.hover?;
+        // An icon in the box of hidden icons (brief 125): its cell there, on the screen.
+        if let Hover::Tray(key) = target
+            && !app.tray_keys.contains(&key)
+        {
+            return Some((target, crate::tray_box::cell_on_screen(key)?));
+        }
         let layout = app.layout.as_ref()?;
         let r = match target {
             Hover::Tray(key) => layout.tray[app.tray_keys.iter().position(|k| *k == key)?],
@@ -2947,25 +2968,41 @@ fn paint_bar(bar: HWND) {
             })
             .collect();
         let start_pressed = app.menus.first().is_some_and(popup::Popup::is_start);
+        // Windows' volume icon shows the classic speaker (muted or not).
+        // The programs' icons are kept at their own size: shrunk to 16 here for the classic
+        // looks and XP; under 7 the bar draws each at the scale's size (brief 120).
+        let all_pictures: Vec<Option<Icon>> = own
+            .iter()
+            .map(|(_, icon)| Some(icon.clone()))
+            .chain(icons.iter().map(|i| {
+                if i.is_volume() {
+                    Some(bevel_core::icons::speaker(app.volume_muted))
+                } else if app.seven_native().is_some() {
+                    i.picture.clone()
+                } else {
+                    i.picture.as_ref().map(|p| p.downscaled(16))
+                }
+            }))
+            .collect();
+        let all_keys: Vec<tray::Key> = own.iter().map(|(key, _)| *key).chain(icons.iter().map(tray::TrayIcon::key)).collect();
+        // Under the 7 style (brief 125, Bevel95's own rule, PROVISIONAL): Bevel95's own speaker,
+        // network and battery stay on the bar, the other icons after the first
+        // `overflow::SHOWN_OTHERS` (in the order they came) go into the box the arrow opens. Under
+        // the other styles every icon is on the bar.
+        let seven = app.bar_style == theme::BarStyle::Seven;
+        let (on_bar, hidden): (Vec<usize>, Vec<usize>) = if seven {
+            let own_flags: Vec<bool> = (0..all_keys.len()).map(|i| i < own.len() || icons[i - own.len()].is_volume()).collect();
+            bevel_core::seven::overflow::split(&own_flags, bevel_core::seven::overflow::SHOWN_OTHERS)
+        } else {
+            ((0..all_keys.len()).collect(), Vec::new())
+        };
+        app.tray_hidden = hidden.iter().map(|&i| all_keys[i]).collect();
         let mut state = Bar {
             start_pressed,
             tasks,
-            // Windows' volume icon shows the classic speaker (muted or not).
-            // The programs' icons are kept at their own size: shrunk to 16 here for the classic
-            // looks and XP; under 7 the bar draws each at the scale's size (brief 120).
-            tray: own
-                .iter()
-                .map(|(_, icon)| Some(icon.clone()))
-                .chain(icons.iter().map(|i| {
-                    if i.is_volume() {
-                        Some(bevel_core::icons::speaker(app.volume_muted))
-                    } else if app.seven_native().is_some() {
-                        i.picture.clone()
-                    } else {
-                        i.picture.as_ref().map(|p| p.downscaled(16))
-                    }
-                }))
-                .collect(),
+            tray: on_bar.iter().map(|&i| all_pictures[i].clone()).collect(),
+            tray_all_shown: hidden.is_empty(),
+            tray_box_open: seven && crate::tray_box::is_open(),
             // Show Clock off: no clock (and without icons, no well either).
             clock: if app.options.show_clock { app.clock.clone() } else { String::new() },
             clock_widest: app.clock_widest.clone(),
@@ -3063,10 +3100,17 @@ fn paint_bar(bar: HWND) {
         blit(hdc, &screen, width);
         // Where the icons and the well are on the screen: for programs that ask where their
         // icon is, and for the stand-in windows (only moved when that changed).
-        app.tray_keys = own.iter().map(|(key, _)| *key).chain(icons.iter().map(tray::TrayIcon::key)).collect();
+        app.tray_keys = on_bar.iter().map(|&i| all_keys[i]).collect();
         let (s, x0, y0) = (bar_scale, app.placed.left, app.placed.top);
         let on_screen = |r: Rect| RECT { left: x0 + s.at(r.x), top: y0 + s.at(r.y), right: x0 + s.at(r.right()), bottom: y0 + s.at(r.bottom()) };
-        let rects: Vec<(tray::Key, RECT)> = app.tray_keys.iter().zip(&layout.tray).map(|(k, r)| (*k, on_screen(*r))).collect();
+        let mut rects: Vec<(tray::Key, RECT)> = app.tray_keys.iter().zip(&layout.tray).map(|(k, r)| (*k, on_screen(*r))).collect();
+        // A hidden icon is where its box shows it, or else at the arrow (brief 125: for programs
+        // that ask where their icon is; PROVISIONAL).
+        let arrow = layout.tray_arrow.map(on_screen);
+        rects.extend(app.tray_hidden.iter().filter_map(|k| {
+            let r = crate::tray_box::cell_on_screen(*k).map(|r| RECT { left: r.x, top: r.y, right: r.right(), bottom: r.bottom() }).or(arrow)?;
+            Some((*k, r))
+        }));
         let well = on_screen(layout.well);
         let moved = app.stand_in.is_none_or(|(b, w)| !same_rect(&b, &app.placed) || !same_rect(&w, &well));
         if moved {
@@ -3091,7 +3135,43 @@ fn paint_bar(bar: HWND) {
         if let Some(placed) = moved {
             tray::place(placed, well);
         }
+        // An open box of hidden icons follows what is hidden now (brief 125).
+        crate::tray_box::follow();
     }
+}
+
+/// What the box of hidden icons needs to open (brief 125), under the 7 style with icons hidden:
+/// its scale, the hidden icons in their order, the column it is centred on (the arrow's picture's
+/// middle, on the screen), the bar's top row and the screen.
+pub fn tray_box_anchor() -> Option<(bevel_core::seven::Dpi, Vec<tray::Key>, i32, i32, Rect)> {
+    with_app(|app| {
+        let dpi = app.seven_menu_dpi()?;
+        if app.bar_style != theme::BarStyle::Seven || app.tray_hidden.is_empty() {
+            return None;
+        }
+        let arrow = app.layout.as_ref()?.tray_arrow?;
+        let s = app.bar_scale();
+        let centre = app.placed.left + s.at(bevel_core::seven::overflow_centre(app.seven_native().unwrap_or_default(), arrow.x));
+        let m = app.monitor;
+        Some((dpi, app.tray_hidden.clone(), centre, app.bar_top_on_screen(), Rect::new(m.left, m.top, rect_w(&m), rect_h(&m))))
+    })
+    .flatten()
+}
+
+/// The icons hidden in the box now (brief 125).
+pub fn tray_hidden() -> Vec<tray::Key> {
+    with_app(|app| app.tray_hidden.clone()).unwrap_or_default()
+}
+
+/// The pointer is on an icon of the box of hidden icons, or left it (brief 125): its program
+/// hears of it and its tooltip shows as for an icon on the bar.
+pub fn box_hover(key: Option<tray::Key>) {
+    set_hover(BAR_HWND.load(Ordering::SeqCst) as HWND, key.map(Hover::Tray));
+}
+
+/// A press on an icon of the box takes the tooltip away, as on the bar (brief 125).
+pub fn box_press() {
+    hide_tip(BAR_HWND.load(Ordering::SeqCst) as HWND);
 }
 
 /// The live program pictures drawn at their final size over the enlarged bar, under XP's and 7's
@@ -3783,6 +3863,7 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
             close_flyout(bar);
             popup::close(false);
             volume_popup::close(false);
+            crate::tray_box::close(false);
             // Read after the menus closed: the program in front now is the one the person left.
             let front = window_list::active_window() as u64;
             with_app(|app| app.left_for_desktop = (front != 0).then_some(front));
@@ -3835,7 +3916,17 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
             // the volume control here. A click on the speaker while it is open just closes it,
             // unless it follows the opening click closely: then the two are a double-click.
             let volume_was_open = volume_popup::close(false);
+            // The box of hidden icons likewise (brief 125); a press on the arrow opens it, and
+            // a second press there only closes it (as the Start button's).
+            let box_was_open = crate::tray_box::close(false);
             let (x, y) = point(lparam);
+            if on_tray_arrow(x, y) {
+                hide_tip(bar);
+                if !box_was_open {
+                    crate::tray_box::open(bar);
+                }
+                return 0;
+            }
             if let Some(key) = tray_icon_at(x, y) {
                 if !flyout::icon_press_acts(key == NETWORK_KEY, closed_flyout) {
                     hide_tip(bar);
@@ -4124,6 +4215,7 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
             close_flyout(bar);
             popup::close(false);
             volume_popup::close(false);
+            crate::tray_box::close(false);
             let (x, y) = point(lparam);
             if let Some(key) = tray_icon_at(x, y) {
                 press_tray(bar, key, tray::Button::Middle);
@@ -4147,6 +4239,7 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
             close_flyout(bar);
             popup::close(false);
             volume_popup::close(false);
+            crate::tray_box::close(false);
             let (x, y) = point(lparam);
             match tray_icon_at(x, y) {
                 Some(key) => press_tray(bar, key, tray::Button::Right),

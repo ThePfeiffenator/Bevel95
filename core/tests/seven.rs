@@ -135,6 +135,7 @@ fn scenes() -> Vec<(&'static str, Framebuffer)> {
         slots: Vec::new(),
         tray_icons: icons,
         arrow: Press::Normal,
+        arrow_open: false,
         show_desktop: Press::Normal,
         pages: Press::Normal,
         time: time.into(),

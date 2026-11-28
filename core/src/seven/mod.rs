@@ -27,6 +27,7 @@
 //! The Start menu is in [`menu`].
 
 pub mod menu;
+pub mod overflow;
 pub mod popup;
 
 use crate::art::Look;
@@ -73,6 +74,9 @@ pub const SLOT_GAP: i32 = 2;
 pub const MIN_STEP: i32 = 50;
 pub const PAGE_W: i32 = 17;
 pub const TRAY_ICON_X: i32 = 27;
+/// The first icon's column from the zone's first one when no icon is hidden and the arrow is not
+/// drawn (brief 125; PROVISIONAL: where the arrow's button ended, at every scale).
+pub const NO_ARROW_X: i32 = 3;
 pub const TRAY_ICON_Y: i32 = 13;
 pub const TRAY_ICON_STEP: i32 = 24;
 pub const TRAY_ICON: i32 = 16;
@@ -325,6 +329,9 @@ pub struct SevenBar {
     pub tray_icons: Vec<Icon>,
     /// The hidden-icons arrow's button and Show desktop.
     pub arrow: Press,
+    /// The box of hidden icons is open (brief 125): the arrow's button in its open state (cut from
+    /// the owner's capture at 100%; elsewhere the theme picture's pressed state, PROVISIONAL).
+    pub arrow_open: bool,
     pub show_desktop: Press,
     /// The page arrows of a full bar (shown when the layout pages; pressed shows as under the
     /// pointer: PROVISIONAL, no capture shows it held).
@@ -350,6 +357,9 @@ pub struct Layout {
     pub arrow: Rect,
     /// The arrow's button (24 wide, the whole bar's height, from the zone's first column).
     pub arrow_button: Rect,
+    /// Whether the arrow shows (brief 125: not when no icon is hidden; then `arrow` and
+    /// `arrow_button` are empty and the icons start 3 columns into the zone).
+    pub arrow_shown: bool,
     pub tray_icons: Vec<Rect>,
     /// The clock's space, first and last column (inclusive).
     pub clock: (i32, i32),
@@ -420,23 +430,45 @@ pub fn layout(width: i32, slots: usize, icons: usize, clock_space: i32) -> Layou
 
 /// `layout` for a page of a full bar (100%).
 pub fn layout_paged(width: i32, slots: usize, icons: usize, clock_space: i32) -> Layout {
-    lay(Dpi::P100, width, slots, icons, clock_space, true)
+    lay(Dpi::P100, width, slots, icons, clock_space, true, true)
 }
 
 /// `layout` at the scale `dpi` (every length in the screen's own pixels).
 pub fn layout_at(dpi: Dpi, width: i32, slots: usize, icons: usize, clock_space: i32) -> Layout {
-    let unpaged = lay(dpi, width, 0, icons, clock_space, false);
+    layout_with(dpi, width, slots, icons, clock_space, true)
+}
+
+/// `layout_at` with the hidden-icons arrow shown or not (brief 125: not when no icon is hidden).
+pub fn layout_with(dpi: Dpi, width: i32, slots: usize, icons: usize, clock_space: i32, arrow: bool) -> Layout {
+    let unpaged = lay(dpi, width, 0, icons, clock_space, false, arrow);
     let paged = slot_widths(dpi, slot_room(dpi, unpaged.zone, false), slots).is_none();
-    lay(dpi, width, slots, icons, clock_space, paged)
+    lay(dpi, width, slots, icons, clock_space, paged, arrow)
 }
 
 /// `layout_paged` at the scale `dpi`: the page arrows shown, the slots in the paged room (a last
 /// page of few slots at their full width).
 pub fn layout_paged_at(dpi: Dpi, width: i32, slots: usize, icons: usize, clock_space: i32) -> Layout {
-    lay(dpi, width, slots, icons, clock_space, true)
+    lay(dpi, width, slots, icons, clock_space, true, true)
 }
 
-fn lay(dpi: Dpi, width: i32, slots: usize, icons: usize, clock_space: i32, paged: bool) -> Layout {
+/// `layout_paged_at` with the hidden-icons arrow shown or not (brief 125).
+pub fn layout_paged_with(dpi: Dpi, width: i32, slots: usize, icons: usize, clock_space: i32, arrow: bool) -> Layout {
+    lay(dpi, width, slots, icons, clock_space, true, arrow)
+}
+
+/// The column the box of hidden icons is centred on (brief 125): the middle of the arrow's
+/// picture, from the zone's first column (at 100% the button's 21 framed columns: the zone + 10,
+/// as on the owner's PC; elsewhere the theme picture's middle at its place).
+pub const fn overflow_centre(dpi: Dpi, zone: i32) -> i32 {
+    if dpi.quarters == 4 {
+        return zone + 10;
+    }
+    let (pw, _, px, _) = dpi.arrow_picture();
+    zone + px + (pw - 1) / 2
+}
+
+#[allow(clippy::too_many_arguments)]
+fn lay(dpi: Dpi, width: i32, slots: usize, icons: usize, clock_space: i32, paged: bool, arrow_shown: bool) -> Layout {
     let h = dpi.height();
     let show_desktop = Rect::new(width - SHOW_DESKTOP_W, 0, SHOW_DESKTOP_W, h);
     let last = width - SHOW_DESKTOP_W - 1; // the zone's last column
@@ -444,7 +476,10 @@ fn lay(dpi: Dpi, width: i32, slots: usize, icons: usize, clock_space: i32, paged
     // The last icon's right edge is the clock's gap before the clock's space.
     let icons_end = clock_first - dpi.clock_gap() + 1; // one past the last icon
     let n = icons as i32;
-    let (icon, step, tray_x) = (dpi.tray_icon(), dpi.tray_step(), dpi.tray_x());
+    // Without the arrow (nothing hidden, brief 125) the icons start where the arrow's button
+    // ended, 3 columns into the zone (PROVISIONAL: no capture shows the bar without the arrow).
+    let (icon, step) = (dpi.tray_icon(), dpi.tray_step());
+    let tray_x = if arrow_shown { dpi.tray_x() } else { NO_ARROW_X };
     let zone = if n > 0 {
         icons_end - icon - step * (n - 1) - tray_x
     } else {
@@ -464,7 +499,9 @@ fn lay(dpi: Dpi, width: i32, slots: usize, icons: usize, clock_space: i32, paged
         })
         .collect();
     // The arrow: at 100% the measured 9x7 at +6, row 18; elsewhere the theme picture's own place.
-    let arrow = if dpi == Dpi::P100 {
+    let arrow = if !arrow_shown {
+        Rect::new(zone, 0, 0, 0)
+    } else if dpi == Dpi::P100 {
         Rect::new(zone + ARROW_X, ARROW_Y, ARROW_W, ARROW_H)
     } else {
         let (pw, ph, px, py) = dpi.arrow_picture();
@@ -477,7 +514,8 @@ fn lay(dpi: Dpi, width: i32, slots: usize, icons: usize, clock_space: i32, paged
         slots,
         arrow,
         // The button: from the zone to 3 columns before the first icon (24 at 100%).
-        arrow_button: Rect::new(zone, 0, tray_x - 3, h),
+        arrow_button: if arrow_shown { Rect::new(zone, 0, tray_x - 3, h) } else { Rect::new(zone, 0, 0, 0) },
+        arrow_shown,
         tray_icons,
         clock: (clock_first, last),
         show_desktop,
@@ -527,7 +565,7 @@ const ORB_PIC: &[u8; 56 * 160 * 4] = crate::art::exactly("seven/orb", Look::Win7
 const BUTTON_PIC: &[u8; 60 * 400 * 4] = crate::art::exactly("seven/task-button-pm", Look::Win7);
 const EDGE_PIC: &[u8; 8 * 120 * 4] = crate::art::exactly("seven/stack-edge-pm", Look::Win7);
 const EDGE_FRONT_PIC: &[u8; 8 * 120 * 4] = crate::art::exactly("seven/stack-edge-front-pm", Look::Win7);
-const ARROW_BUTTON_PIC: &[u8; 24 * 120 * 4] = crate::art::exactly("seven/tray-arrow-button", Look::Win7);
+const ARROW_BUTTON_PIC: &[u8; 24 * 160 * 4] = crate::art::exactly("seven/tray-arrow-button", Look::Win7);
 const PAGE_PIC: &[u8; 17 * 80 * 4] = crate::art::exactly("seven/page-arrows", Look::Win7);
 const ORB_125_PIC: &[u8; 66 * 198 * 4] = crate::art::exactly("seven/orb-125-pm", Look::Win7);
 const ORB_150_PIC: &[u8; 81 * 243 * 4] = crate::art::exactly("seven/orb-150-pm", Look::Win7);
@@ -744,15 +782,21 @@ pub fn paint(fb: &mut Framebuffer, bar: &SevenBar, l: &Layout, font: &Font) {
             }
         }
     }
-    let arrow = bar.arrow.index();
     let dpi = l.dpi;
-    if dpi == Dpi::P100 {
+    // (the box open: the button's fourth state at 100%, pressed elsewhere)
+    let arrow = match (bar.arrow_open, dpi == Dpi::P100) {
+        (true, true) => 3,
+        (true, false) => Press::Pressed.index(),
+        _ => bar.arrow.index(),
+    };
+    // (nothing hidden: no arrow, brief 125)
+    if l.arrow_shown && dpi == Dpi::P100 {
         for y in 0..HEIGHT {
             for x in 0..ARROW_BUTTON_W {
                 fb.set(l.arrow_button.x + x, y, px(ARROW_BUTTON_PIC, ARROW_BUTTON_W, x, arrow * HEIGHT + y));
             }
         }
-    } else {
+    } else if l.arrow_shown {
         // The theme's own picture for the DPI, unscaled (under the pointer and pressed: its own
         // states, PROVISIONAL: no capture at these scales shows them). At 100% with no 96-DPI
         // picture cut (1062 is the capture's button): only 125% takes 1063.
@@ -981,5 +1025,34 @@ mod tests {
         assert_eq!((0..8).map(|x| stretch_index(x, 8, 5, 1, 1)).collect::<Vec<_>>(), [0, 1, 1, 2, 2, 3, 3, 4]);
         assert_eq!(stretch_index(59, 60, 60, 3, 3), 59);
         assert_eq!(stretch_index(51, 52, 60, 3, 3), 59);
+    }
+
+    /// Brief 125: with nothing hidden the arrow is not drawn and the icons start 3 columns into the
+    /// zone, which moves right by the arrow's button (24 at 100%); with it, as measured (zone 864
+    /// on the owner's 1024 bar); the box is centred on the arrow's picture.
+    #[test]
+    fn the_arrow_shows_only_with_something_hidden() {
+        let font = Font::parse(include_str!("../../tests/fixtures/tahoma-11px.font")).unwrap();
+        for dpi in [Dpi::P100, Dpi::P150, Dpi::P200] {
+            let with = layout_with(dpi, 1024, 0, 2, 70, true);
+            let without = layout_with(dpi, 1024, 0, 2, 70, false);
+            assert!(with.arrow_shown && !without.arrow_shown);
+            assert_eq!(without.zone - with.zone, dpi.tray_x() - NO_ARROW_X);
+            assert_eq!(without.tray_icons[0].x, without.zone + NO_ARROW_X);
+            assert_eq!(without.tray_icons, with.tray_icons, "the icons stay where they were");
+            assert_eq!((without.arrow.w, without.arrow_button.w), (0, 0));
+            let bar = SevenBar { tray_icons: vec![], arrow: Press::Hot, clock_space: 70, ..SevenBar::default() };
+            let (mut a, mut b) = (Framebuffer::new(1024, with.height, 0), Framebuffer::new(1024, with.height, 0));
+            paint(&mut a, &bar, &with, &font);
+            paint(&mut b, &bar, &without, &font);
+            // Without the arrow its place is the bar's own zone.
+            let (x, y) = (with.arrow.x + with.arrow.w / 2, with.arrow.y + with.arrow.h / 2);
+            assert_ne!(a.get(x, y), b.get(x, y));
+            assert_eq!(b.get(x, y), background(&without, x, y));
+        }
+        assert_eq!(layout_with(Dpi::P100, 1024, 0, 2, 70, true).zone, 864);
+        assert_eq!(overflow_centre(Dpi::P100, 864), 874);
+        assert_eq!(overflow_centre(Dpi::P125, 100), 100 + 3 + 12);
+        assert_eq!(overflow_centre(Dpi::P150, 100), 100 + 7 + 14);
     }
 }

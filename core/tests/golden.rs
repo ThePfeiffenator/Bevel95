@@ -2631,6 +2631,53 @@ fn seven_corners(dpi: bevel_core::seven::Dpi) -> Framebuffer {
     screen
 }
 
+/// The 7 bar's right end at `dpi` with the box of hidden icons open above its arrow (brief 125):
+/// two icons on the bar, three made-up ones in the box, over a made-up blue desktop.
+fn seven_box_scene(dpi: bevel_core::seven::Dpi) -> Framebuffer {
+    use bevel_core::seven::{self, overflow};
+    let width = 1024 * dpi.quarters() / 4;
+    let letters = dpi.letters(false);
+    let space = seven::clock_space_for(letters, "3:45 PM", "11/25/2026");
+    let l = seven::layout_with(dpi, width, 0, 2, space, true);
+    let side = dpi.tray_icon();
+    let pic = |a: &[&str; 16]| icon(a, 2).downscaled(side);
+    let bar = seven::SevenBar {
+        tray_icons: vec![pic(&COMPUTER), pic(&FOLDER)],
+        arrow_open: true,
+        time: "3:45 PM".into(),
+        date: "11/25/2026".into(),
+        clock_space: space,
+        ..seven::SevenBar::default()
+    };
+    let b = overflow::layout(dpi, 3);
+    let gap = 20 * dpi.quarters() / 4;
+    let mut screen = Framebuffer::new(width, gap + b.height + l.height, rgb(0x3A6EA5));
+    let mut fb = Framebuffer::new(width, l.height, 0);
+    seven::paint(&mut fb, &bar, &l, letters);
+    let bar_top = gap + b.height;
+    screen.blit(&fb, 0, bar_top);
+    let (x, y) = overflow::place(seven::overflow_centre(dpi, l.zone), bar_top, b.width, b.height, Rect::new(0, 0, width, screen.height));
+    let mut boxed = Framebuffer::new(b.width, b.height, 0);
+    overflow::paint(&mut boxed, &b, &[Some(pic(&MAIL)), Some(pic(&DOCUMENT)), Some(pic(&FOLDER))]);
+    screen.blit(&boxed, x, y);
+    screen
+}
+
+/// The owner's pictures of the box of hidden icons (brief 125, written into `private`): the bar's
+/// right end at 2x with the box open, at most 560 wide for a phone, and the same at 1x and 2x whole.
+#[test]
+#[ignore = "writes the owner's pictures into private/"]
+fn write_owners_tray_box_pictures() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("private").join("probes").join("win7-pc").join("for-owner");
+    std::fs::create_dir_all(&dir).unwrap();
+    let two = seven_box_scene(bevel_core::seven::Dpi::P200);
+    let small = part_of(&two, Rect::new(two.width - 560, 0, 560, two.height));
+    write_png(&dir.join("00-tray-box-small-for-phone.png"), &small);
+    write_png(&dir.join("20-tray-box-2x.png"), &two);
+    write_png(&dir.join("21-tray-box-1x.png"), &seven_box_scene(bevel_core::seven::Dpi::P100));
+    write_png(&dir.join("22-tray-box-1.5x.png"), &seven_box_scene(bevel_core::seven::Dpi::P150));
+}
+
 /// The pictures for the owner (brief 125, not golden pictures: written into `private`): the
 /// menus' top left corner over the two colours at 2x, before (the corners filled: XP's band's
 /// middle column, 7's border colour) and after, side by side, at most 560 wide for a phone, and the

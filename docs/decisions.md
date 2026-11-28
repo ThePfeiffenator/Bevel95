@@ -7747,7 +7747,8 @@ written by another worker on the branch `seven-bar` (`core::seven`, `core::seven
   fit went into rows with the 2000 look's arrows; since brief 116 (step 3) the bar narrows and
   pages as Windows 7 did ("A full bar" above). No room at all (a very wide notification area):
   nothing, and no arrows. The notification area: icons every 24, all shown, no
-  hide arrow (PROVISIONAL); Bevel95's speaker, network and battery pictures are 2000's
+  hide arrow (PROVISIONAL; since brief 125 the arrow opens Windows 7's box of hidden icons: "The
+  hidden-icons arrow under the 7 style opens Windows 7's box"); Bevel95's speaker, network and battery pictures are 2000's
   (PROVISIONAL); the clock in two lines, the time and under it the short date as Windows gives it
   for the person's region, in the stand-in letters (Tahoma 8 for Segoe UI 9: PROVISIONAL), centred
   by the measured rule. Show desktop: the strip at the far right does what Quick Launch's Show
@@ -7979,6 +7980,60 @@ corners instead".
 - Not tried with the real mouse by the worker (the owner's bar is not switched by a worker); the
   layered window's hit test and the missing WM_PAINT are proven by `layered::tests` on windows of
   the test's own, off every screen.
+
+### The hidden-icons arrow under the 7 style opens Windows 7's box (2026-11-27, brief 125)
+
+The owner: "that little button by the sys tray does nothing when clicked though the mouseover
+graphics are right".
+
+- **Which icons are hidden: Bevel95's own rule, PROVISIONAL.** Windows 11 keeps its own choice of
+  the icons in its overflow only in an undocumented place in the registry, which Bevel95 does not
+  read. Under the 7 style Bevel95's own speaker, network and battery icons always stay on the bar;
+  of the other icons, in the order they were added (newest last, as the notification area keeps
+  them), the first `seven::overflow::SHOWN_OTHERS` stay and the rest go into the box. The count is
+  **0**: a fresh Windows 7 showed only its system icons on the bar and hid every program's icon (the
+  owner's own Windows 7: network and volume on the bar, the Safely Remove Hardware icon and even the
+  Action Center flag in the box). Worked out at every paint of the bar (`App::tray_hidden`, beside
+  `tray_keys`); nothing is written to disk. Under the classic looks and XP every icon stays on the
+  bar, as before.
+- **The arrow**: drawn only while an icon is hidden. With none hidden there is no arrow and no place
+  for it (`seven::layout_with`, `Layout::arrow_shown`, `Bar::tray_all_shown`, `BarLayout::tray_arrow`
+  `None`): the icons keep their places and the area begins 3 columns before the first icon, where the
+  arrow's button ended (`NO_ARROW_X`; PROVISIONAL: no capture shows the bar without the arrow), so
+  its fade moves right by the button's width. A press on the arrow opens the box; a second press on
+  it, a press anywhere else (on the bar, on another window, on the classic desktop) or Esc closes it
+  (`tray_box::close`, in the bar's press handling as the volume control's; the box takes the
+  keyboard focus as the volume control does). While the box is open the arrow's button shows its
+  open state, a fourth state cut from the owner's `tray-arrow-open` (exact: 960 of 960 pixels);
+  above 100% the theme picture's pressed state (PROVISIONAL: no capture).
+- **The box** (`core::seven::overflow`, `platform/win/src/tray_box.rs`), measured on the owner's
+  `tray-arrow-open` at 100% (two icons; no capture of it at another scale exists: the s-prefixed
+  captures hold none): a one-pixel frame 646464 round a white face, the icons 16x16 in cells of 32,
+  the cells 15 columns in from the face's left, 18 from its right, 7 rows from its top; centred on
+  the arrow's picture (the zone + 10 at 100%), its bottom row the row above the bar, kept inside the
+  screen. Windows put "Customize..." under the icons; it is left out (there is nothing to
+  customize), so the frame closes 7 rows under the cells (48 rows for one row of icons;
+  PROVISIONAL). More icons: as many columns as the square root rounded up, then rows (PROVISIONAL:
+  the capture holds two). Other scales: the icons at the scale's notification size, the cells twice
+  that, the margins scaled, the frame one pixel (Windows 7's rule for its lines; PROVISIONAL).
+  Against the capture (`seven_tray_box_matches_the_owners_pc`): the place and width equal, and from
+  the frame's top row down to where Windows' Customize band begins, the frame 191 pixels and the face
+  round the icons' grid 3950 pixels, 0 differing in both captures (the icons masked); the bar with
+  the box open counted as the bar's comparison counts it, 0 differing outside the letters; the
+  capture with the pointer on the open button (`-open-hot`) reported (224 pixels of the button, a
+  light round it on the bar: that state is not cut).
+- **Its icons work as on the bar**: the pointer's moves, its coming and going, and each button's
+  press and release are told to the icon's program by the same calls (`tray::mouse_move`, `hover`,
+  `mouse_down`, `mouse_up`; a release only over the icon pressed; the pointer not captured), and the
+  tooltip shows by the bar's own machinery, over the icon's cell (`bar::box_hover`, `show_tip`). A
+  program asking where its hidden icon is is told its cell while the box is open, else the arrow
+  (PROVISIONAL). An open box follows icons coming and going (`tray_box::follow`) and closes when
+  nothing is hidden any more or the style changes. Proof: `seven::overflow::tests` (which icons stay
+  and which go for counts 0 to 9, the box at 1, 1.5 and 2, its painting), `seven::tests::
+  the_arrow_shows_only_with_something_hidden`, `seven_bar::tests::
+  the_arrow_is_laid_out_only_with_something_hidden`, `tray_box::tests::
+  a_click_on_an_icon_in_the_box_reaches_its_program` (a test program's window hears the press and
+  the release from the box as from the bar). Not tried with the real mouse by the worker.
 
 ### After the owner's first live runs of XP and 7 (2026-11-25)
 

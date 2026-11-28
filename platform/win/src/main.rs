@@ -50,6 +50,7 @@ mod start_menu;
 mod status;
 mod tip;
 mod tray;
+mod tray_box;
 mod volume_popup;
 mod wallpaper_browse;
 mod watchdog;

@@ -323,6 +323,12 @@ pub fn shown() -> Vec<TrayIcon> {
     ICONS.with(|icons| icons.borrow().iter().filter(|i| !i.hidden).cloned().collect())
 }
 
+/// For the tests: sets the icons this thread knows (an empty list forgets them all).
+#[cfg(test)]
+pub fn set_for_test(icons: Vec<TrayIcon>) {
+    ICONS.with(|i| *i.borrow_mut() = icons);
+}
+
 /// Forgets icons whose program's window is gone (it ended without removing them), as
 /// Explorer does. Returns true if any went.
 pub fn prune() -> bool {

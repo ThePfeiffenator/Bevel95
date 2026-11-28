@@ -96,12 +96,14 @@ pub fn plan(dpi: seven::Dpi, order: &[SlotOf], zone: i32, page: usize) -> Plan {
 fn planned(fonts: &Fonts, width: i32, bar: &Bar) -> (Plan, seven::Layout) {
     let space = clock_space(fonts, bar);
     let dpi = bar.seven_dpi;
-    let zone = seven::layout_at(dpi, width, 0, bar.tray.len(), space).zone;
+    // (the hidden-icons arrow only while some icon is hidden: brief 125)
+    let arrow = !bar.tray_all_shown;
+    let zone = seven::layout_with(dpi, width, 0, bar.tray.len(), space, arrow).zone;
     let p = plan(dpi, &slots(bar), zone, bar.row);
     let mut l = if p.pages.is_some() {
-        seven::layout_paged_at(dpi, width, p.shown.len(), bar.tray.len(), space)
+        seven::layout_paged_with(dpi, width, p.shown.len(), bar.tray.len(), space, arrow)
     } else {
-        seven::layout_at(dpi, width, p.shown.len(), bar.tray.len(), space)
+        seven::layout_with(dpi, width, p.shown.len(), bar.tray.len(), space, arrow)
     };
     l.thick = seven::thick_lines(dpi, bar.seven_thick);
     (p, l)
@@ -157,7 +159,7 @@ pub fn bar_layout(fonts: &Fonts, width: i32, bar: &Bar) -> BarLayout {
         task_band: None,
         pinned,
         show_desktop: Some(l.show_desktop),
-        tray_arrow: Some(l.arrow_button),
+        tray_arrow: l.arrow_shown.then_some(l.arrow_button),
         task_pages,
     }
 }
@@ -274,6 +276,7 @@ pub fn paint_bar(fb: &mut Framebuffer, fonts: &Fonts, bar: &Bar) -> BarLayout {
         slots: seven_slots,
         tray_icons: bar.tray.iter().map(|i| i.clone().unwrap_or_else(|| blank.clone())).collect(),
         arrow: press(PointerPart::TrayArrow),
+        arrow_open: bar.tray_box_open,
         show_desktop: press(PointerPart::ShowDesktop),
         pages: if bar.scroll_pressed.is_some() { Press::Pressed } else { press(PointerPart::Pages) },
         time: bar.clock.clone(),
@@ -451,5 +454,21 @@ mod tests {
         assert_eq!(boxes, [(LiveIcon::Pinned(0), Rect::new(73, 4, 32, 32)), (LiveIcon::Task(0), Rect::new(135, 4, 32, 32))]);
         // Under the classic looks: none.
         assert!(live_icon_boxes(&crate::theme::WIN2000, &fonts, 800, &bar).is_empty());
+    }
+
+    /// Brief 125: the arrow is a place on the bar (its clicks open the box) only while an icon is
+    /// hidden; with none hidden it is not laid out, and the icons keep their places.
+    #[test]
+    fn the_arrow_is_laid_out_only_with_something_hidden() {
+        let regular = crate::text::Font::parse(include_str!("../tests/fixtures/tahoma-11px.font")).unwrap();
+        let bold = crate::text::Font::parse(include_str!("../tests/fixtures/tahoma-11px-bold.font")).unwrap();
+        let fonts = Fonts { regular: &regular, bold: &bold };
+        let hidden = Bar { tray: vec![None, None], clock: "3:45 PM".into(), ..Bar::default() };
+        let all = Bar { tray_all_shown: true, ..hidden.clone() };
+        let (a, b) = (bar_layout(&fonts, 1024, &hidden), bar_layout(&fonts, 1024, &all));
+        assert!(a.tray_arrow.is_some_and(|r| r.w > 0));
+        assert_eq!(b.tray_arrow, None);
+        assert_eq!(a.tray, b.tray);
+        assert!(b.well.x > a.well.x, "the area starts later without the arrow");
     }
 }
