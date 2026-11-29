@@ -1,0 +1,43 @@
+# Files Bevel95 uses
+
+All in `%LOCALAPPDATA%\Bevel95` (a portable copy keeps them next to its `bevel95.exe`). Setup's
+Remove deletes every one of them (and asks first about `Web data`); files you put there yourself
+stay, and so does the folder then.
+
+- `bevel95.exe` and the `programs` folder: the programs.
+- `settings.txt`: the look, the size and every other setting (Bevel95 Settings and Taskbar
+  Properties change it; it explains each line). Edit it in Notepad if you like and save it as UTF-8. A
+  file Bevel95 cannot read (UTF-16, say) is left exactly as it is: Bevel95 runs on its defaults
+  until it can read it again, and saves no setting into it.
+- `programs.txt` and `programs.old.txt`: the programs you ticked for the Start menu, and a
+  safety copy of that list.
+- `desktop.txt` and `folders.txt`: where the classic desktop's icons lie, and each folder
+  window's place, size and view, and where the icons you moved in a folder lie.
+- `background.txt`: the wallpaper and pattern chosen for each look in Display Properties.
+- `undo.txt`, `task-order.txt`, `run-history.txt`, `quick-search.txt`: the folder windows' list
+  of recent file operations, the order of the task buttons, the commands typed into Run, the
+  width of Quick Search's Name column.
+- `often.txt`: the programs you start most often, for the Start menu of the Windows XP and
+  Windows 7 styles (names and shortcuts only; counted only while one of those styles is in use).
+- `style-failed.txt`: written only if the Windows XP or Windows 7 style stopped with an error; the
+  next start then shows the classic look until you choose a look again, and the file goes.
+- `quick-launch.txt`: the built-in Quick Launch icons you took off the band (your own shortcuts
+  stay in Windows' own Quick Launch folder), and the band's width once you have dragged it.
+- `minefield.txt`, `solitaire.txt`, `calculator.txt`: the games' and the Calculator's options
+  and scores.
+- `explorer-web.txt`: where the Internet Explorer window was and how big, and its View menu's
+  Status Bar and Classic Scroll Bars.
+- `update-check.txt`: the newer version the check for a new version found, so that the menu
+  can say so at the next start (forgotten once you run that version, or when the check is off).
+- `desktop-shortcuts.txt`: only in a portable copy's folder; the desktop shortcuts that copy
+  made for itself, so that it changes or removes only its own and never yours.
+- `Web data\`: what Windows' web engine keeps of the sites you visit with Internet Explorer: the
+  history of pages and downloads, cookies (you stay signed in to sites), cache, the sites' own
+  stored data, site permissions, and crash reports (kept here, not sent). Bevel95 itself keeps no
+  history. Delete the folder (with the browser closed) to forget all of it.
+- `bevel95.log` and `bevel95.old.log`: the log, the first thing to attach when you report a
+  problem (it holds no window titles or file names, only what Bevel95 itself did).
+- `windows-taskbar-state.txt`: exists only while Bevel95 runs; it remembers how Windows' taskbar
+  was, so it can always be put back.
+- `windows-taskbar-used.txt`: only in a portable copy's folder; it notes that the copy has put
+  Windows' taskbar back from the installed copy's record once, so that old record is not used again.

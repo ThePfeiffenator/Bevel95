@@ -79,7 +79,7 @@ const LEGACY_FILES: &str = include_str!("../../../tools/legacy-files.txt");
 
 /// The files Bevel95 and its programs write into the data folder, which Remove deletes (and
 /// with them gone, the folder itself goes; files the owner put there stay, and so does it).
-/// README's "Files it uses" lists the same.
+/// docs/files.md lists the same.
 const DATA_FILES: [&str; 23] = [
     "settings.txt",
     "desktop.txt",
@@ -1733,7 +1733,8 @@ mod tests {
 
     /// Every data file named in the source of the bar and its programs is one that Remove
     /// deletes (programs.txt and programs.old.txt were missing, so the folder stayed), and
-    /// README's "Files it uses" names each of them.
+    /// docs/files.md (the list that was the README's "Files it uses" until 0.1.8) names each of
+    /// them.
     #[test]
     fn remove_knows_every_data_file() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -1769,9 +1770,9 @@ mod tests {
         assert!(named.contains("programs.txt") && named.contains("programs.old.txt"), "{named:?}");
         let missing: Vec<&String> = named.iter().filter(|name| !DATA_FILES.contains(&name.as_str())).collect();
         assert!(missing.is_empty(), "Remove would leave {missing:?} behind");
-        let readme = fs::read_to_string(root.join("README.md")).unwrap();
+        let list = fs::read_to_string(root.join("docs/files.md")).unwrap();
         for name in DATA_FILES {
-            assert!(readme.contains(&format!("`{name}`")), "README's \"Files it uses\" does not name {name}");
+            assert!(list.contains(&format!("`{name}`")), "docs/files.md does not name {name}");
         }
         // The state files whose save leftovers are cleared are all Bevel95's own data files.
         for own in state_file::OWN_FILES {

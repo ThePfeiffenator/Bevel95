@@ -6766,8 +6766,10 @@ sharable").
   and stay named where they were used (theme-spec.md, this file).
 - **The stranger's pages**: README.md (what it does and does not do, needs, install, switching
   back, removing, what is missing, files, log, reporting, building, contributing, License, See
-  also; Undo not advertised while undecided; its "Files it uses" names every file Remove deletes,
-  which `install.rs`'s test `remove_knows_every_data_file` checks), two pictures in `docs/img/`:
+  also; Undo not advertised while undecided; its "Files it uses" named every file Remove deletes,
+  which `install.rs`'s test `remove_knows_every_data_file` checked; since 0.1.8 that list is
+  `docs/files.md`, which the test reads, as the owner cut the section from the README as too
+  detailed and the README points there), two pictures in `docs/img/`:
   `programs.png`, composed from golden pictures, and `start-menus.png`, which first was too
   (the golden scene copies a period Windows screen, with Internet Explorer, Outlook Express and a
   plain folder for Windows Explorer, so the owner asked why it showed what Bevel95 does not have)
