@@ -8473,6 +8473,53 @@ right click menus?"; and (brief 124) yes to "reviewed and merged so you can try 
   2000, whole clicks through the kit's controller). Not tried live (it would take the owner's
   keyboard and pointer in a browser window).
 
+## Windows Explorer on the classic desktop (2026-11-29; the owner: "For the older systems I think we should put windows explorer on the desktop and not just documents etc." ... "those icons make good additions to the desktop to make an immediate nostalgia impact, especially before we have an explorer")
+
+- **Bevel95's own addition, the owner's choice over "each look stays pure"** (2026-11-29): no Windows
+  95, 98 or 2000 put Windows Explorer on a fresh desktop (the Reference PCs' desktops: none has
+  it); the owner wants it there all the same. "Windows Explorer" in every look (the Programs menu's
+  name in all three), `desktop_icons::System::WindowsExplorer`, id `::windows-explorer`.
+- **What it opens**: Bevel95's folder program in its Explorer mode (`programs\folders.exe` without an
+  argument), as the Programs menu's Windows Explorer and Quick Launch's icon start it
+  (`desktop::open_item`, `start_menu::own_program_target`). Shown while that file is there
+  (`Desktop::show_newcomer`, set where the bar's desktop is made), else left out.
+- **Where it goes: as the Internet icon did** (`desktop_icons::NEWCOMERS`: Internet Explorer, then
+  Windows Explorer; each has its own `arranged` line): in plain columns after every icon, so none
+  moves; on a desktop whose icons the person placed, the first free cell, saved in desktop.txt at
+  once; once the person uses Arrange Icons it stands after the Internet icon (after the Recycle Bin
+  in each look's order), remembered as `windows_explorer = arranged` (an older Bevel95 skips the
+  line). The Internet icon's `internet_explorer = arranged` of a desktop arranged before keeps it
+  where it was; Windows Explorer comes after everything there until the next Arrange Icons.
+- **Its menu** holds only Open: a shortcut to explorer.exe on the old desktops had no Explore entry
+  (Explore is a folder's), and its Cut, Copy, Create Shortcut, Delete, Rename and Properties would
+  do nothing here. A drop on it is refused, as on the Internet icon. A folder window's Desktop folder
+  does not list it.
+- **The picture**: each look's own explorer.exe icon group 101 at 32×32 (`desktop/windows-explorer`,
+  `art/src/desktop.rs`; `desktop_art::windows_explorer`). 95: the 4-bit image as stored (95 draws a
+  file's colors exactly). 98 and 2000: no capture shows it on a desktop, so it is the 8-bit image
+  drawn by the rule their desktops follow, found on the pictures cut from their desktops
+  (`private/probes/desktop-explorer/halftone.ps1`): the desktop's image list is 8-bit, so each colour
+  becomes the nearest of the halftone palette (the cube 00, 33, 66, 99, CC, FF and Windows' static
+  colours; the greys and a few other colours kept as they are), then the screen's 5-bit cut (98 its
+  lowest kept bit repeated, 2000 its top three). That rule gives the Internet icon cut from the 98
+  desktop in 649 of 650 pixels, 2000's in 642 of 647, the folder in 783 of 783 in both; the folder
+  windows' rule (`file_kinds`: the 8-bit image cut without the palette) gives only 82 of 650: the
+  desktop and the folder windows draw a file's icon differently on those Windows. Every colour of
+  explorer.exe's 8-bit icon is in that palette, so nothing was guessed. Selected: the plain average
+  with the selection colour (PROVISIONAL for 98 and 2000, as for the Internet icon). In 16 colours
+  the 4-bit images of 98's and 2000's explorer.exe (`16-colors/desktop-windows-explorer`).
+- **What an existing user sees after updating** (95, 98 and 2000 looks with the desktop on): one more
+  icon, "Windows Explorer", after every other icon (plain columns: at the end of the last column; a
+  placed desktop: the first free cell, saved), nothing else moving; a double-click opens Bevel95's
+  Windows Explorer. Under XP and 7 nothing changes in this step.
+- **Proof**: `desktop_icons::tests::the_explorer_icon_comes_as_the_internet_icon_did_and_moves_nothing`
+  (an arranged Internet icon from before: nothing moves, Explorer last; a placed desktop: the first
+  free cell, saved; Arrange Icons: after the Internet icon, both lines kept and read back; the name in
+  every look, 2000's order; gone without the program; the menu; none in a folder window; three
+  different pictures), `desktop_art::tests::every_look_has_its_pictures` (it too). No golden picture
+  or comparison changed: a desktop made for a test or a capture shows it only when asked. Not tried
+  live: no second classic desktop can run beside the owner's.
+
 ## The support note (2026-11-28, brief 125; the owner: "make the support part more prominent ... a note during each install at some point or after they install and can see it")
 
 - **One address in one place**: `about::SUPPORT_URL` = Bevel95's Patreon page, the one in the

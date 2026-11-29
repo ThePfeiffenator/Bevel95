@@ -193,6 +193,8 @@ static W2K_QL_SHOW_DESKTOP: Drawing = Drawing::art("16-colors/quick-launch-show-
 // Internet Explorer's 32x32 program picture: IEXPLORE.EXE's own 4-bit images (art/src/internet.rs).
 static W98_INTERNET_32: Drawing = Drawing::art("16-colors/internet-32", Look::Win98);
 static W2K_INTERNET_32: Drawing = Drawing::art("16-colors/internet-32", Look::Win2000);
+static W98_DESKTOP_EXPLORER: Drawing = Drawing::art("16-colors/desktop-windows-explorer", Look::Win98);
+static W2K_DESKTOP_EXPLORER: Drawing = Drawing::art("16-colors/desktop-windows-explorer", Look::Win2000);
 
 /// Each True Color picture (by the function that draws it) and its look's own 16-color drawing.
 #[rustfmt::skip]
@@ -419,4 +421,6 @@ static OWN: &[Own] = &[
     (Era::Win2000, || crate::quick_launch::picture(Era::Win2000, crate::quick_launch::Builtin::ShowDesktop), &W2K_QL_SHOW_DESKTOP),
     (Era::Win98, || Some(crate::web::art::program_picture_32(Era::Win98)), &W98_INTERNET_32),
     (Era::Win2000, || Some(crate::web::art::program_picture_32(Era::Win2000)), &W2K_INTERNET_32),
+    (Era::Win98, || Some(crate::desktop_art::windows_explorer(Era::Win98)), &W98_DESKTOP_EXPLORER),
+    (Era::Win2000, || Some(crate::desktop_art::windows_explorer(Era::Win2000)), &W2K_DESKTOP_EXPLORER),
 ];

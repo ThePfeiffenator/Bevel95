@@ -40,6 +40,18 @@ pub enum Art {
     Printers,
     /// The desktop's Internet Explorer (95: The Internet), brief 125.
     InternetExplorer,
+    /// The desktop's Windows Explorer (Bevel95's own addition, 2026-11-29): explorer.exe's icon
+    /// group 101 of each look, as its desktop draws a file's icon (`art/src/desktop.rs`).
+    WindowsExplorer,
+}
+
+/// The look's Windows Explorer at 32×32, plain (`Art::WindowsExplorer`).
+pub fn windows_explorer(era: Era) -> Icon {
+    match era {
+        Era::Win95 => W95_EXPLORER.icon(),
+        Era::Win98 => W98_EXPLORER.icon(),
+        Era::Win2000 => W2K_EXPLORER.icon(),
+    }
 }
 
 /// `art` as `era` drew it on the desktop, plain or selected (`highlight`: the selection color,
@@ -59,6 +71,9 @@ pub fn picture(era: Era, art: Art, selected: bool, highlight: u32) -> Option<Ico
         // Internet Explorer (95: The Internet), brief 125: no selected one was captured, so the
         // plain average with the selection color (PROVISIONAL for 98 and 2000).
         (_, InternetExplorer) => return own(Some(crate::web::art::program_picture_32(era))),
+        // Windows Explorer: never on an old desktop, so no selected one exists; the plain average
+        // with the selection color, as for the Internet icon (PROVISIONAL for 98 and 2000).
+        (_, WindowsExplorer) => return own(Some(windows_explorer(era))),
         (Era::Win95, MyDocuments) => return None,
         (Era::Win95, MyComputer) => &W95_MY_COMPUTER,
         (Era::Win95, RecycleEmpty) => &W95_RECYCLE_EMPTY,
@@ -163,6 +178,12 @@ static W2K_RECYCLE_FULL_SEL: ClassicIcon = ClassicIcon::art("desktop/recycle-ful
 
 static W2K_FOLDER_SEL: ClassicIcon = ClassicIcon::art("desktop/folder-sel", Look::Win2000);
 
+static W95_EXPLORER: ClassicIcon = ClassicIcon::art("desktop/windows-explorer", Look::Win95);
+
+static W98_EXPLORER: ClassicIcon = ClassicIcon::art("desktop/windows-explorer", Look::Win98);
+
+static W2K_EXPLORER: ClassicIcon = ClassicIcon::art("desktop/windows-explorer", Look::Win2000);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,7 +191,7 @@ mod tests {
     #[test]
     fn every_look_has_its_pictures() {
         for era in Era::ALL {
-            for art in [Art::MyComputer, Art::RecycleEmpty, Art::RecycleFull, Art::Folder] {
+            for art in [Art::MyComputer, Art::RecycleEmpty, Art::RecycleFull, Art::Folder, Art::WindowsExplorer] {
                 for selected in [false, true] {
                     let icon = picture(era, art, selected, 0xFF00_0080).unwrap();
                     assert_eq!((icon.width, icon.height), (32, 32), "{era:?} {art:?}");

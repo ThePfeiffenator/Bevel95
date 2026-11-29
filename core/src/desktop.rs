@@ -291,6 +291,9 @@ impl ItemKind {
             // Bevel95's own browser (brief 125): only what does something (the originals' Open
             // Home Page, Create Shortcut, Delete, Rename and Internet Properties are left out).
             ItemKind::System(System::InternetExplorer) => &[Open],
+            // Windows Explorer (2026-11-29): a shortcut to explorer.exe had no Explore entry, and its
+            // Cut, Copy, Create Shortcut, Delete, Rename and Properties would do nothing here.
+            ItemKind::System(System::WindowsExplorer) => &[Open],
             ItemKind::System(_) => &[Open, Explore, CreateShortcut, ItemProperties],
             ItemKind::Folder => &[Open, Explore, Cut, Copy, CreateShortcut, Delete, Rename, ItemProperties],
             ItemKind::File => &[Open, Cut, Copy, CreateShortcut, Delete, Rename, ItemProperties],
