@@ -49,7 +49,7 @@ impl Program {
     pub fn of_command(c: &Command) -> Program {
         Program {
             name: c.name.clone(),
-            folder: quick::FOLDER.to_string(),
+            folder: c.folder.to_string(),
             target: c.key.clone(),
             own: true,
             command: Some(c.action),
@@ -213,7 +213,7 @@ fn a_word_begins(name: &str, text: &str) -> bool {
 
 /// The rows that `text` finds, best first, as indices into `programs`. Case does not matter;
 /// the text is split at spaces and every word must be in the name (a command's: in its name,
-/// its other words or "Bevel95"). They rank by (a) the name begins with the text, (b) a word of
+/// its other words or its folder's name, "Bevel95", "Windows" or "Windows Settings"). They rank by (a) the name begins with the text, (b) a word of
 /// the name, or one of a command's other words, begins with it, (c) the rest (the name has it,
 /// or has each of its words); alphabetical within a rank, then Bevel95's own (its programs and
 /// the commands) before another of the same name (so "calc" and Enter start Bevel95's
@@ -231,7 +231,7 @@ pub fn find(programs: &[Program], text: &str) -> Vec<usize> {
                 if words.is_empty() {
                     return None;
                 }
-                let mut hay = format!("{name} {}", quick::FOLDER.to_lowercase());
+                let mut hay = format!("{name} {}", fold(&p.folder));
                 for w in p.words {
                     hay.push(' ');
                     hay.push_str(w);
@@ -1180,12 +1180,14 @@ mod tests {
         assert_eq!(names(&typed(Era::Win98, "size")), sizes);
         assert_eq!(sizes[..5], ["Size 1\u{d7}", "Size 1.25\u{d7}", "Size 1.5\u{d7}", "Size 1.75\u{d7}", "Size 2\u{d7}"]);
         assert_eq!(typed(Era::Win98, "scale").found.len(), 13);
-        // "sett": Bevel95 Settings, a word of its name beginning with it (and its own word
-        // "settings"); nothing else has it.
-        assert_eq!(names(&typed(Era::Win98, "sett")), ["Bevel95 Settings"]);
+        // "sett": Bevel95 Settings and Windows Settings, a word of their names beginning with it;
+        // then Windows' Settings pages, found by their folder's name (brief 128).
+        let sett = names(&typed(Era::Win98, "sett"));
+        assert_eq!(sett[..2], ["Bevel95 Settings", "Windows Settings"]);
+        assert_eq!(sett.len(), 2 + quick::Place::ALL.len() - 2, "every Settings page after them");
         // "bevel" shows them all, in the folder Bevel95; Enter does the first.
         let w = typed(Era::Win98, "bevel");
-        assert_eq!(w.found.len(), quick::commands_for(false).len());
+        assert_eq!(w.found.len(), quick::commands_for(false).iter().filter(|c| c.folder == quick::FOLDER).count());
         assert!(rows(&w).iter().all(|(_, f)| f == "Bevel95"));
         assert_eq!(rows(&w)[0].0, "Bevel95 Settings", "its name begins with it");
         assert_eq!(w.selected().unwrap().command, Some(Action::Bar(crate::bar_menu::BarCommand::Settings)));
@@ -1196,6 +1198,37 @@ mod tests {
         for word in ["crt", "scanlines", "lines", "monitor lines"] {
             assert_eq!(names(&typed(Era::Win98, word)), lines, "{word}");
         }
+    }
+
+    /// Brief 128: the Recycle Bin and Windows' Settings pages are found by the words a person
+    /// types, first where the name begins with them; Enter opens the first.
+    #[test]
+    fn windows_places_are_found_by_their_words() {
+        let first = |text: &str| {
+            let w = typed(Era::Win98, text);
+            rows(&w).first().cloned().unwrap_or_default()
+        };
+        for (text, name, folder) in [
+            ("bluetooth", "Bluetooth & devices", "Windows Settings"),
+            ("blue", "Bluetooth & devices", "Windows Settings"),
+            ("wifi", "Wi-Fi", "Windows Settings"),
+            ("wi-fi", "Wi-Fi", "Windows Settings"),
+            ("display", "Display", "Windows Settings"),
+            ("sound", "Sound", "Windows Settings"),
+            ("recycle", "Recycle Bin", "Windows"),
+            ("trash", "Recycle Bin", "Windows"),
+            ("printer", "Printers & scanners", "Windows Settings"),
+            ("mouse", "Mouse", "Windows Settings"),
+        ] {
+            assert_eq!(first(text), (name.to_string(), folder.to_string()), "{text}");
+        }
+        // "update": Bevel95's own check and Windows Update, both found.
+        let w = typed(Era::Win98, "update");
+        let found: Vec<String> = rows(&w).into_iter().map(|(n, _)| n).collect();
+        assert!(found.contains(&"Windows Update".to_string()) && found.contains(&"Check for updates".to_string()), "{found:?}");
+        // Enter does the selected row's action: the Recycle Bin's.
+        let w = typed(Era::Win98, "recycle bin");
+        assert_eq!(w.selected().unwrap().command, Some(Action::Windows(quick::Place::RecycleBin)));
     }
 
     #[test]
@@ -1363,7 +1396,8 @@ mod tests {
         let w = FindWindow::new(Era::Win98, listed(all, false), true);
         let found = |text: &str| find(&w.programs, text).iter().map(|&i| w.programs[i].name.clone()).collect::<Vec<_>>();
         assert_eq!(found("tool"), ["Tool"]);
-        assert!(found("uninstall").is_empty());
+        // ("uninstall": only Windows' own Installed apps page, a command: brief 128.)
+        assert_eq!(found("uninstall"), ["Installed apps"]);
         assert_eq!(found("bevel95 settings"), ["Bevel95 Settings"]);
     }
 

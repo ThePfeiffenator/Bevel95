@@ -5186,6 +5186,32 @@ it, but write nothing).
   drag 40 to the right (the line drawn, the column wider on release, the file written), one real
   double-click on the line (fitted, here to the limit), the window opened again with the width
   kept; the test's file was removed again afterwards.
+- **Windows' own places** (brief 128, 2026-11-29; the owner: "You can't search for the recycle bin
+  in quick search btw. And I would prefer that my system Bluetooth options come up there also
+  because I use them a lot."). Until now Quick Search listed the Programs menu's programs (with
+  "everything": Windows' Start Menu folders and its list of apps, `apps.rs`) and Bevel95's own
+  commands (`quick::commands`), nothing of Windows' own places. Now the table also holds
+  `quick::Action::Windows(Place)`: the **Recycle Bin** (folder "Windows"; it opens exactly as the
+  desktop's icon, `desktop::open_item("::recycle-bin")`, Windows' `shell:RecycleBinFolder`) and
+  **Windows' Settings pages** (folder "Windows Settings"), each by a fixed documented
+  `ms-settings:` address (`Place::address`, opened with `window_list::launch`, ShellExecute's
+  "open", as the Start menu's Printers and Windows Update entries already were): Windows Settings
+  (`ms-settings:`), Bluetooth & devices (`bluetooth`), Display (`display`), Sound (`sound`),
+  Network & internet (`network-status`), Wi-Fi (`network-wifi`), Personalization
+  (`personalization`), Installed apps (`appsfeatures`), Windows Update (`windowsupdate`), Mouse
+  (`mousetouchpad`), Printers & scanners (`printers`), Power (`powersleep`), Date & time
+  (`dateandtime`), Storage (`storagesense`), About (`about`). Names are Windows 11's page names;
+  each has words a person types ("blue", "wifi", "trash", "uninstall"...), and a command is also
+  found by its folder's name now, not only "Bevel95" (so "settings" lists the Settings pages).
+  Pictures: the look's own Recycle Bin, and the look's Control Panel for every Settings page (as
+  Date/Time Properties already showed it); never today's Windows pictures. Windows offers no
+  documented way to list its Settings pages (only Microsoft's published list of `ms-settings:`
+  addresses; the Settings app's own search index is an undocumented store, not read), so the list
+  is fixed. Under XP and 7 they show as Bevel95's commands do (only the later looks are ever left
+  out). Golden pictures changed: `win95-`, `win98-`, `win2000-find-programs` ("p" typed now also
+  finds Personalization, Power, Printers & scanners and About, by name or word). Proof:
+  `quick::tests::windows_places_open_by_fixed_addresses`,
+  `find::tests::windows_places_are_found_by_their_words`.
 ## 16 Colors (2026-11-16, the owner: "a 16 color and True Color option")
 - What the owner asked for: "I think we should have a 16 color and True Color option ... As a kid, I
   recall the 16 color icons (so that's the nostalgia)". A PC without its proper display driver showed

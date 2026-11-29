@@ -382,6 +382,16 @@ fn run_command(action: Action) {
     let bar = BAR_HWND.load(Ordering::SeqCst) as HWND;
     log(&format!("Quick Search: {action:?}"));
     let (msg, wparam, lparam) = match action {
+        // Windows' own places (brief 128), by their fixed addresses: the Recycle Bin exactly as the
+        // desktop's icon opens it, a Settings page by its `ms-settings:` address.
+        Action::Windows(bevel_core::quick::Place::RecycleBin) => {
+            crate::desktop::open_item("::recycle-bin".to_string());
+            return;
+        }
+        Action::Windows(place) => {
+            window_list::launch(place.address());
+            return;
+        }
         Action::Bar(command) => (WM_BAR_COMMAND.id(), command.code(), 0),
         Action::Look(era, style) => (WM_BAR_THEME.id(), bevel_core::theme::LOOKS.iter().position(|&l| l == (era, style)).unwrap_or(0), 0),
         Action::Size(scale) => {

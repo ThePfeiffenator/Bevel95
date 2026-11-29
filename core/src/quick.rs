@@ -30,21 +30,125 @@ pub enum Action {
     /// The Monitor Lines menu's choice (brief 102). At a size where the lines cannot show it is
     /// still saved, and shows once the size is whole again.
     MonitorLines(Strength),
+    /// One of Windows' own places (brief 128): the Recycle Bin, or a page of Windows' Settings.
+    Windows(Place),
+}
+
+/// Windows' own places Quick Search opens (brief 128; the owner: "You can't search for the recycle
+/// bin in quick search btw. And I would prefer that my system Bluetooth options come up there also
+/// because I use them a lot."). Each opens by a fixed address (`address`): the Recycle Bin as the
+/// desktop's icon opens it, a Settings page by Windows' documented `ms-settings:` address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    RecycleBin,
+    /// Windows' Settings itself, its first page.
+    Settings,
+    Bluetooth,
+    Display,
+    Sound,
+    Network,
+    WiFi,
+    Personalization,
+    InstalledApps,
+    WindowsUpdate,
+    Mouse,
+    Printers,
+    Power,
+    DateTime,
+    Storage,
+    About,
+}
+
+impl Place {
+    pub const ALL: [Place; 16] = [
+        Place::RecycleBin,
+        Place::Settings,
+        Place::Bluetooth,
+        Place::Display,
+        Place::Sound,
+        Place::Network,
+        Place::WiFi,
+        Place::Personalization,
+        Place::InstalledApps,
+        Place::WindowsUpdate,
+        Place::Mouse,
+        Place::Printers,
+        Place::Power,
+        Place::DateTime,
+        Place::Storage,
+        Place::About,
+    ];
+
+    /// What the platform hands to Windows to open it (ShellExecute's "open"): fixed constants,
+    /// never anything typed. The Recycle Bin's is the one the desktop's icon opens.
+    pub fn address(self) -> &'static str {
+        match self {
+            Place::RecycleBin => "shell:RecycleBinFolder",
+            Place::Settings => "ms-settings:",
+            Place::Bluetooth => "ms-settings:bluetooth",
+            Place::Display => "ms-settings:display",
+            Place::Sound => "ms-settings:sound",
+            Place::Network => "ms-settings:network-status",
+            Place::WiFi => "ms-settings:network-wifi",
+            Place::Personalization => "ms-settings:personalization",
+            Place::InstalledApps => "ms-settings:appsfeatures",
+            Place::WindowsUpdate => "ms-settings:windowsupdate",
+            Place::Mouse => "ms-settings:mousetouchpad",
+            Place::Printers => "ms-settings:printers",
+            Place::Power => "ms-settings:powersleep",
+            Place::DateTime => "ms-settings:dateandtime",
+            Place::Storage => "ms-settings:storagesense",
+            Place::About => "ms-settings:about",
+        }
+    }
+
+    /// Its name in the list (Windows 11's own page names) and the other words it is found by.
+    fn name_and_words(self) -> (&'static str, &'static [&'static str]) {
+        match self {
+            Place::RecycleBin => ("Recycle Bin", &["recycle bin", "recycle", "trash", "bin", "deleted", "wastebasket"]),
+            Place::Settings => ("Windows Settings", &["settings", "control panel", "options"]),
+            Place::Bluetooth => ("Bluetooth & devices", &["bluetooth", "devices", "headphones", "headset", "pair", "pairing"]),
+            Place::Display => ("Display", &["display", "screen", "monitor", "resolution", "brightness", "night light"]),
+            Place::Sound => ("Sound", &["sound", "audio", "volume", "speakers"]),
+            Place::Network => ("Network & internet", &["network", "internet", "ethernet", "vpn", "proxy", "connection"]),
+            Place::WiFi => ("Wi-Fi", &["wifi", "wi-fi", "wireless", "wlan", "network", "internet"]),
+            Place::Personalization => ("Personalization", &["personalization", "personalisation", "personalize", "background", "lock screen", "accent"]),
+            Place::InstalledApps => ("Installed apps", &["apps", "programs", "uninstall", "add or remove programs", "installed"]),
+            Place::WindowsUpdate => ("Windows Update", &["update", "updates", "windows update", "patch"]),
+            Place::Mouse => ("Mouse", &["mouse", "pointer", "cursor", "touchpad", "scroll", "buttons"]),
+            Place::Printers => ("Printers & scanners", &["printers", "printer", "scanners", "scanner", "print"]),
+            Place::Power => ("Power", &["power", "sleep", "battery", "energy", "screen off"]),
+            Place::DateTime => ("Date & time", &["date", "time", "clock", "time zone"]),
+            Place::Storage => ("Storage", &["storage", "disk", "space", "drive", "cleanup", "free space"]),
+            Place::About => ("About", &["about", "pc name", "rename this pc", "specs", "system", "windows version"]),
+        }
+    }
+
+    /// The folder the list shows for it.
+    pub fn folder(self) -> &'static str {
+        if self == Place::RecycleBin { WINDOWS_FOLDER } else { SETTINGS_FOLDER }
+    }
 }
 
 /// One thing Quick Search can do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Command {
     pub name: String,
-    /// Other words it is found by (lowercase). Every command is also found by "Bevel95".
+    /// Other words it is found by (lowercase). Every command is also found by its folder's name
+    /// ("Bevel95", "Windows", "Windows Settings").
     pub words: &'static [&'static str],
     pub action: Action,
-    /// What the row's target says (unique, never a file: "bevel95:<what>").
+    /// What the row's target says (unique, never a file: "bevel95:<what>", "windows:<what>").
     pub key: String,
+    /// The folder the list shows for it (`FOLDER`, `WINDOWS_FOLDER`, `SETTINGS_FOLDER`).
+    pub folder: &'static str,
 }
 
-/// The folder the list shows for a command.
+/// The folder the list shows for a command of Bevel95's own.
 pub const FOLDER: &str = "Bevel95";
+/// The folders the list shows for Windows' own places (brief 128).
+pub const WINDOWS_FOLDER: &str = "Windows";
+pub const SETTINGS_FOLDER: &str = "Windows Settings";
 
 /// The words of a look and of a size.
 const LOOK_WORDS: &[&str] = &["theme", "look", "style", "classic", "era"];
@@ -69,6 +173,7 @@ pub fn commands() -> Vec<Command> {
         words,
         action: Action::Bar(c),
         key: format!("bevel95:{key}"),
+        folder: FOLDER,
     };
     let mut out = vec![
         bar("Bevel95 Settings", &["settings", "options", "preferences", "setup"], Settings, "settings"),
@@ -88,6 +193,7 @@ pub fn commands() -> Vec<Command> {
             words,
             action: Action::Look(era, style),
             key: format!("bevel95:look-{key}"),
+            folder: FOLDER,
         });
     }
     for scale in MENU_SCALES {
@@ -96,6 +202,7 @@ pub fn commands() -> Vec<Command> {
             words: SIZE_WORDS,
             action: Action::Size(scale),
             key: format!("bevel95:size-{scale}"),
+            folder: FOLDER,
         });
     }
     for depth in Depth::ALL {
@@ -104,6 +211,7 @@ pub fn commands() -> Vec<Command> {
             words: COLORS_WORDS,
             action: Action::Colors(depth),
             key: format!("bevel95:colors-{}", depth.setting()),
+            folder: FOLDER,
         });
     }
     for strength in Strength::ALL {
@@ -112,6 +220,7 @@ pub fn commands() -> Vec<Command> {
             words: MONITOR_LINES_WORDS,
             action: Action::MonitorLines(strength),
             key: format!("bevel95:monitor-lines-{}", strength.setting()),
+            folder: FOLDER,
         });
     }
     out.extend([
@@ -128,6 +237,19 @@ pub fn commands() -> Vec<Command> {
         // Opens the latest release page in the browser (brief 100); Bevel95 asks nothing itself.
         bar("Check for updates", &["update", "updates", "check for updates", "new version", "release", "download"], CheckForUpdates, "check-for-updates"),
     ]);
+    // Windows' own places (brief 128): the Recycle Bin and the Settings pages a person opens often.
+    out.extend(Place::ALL.iter().map(|&place| {
+        let (name, words) = place.name_and_words();
+        let what = place.address().trim_start_matches("shell:").trim_start_matches("ms-settings:");
+        let key = if place == Place::RecycleBin {
+            "windows:recycle-bin".to_string()
+        } else if what.is_empty() {
+            "windows:settings".to_string()
+        } else {
+            format!("windows:settings-{what}")
+        };
+        Command { name: name.to_string(), words, action: Action::Windows(place), key, folder: place.folder() }
+    }));
     out
 }
 
@@ -143,6 +265,10 @@ pub fn picture(era: Era, action: Action) -> Option<Icon> {
         Action::Bar(AdjustDateTime) => Some(window_icons::icon(era, ClassicWindow::ControlPanel)),
         Action::Bar(Explorer) => Some(crate::folder::tree_art::explorer(era)),
         Action::Bar(MyComputer) => Some(window_icons::icon(era, ClassicWindow::MyComputer)),
+        // Windows' own places in the look's own pictures (brief 128): the Recycle Bin's, and for
+        // the Settings pages the look's Control Panel (as Date/Time Properties shows it).
+        Action::Windows(Place::RecycleBin) => Some(window_icons::icon(era, ClassicWindow::RecycleBin)),
+        Action::Windows(_) => Some(window_icons::icon(era, ClassicWindow::ControlPanel)),
         _ => Some(crate::bevel_icon::icon(16)),
     }
 }
@@ -197,6 +323,22 @@ mod tests {
                 "Exit Bevel95",
                 "About Bevel95",
                 "Check for updates",
+                "Recycle Bin",
+                "Windows Settings",
+                "Bluetooth & devices",
+                "Display",
+                "Sound",
+                "Network & internet",
+                "Wi-Fi",
+                "Personalization",
+                "Installed apps",
+                "Windows Update",
+                "Mouse",
+                "Printers & scanners",
+                "Power",
+                "Date & time",
+                "Storage",
+                "About",
             ]
         );
         // Names and keys are unique; keys are never a file.
@@ -204,7 +346,7 @@ mod tests {
         keys.sort();
         keys.dedup();
         assert_eq!(keys.len(), all.len());
-        assert!(all.iter().all(|c| c.key.starts_with("bevel95:")));
+        assert!(all.iter().all(|c| c.key.starts_with(if c.folder == FOLDER { "bevel95:" } else { "windows:" })));
         // Each look and size the menus offer.
         for (era, style) in crate::theme::LOOKS {
             assert!(all.iter().any(|c| c.action == Action::Look(era, style)));
@@ -231,6 +373,42 @@ mod tests {
             for c in &all {
                 assert!(picture(era, c.action).is_some_and(|i| i.width == 16 && i.height == 16), "{era:?} {}", c.name);
             }
+        }
+    }
+
+    /// Brief 128: Windows' own places, each opened by a fixed address (the Recycle Bin as the
+    /// desktop's icon, the Settings pages by `ms-settings:`), in the look's own pictures, shown
+    /// under every style (only the later looks are ever left out).
+    #[test]
+    fn windows_places_open_by_fixed_addresses() {
+        let all = commands();
+        let places: Vec<&Command> = all.iter().filter(|c| matches!(c.action, Action::Windows(_))).collect();
+        assert_eq!(places.len(), Place::ALL.len());
+        for c in &places {
+            let Action::Windows(place) = c.action else { unreachable!() };
+            let address = place.address();
+            if place == Place::RecycleBin {
+                assert_eq!(address, "shell:RecycleBinFolder", "what the desktop's Recycle Bin opens");
+                assert_eq!(c.folder, WINDOWS_FOLDER);
+            } else {
+                assert!(address.starts_with("ms-settings:"), "{address}");
+                assert!(address.bytes().all(|b| b.is_ascii_lowercase() || b == b'-' || b == b':'), "{address}");
+                assert_eq!(c.folder, SETTINGS_FOLDER);
+            }
+        }
+        let addresses: Vec<&str> = Place::ALL.iter().map(|p| p.address()).collect();
+        let mut unique = addresses.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(unique.len(), addresses.len());
+        // The look's own pictures: the Recycle Bin's, and Control Panel's for the Settings pages.
+        for era in Era::ALL {
+            assert_eq!(picture(era, Action::Windows(Place::RecycleBin)), Some(window_icons::icon(era, ClassicWindow::RecycleBin)));
+            assert_eq!(picture(era, Action::Windows(Place::Bluetooth)), Some(window_icons::icon(era, ClassicWindow::ControlPanel)));
+        }
+        // Shown with or without the later looks.
+        for later in [false, true] {
+            assert_eq!(commands_for(later).iter().filter(|c| matches!(c.action, Action::Windows(_))).count(), Place::ALL.len());
         }
     }
 }
