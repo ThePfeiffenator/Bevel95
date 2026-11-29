@@ -7991,6 +7991,20 @@ left column at its final size, and 7's slots.
   kit). 7's running slots keep their order (program file, window's large picture, its small one
   doubled); its pinned slots get the default.
 - Tests: `store_apps_and_the_default_are_asked_about` (a made-up app), `a_made_up_store_app_is_an_app_target`.
+- **What Bevel95's own programs show under XP and 7** (brief 128, step 3, read in the code, not
+  changed, not tried on the owner's bar): every program of Bevel95 carries its picture inside its
+  file (`tools/build/program_icon.rs`: frames 16, 32, 48, 64 and 256, the 48 the 16 and the 64 and
+  256 the 32 with every pixel repeated, from the 95 look's pictures: the 95/98 Minesweeper, the
+  Solitaire and Calculator pictures of every look, the 95 folder, the 95 Help book, 98's 4-bit
+  Internet Explorer "e", Bevel95's silver B for bevel95.exe's own windows; checked: one icon group in
+  each built program), so the shell never gives them Windows' generic program picture (the
+  suspicion from the README pictures was wrong). The bar asks the program file first
+  (`final_pictures`, `seven_store::read`: the 256 frame averaged down to the box) and the window's
+  own large picture only when the file has none: under XP at every size and under 7's slots, a
+  Bevel95 program shows its FILE's picture, not its window's (the 2000 look's under XP and 7, so
+  2000's Minesweeper differs); at size 1 it is the 32 averaged to 16, not the file's own 16; at
+  sizes whose box is not a divisor of 256 (48 at 1.5, 7's 40 and 56) the 32 enlarged by repetition,
+  then averaged: soft. Left as it is for the owner's decision.
 - **Sharp at once, not at the second opening** (brief 125; the owner: "Sometimes the XP high res
   look has my own icons on the left of start menu at low res and other times it's high res, like
   they refresh after a second open, though one time only paint was low res"). Found in the code:
