@@ -42,6 +42,7 @@ mod own_icon;
 mod picture_file;
 mod pictures;
 mod popup;
+mod portable_links;
 mod properties_window;
 mod quick_launch;
 mod remove_window;

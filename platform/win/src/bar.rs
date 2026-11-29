@@ -894,6 +894,8 @@ pub fn run() -> u32 {
     quick_launch::start(bar);
     // The check for a new version (brief 125): its thread asks a little later, never now.
     crate::update_check::start(settings.update_check);
+    // A portable copy whose folder moved puts its own desktop shortcuts right (brief 128), quietly.
+    crate::portable_links::follow_at_start();
     // SAFETY: plain Win32 call on our own window.
     if unsafe { SetTimer(bar, TICK, TICK_MS, None) } == 0 {
         log_win32("SetTimer");
@@ -2768,6 +2770,14 @@ pub fn apply_properties(values: bevel_core::properties::Values) {
         crate::update_check::set_enabled(update_check);
         save_setting("update_check", if update_check { "yes" } else { "no" });
         log(&format!("the check for a new version is now {}", if update_check { "on" } else { "off" }));
+    }
+    // A portable copy's own desktop shortcuts (brief 128): made or taken away when the box differs
+    // from what is on the desktop now; nothing is written into settings.txt.
+    if let Some(folder) = crate::portable_links::portable_folder()
+        && values.portable
+        && crate::portable_links::present(&folder) != values.desktop_shortcuts
+    {
+        crate::portable_links::set_from_settings(values.desktop_shortcuts);
     }
     // Written only when changed, as the battery's.
     let windows_display = values.windows_display;

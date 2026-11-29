@@ -1613,6 +1613,44 @@ it, but write nothing).
   settings.txt was deleted is no portable copy any more: Setup's first page shows (Cancel leaves
   the folder as it was), which the README says. A release now uploads both files and lists both
   SHA-256.
+- **A portable copy's desktop shortcuts** (brief 128, 2026-11-29; the owner: "Why does the
+  portable version not have desktop shortcuts? That seems lame. Can we not fix that?"). Setup's
+  first page has, set in under "Keep it portable", a box **Put shortcuts on the desktop**, ticked,
+  grayed out while Install is chosen (`setup::Part::PortableShortcuts`,
+  `Answers::portable_shortcuts`). Portable with it ticked makes the same two shortcuts as an
+  installed copy ("Bevel95", "Restore Windows taskbar" with `--restore`), pointing at the portable
+  folder's bevel95.exe (the unpacked one, or a copy as built itself), working folder the portable
+  folder (`portable_links::make`); unticked, nothing leaves the folder, as before. Asked through
+  Windows' own message boxes (Setup's window could not be shown) Portable makes none, as its words
+  say. A copy started without Setup (the zip) makes nothing by itself: Bevel95 Settings > General
+  shows, in a portable copy only (`Values::portable`), a group **Desktop shortcuts** with "Put
+  shortcuts on the desktop" (ticked while its own shortcuts are there); OK or Apply makes or takes
+  them away (`portable_links::set_from_settings`). Nothing of this is a line of settings.txt.
+  - **Only its own**: every shortcut a portable copy made is recorded in its folder,
+    `desktop-shortcuts.txt` (`link = <path>` lines, written whole through `state_file`; one of
+    `state_file::OWN_FILES` and Remove's list); a shortcut is changed or deleted only when it is
+    recorded there AND still points at a `bevel95.exe` that is not the installed copy's. A file of
+    the installed copy's name that it did not make (an installed copy's shortcuts, anything of the
+    person's) is never written over or deleted: both shortcuts are then named "Bevel95 (portable)"
+    and "Restore Windows taskbar (portable)", and Setup or Settings says so in a message; with
+    those taken too, none is made and it says so. The record is written before the shortcuts
+    count as made: one that cannot be written takes the new shortcuts away again.
+  - **A moved folder**: at the bar's next start (`portable_links::follow_at_start`, on a thread of
+    its own, only when the record names something) each recorded shortcut that points elsewhere is
+    written anew beside it and put in its place, pointing here; silent (one log line with the
+    count). A copy started on another PC finds its recorded shortcuts missing there and does
+    nothing. Deleting the folder leaves its shortcuts behind, dead: nothing is left to take them
+    away (the README note is the owner's to write).
+  - Proof: `setup::tests::keep_it_portable_offers_the_desktop_shortcuts`,
+    `properties::tests::a_portable_copy_offers_its_desktop_shortcuts`, `portable_links::tests`
+    (made, recorded, removed with nothing else touched; an installed copy's shortcuts left byte for
+    byte, the "(portable)" names, no room; a moved folder put right, a link the person pointed
+    elsewhere kept), all on scratch desktop folders. Golden pictures changed: the first page,
+    `<look>-setup-first-run` and its `-16-` and `-256-` twins (9). Tried in Setup's test mode
+    (`private\probes\installer\portable-links`, LOCALAPPDATA and the desktop scratch): ticked (the
+    two shortcuts to the copy, the record), a second copy beside them (the "(portable)" names and the
+    message), unticked (nothing made, no record). Not tried live: the Settings box and a moved
+    folder's start (a portable bar cannot run beside the owner's bar).
 
 ## Programs: the shared Windows side and program windows (2026-11-09, the owner: "do minesweeper")
 

@@ -80,6 +80,12 @@ pub struct Values {
     /// Windows XP above size 1 drawn from Bevel95's own 4x masters (`xp_drawn = upscaled`; brief 121):
     /// the General page's Drawn as list's last choice under the XP style.
     pub xp_upscaled: bool,
+    /// This copy is a portable one (its settings beside its program): the General page then shows
+    /// its Desktop shortcuts group (brief 128). Not a setting: what the copy is.
+    pub portable: bool,
+    /// A portable copy's own desktop shortcuts are there (brief 128): made or taken away on OK or
+    /// Apply, never a line in settings.txt (the copy's record of what it made says it).
+    pub desktop_shortcuts: bool,
 }
 
 /// The check boxes.
@@ -112,6 +118,9 @@ pub enum Check {
     WindowsDisplay,
     /// Bevel95 Settings, General page, under the 7 style only: thicker lines from size 1.5.
     ThickLines,
+    /// Bevel95 Settings, General page, in a portable copy only: the copy's two desktop shortcuts
+    /// (brief 128).
+    DesktopShortcuts,
 }
 
 /// The entries of Windows 2000's Start Menu Settings list (Advanced page).
@@ -343,6 +352,8 @@ fn check_label(check: Check) -> &'static str {
         // Ours (brief 120, step 4), in the quarter sizes' place under 7: its words say Windows 7 had
         // no such thing.
         Check::ThickLines => "T&hicker lines at larger sizes (not in Windows 7)",
+        // Ours (brief 128), under the group's title "Desktop shortcuts", in a portable copy only.
+        Check::DesktopShortcuts => "Put shortcuts on the &desktop",
     }
 }
 
@@ -811,6 +822,8 @@ impl Properties {
             Part::XpDrawn(_) => self.xp(),
             Part::Check(Check::QuarterSizes) if self.seven() => false,
             Part::Check(Check::ThickLines) => self.seven(),
+            // Shown only in a portable copy (brief 128).
+            Part::Check(Check::DesktopShortcuts) => self.values.portable,
             // Where the X goes matters only while there are tabs (brief 110).
             Part::TabsCloseList => self.values.folder_tabs != crate::folder::tabs::Place::Off,
             // Under Windows XP everything is True Color (the review of brief 112, finding 4).
@@ -1106,6 +1119,7 @@ fn check_value(v: &mut Values, c: Check) -> &mut bool {
         Check::QuickLaunch => &mut v.quick_launch,
         Check::WindowsDisplay => &mut v.windows_display,
         Check::ThickLines => &mut v.seven_thick,
+        Check::DesktopShortcuts => &mut v.desktop_shortcuts,
     }
 }
 
@@ -1142,7 +1156,12 @@ fn controls(era: Era, page: Page, later: bool) -> Vec<Part> {
             vec![Part::Add, Part::Remove, Part::Advanced, Part::ReSort, Part::Clear, Part::List]
         }
         Page::StartMenuPrograms => vec![Part::Add, Part::Remove, Part::Advanced, Part::Clear],
-        Page::Bevel95 => vec![Part::Check(Check::StartWithWindows), Part::UsePcTime, Part::Check(Check::UpdateCheck)],
+        Page::Bevel95 => vec![
+            Part::Check(Check::StartWithWindows),
+            Part::UsePcTime,
+            Part::Check(Check::UpdateCheck),
+            Part::Check(Check::DesktopShortcuts),
+        ],
         Page::Theme => look_parts(later)
             .into_iter()
             .chain(Depth::ALL.iter().map(|&d| Part::Colors(d)))
@@ -1317,6 +1336,10 @@ const CLOCK_BUTTON_Y: i32 = 139;
 /// as Startup's.
 const UPDATES_GROUP: Rect = Rect::new(24, 186, 296, 47);
 const UPDATES_CHECK: (i32, i32) = (36, 203);
+/// 8 below it, in a portable copy only, the Desktop shortcuts group (brief 128), as high as
+/// Startup, its check box as Startup's.
+const SHORTCUTS_GROUP: Rect = Rect::new(24, 241, 296, 47);
+const SHORTCUTS_CHECK: (i32, i32) = (36, 258);
 
 /// The Theme page (brief 123, the owner: "In general I think we need a new 'Theme' tab in
 /// settings so we have more space"; ours, PROVISIONAL): the Look group and, beside it, the Colors
@@ -1566,6 +1589,9 @@ pub fn layout(p: &Properties, fonts: &Fonts) -> PropertiesLayout {
             parts.push(check(Part::Check(Check::StartWithWindows), STARTUP_CHECK.0, STARTUP_CHECK.1));
             parts.push((Part::UsePcTime, clock_button(font, p)));
             parts.push(check(Part::Check(Check::UpdateCheck), UPDATES_CHECK.0, UPDATES_CHECK.1));
+            if p.values.portable {
+                parts.push(check(Part::Check(Check::DesktopShortcuts), SHORTCUTS_CHECK.0, SHORTCUTS_CHECK.1));
+            }
         }
         Page::Theme => {
             let g = theme_form(p);
@@ -1977,6 +2003,10 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, p: &Properties,
             button(fb, Part::UsePcTime);
             group_box(fb, c, font, UPDATES_GROUP, "New versions", false);
             check(fb, Part::Check(Check::UpdateCheck), UPDATES_CHECK.0, UPDATES_CHECK.1);
+            if p.values.portable {
+                group_box(fb, c, font, SHORTCUTS_GROUP, "Desktop shortcuts", false);
+                check(fb, Part::Check(Check::DesktopShortcuts), SHORTCUTS_CHECK.0, SHORTCUTS_CHECK.1);
+            }
         }
         Page::Theme => {
             let g = theme_form(p);
@@ -2591,6 +2621,8 @@ mod tests {
             windows_display: false,
             seven_thick: false,
             xp_upscaled: false,
+            portable: false,
+            desktop_shortcuts: false,
             quick_launch: false,
             monitor_lines: Strength::Off,
             folder_tabs: crate::folder::tabs::Place::Off,
@@ -2770,6 +2802,31 @@ mod tests {
         let off = Values { update_check: false, ..values() };
         assert!(!Sheet::Bevel95.merge(off, values()).update_check);
         assert!(Sheet::Taskbar.merge(off, values()).update_check, "Taskbar Properties leaves it");
+    }
+
+    /// Brief 128: the Desktop shortcuts group shows on the General page of a portable copy only;
+    /// its box says whether the copy's own shortcuts are there, Alt+D flips it, Apply carries it.
+    #[test]
+    fn a_portable_copy_offers_its_desktop_shortcuts() {
+        let font = Font::parse(include_str!("../tests/fixtures/ms-sans-serif-11px.font")).unwrap();
+        let fonts = Fonts { regular: &font, bold: &font };
+        let installed = Properties::new(Sheet::Bevel95, Era::Win98, values());
+        assert!(!installed.enabled(Part::Check(Check::DesktopShortcuts)));
+        assert!(!installed.tab_stops().contains(&Part::Check(Check::DesktopShortcuts)));
+        assert_eq!(installed.access_key('d'), None, "nothing to reach in an installed copy");
+        assert!(layout(&installed, &fonts).rect(Part::Check(Check::DesktopShortcuts)).is_none());
+        let mut p = Properties::new(Sheet::Bevel95, Era::Win98, Values { portable: true, ..values() });
+        let r = layout(&p, &fonts).rect(Part::Check(Check::DesktopShortcuts)).expect("shown in a portable copy");
+        let update = layout(&p, &fonts).rect(Part::Check(Check::UpdateCheck)).unwrap();
+        assert_eq!((r.x, r.y - update.y), (update.x, SHORTCUTS_CHECK.1 - UPDATES_CHECK.1), "as far below New versions' box as the groups");
+        assert!(p.tab_stops().contains(&Part::Check(Check::DesktopShortcuts)));
+        assert!(!p.is_checked(Check::DesktopShortcuts));
+        assert_eq!(p.access_key('d'), Some(Part::Check(Check::DesktopShortcuts)));
+        assert!(p.choose(Part::Check(Check::DesktopShortcuts)));
+        assert!(p.values.desktop_shortcuts && p.enabled(Part::Apply));
+        let on = Values { portable: true, desktop_shortcuts: true, ..values() };
+        assert!(Sheet::Bevel95.merge(on, values()).desktop_shortcuts);
+        assert!(!Sheet::Taskbar.merge(on, values()).desktop_shortcuts, "Taskbar Properties leaves it");
     }
 
     #[test]

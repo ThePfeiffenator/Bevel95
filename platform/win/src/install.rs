@@ -70,7 +70,7 @@ const SET_PATH: usize = 20;
 type SetText = unsafe extern "system" fn(*mut c_void, PCWSTR) -> HRESULT;
 
 /// The desktop shortcuts: name, arguments, description (the same as tools\install.ps1's).
-const SHORTCUTS: [(&str, &str, &str); 2] = [
+pub(crate) const SHORTCUTS: [(&str, &str, &str); 2] = [
     ("Bevel95", "", "Start the Windows 95-style taskbar"),
     ("Restore Windows taskbar", "--restore", "Close Bevel95 and bring back the Windows taskbar"),
 ];
@@ -80,7 +80,7 @@ const LEGACY_FILES: &str = include_str!("../../../tools/legacy-files.txt");
 /// The files Bevel95 and its programs write into the data folder, which Remove deletes (and
 /// with them gone, the folder itself goes; files the owner put there stay, and so does it).
 /// README's "Files it uses" lists the same.
-const DATA_FILES: [&str; 22] = [
+const DATA_FILES: [&str; 23] = [
     "settings.txt",
     "desktop.txt",
     "background.txt",
@@ -98,6 +98,8 @@ const DATA_FILES: [&str; 22] = [
     "calculator.txt",
     "explorer-web.txt",
     "update-check.txt",
+    // A portable copy's record of its own desktop shortcuts (brief 128, `portable_links::RECORD`).
+    "desktop-shortcuts.txt",
     "bevel95.log",
     "bevel95.old.log",
     "run-history.txt",
@@ -265,7 +267,7 @@ pub fn setup(forced: bool) -> bool {
     }
     match choice {
         SetupChoice::Install => install(&exe, &bundle, &dir, &answers),
-        SetupChoice::Portable => portable_here(&exe, &bundle),
+        SetupChoice::Portable => portable_here(&exe, &bundle, answers.portable_shortcuts),
         SetupChoice::Update => update(&bundle, &dir),
         // Offered only to a copy as built (`other_copy`); the one file never runs as a bar here.
         SetupChoice::RunThisCopy => !bundle.packed,
@@ -436,7 +438,7 @@ fn ask_plainly(kind: SetupKind, ask: impl Fn(&str, MESSAGEBOX_STYLE) -> i32) -> 
                 &format!("Nothing was installed.\n\nUnpack a portable copy of {NAME} into this file's folder instead?\n\nYes: unpack it there and start it (its settings and log stay in that folder).\nNo: nothing is done."),
                 MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2,
             );
-            (portable == IDYES).then(|| (SetupChoice::Portable, Answers::default()))
+            (portable == IDYES).then(|| (SetupChoice::Portable, Answers { portable_shortcuts: false, ..Answers::default() }))
         }
         SetupKind::OtherCopy { newer: true, .. } => (ask(
             &format!("{NAME} Setup's own window could not be shown (the reason is in the log:\n{place}).\n\nUpdate the installed {NAME} with this copy?\n\nYes: update it and start it (its settings are kept).\nNo: nothing is changed."),
@@ -739,7 +741,9 @@ fn holds_foreign_settings(folder: &Path) -> bool {
 
 /// Portable: settings.txt next to this file. From the one file, its programs are unpacked beside
 /// it (programs\, and the bar as bevel95.exe, which the companions look for) and that bar starts.
-fn portable_here(exe: &Path, bundle: &Bundle) -> bool {
+/// `shortcuts` (brief 128): the copy's two desktop shortcuts are made too, pointing at that bar
+/// (`portable_links`); without it nothing leaves the folder.
+fn portable_here(exe: &Path, bundle: &Bundle, shortcuts: bool) -> bool {
     let Some(folder) = exe.parent() else { return false };
     let settings = folder.join("settings.txt");
     // Another program's settings.txt, or one that cannot be read to tell: nothing is written (a
@@ -773,6 +777,21 @@ fn portable_here(exe: &Path, bundle: &Bundle) -> bool {
     let placed = place_programs(&staged, folder);
     placed.lines.iter().for_each(|line| log(line));
     tell_left("set up", &placed.left);
+    // The desktop shortcuts, if asked: to the bar this folder runs (the unpacked bevel95.exe, or a
+    // copy as built itself).
+    if shortcuts {
+        let target = if bundle.packed { bar.clone() } else { exe.to_path_buf() };
+        match desktop_dir() {
+            Some(desktop) => {
+                audio::init();
+                let made = crate::portable_links::make(folder, &desktop, &target);
+                if let Some(text) = crate::portable_links::said(&made) {
+                    message(&text, MB_OK | MB_ICONINFORMATION);
+                }
+            }
+            None => log("setup: portable, but the desktop's folder is not known; no shortcut was made"),
+        }
+    }
     if bundle.packed && !same_file(exe, &bar) {
         // The unpacked bar is the portable copy from now on, and is told so. The one file itself
         // never runs as the bar (an outside review of 2026-11-18).
@@ -918,7 +937,7 @@ fn remove_entry(dir: &Path) {
 
 /// Where the desktop shortcuts go: the desktop, or in the test mode a Desktop folder beside the
 /// installed folder.
-fn desktop_dir() -> Option<PathBuf> {
+pub(crate) fn desktop_dir() -> Option<PathBuf> {
     if autostart::test_key().is_some() {
         let dir = installed_dir().parent()?.join("Desktop");
         fs::create_dir_all(&dir).ok()?;
@@ -1432,7 +1451,7 @@ fn modified(p: &Path) -> std::time::SystemTime {
     fs::metadata(p).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH)
 }
 /// Whether two paths name the same file (the second may not exist yet).
-fn same_file(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
     let canonical = |p: &Path| -> Option<PathBuf> {
         fs::canonicalize(p).ok().or_else(|| Some(fs::canonicalize(p.parent()?).ok()?.join(p.file_name()?)))
     };
@@ -1465,7 +1484,7 @@ fn message(text: &str, _style: MESSAGEBOX_STYLE) -> i32 {
 }
 
 /// Writes a shortcut (.lnk) with Windows' own ShellLink object. COM must be initialized.
-fn save_shortcut(link: &Path, target: &Path, arguments: &str, description: &str, dir: &Path) -> Result<(), String> {
+pub(crate) fn save_shortcut(link: &Path, target: &Path, arguments: &str, description: &str, dir: &Path) -> Result<(), String> {
     let mut shell_link: *mut c_void = null_mut();
     // SAFETY: CoCreateInstance with valid GUIDs and out-pointer; every method is called through
     // IShellLinkW's or IPersistFile's documented table, and both references are released.
@@ -1597,7 +1616,7 @@ mod tests {
             assert!(holds_foreign_settings(&root));
             let before = list(&root);
             SAID.with(|s| s.borrow_mut().clear());
-            assert!(!portable_here(&exe, &bundle), "refused");
+            assert!(!portable_here(&exe, &bundle, false), "refused");
             assert_eq!(SAID.with(|s| s.borrow().clone()), [bevel_core::setup::FOREIGN_SETTINGS]);
             assert_eq!(fs::read(&settings).unwrap(), text, "their file is unchanged");
             assert_eq!(list(&root), before, "nothing was written");
@@ -1615,7 +1634,7 @@ mod tests {
             assert!(!bevel_winkit::log::is_portable_folder(&exe), "not known: not portable");
             let before = list(&root);
             SAID.with(|s| s.borrow_mut().clear());
-            assert!(!portable_here(&exe, &bundle), "refused");
+            assert!(!portable_here(&exe, &bundle, false), "refused");
             assert_eq!(SAID.with(|s| s.borrow().clone()), [bevel_core::setup::SETTINGS_IN_USE]);
             assert_eq!(list(&root), before, "nothing was written");
             drop(held);
@@ -1632,7 +1651,7 @@ mod tests {
             let portable = bevel_winkit::log::is_portable_folder(&exe);
             let before = list(&root);
             SAID.with(|s| s.borrow_mut().clear());
-            let refused = !portable_here(&exe, &bundle);
+            let refused = !portable_here(&exe, &bundle, false);
             let after = list(&root);
             icacls(&["/remove:d", "*S-1-1-0"]);
             assert!(!portable, "cannot be read: not portable");

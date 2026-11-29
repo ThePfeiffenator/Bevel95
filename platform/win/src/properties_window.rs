@@ -97,6 +97,9 @@ impl<const OWN: bool> Hosted for SheetHost<OWN> {
 /// The settings in effect (what a window starts out showing), and the look in use.
 fn current_values() -> Option<(Values, bevel_core::theme::Era)> {
     let start_with_windows = autostart::is_on();
+    // A portable copy's own desktop shortcuts (brief 128): read from its record, outside the app.
+    let portable = crate::portable_links::portable_folder();
+    let desktop_shortcuts = portable.as_deref().is_some_and(crate::portable_links::present);
     with_app(|app| {
         let values = Values {
             options: app.options,
@@ -116,6 +119,8 @@ fn current_values() -> Option<(Values, bevel_core::theme::Era)> {
             windows_display: app.windows_display_settings,
             seven_thick: app.seven_thick_lines,
             xp_upscaled: app.xp_upscaled,
+            portable: portable.is_some(),
+            desktop_shortcuts,
             monitor_lines: app.monitor_lines,
             quick_launch: app.quick_launch_setting(),
             folder_tabs: app.folder_tabs.0,

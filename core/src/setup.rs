@@ -79,6 +79,8 @@ pub enum Part {
     StartWithWindows,
     /// "Check for a new version" (brief 125).
     UpdateCheck,
+    /// The first page's "Put shortcuts on the desktop" under Keep it portable (brief 128).
+    PortableShortcuts,
     Back,
     /// OK, Next > or Install (Close on the closing page).
     Ok,
@@ -97,6 +99,9 @@ pub struct Answers {
     pub start_with_windows: bool,
     /// "Check for a new version" (`update_check` in settings.txt; brief 125).
     pub update_check: bool,
+    /// Keep it portable: the copy's two desktop shortcuts are made (brief 128; ticked). Not a
+    /// line of settings.txt: the portable copy records what it made in its own folder.
+    pub portable_shortcuts: bool,
 }
 
 impl Default for Answers {
@@ -108,6 +113,7 @@ impl Default for Answers {
             windows_key: defaults.windows_key,
             start_with_windows: false,
             update_check: defaults.update_check,
+            portable_shortcuts: true,
         }
     }
 }
@@ -186,6 +192,8 @@ const START_LABEL: &str = concat!("&Start ", crate::product_name!(), " when Wind
 const DESKTOP_LABEL: &str = "Show the classic &desktop";
 /// The check for a new version (brief 125), ticked.
 const UPDATE_LABEL: &str = "Check for a &new version";
+/// Under Keep it portable (brief 128), ticked; usable only while that choice is chosen.
+const PORTABLE_SHORTCUTS_LABEL: &str = "Put shortcuts on the &desktop";
 const QUESTIONS: &str = concat!(
     "Choose how ",
     crate::product_name!(),
@@ -335,8 +343,16 @@ impl Setup {
         KEYS.iter().position(|&(key, _)| key == self.answers.windows_key).unwrap_or(0)
     }
 
-    pub fn enabled(&self, _part: Part) -> bool {
-        true
+    pub fn enabled(&self, part: Part) -> bool {
+        match part {
+            Part::PortableShortcuts => self.chosen() == SetupChoice::Portable,
+            _ => true,
+        }
+    }
+
+    /// Whether the first page offers Keep it portable (and with it the shortcuts' box).
+    fn offers_portable(&self) -> bool {
+        self.choices().iter().any(|&(c, _)| c == SetupChoice::Portable)
     }
 }
 
@@ -389,6 +405,11 @@ pub fn layout(s: &Setup, font: &Font) -> SetupLayout {
         Page::Choose => {
             for (i, (_, label)) in s.choices().iter().enumerate() {
                 parts.push((Part::Option(i), option_rect(font, OPTION_X, y, label)));
+                y += ROW;
+            }
+            // Brief 128: under Keep it portable, set in to its label, its own box.
+            if s.offers_portable() {
+                parts.push((Part::PortableShortcuts, check_rect(font, OPTION_X + 17, y, PORTABLE_SHORTCUTS_LABEL)));
                 y += ROW;
             }
         }
@@ -447,10 +468,22 @@ fn paint_option(fb: &mut Framebuffer, theme: &Theme, font: &Font, r: Rect, label
 /// A check box with its label, and its focus dots.
 #[allow(clippy::too_many_arguments)]
 fn paint_check(fb: &mut Framebuffer, theme: &Theme, font: &Font, r: Rect, label: &str, on: bool, pressed: bool, focused: bool, keys: bool) {
+    paint_check_in(fb, theme, font, r, label, on, pressed, focused, keys, true);
+}
+
+/// A check box that may be grayed out (`enabled` false: its label etched, as Windows drew it).
+#[allow(clippy::too_many_arguments)]
+fn paint_check_in(fb: &mut Framebuffer, theme: &Theme, font: &Font, r: Rect, label: &str, on: bool, pressed: bool, focused: bool, keys: bool, enabled: bool) {
     let c = &theme.colors;
-    properties::check_box(fb, c, r.x, r.y, on, pressed, true);
+    properties::check_box(fb, c, r.x, r.y, on, pressed, enabled);
     let tx = r.x + 18;
-    font.draw_label(fb, (tx, r.y), label, i32::MAX, c.text, keys);
+    if enabled {
+        font.draw_label(fb, (tx, r.y), label, i32::MAX, c.text, keys);
+    } else {
+        font.draw_label(fb, (tx + 1, r.y + 1), label, i32::MAX, c.etch, keys);
+        font.draw_label(fb, (tx, r.y), label, i32::MAX, c.shadow, keys);
+        return;
+    }
     if focused && keys {
         let w = font.measure_label(label);
         dialog::focus_dots(fb, Rect::new(tx - 1, r.y - 1, w + 2, font.height + 3), (r.x, r.y - 1), c.text);
@@ -481,6 +514,10 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, s: &Setup, l: &
                 paint_check(fb, theme, font, r, START_LABEL, s.answers.start_with_windows, held(part), focused, keys);
             }
             Part::UpdateCheck => paint_check(fb, theme, font, r, UPDATE_LABEL, s.answers.update_check, held(part), focused, keys),
+            Part::PortableShortcuts => {
+                let enabled = s.enabled(part);
+                paint_check_in(fb, theme, font, r, PORTABLE_SHORTCUTS_LABEL, s.answers.portable_shortcuts, held(part), focused, keys, enabled);
+            }
             Part::Back | Part::Ok | Part::Cancel | Part::TitleClose | Part::Support => {}
         }
     }
@@ -537,6 +574,9 @@ impl SetupWindow {
             Part::Desktop => self.setup.answers.desktop = !self.setup.answers.desktop,
             Part::StartWithWindows => self.setup.answers.start_with_windows = !self.setup.answers.start_with_windows,
             Part::UpdateCheck => self.setup.answers.update_check = !self.setup.answers.update_check,
+            Part::PortableShortcuts if self.setup.enabled(part) => {
+                self.setup.answers.portable_shortcuts = !self.setup.answers.portable_shortcuts;
+            }
             _ => {}
         }
     }
@@ -580,7 +620,10 @@ impl kit::Form for SetupWindow {
     }
     fn tab_stops(&self) -> Vec<Part> {
         match self.setup.page {
-            Page::Choose => vec![Part::Option(self.setup.choice), Part::Ok, Part::Cancel],
+            Page::Choose => [Part::Option(self.setup.choice), Part::PortableShortcuts, Part::Ok, Part::Cancel]
+                .into_iter()
+                .filter(|&p| p != Part::PortableShortcuts || self.setup.enabled(p))
+                .collect(),
             Page::Questions => vec![
                 Part::Look(self.setup.look_index()),
                 Part::Desktop,
@@ -633,6 +676,9 @@ impl kit::Form for SetupWindow {
             Page::Choose => {
                 if let Some(i) = self.setup.choices().iter().position(|(_, label)| has_key(label, ch)) {
                     self.choose(i);
+                } else if self.setup.offers_portable() && self.setup.enabled(Part::PortableShortcuts) && has_key(PORTABLE_SHORTCUTS_LABEL, ch) {
+                    self.setup.focus = Part::PortableShortcuts;
+                    self.toggle(Part::PortableShortcuts);
                 } else if has_key(self.setup.ok_label(), ch) {
                     return vec![Effect::Activate(Part::Ok)];
                 }
@@ -668,7 +714,7 @@ impl kit::Form for SetupWindow {
     }
     fn space(&mut self) -> Vec<Effect<Part>> {
         match self.setup.focus {
-            f @ (Part::Desktop | Part::StartWithWindows | Part::UpdateCheck) => self.toggle(f),
+            f @ (Part::Desktop | Part::StartWithWindows | Part::UpdateCheck | Part::PortableShortcuts) => self.toggle(f),
             f @ (Part::Ok | Part::Cancel | Part::Back | Part::Support) => return vec![Effect::Activate(f)],
             _ => {}
         }
@@ -692,13 +738,19 @@ impl kit::Form for SetupWindow {
                 self.setup.focus = p;
                 Press::Hold(p)
             }
+            // Grayed out while Install is chosen: a press does nothing.
+            Some(Part::PortableShortcuts) if !self.setup.enabled(Part::PortableShortcuts) => Press::Nothing,
+            Some(p @ Part::PortableShortcuts) => {
+                self.setup.focus = p;
+                Press::Hold(p)
+            }
             Some(Part::TitleClose) => Press::Hold(Part::TitleClose),
             None => Press::Nothing,
         }
     }
     fn release(&mut self, part: Part) -> Vec<Effect<Part>> {
         match part {
-            Part::Desktop | Part::StartWithWindows | Part::UpdateCheck => {
+            Part::Desktop | Part::StartWithWindows | Part::UpdateCheck | Part::PortableShortcuts => {
                 self.toggle(part);
                 Vec::new()
             }
@@ -778,6 +830,40 @@ mod tests {
         assert!(w.setup.ok());
     }
 
+    /// Brief 128: under Keep it portable, "Put shortcuts on the desktop", ticked; grayed out (no
+    /// press, no key, no Tab stop) while Install is chosen; a whole click or Alt+D flips it once
+    /// Portable is chosen; it goes into the answers. Another copy's page has no such box.
+    #[test]
+    fn keep_it_portable_offers_the_desktop_shortcuts() {
+        let mut w = SetupWindow::new(Setup::new(SetupKind::FirstRun), &font());
+        let mut c = Controller::default();
+        let r = w.layout.rect(Part::PortableShortcuts).expect("on the first page");
+        let portable = w.layout.rect(Part::Option(1)).unwrap();
+        assert_eq!((r.x, r.y), (portable.x + 17, portable.y + ROW), "set in under Keep it portable");
+        assert!(w.setup.answers.portable_shortcuts, "ticked");
+        // Install chosen: grayed out.
+        assert!(!w.setup.enabled(Part::PortableShortcuts));
+        assert!(!w.tab_stops().contains(&Part::PortableShortcuts));
+        let mut effects = c.mouse_down(&mut w, r.x + 3, r.y + 3);
+        effects.extend(c.mouse_up(&mut w, r.x + 3, r.y + 3));
+        assert!(effects.is_empty() && w.setup.answers.portable_shortcuts, "a click changes nothing");
+        c.access(&mut w, 'd');
+        assert!(w.setup.answers.portable_shortcuts, "nor its key");
+        // Portable chosen: usable.
+        w.access('p');
+        assert!(w.setup.enabled(Part::PortableShortcuts));
+        assert_eq!(w.tab_stops(), [Part::Option(1), Part::PortableShortcuts, Part::Ok, Part::Cancel]);
+        c.mouse_down(&mut w, r.x + 3, r.y + 3);
+        c.mouse_up(&mut w, r.x + 3, r.y + 3);
+        assert!(!w.setup.answers.portable_shortcuts, "a whole click unticks it");
+        c.access(&mut w, 'd');
+        assert!(w.setup.answers.portable_shortcuts, "Alt+D ticks it again");
+        assert_eq!(w.setup.chosen(), SetupChoice::Portable, "the choice stays");
+        // The page is one row taller than before; another copy's has no box.
+        let other = SetupWindow::new(Setup::new(SetupKind::OtherCopy { newer: true, can_run: true }), &font());
+        assert!(other.layout.rect(Part::PortableShortcuts).is_none());
+    }
+
     #[test]
     fn installing_asks_the_questions_with_the_owners_defaults() {
         let mut w = SetupWindow::new(Setup::new(SetupKind::FirstRun), &font());
@@ -788,7 +874,14 @@ mod tests {
         assert_eq!(w.setup.ok_label(), "&Install");
         assert_eq!(
             w.setup.answers,
-            Answers { era: Era::Win95, desktop: true, windows_key: WindowsKey::Find, start_with_windows: false, update_check: true }
+            Answers {
+                era: Era::Win95,
+                desktop: true,
+                windows_key: WindowsKey::Find,
+                start_with_windows: false,
+                update_check: true,
+                portable_shortcuts: true
+            }
         );
         assert_eq!(w.setup.focus, Part::Look(0));
         // Tab goes through the groups and boxes in order.
@@ -837,7 +930,14 @@ mod tests {
 
     #[test]
     fn the_answers_go_into_the_settings() {
-        let answers = Answers { era: Era::Win2000, desktop: false, windows_key: WindowsKey::Start, start_with_windows: true, update_check: false };
+        let answers = Answers {
+            era: Era::Win2000,
+            desktop: false,
+            windows_key: WindowsKey::Start,
+            start_with_windows: true,
+            update_check: false,
+            portable_shortcuts: false,
+        };
         let text = answers.settings(config::DEFAULT_FILE);
         let (settings, warnings) = config::parse(&text);
         assert!(warnings.is_empty(), "{warnings:?}");
