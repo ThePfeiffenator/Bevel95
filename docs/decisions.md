@@ -8376,8 +8376,15 @@ right click menus?"; and (brief 124) yes to "reviewed and merged so you can try 
   data"; No is the default button); with a yes the folder goes whole (tried again for about five
   seconds while the engine's helper programs end); without it the folder stays, and with it the
   Bevel95 folder, and the last message says where it was kept. Proof:
-  `install::tests::the_browser_s_data_is_named_in_the_question_and_goes_only_when_asked`. Not tried
-  live in Setup's test mode (its message boxes need clicks on the owner's screen).
+  `install::tests::the_browser_s_data_is_named_in_the_question_and_goes_only_when_asked`. Tried
+  live in Setup's test mode for 0.1.8 (message boxes answered by posted messages), which found a
+  fault, **repaired in brief 130**: with Yes, the log line about the folder came after the data
+  files (bevel95.log among them) were deleted and made a new bevel95.log, so the Bevel95 folder
+  stayed with one line in it. Now `install::clear_data` takes Web data first and logs the answer
+  then, and deletes the data files last; nothing logs after them. Proof:
+  `install::tests::remove_logs_nothing_after_the_log_file_goes` (a stand-in log writing into the
+  folder: Yes leaves it empty, No leaves only `Web data`), and Remove with Yes tried again in
+  Setup's test mode: the folder gone.
 - **PROVISIONAL**: the 98 look under 95; IE 4's logo rate; the status bar's loading words ("Finding
   site:", "Opening page ...", from memory: the PCs had no network); 98's progress part as chunks of
   the selection color; 2000's Internet zone without a picture; a few menu access keys; the window's

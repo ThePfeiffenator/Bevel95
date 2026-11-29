@@ -1143,24 +1143,9 @@ fn remove(dir: &Path, here_installed: bool) {
     if plain_dir(&dir.join("programs")) {
         let _ = fs::remove_dir(dir.join("programs"));
     }
-    clean_legacy_files(dir, LEGACY_FILES, &mut errors);
-    // A save cut short left its temporary file (its own names only, a minute old): it goes too, so
-    // the folder can go.
-    state_file::clear_leftovers(dir, std::time::Duration::from_secs(60));
-    for name in DATA_FILES {
-        let file = dir.join(name);
-        if fs::symlink_metadata(&file).is_ok_and(|m| m.is_file() && m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0) {
-            remove_file(&file, &mut errors);
-        }
-    }
-    if take_web_data {
-        match remove_web_data(&web_data) {
-            Ok(()) => log("setup: the web browser's data (Web data) was removed, as the person answered"),
-            Err(e) => errors.push(format!("{} ({e})", web_data.display())),
-        }
-    } else if has_web_data {
-        log("setup: the web browser's data (Web data) was kept, as the person answered");
-    }
+    // From here on nothing may write the log: its file is among the data files deleted last
+    // (brief 130: a log line after it made a new bevel95.log, and the folder stayed).
+    clear_data(dir, has_web_data, take_web_data, &mut errors, &mut |line| log(line));
     if here_installed {
         if !delete_after_exit(dir) {
             errors.push(format!("Could not schedule removal of {}", installed.display()));
@@ -1183,6 +1168,36 @@ fn remove(dir: &Path, here_installed: bool) {
         message(&format!("{done}{kept}"), MB_OK | MB_ICONINFORMATION);
     } else {
         message(&format!("Setup could not remove every file:\n{}", errors.join("\n")), MB_OK | MB_ICONWARNING);
+    }
+}
+
+/// Remove's last deletions in the data folder, in an order that leaves it empty when everything
+/// goes: the web engine's data first (after the person's answer, which is logged then), old files
+/// of earlier versions and a cut-short save's temporary files, and the data files last, the log
+/// among them. `log` is the log (a stand-in in the tests): it is never called once the data files
+/// are being deleted, so no line makes a new bevel95.log in a folder that should go (brief 130).
+fn clear_data(dir: &Path, has_web_data: bool, take_web_data: bool, errors: &mut Vec<String>, log: &mut dyn FnMut(&str)) {
+    let web_data = dir.join(WEB_DATA);
+    if take_web_data {
+        match remove_web_data(&web_data) {
+            Ok(()) => log("setup: the web browser's data (Web data) was removed, as the person answered"),
+            Err(e) => errors.push(format!("{} ({e})", web_data.display())),
+        }
+    } else if has_web_data {
+        log("setup: the web browser's data (Web data) was kept, as the person answered");
+    }
+    clean_legacy_files(dir, LEGACY_FILES, errors);
+    // A save cut short left its temporary file (its own names only, a minute old): it goes too, so
+    // the folder can go. (It logs what it cleared: still before the log file goes.)
+    state_file::clear_leftovers(dir, std::time::Duration::from_secs(60));
+    for name in DATA_FILES {
+        let file = dir.join(name);
+        if fs::symlink_metadata(&file).is_ok_and(|m| m.is_file() && m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0)
+            && let Err(e) = fs::remove_file(&file)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            errors.push(format!("{} ({e})", file.display()));
+        }
     }
 }
 
@@ -1812,6 +1827,42 @@ mod tests {
         assert!(!web.exists());
         remove_web_data(&web).unwrap();
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Brief 130: Remove's last deletions leave nothing behind. The stand-in log writes into the
+    /// folder's own bevel95.log, as the real log of an installed copy does: with Yes to the web
+    /// browser's data the folder is empty afterwards (before, the line about Web data came after the
+    /// log file was deleted and made it again); with No only Web data stays.
+    #[test]
+    fn remove_logs_nothing_after_the_log_file_goes() {
+        for take in [true, false] {
+            let dir = std::env::temp_dir().join(format!("bevel95-clear-data-test-{}-{take}", std::process::id()));
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(dir.join(WEB_DATA).join("EBWebView")).unwrap();
+            fs::write(dir.join(WEB_DATA).join("EBWebView").join("History"), b"made up").unwrap();
+            for name in ["bevel95.log", "settings.txt", "folders.txt", "update-check.txt"] {
+                fs::write(dir.join(name), b"x\n").unwrap();
+            }
+            let log_file = dir.join("bevel95.log");
+            let mut lines = Vec::new();
+            let mut log = |line: &str| {
+                use std::io::Write;
+                let mut f = fs::OpenOptions::new().create(true).append(true).open(&log_file).unwrap();
+                writeln!(f, "{line}").unwrap();
+                lines.push(line.to_string());
+            };
+            let mut errors = Vec::new();
+            clear_data(&dir, true, take, &mut errors, &mut log);
+            assert!(errors.is_empty(), "{errors:?}");
+            assert_eq!(lines.len(), 1, "the answer about Web data is logged once");
+            let left: Vec<String> = fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+            if take {
+                assert!(left.is_empty(), "Yes: the folder is empty and can go: {left:?}");
+            } else {
+                assert_eq!(left, [WEB_DATA], "No: only the web browser's data stays");
+            }
+            let _ = fs::remove_dir_all(&dir);
+        }
     }
 
     #[test]
