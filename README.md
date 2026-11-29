@@ -1,230 +1,145 @@
-# Bevel95
+<p align="center">
+  <img src="docs/img/bevel95_logo_github_v1.gif" width="500" alt="Bevel95" />
+</p>
 
-Bevel95 is a Windows 95, 98 and 2000 style taskbar and Start menu for Windows 11, written from
-scratch in Rust. It is a separate program that draws every pixel of the old look itself, sharp at
-any screen scale, while today's Windows keeps running underneath. It also brings a classic
-desktop, classic folder windows, its own Minesweeper, Solitaire and Calculator, and a first
-Internet Explorer, each in the look you choose.
+<p align="center">
+    <a href="https://github.com/madkmedia/Bevel95/releases">Download</a> | 
+    <a href="https://madkmedia.github.io/Bevel95/">Website</a> | 
+    <a href="https://patreon.com/madkmedia">Patreon</a>
+</p>
 
-<picture>
-  <source media="(min-resolution: 1.9dppx)" srcset="docs/img/bevel95-2x.gif" width="600">
-  <source media="(min-resolution: 1.4dppx)" srcset="docs/img/bevel95-2x.gif" width="800">
-  <source media="(min-resolution: 1.2dppx)" srcset="docs/img/bevel95.gif" width="480">
-  <img src="docs/img/bevel95.gif" width="600" alt="Windows 11 with its own taskbar, then the same desktop turned into the Windows 98 look by Bevel95: the Start menu opened out to Minesweeper, Minesweeper and the Calculator, then the same desktop in the Windows 2000 and Windows 95 looks">
-</picture>
+<h1 align="center">Bevel95</h1>
 
-Website: https://madkmedia.github.io/Bevel95/
+<p align="center">
+    Transform Windows 10/11 into pixel-perfect classic Windows (<b>95</b> / <b>98</b> / <b>2000</b> / <b>XP</b> / <b>7</b>) <b>without modifying a single system file!</b> Gone are the days where you had to spend hours nervously tweaking your system.
+</p>
+<p align="center">
+    If you enjoy the nostalgia, consider <b>donating</b> <a href="https://patreon.com/madkmedia">here</a> to support the project.
+</p>
+<p align="center">
+Bevel95 is an art project for nostalgia / educational purposes only. It is not affiliated with or endorsed by Microsoft. It is not an operating system and does not contain any original Microsoft software.
+</p>
 
-## What it does
+# Screenshots
 
-- **The taskbar**: a button for each window (grouped by program, or one per window, as you
-  like), the Start button, the notification area with your programs' icons, the clock, the
-  volume control, the network and battery icons.
-- **Quick Launch** (on in the 98 and 2000 looks): one-click icons for Bevel95's Internet Explorer,
-  your mail program, Show Desktop and Windows Explorer, then the shortcuts in Windows' own Quick
-  Launch folder (a shortcut of yours to Edge, Chrome or any other browser there stays yours and
-  starts that browser).
-  A built-in icon you delete from the band comes back when you switch Quick Launch off and on again.
-  Drag the grip after the icons to make the band wider or narrower: icons that do not fit are reached
-  by small arrows (98 look) or by the "»" button's list (2000 look), as those Windows did.
-- **The Start menu**: your programs, Documents, Settings, Find, Help, Run and Shut Down, as each
-  of the three Windows showed them. A menu longer than the screen goes on as its Windows did: in
-  columns (95 and 2000; 2000's "Scroll the Programs menu" in Taskbar Properties makes it scroll)
-  or scrolling between arrow strips (98), and never off the screen.
-- **Three looks**: Windows 95, Windows 98 and Windows 2000, each with its own pictures, fonts and
-  behaviour, never mixed. Each can also be shown as on a 16-color screen.
-- **Sizes**: drawn at the original size and enlarged by a whole number (2x on a 150% screen),
-  every pixel a square, never blurred. Sizes between whole numbers can be chosen too, in quarter
-  steps (1.25x, 1.5x, 1.75x, ...); such a size is not pixel-exact, and Bevel95 Settings lets you
-  choose how it is drawn: even pixels with mixed edges (the default), the same mixed by light,
-  sharp but uneven pixels, or smooth.
-- **A classic desktop** with its icons (it can be switched off; its Internet Explorer icon, "The
-  Internet" in the 95 look, starts Bevel95's browser), **folder windows** and **Windows
-  Explorer** with the tree of folders, in each look. A file of a kind that Windows knew (.txt,
-  .ini, .bat, .dll, .exe, .hlp, .bmp, ...) shows that Windows' own icon and type name; other
-  files keep today's icons. Hidden files and folders show, faded, when
-  Windows is set to show hidden items (File Explorer > View > Show > Hidden items); protected
-  system files only when Windows does not hide them. Right-click the desktop and choose
-  **Properties** for **Display Properties**: each look's own wallpapers and patterns (tiled,
-  centered or, in 98 and 2000, stretched), drawn as that Windows drew them, Windows 2000's
-  JPEG pictures too. **Browse...** takes a picture of your own in every look (BMP, DIB, JPEG,
-  PNG or GIF, at most 16,384 pixels a side and 50 million pixels), drawn in the look's big
-  pixels like everything else; Bevel95 remembers where the file is and does not copy it.
-- **Minesweeper, Solitaire and the Calculator**, each in the look you use, with their Help.
-- **Internet Explorer** (`explorer-web.exe`, a first pass; Start > Programs). A browser that looks
-  like Internet Explorer 4 (in the Windows 98 look) and 5 (in the Windows 2000 look). The pages are
-  today's web, shown by Windows' own web engine (WebView2, the engine of Microsoft Edge, part of
-  Windows 11). It is the only part of Bevel95 that goes on the internet. Its start page is part of
-  the program, but the engine talks to Microsoft by itself once it has started, and its SmartScreen
-  sends each address you visit to Microsoft to check it for known dangers. Windows that a page tries
-  to open by itself are not opened, and links that would start another program are refused.
-  Downloads go to your Downloads folder through the engine's own panel; questions about your camera,
-  microphone or location are the engine's own.
-- **Quick Search**: press the Windows key, type a few letters of a program's name, press Enter.
-- **Monitor Lines** (right-click the taskbar, then **Bevel95**): the faint dark lines of an old
-  monitor over the screen the taskbar is on, Light, Medium or Strong, at sizes 2× and up. Off unless you choose it.
-- **Tabs in folder windows**, Bevel95's own (no old Windows had them): several folders in one
-  window, as a row of the look's own tabs. Ctrl+T, Ctrl+W, Ctrl+Tab, a middle click on a folder
-  and **Open in New Tab** in a folder's menu. The row shows only while a window has two tabs or
-  more, so a window looks as always until then; Bevel95 Settings > Folders says where the row goes
-  (over the file list unless you choose another place), and **None** switches tabs off.
-- **Bevel95 Settings** (right-click the taskbar, then **Bevel95**) for everything that is
-  Bevel95's own.
+<p align="center">
+    <picture>
+      <source media="(min-resolution: 1.9dppx)" srcset="docs/img/bevel95-2x.gif" width="600">
+      <source media="(min-resolution: 1.4dppx)" srcset="docs/img/bevel95-2x.gif" width="800">
+      <source media="(min-resolution: 1.2dppx)" srcset="docs/img/bevel95.gif" width="480">
+      <img src="docs/img/bevel95.gif" width="600" alt="Windows 11 with its own taskbar, then the same desktop turned into the Windows 98 look by Bevel95: the Start menu opened out to Minesweeper, Minesweeper and the Calculator, then the same desktop in the Windows 2000 and Windows 95 looks">
+    </picture>
+</p>
 
-What it deliberately does **not** do:
+# Classic Features
 
-- It does not inject anything into other programs, does not patch or replace Explorer, does not
-  change Windows' system colors and is not a theme. It is an ordinary program with its own
-  windows.
-- It does not remove Windows' taskbar. It hides it while Bevel95 runs and **always gives it
-  back**: when you exit, when Bevel95 crashes, even when it is ended from Task Manager (a small
-  watchdog process takes care of that).
-- It writes to the registry only for "Start Bevel95 when Windows starts" (if you tick it) and for
-  its line in Windows' list of installed apps (if you install it).
-- It goes on the internet for two things only:
-  - **The check for a new version.** A little after the taskbar starts, and then once a day while
-  it runs, it asks github.com one question, which version is the latest release: one request to
-  https://github.com/madkmedia/Bevel95/releases/latest, of which it reads only the address the
-  answer points to. It sends nothing about you or your PC: no identifiers, no cookies, no
-  version, only the name Bevel95. When a newer version is out, the taskbar's right-click menu
-  shows **Updated version available!** at the top, which opens that page in your own browser;
-  nothing is downloaded or installed by itself. Without an internet connection nothing shows.
-  Switch it off in Bevel95 Settings > General (**Check for a new version**, also on Setup's
-  second page): then no request is made at all.
-  - **The Internet Explorer window**: only when you open it, and then Windows' web engine also
-  talks to Microsoft by itself (see above).
+- Makes your system look like Windows **95**, **98**, **2000**, **XP**, or **7**.
+- Includes classic-looking **taskbar** and **start menu**.
+- Includes classic-looking **desktop** including wallpapers, icons, & display properties in 95/98/2000 themes.
+- Includes classic-looking apps like **Windows Explorer**, **Internet Explorer**, and **calculator** (not in XP/7 yet).
+- Includes classic-looking games like **Minesweeper** and **Solitaire** (not in XP/7 yet).
+- **Does not change ANY system files.** Draws over your screen only. **Ctrl+Win+T** toggles it off.
+- It's more faithful pixel perfect than any other theming method. Try to spot a difference!
 
-## What you need
+# Modern Features
 
-- **Windows 11**, 64-bit (x64). That is where it is made and tried.
-- Windows 10: one user reports that it works. It has not been tried here.
+- Find program and settings fast with **"Quick Search"** (Win key).
+- Taskbar supports optionally **grouping buttons by program**.
+- Classic Windows Explorer supports **tabs**.
+- Optional make your screen look and feel like an old **CRT** monitor ("Monitor Lines").
+- Browse the modern web in a browser that looks like the classic IE 4/5.
 
-## Download and install
+# Basic Usage
 
-Bevel95 is **one file**, `Bevel95-<version>.exe` (about 15 MB), on the project's Releases page.
-It holds all seven programs. The SHA-256 fingerprint of each file is published beside it; to check
-it, run `Get-FileHash Bevel95-<version>.exe` in PowerShell.
+1. Download the newest installer or portable zip on the [releases](https://github.com/madkmedia/Bevel95/releases) page.
+2. Use **Ctrl+Win+T** to toggle between Windows 11 and Bevel95.
+3. Adjust settings such as scale (2x recommended on most systems) by right clicking the taskbar and selecting Bevel95 > Settings.
+4. To **update** Bevel95, right click the taskbar and select Bevel95 > About, then "Check for updates".
+5. To **exit** Bevel95, right click the taskbar and select Bevel95 > Exit.
+6. To **support** Bevel95, right click the taskbar and select Bevel95 > Support Bevel 95.
+7. To **report a bug** or **request a feature**, make a post on the [issues](https://github.com/madkmedia/Bevel95/issues) page.
 
-**Windows warns first**, because the file is not signed and few people have run it yet. Your
-browser may say the file "isn't commonly downloaded": choose **Keep**. When you start it, a blue
-box **Windows protected your PC** ("Unknown publisher") may appear: click **More info**, then
-**Run anyway**. On a PC with **Smart App Control** switched on, Windows blocks unsigned programs
-outright; Bevel95 cannot run there unless Smart App Control is off.
+# How does it work and is it safe?
 
-**An antivirus program may warn too.** Bevel95 does a few things that such programs watch for,
-each for a plain reason: the one file unpacks its companion programs; it can add itself to the
-programs that start with Windows (if you tick that); it listens for the Windows key, to open its
-Start menu or Quick Search; and it hides Windows' taskbar and puts its own in its place. A program
-that judges by behaviour may therefore stop Bevel95 while it runs, even though its scan of the
-file finds nothing (one user reports that from Kaspersky). You can have a release's file checked
-on VirusTotal, where about seventy scanners look at it: upload it there, and compare its SHA-256
-fingerprint with the one published beside it. If your antivirus stops Bevel95, you can report a
-false alarm to its maker, and please tell us too (see "The log, and reporting a problem" below).
+Bevel95 was written to be as easy and safe as possible. Unlike many other methods for theming your system, Bevel95 **does not modify or replace a single system file or app on your computer**. Instead, Bevel95 merely hides your system task bar (only while it runs) and **draws over your screen**, just like a game would. When you exit Bevel95, your system is still there waiting for you underneath. You can also fast toggle back and forth between your default interface and Bevel95 using **Ctrl + Win + T**.
 
-Double-click the file. **Bevel95 Setup** asks how you want to use it:
+Additional FAQs:
 
-- **Install it on this computer**: Setup then asks for the look, whether to show the classic
-  desktop, what the Windows key opens and whether Bevel95 starts with Windows. It copies the
-  programs to `%LOCALAPPDATA%\Bevel95`, puts two shortcuts on your desktop (**Bevel95** and
-  **Restore Windows taskbar**) and adds Bevel95 to Windows' list of installed apps.
-- **Keep it portable**: it unpacks `bevel95.exe`, a `programs` folder and `settings.txt` next to
-  the file and runs from there (a USB stick, a folder of your own). Nothing goes elsewhere.
-  Put the file into a folder of its own: a folder that already holds another program's
-  `settings.txt` cannot hold a portable copy (Setup says so and changes nothing). The first
-  line of a portable copy's `settings.txt`, `# Bevel95 settings...`, marks it as Bevel95's: keep it
-  (without it, Bevel95 says once that it cannot save its settings). If another program has that
-  `settings.txt` open as you start the copy, Bevel95 says so and does nothing until it is closed.
+**Why do I see warnings when I download or open the installer?**
+  - Because the program is new, your browser may warn that the file "isn't commonly downloaded". Choose **Keep** if it asks. 
+  - Bevel95 is not yet "signed" (because that costs money). When you start it, a blue box labled **Windows protected your PC** ("Unknown publisher") may appear. Click **More info**, then **Run anyway**. On a PC with **Smart App Control** switched on, Windows blocks unsigned programs outright: Bevel95 cannot run there unless Smart App Control is off.
 
-To update later, run a newer file: Setup offers to update the installed copy and keeps your
-settings.
+**Why does my anti-virus software warn about Bevel95?** 
+- Anti-virus scans should not detect Bevel95 as a virus (test it yourself using VirusTotal before you install), but because Bevel95 does things like hide your taskbar (so it can show a classic one instead), your anti-virus sofware might think it's trying to take over your system (so far, only one user reports this happening with Kaspersky). In those cases, you will have explicitly ignore/allow Bevel95 in your AV software.
 
-**Without Setup**: each release also has `Bevel95-<version>-portable.zip`, the same portable copy
-already unpacked. Unzip it into a folder of its own and start `bevel95.exe`; keep its
-`settings.txt` beside it (without it, Bevel95 asks as Setup does). Such a copy has no desktop
-shortcuts: Ctrl+Win+T, the bar's **Bevel95**, **Exit**, or `bevel95.exe --restore` in its folder
-bring Windows' taskbar back.
+# Other things to know
 
-## Switching back to Windows' taskbar, and removing Bevel95
+### Shortcuts
 
-- **Ctrl+Win+T** switches between Bevel95 and Windows' own taskbar at any time. While Windows'
-  taskbar shows, a small silver B in its notification area (perhaps behind the little arrow)
-  says Bevel95 still runs; click it to switch back.
-- The **Restore Windows taskbar** shortcut on your desktop closes Bevel95 and brings Windows'
-  taskbar back. If the classic desktop covers your shortcuts, press **Win+R** and run
-  `%LOCALAPPDATA%\Bevel95\bevel95.exe --restore`: it does the same.
-- To stop Bevel95: right-click the taskbar, **Bevel95**, **Exit**.
-- If Windows' taskbar is ever missing: open Task Manager (**Ctrl+Shift+Esc**), right-click
-  **Windows Explorer**, **Restart**. If the taskbar then hides until you move the mouse down,
-  switch off Settings > Personalization > Taskbar > Taskbar behaviors > "Automatically hide the
-  taskbar" (Bevel95 turns it on while it runs and back off after).
+- **Ctrl+Win+T**: switch between Bevel95 and your normal Windows taskbar.
+- **Ctrl+Win+W**: switch the classic desktop on or off.
+- **Win key**: opens the Start menu or Quick Search (your choice in Bevel95 Settings).
+- In folder windows: **Ctrl+T** opens a new tab, **Ctrl+W** closes one, **Ctrl+Tab** goes to the next. A middle click on a folder opens it in a new tab.
 
-**Removing it**: Settings > Apps > Installed apps > **Bevel95** > **Uninstall** (or run the
-downloaded file and choose **Remove**). It removes the programs, the shortcuts, its settings,
-scores and logs, "Start with Windows" and its line in the list. If you used its Internet
-Explorer, it asks first whether to delete that browser's data too (its history, cookies and cache,
-the folder `Web data`); answer No and the folder stays. Close every Internet Explorer window first:
-while one is open, Remove changes nothing. A portable copy is removed by exiting it and deleting
-its folder.
+### Important options and settings
 
-## What is not built yet
+Everything is under **Bevel95** in the taskbar's right-click menu.
 
-Bevel95 is young and incomplete. Among what is missing: a taskbar on every screen,
-the taskbar on other edges of the screen, the classic balloon messages, Windows 98 Second
-Edition, more classic programs (Notepad, Paint), other languages than English. See
-[docs/roadmap.md](docs/roadmap.md).
+- **Theme and size**: Bevel95 > Settings. Size 2x suits most screens. Sizes between whole numbers (1.25x, 1.5x, ...) can be chosen too, but only whole numbers are pixel-exact.
+- **Classic desktop, tabs, grouping, what the Win key opens, starting with Windows**: also in Bevel95 > Settings.
+- **Switching off for a moment**: **Ctrl+Win+T**. While your normal taskbar shows, a small silver **B** near the clock (perhaps behind the little arrow) says Bevel95 still runs. Click it to switch back.
+- **Exiting**: Bevel95 > Exit, or the **Restore Windows taskbar** shortcut on your desktop.
+- **Updating**: Bevel95 checks for a new version by itself. When there is one, the taskbar's right-click menu shows **Updated version available!** at the top. Download the new installer and run it: it updates your copy and keeps your settings. The check can be switched off in Bevel95 > Settings > General.
+- **Monitor Lines**: Bevel95 > Monitor Lines, at sizes 2x and up.
 
-## Files it uses
+### Files and logging
 
-All in `%LOCALAPPDATA%\Bevel95` (a portable copy keeps them next to its `bevel95.exe`):
+All files and settings are stored in `%LOCALAPPDATA%\Bevel95`, except for portable copies which keep them next to `bevel95.exe`. Every file Bevel95 keeps there, and what each one is for, is listed in [docs/files.md](docs/files.md).
 
-- `bevel95.exe` and the `programs` folder: the programs.
-- `settings.txt`: the look, the size and every other setting (Bevel95 Settings and Taskbar
-  Properties change it; it explains each line). Edit it in Notepad if you like and save it as UTF-8. A
-  file Bevel95 cannot read (UTF-16, say) is left exactly as it is: Bevel95 runs on its defaults
-  until it can read it again, and saves no setting into it.
-- `programs.txt` and `programs.old.txt`: the programs you ticked for the Start menu, and a
-  safety copy of that list.
-- `desktop.txt` and `folders.txt`: where the classic desktop's icons lie, and each folder
-  window's place, size and view, and where the icons you moved in a folder lie.
-- `background.txt`: the wallpaper and pattern chosen for each look in Display Properties.
-- `undo.txt`, `task-order.txt`, `run-history.txt`, `quick-search.txt`: the folder windows' list
-  of recent file operations, the order of the task buttons, the commands typed into Run, the
-  width of Quick Search's Name column.
-- `often.txt` and `style-failed.txt`: written only by taskbar styles in the making that this
-  version does not offer (the project's notes, docs/decisions.md, say more); with the classic
-  looks they never appear.
-- `quick-launch.txt`: the built-in Quick Launch icons you took off the band (your own shortcuts
-  stay in Windows' own Quick Launch folder), and the band's width once you have dragged it.
-- `minefield.txt`, `solitaire.txt`, `calculator.txt`: the games' and the Calculator's options
-  and scores.
-- `explorer-web.txt`: where the Internet Explorer window was and how big, and its View menu's
-  Status Bar and Classic Scroll Bars.
-- `update-check.txt`: the newer version the check for a new version found, so that the menu
-  can say so at the next start (forgotten once you run that version, or when the check is off).
-- `Web data\`: what Windows' web engine keeps of the sites you visit with Internet Explorer: the
-  history of pages and downloads, cookies (you stay signed in to sites), cache, the sites' own
-  stored data, site permissions, and crash reports (kept here, not sent). Bevel95 itself keeps no
-  history. Delete the folder (with the browser closed) to forget all of it.
-- `bevel95.log` and `bevel95.old.log`: the log (see below).
-- `windows-taskbar-state.txt`: exists only while Bevel95 runs; it remembers how Windows' taskbar
-  was, so it can always be put back.
-- `windows-taskbar-used.txt`: only in a portable copy's folder; it notes that the copy has put
-  Windows' taskbar back from the installed copy's record once, so that old record is not used again.
+Bevel95 also keeps a log in `bevel95.log` that is useful to include when reporting bugs. It logs everying Bevel95 does and writes, and anything Windows refuses to do that is asked of it.
 
-## The log, and reporting a problem
+### Uninstalling Bevel95
 
-Bevel95 writes what it did, and anything Windows refused to do, to
-`%LOCALAPPDATA%\Bevel95\bevel95.log`. The log holds **no window titles, no file names, no text
-you typed**: only Bevel95's own messages, Windows' class and program file names and error codes.
+Open Windows' Settings > Apps > Installed apps > **Bevel95** > **Uninstall**, or run the installer again and choose **Remove**. It removes the programs, the shortcuts and your Bevel95 settings. If you used its Internet Explorer, it asks first whether to delete that browser's history, cookies and cache too.
 
-To report a problem, open an issue with the **Bug report** form. It asks for your Windows
-version, the look and size you use, what you did, what you expected, what you saw, and the last
-lines of the log. Read them before you paste them.
+A portable copy is removed by exiting it and deleting its folder.
 
-## Building from source
+# More detailed installation notes
 
-You need Windows, [Rust](https://www.rust-lang.org/tools/install) (stable, with the MSVC
-toolchain) and Git.
+**What you need**: Windows 11, 64-bit. Windows 10 is reported to work but is not tested by us.
+
+**The installer** is one file, `Bevel95-<version>.exe`, that holds all of Bevel95's programs. Double-click it and it asks how you want to use Bevel95:
+
+- **Install it on this computer**: it asks for the theme, whether to show the classic desktop, what the Win key opens, whether Bevel95 starts with Windows and whether to check for new versions. It then copies the programs to `%LOCALAPPDATA%\Bevel95`, puts two shortcuts on your desktop (**Bevel95** and **Restore Windows taskbar**) and adds Bevel95 to Windows' list of installed apps.
+- **Keep it portable**: it unpacks next to the file and runs from there, such as on a USB stick. Put the file into a folder of its own first.
+
+**The portable zip**, `Bevel95-<version>-portable.zip`, is the same portable copy already unpacked. Unzip it into a folder of its own and start `bevel95.exe`.
+
+**Checking the download**: each release lists the SHA-256 fingerprint of its files. To compare, run `Get-FileHash Bevel95-<version>.exe` in PowerShell.
+
+**What Bevel95 changes on your PC**:
+
+- It hides your Windows taskbar while it runs and always gives it back: when you exit, when Bevel95 crashes, even when it is ended from Task Manager.
+- It writes to the registry for two things only: "Start Bevel95 when Windows starts" (if you tick it) and its line in Windows' list of installed apps (if you install it).
+- It does not patch or replace Explorer, does not inject anything into other programs and does not change Windows' system colors.
+
+**What goes on the internet**, two things only:
+
+- **The check for a new version.** A little after Bevel95 starts, and then once a day, it asks github.com which release is the latest. It sends nothing about you or your PC, and nothing is downloaded or installed by itself. As with any connection, GitHub sees your internet address. Without internet nothing shows. With the check switched off, no request is made at all.
+- **Internet Explorer**, only when you open it. Its pages are shown by Windows' own web engine (WebView2, the engine of Microsoft Edge), which also talks to Microsoft by itself and sends the addresses you visit to Microsoft's SmartScreen to check them for known dangers.
+
+**If your Windows taskbar is ever missing**: open Task Manager (**Ctrl+Shift+Esc**), right-click **Windows Explorer** and choose **Restart**. You can also press **Win+R** and run `%LOCALAPPDATA%\Bevel95\bevel95.exe --restore`.
+
+# Roadmap
+
+Bevel95 is young and incomplete. Many more details and apps are planned. XP and 7 are currently the most new and incomplete.
+
+# Development
+
+### Building from source
+
+To build Bevel95 yourself from source, you'll need Windows, [Rust](https://www.rust-lang.org/tools/install) (stable, with the MSVC
+toolchain), and Git.
 
 ```
 cargo test --workspace
@@ -234,25 +149,24 @@ cargo build --workspace --release
 The programs are in the build folder's `release` folder: `bevel95.exe` and the six other
 programs (`bevel-help.exe`, `folders.exe`, `minefield.exe`, `solitaire.exe`, `calculator.exe`,
 `explorer-web.exe`).
+
 For everyday use, `tools\install.ps1` builds and installs them into `%LOCALAPPDATA%\Bevel95` with
-the two desktop shortcuts; `tools\release.ps1` makes the one file. The decisions behind every
-part are in [docs/decisions.md](docs/decisions.md), every measured color and size in
-[docs/theme-spec.md](docs/theme-spec.md).
+the two desktop shortcuts. `tools\release.ps1` builds the files of a release: the installer
+`Bevel95-<version>.exe`, which holds all seven programs in one file, and the portable zip.
 
 ## Contributing
 
-Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first: it explains the
-layers, what pixel-exact means here and how it is checked.
+Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first.
 
-## Supporting Bevel95
+# Supporting Bevel95
 
-Bevel95 is free and stays free. If you have enjoyed it and would like to support its development, there is a [Patreon page](https://patreon.com/madkmedia). Nothing is held back for supporters.
+Bevel95 is free and will stay free. If you have enjoyed it and would like to support its development, there is a [Patreon page](https://patreon.com/madkmedia).
 
-## License
+# License
 
-GPL-3.0-or-later for Bevel95's own code ([LICENSE](LICENSE)). The Windows artwork (its pictures, sounds and the letters of its screen fonts) belongs to Microsoft and is not covered by it. Bevel95 is a hobby project for nostalgia and study; it is not affiliated with or endorsed by Microsoft.
+Bevel95's own code and upscaled interface components are released under GPL-3.0-or-later ([LICENSE](LICENSE)). The Windows artwork (its pictures, sounds and the letters of its screen fonts) belongs to Microsoft and is not covered by it.
 
-## See also
+# See also
 
 Other projects that keep the classic Windows look alive:
 
