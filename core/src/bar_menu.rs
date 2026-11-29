@@ -329,12 +329,10 @@ fn choices(labels: impl Iterator<Item = (String, bool)>) -> Menu {
 }
 
 /// The Theme submenu: "Windows 95", "Windows 98", "Windows 2000", then "Windows XP" and
-/// "Windows 7" (briefs 112, 114: their taskbar and Start menu over the 2000 look) when they are
-/// offered (`later_looks`, or the bar in one of them: `theme::looks_shown`; brief 115), a bullet
-/// on the look in use. Entry `i` is `LOOKS[i]` either way.
-pub fn theme_menu(current: Era, style: crate::theme::BarStyle, later_looks: bool) -> Menu {
-    let looks = crate::theme::looks_shown(later_looks, style);
-    choices(looks.iter().map(|&(era, s)| (crate::theme::look_title(era, s).to_string(), (era, s) == (current, style))))
+/// "Windows 7" (briefs 112, 114: their taskbar and Start menu over the 2000 look; hidden in 0.1.7,
+/// always offered since 0.1.8), a bullet on the look in use. Entry `i` is `LOOKS[i]`.
+pub fn theme_menu(current: Era, style: crate::theme::BarStyle) -> Menu {
+    choices(crate::theme::LOOKS.iter().map(|&(era, s)| (crate::theme::look_title(era, s).to_string(), (era, s) == (current, style))))
 }
 
 /// The look chosen by entry `index` of `theme_menu`.
@@ -742,11 +740,10 @@ mod tests {
     fn theme_menu_marks_the_current_look() {
         use crate::theme::BarStyle;
         let labels = |m: &Menu| m.entries.iter().map(|e| e.label.clone()).collect::<Vec<_>>();
-        // Brief 115: hidden by default, shown with `later_looks = yes` or while in one of them.
-        assert_eq!(labels(&theme_menu(Era::Win98, BarStyle::Classic, false)), ["Windows 95", "Windows 98", "Windows 2000"]);
-        assert_eq!(labels(&theme_menu(Era::Win2000, BarStyle::Xp, false)).len(), 5);
-        assert_eq!(labels(&theme_menu(Era::Win2000, BarStyle::Seven, false)).len(), 5);
-        let m = theme_menu(Era::Win98, BarStyle::Classic, true);
+        // Since 0.1.8 all five are always offered (hidden in 0.1.7 behind `later_looks`).
+        assert_eq!(labels(&theme_menu(Era::Win2000, BarStyle::Xp)).len(), 5);
+        assert_eq!(labels(&theme_menu(Era::Win2000, BarStyle::Seven)).len(), 5);
+        let m = theme_menu(Era::Win98, BarStyle::Classic);
         assert_eq!(labels(&m), ["Windows 95", "Windows 98", "Windows 2000", "Windows XP", "Windows 7"]);
         let marked: Vec<bool> = m.entries.iter().map(|e| e.mark.is_some()).collect();
         assert_eq!(marked, [false, true, false, false, false]);
@@ -757,9 +754,9 @@ mod tests {
         // Brief 114: Windows 7 after it.
         assert_eq!(theme_at(4), Some((Era::Win2000, BarStyle::Seven)));
         assert_eq!(theme_at(5), None);
-        let xp = theme_menu(Era::Win2000, BarStyle::Xp, false);
+        let xp = theme_menu(Era::Win2000, BarStyle::Xp);
         assert_eq!(xp.entries.iter().map(|e| e.mark.is_some()).collect::<Vec<_>>(), [false, false, false, true, false]);
-        let seven = theme_menu(Era::Win2000, BarStyle::Seven, false);
+        let seven = theme_menu(Era::Win2000, BarStyle::Seven);
         assert_eq!(seven.entries.iter().map(|e| e.mark.is_some()).collect::<Vec<_>>(), [false, false, false, false, true]);
     }
 

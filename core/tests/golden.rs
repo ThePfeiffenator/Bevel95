@@ -472,11 +472,6 @@ fn start_menu_small_scene(theme: &Theme, era: Era, fonts: &Fonts) -> Framebuffer
 /// Start with Windows on, Bevel95's clock set 5 minutes ahead (so Use the PC's Time is on), its
 /// desktop switched on.
 fn properties_scene(theme: &Theme, era: Era, fonts: &Fonts, sheet: properties::Sheet, page: usize) -> Framebuffer {
-    properties_scene_with(theme, era, fonts, sheet, page, false)
-}
-
-/// `properties_scene` with Windows XP and 7 offered (`later_looks = yes`; brief 115) or not.
-fn properties_scene_with(theme: &Theme, era: Era, fonts: &Fonts, sheet: properties::Sheet, page: usize, later_looks: bool) -> Framebuffer {
     let values = properties::Values {
         options: TaskbarOptions::default(),
         start: StartOptions::default(),
@@ -503,7 +498,7 @@ fn properties_scene_with(theme: &Theme, era: Era, fonts: &Fonts, sheet: properti
         quick_launch: bevel_core::quick_launch::on_by_default(era),
         group: true,
     };
-    let mut p = properties::Properties::new(sheet, era, values).with_later_looks(later_looks);
+    let mut p = properties::Properties::new(sheet, era, values);
     p.show_page(page);
     let l = properties::layout(&p, fonts);
     let mut fb = Framebuffer::new(l.width, l.height, 0);
@@ -511,11 +506,9 @@ fn properties_scene_with(theme: &Theme, era: Era, fonts: &Fonts, sheet: properti
     fb
 }
 
-/// Brief 123: Bevel95 Settings' Theme page under the XP or 7 style (Windows XP and 7 offered, size
-/// 2, XP drawn upscaled).
+/// Brief 123: Bevel95 Settings' Theme page under the XP or 7 style (size 2, XP drawn upscaled).
 fn theme_style_scene(theme: &Theme, era: Era, fonts: &Fonts, style: bevel_core::theme::BarStyle) -> Framebuffer {
-    let mut p = properties::Properties::new(properties::Sheet::Bevel95, era, properties::Values { bar_style: style, xp_upscaled: true, ..settings_values(theme, era) })
-        .with_later_looks(true);
+    let mut p = properties::Properties::new(properties::Sheet::Bevel95, era, properties::Values { bar_style: style, xp_upscaled: true, ..settings_values(theme, era) });
     p.show_page(1);
     let l = properties::layout(&p, fonts);
     let mut fb = Framebuffer::new(l.width, l.height, 0);
@@ -1333,7 +1326,7 @@ fn bar_submenu_scene(theme: &Theme, era: Era, fonts: &Fonts, which: Option<BarEn
     };
 
     let submenu = match which {
-        BarEntry::Theme => bar_menu::theme_menu(era, bevel_core::theme::BarStyle::Classic, false),
+        BarEntry::Theme => bar_menu::theme_menu(era, bevel_core::theme::BarStyle::Classic),
         BarEntry::Colors => bar_menu::colors_menu(theme.depth),
         // The owner's sheet of brief 102 (no golden picture): Medium, at size 2.
         BarEntry::MonitorLines => {
@@ -1914,13 +1907,8 @@ fn scenes() -> Vec<Scene> {
             properties_scene(theme, era, &fonts, properties::Sheet::Bevel95, 0),
         );
         add(
-            "bevel95-settings-later-looks",
-            "Bevel95 Settings, Theme page with Windows XP and 7 offered (settings.txt's later_looks = yes; hidden by default in 0.1.7)",
-            properties_scene_with(theme, era, &fonts, properties::Sheet::Bevel95, 1, true),
-        );
-        add(
             "bevel95-settings-theme",
-            "Bevel95 Settings, Theme page (brief 123): the look, the colors, the size and how it is drawn",
+            "Bevel95 Settings, Theme page (brief 123): the five looks, the colors, the size and how it is drawn",
             properties_scene(theme, era, &fonts, properties::Sheet::Bevel95, 1),
         );
         if era == Era::Win2000 {
@@ -1935,11 +1923,6 @@ fn scenes() -> Vec<Scene> {
                 theme_style_scene(theme, era, &fonts, bevel_core::theme::BarStyle::Seven),
             );
         }
-        add(
-            "theme-menu-later-looks",
-            "The Theme submenu with Windows XP and 7 offered (later_looks = yes), this look marked",
-            menu_image(theme, &fonts, &bar_menu::theme_menu(era, bevel_core::theme::BarStyle::Classic, true), MenuStyle::Popup).0,
-        );
         add(
             "bevel95-settings-quarter",
             "Bevel95 Settings at a size between whole numbers (1.75): \"Allow quarter sizes\" ticked by itself, how it is drawn can be chosen; the keyboard on that list",

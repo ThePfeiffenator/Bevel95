@@ -2026,7 +2026,8 @@ it, but write nothing).
   "Bevel95 Settings" open General as before; the desktop's Desktop route names its page, so it
   still lands there (`open_settings_on(Page::Desktop)`); nothing opened the window on the look.
   Tests `the_theme_page_fits`, `xp_has_its_own_drawing_choice`, `the_drawn_as_field_holds_every_way`;
-  golden pictures `*-bevel95-settings` (General), `-theme`, `-later-looks` (Theme with five looks),
+  golden pictures `*-bevel95-settings` (General), `-theme` (since 0.1.8 with the five looks; 0.1.7's
+  `-later-looks` showed them while they were hidden),
   `win2000-bevel95-settings-theme-xp`, `-theme-7`, and every other Settings picture redrawn (the
   tab row has a sixth tab).
 - One form, two windows: `properties::Sheet` (`Taskbar`: Windows' two pages; `Bevel95`: the
@@ -5245,8 +5246,8 @@ it, but write nothing).
   Date/Time Properties already showed it); never today's Windows pictures. Windows offers no
   documented way to list its Settings pages (only Microsoft's published list of `ms-settings:`
   addresses; the Settings app's own search index is an undocumented store, not read), so the list
-  is fixed. Under XP and 7 they show as Bevel95's commands do (only the later looks are ever left
-  out). Golden pictures changed: `win95-`, `win98-`, `win2000-find-programs` ("p" typed now also
+  is fixed. Under XP and 7 they show as Bevel95's commands do (in 0.1.7 only the later looks
+  were ever left out; since 0.1.8 nothing is). Golden pictures changed: `win95-`, `win98-`, `win2000-find-programs` ("p" typed now also
   finds Personalization, Power, Printers & scanners and About, by name or word). Proof:
   `quick::tests::windows_places_open_by_fixed_addresses`,
   `find::tests::windows_places_are_found_by_their_words`.
@@ -7187,21 +7188,30 @@ buttons was drawn as a mockup only).
 
 ## Windows XP: the taskbar and Start menu (a first version, 2026-11-25, brief 112)
 
-> **Hidden in 0.1.7** (brief 115; the owner: "Let's ship with them hidden if that's easiest"),
-> together with Windows 7 (next section): their pictures are a first pass from published
-> screenshots, to be replaced by the owner's own captures. They are not offered (the Theme menu,
-> Bevel95 Settings' Look group and its line under the groups, Quick Search) unless settings.txt
-> has `later_looks = yes` (written by nobody: a person adds it by hand) or the bar is in one of
-> those styles at that moment, so a person already there keeps them and the way back
-> (`theme::later_looks_shown`, `looks_shown`; `quick::commands_for`; `Properties::later_looks`).
-> Hidden means hidden only: `bar_style = xp` or `7` works as before, the net after a failure too.
-> With the looks hidden, the General page is laid out as in 0.1.6 (`THREE_LOOKS`: the three looks
-> 21 apart, no line, the groups below where they were); with them, as below (`FIVE_LOOKS`). Their
-> pictures are in the source and in the program, unused while hidden. Golden pictures: the
-> default ones show three looks; `*-bevel95-settings-later-looks` and `*-theme-menu-later-looks`
-> show five. Proof: `properties::tests::xp_and_7_are_hidden_unless_asked_for`,
+> **Offered from 0.1.8, as a first version** (the owner, 2026-11-29: "xp and 7 are available in
+> my current build and next release will be all current commits"), together with Windows 7 (next
+> section). In 0.1.7 both were hidden (brief 115; the owner: "Let's ship with them hidden if that's
+> easiest"): not in the Theme menu, Bevel95 Settings' Look group or Quick Search unless settings.txt
+> had `later_looks = yes` or the bar was in one of those styles. Since 0.1.8 "Windows XP" and
+> "Windows 7" always show in all three, and the switch is gone (`theme::later_looks_shown`,
+> `looks_shown`, `quick::commands_for`, `Properties::later_looks`, the three-look Theme page
+> `THREE_LOOKS` and the golden pictures `*-bevel95-settings-later-looks`, `*-theme-menu-later-looks`
+> removed; the default pictures show five looks). A `later_looks` line left in someone's
+> settings.txt is read and ignored without a warning; the file is never rewritten for it. The
+> Theme page's line under the groups still says what they are: "XP and 7: their taskbar and Start
+> menu only, a first version." Proof: `properties::tests::xp_and_7_are_always_offered`,
 > `bar_menu::tests::theme_menu_marks_the_current_look`,
 > `find::tests::commands_show_once_something_typed_matches_them`.
+>
+> **Still a stand-in in 0.1.8**, said plainly (details in the sections below): only the taskbar
+> and the Start menu are XP's; everything else (Taskbar Properties, Bevel95 Settings, Run, Quick
+> Search, Log Off and Shut Down, the menus) is the 2000 look; no classic desktop, no Quick Launch,
+> Bevel95's own programs (folder windows, the games, the Calculator, Internet Explorer) not listed;
+> All Programs opens the 2000 look's Programs cascade, not XP's white list; a full bar gets the 2000
+> look's scroll arrows (no grouped button with its count); no arrow hiding notification icons;
+> Bevel95's speaker, network and battery pictures are 2000's; the user's name in Tahoma bold, not
+> Franklin Gothic Medium; above size 1 the letters are XP's 1x Tahoma enlarged (blocky), and the
+> hot task button and the hot Log Off and Turn Off pictures are Bevel95's own stand-ins.
 
 **From the owner's own Windows XP (brief 117, 2026-11-25).** A Reference PC made from the owner's
 disc (XP Professional SP3; `private/probes/xp-pc`), its captures
@@ -7395,9 +7405,16 @@ the Start menu's rounded corners was made see-through.
 
 ## Windows 7: the taskbar and Start menu (a first version, 2026-11-25, brief 114)
 
-> **Hidden in 0.1.7** with Windows XP, behind `later_looks = yes` (brief 115; see the note at the
-> top of the XP section); in the source and the program, unused while hidden. Since brief 116 its
+> **Offered from 0.1.8, as a first version**, with Windows XP (hidden in 0.1.7 behind
+> `later_looks = yes`, brief 115; see the note at the top of the XP section). Since brief 116 its
 > pictures and measures are the owner's own Windows 7's ("Where the pictures come from" below).
+> **Still a stand-in in 0.1.8**: only the taskbar and the Start menu are 7's; everything else is
+> the 2000 look, with no classic desktop and Bevel95's own programs not listed (as under XP); All
+> Programs opens the 2000 look's Programs cascade (blocky beside the sharp menu at quarter sizes),
+> not 7's list in place, and the search box takes no typing (a click opens Quick Search); no
+> jump lists and no window
+> pictures over the task buttons; Bevel95's speaker, network and battery pictures are 2000's
+> enlarged.
 
 The owner: "Happy to have them both here and ready to commit and release when they are ready."
 

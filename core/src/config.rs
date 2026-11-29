@@ -72,11 +72,6 @@ pub struct Config {
     /// the classic looks' size. Written only when the person chooses a size in that style.
     pub scale_xp: Option<Scale>,
     pub scale_7: Option<Scale>,
-    /// `later_looks = yes`: Windows XP and Windows 7 are offered (the Theme menu, Bevel95
-    /// Settings' Look group, Quick Search). Hidden in 0.1.7 unless this line is there (brief 115:
-    /// their pictures are a first pass from published screenshots) or the bar is in one of those
-    /// styles (`theme::later_looks_shown`). Written by nobody: a person adds it by hand.
-    pub later_looks: bool,
     /// `seven_thick_lines = yes`: Bevel95's own "Thicker lines at larger sizes" under the 7 style
     /// (brief 120, step 4; Bevel95 Settings, General page): from 1.5 the theme pictures' one-pixel
     /// margin lines drawn 2 wide, from 3 three wide. Windows 7 never did this. Off unless switched on;
@@ -279,7 +274,6 @@ impl Default for Config {
             bar_style: crate::theme::BarStyle::Classic,
             scale_xp: None,
             scale_7: None,
-            later_looks: false,
             seven_thick_lines: false,
             xp_upscaled: true,
         }
@@ -523,11 +517,10 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
                 "no" | "false" | "off" | "0" => config.seven_thick_lines = false,
                 _ => warn("seven_thick_lines must be yes or no"),
             },
-            "later_looks" => match value.as_str() {
-                "yes" | "true" | "on" | "1" => config.later_looks = true,
-                "no" | "false" | "off" | "0" => config.later_looks = false,
-                _ => warn("later_looks must be yes or no"),
-            },
+            // 0.1.7 hid Windows XP and 7 unless a person added `later_looks = yes` by hand; since
+            // 0.1.8 they are always offered, so the line means nothing now. Kept quiet on
+            // purpose (no warning); the file is never rewritten for it.
+            "later_looks" => {}
             "scale" | "scale_xp" | "scale_7" => {
                 let style = match key.as_str() {
                     "scale_xp" => crate::theme::BarStyle::Xp,

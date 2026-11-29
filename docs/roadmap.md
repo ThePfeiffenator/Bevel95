@@ -32,14 +32,16 @@ here is promised, and an issue is the place to say what matters to you.
   open Windows' own windows.
 
 ## Windows XP and 7
-- Both are hidden in 0.1.7 (settings.txt's `later_looks = yes` shows them) until their pictures
-  come from the owner's own captures instead of published screenshots.
-- XP (a first version is in): its pictures from the owner's own XP instead of published
-  screenshots, the states no screenshot shows (under the pointer, flashing, grouped), the All Programs
-  menu in XP's own style, the rounded corners.
-- 7 (a first version is in): its pictures from the owner's own Windows 7, the states no screenshot
-  shows (under the pointer, pressed, flashing), paging a full bar, All Programs and the search in
-  place, the jump lists and window pictures, Segoe UI's letters.
+- Both are offered from 0.1.8 as first versions: their taskbar and Start menu only, the rest
+  shown in the Windows 2000 look, without the classic desktop and Bevel95's own programs.
+- XP: All Programs in XP's own white list (today the 2000 look's cascade), grouped buttons with
+  their count (today the 2000 look's scroll arrows on a full bar), the arrow hiding notification
+  icons, XP's own speaker, network and battery pictures, the user's name in Franklin Gothic, sharp
+  letters above size 1 (today XP's small letters enlarged, blocky), XP's own larger hot pictures
+  (the task button, Log Off and Turn Off).
+- 7: All Programs and typing in the search box in place (today the 2000 look's cascade and Quick
+  Search), the jump lists and window pictures, 7's own speaker, network and battery pictures.
+- Under both: Quick Launch (XP), the classic desktop and Bevel95's own programs.
 
 ## Programs
 - More classic programs: Notepad, Paint and others. Today there are Minesweeper, Solitaire and

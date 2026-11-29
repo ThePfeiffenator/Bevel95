@@ -545,10 +545,6 @@ pub struct Properties {
     /// values just after, and the size and `changed` just before (ticking the box again with
     /// nothing else changed puts them back, so that OK then saves nothing).
     quarter_before: Option<(Values, Scale, bool)>,
-    /// Windows XP and Windows 7 are offered in the Look group (brief 115: `later_looks = yes`, or
-    /// the bar in one of those styles when the window opened; `with_later_looks`). Fixed while the
-    /// window is open, so choosing a classic look does not take the rows away under the pointer.
-    pub later_looks: bool,
 }
 
 impl Properties {
@@ -571,15 +567,7 @@ impl Properties {
             quarters: !crate::bar_menu::faithful(values.bar_style, values.scale),
             quarters_followed: !crate::bar_menu::faithful(values.bar_style, values.scale),
             quarter_before: None,
-            later_looks: values.bar_style.is_later(),
         }
-    }
-
-    /// The window with Windows XP and 7 offered when settings.txt says `later_looks = yes`
-    /// (`setting`) or the look shown is one of them (`theme::later_looks_shown`).
-    pub fn with_later_looks(mut self, setting: bool) -> Properties {
-        self.later_looks = crate::theme::later_looks_shown(setting, self.values.bar_style);
-        self
     }
 
     /// The size shown was set from outside (opened, Apply, a size chosen on the bar, the
@@ -978,7 +966,7 @@ impl Properties {
     /// (a group of option buttons is one stop: its chosen button), then OK, Cancel, Apply.
     pub fn tab_stops(&self) -> Vec<Part> {
         let mut stops = vec![Part::Tab(self.page)];
-        for part in controls(self.era, self.current_page(), self.later_looks) {
+        for part in controls(self.era, self.current_page()) {
             let stop = match part {
                 Part::Look(_) | Part::LookXp | Part::LookSeven => look_part(&self.values),
                 Part::Colors(_) => Part::Colors(self.values.colors),
@@ -999,7 +987,7 @@ impl Properties {
     /// The control of the current page whose access key is `ch` (Apply too).
     pub fn access_key(&self, ch: char) -> Option<Part> {
         let ch = ch.to_ascii_lowercase();
-        let parts = controls(self.era, self.current_page(), self.later_looks).into_iter().chain([Part::Apply]);
+        let parts = controls(self.era, self.current_page()).into_iter().chain([Part::Apply]);
         parts.filter(|&p| self.enabled(p)).find(|&p| {
             label_of(self.era, p).is_some_and(|label| {
                 let (text, key) = split_access_key(&label);
@@ -1011,7 +999,7 @@ impl Properties {
     /// The option button an arrow key moves to from `part` (within its group), if any.
     pub fn arrow(&self, part: Part, forward: bool) -> Option<Part> {
         let group: Vec<Part> = match part {
-            Part::Look(_) | Part::LookXp | Part::LookSeven => look_parts(self.later_looks),
+            Part::Look(_) | Part::LookXp | Part::LookSeven => look_parts(),
             Part::Colors(_) => Depth::ALL.iter().map(|&d| Part::Colors(d)).collect(),
             Part::XpDrawn(_) => vec![Part::XpDrawn(false), Part::XpDrawn(true)],
             Part::WinKey(_) => WindowsKey::ALL.iter().map(|&k| Part::WinKey(k)).collect(),
@@ -1133,10 +1121,9 @@ fn setting_value(start: &mut StartOptions, s: Setting) -> Option<&mut bool> {
 }
 
 /// The Look group's option buttons: the three classic looks, then Windows XP and Windows 7 (briefs
-/// 112, 114) when they are offered (`later`; brief 115).
-fn look_parts(later: bool) -> Vec<Part> {
-    let later_parts: &[Part] = if later { &[Part::LookXp, Part::LookSeven] } else { &[] };
-    Era::ALL.iter().map(|&e| Part::Look(e)).chain(later_parts.iter().copied()).collect()
+/// 112, 114; hidden in 0.1.7, always offered since 0.1.8).
+fn look_parts() -> Vec<Part> {
+    Era::ALL.iter().map(|&e| Part::Look(e)).chain([Part::LookXp, Part::LookSeven]).collect()
 }
 
 /// The Look group's chosen button for `values`.
@@ -1148,8 +1135,8 @@ fn look_part(values: &Values) -> Part {
     }
 }
 
-/// The controls of a page, in Tab order (`later`: Windows XP and 7 offered).
-fn controls(era: Era, page: Page, later: bool) -> Vec<Part> {
+/// The controls of a page, in Tab order.
+fn controls(era: Era, page: Page) -> Vec<Part> {
     match page {
         Page::TaskbarOptions => option_checks(era).iter().map(|&(c, ..)| Part::Check(c)).collect(),
         Page::StartMenuPrograms if is_2000(era) => {
@@ -1162,7 +1149,7 @@ fn controls(era: Era, page: Page, later: bool) -> Vec<Part> {
             Part::Check(Check::UpdateCheck),
             Part::Check(Check::DesktopShortcuts),
         ],
-        Page::Theme => look_parts(later)
+        Page::Theme => look_parts()
             .into_iter()
             .chain(Depth::ALL.iter().map(|&d| Part::Colors(d)))
             .chain([Part::SizeList, Part::WayList, Part::Check(Check::QuarterSizes)])
@@ -1194,7 +1181,7 @@ fn first_control(era: Era, page: Page, values: &Values) -> Part {
         Page::Theme => look_part(values),
         Page::OwnTaskbar => Part::WinKey(values.windows_key),
         Page::Programs => Part::Shown(values.programs),
-        p => controls(era, p, false)[0],
+        p => controls(era, p)[0],
     }
 }
 
@@ -1348,11 +1335,10 @@ const LOOK_GROUP: Rect = Rect::new(24, 68, 144, 89);
 const COLORS_GROUP: Rect = Rect::new(176, 68, 144, 89);
 const COLORS_ROWS: [(Depth, i32, i32); 3] =
     [(Depth::Sixteen, 188, 84), (Depth::TwoFiftySix, 188, 105), (Depth::TrueColor, 188, 126)];
-/// Below them, in two forms (brief 115): with the three classic looks only (Windows XP and 7
-/// hidden: the looks 21 apart, nothing under the groups) or with all five (the looks 15 apart, a
-/// plain line under the groups saying what XP and 7 are). Then the Size group: "Size:" and its
-/// list, "Drawn as:" and its list on a row of its own (wide enough for the ways' full names), the
-/// quarter sizes' box; and under the XP or 7 style that style's own group.
+/// The five looks 15 apart, a plain line under the groups saying what XP and 7 are (0.1.7 had a
+/// second form with only the three classic looks, while XP and 7 were hidden: brief 115). Then the
+/// Size group: "Size:" and its list, "Drawn as:" and its list on a row of its own (wide enough for
+/// the ways' full names), the quarter sizes' box; and under the XP or 7 style that style's own group.
 struct ThemeForm {
     /// The looks' option rows (part, x, y) and their click areas' height.
     looks: &'static [(Part, i32, i32)],
@@ -1368,17 +1354,6 @@ struct ThemeForm {
     /// The XP or 7 style's group's top (its height its content's).
     style_y: i32,
 }
-
-const THREE_LOOKS: ThemeForm = ThemeForm {
-    looks: &[(Part::Look(Era::Win95), 36, 84), (Part::Look(Era::Win98), 36, 105), (Part::Look(Era::Win2000), 36, 126)],
-    look_h: 16,
-    note_y: None,
-    size_group: Rect::new(24, 165, 296, 93),
-    size_field: Rect::new(LIST_X, 179, 58, 21),
-    way_field: Rect::new(LIST_X, 206, 312 - LIST_X, 21),
-    quarters_check: (36, 234),
-    style_y: 266,
-};
 
 /// The click areas 15 high: the rows are 15 apart, so no row's takes the next one's top row (the
 /// review of brief 114, its small finding).
@@ -1399,9 +1374,9 @@ const FIVE_LOOKS: ThemeForm = ThemeForm {
     style_y: 279,
 };
 
-/// The Theme page's form for `p`.
-fn theme_form(p: &Properties) -> &'static ThemeForm {
-    if p.later_looks { &FIVE_LOOKS } else { &THREE_LOOKS }
+/// The Theme page's form (one since 0.1.8; `p` kept so the callers read as before).
+fn theme_form(_p: &Properties) -> &'static ThemeForm {
+    &FIVE_LOOKS
 }
 
 /// The XP style's group under the Size group: its two option buttons on one row, and the plain
@@ -1410,7 +1385,7 @@ const XP_GROUP_H: i32 = 57;
 const SEVEN_GROUP_H: i32 = 40;
 const XP_DRAWN_X: [i32; 2] = [36, 196];
 
-/// Under the Look and Colors groups while XP and 7 are offered: what they are, in one plain line.
+/// Under the Look and Colors groups: what XP and 7 are, in one plain line.
 const XP_NOTE: &str = "XP and 7: their taskbar and Start menu only, a first version.";
 /// The line in the XP group: whose enlargement the upscaled pictures are (brief 121).
 const XP_UPSCALED_NOTE: &str = "Upscaled: Bevel95's own enlargement, not Microsoft's.";
@@ -3176,7 +3151,7 @@ mod tests {
     fn the_drawn_as_field_holds_every_way() {
         for face in [include_str!("../tests/fixtures/ms-sans-serif-11px.font"), include_str!("../tests/fixtures/tahoma-11px.font")] {
             let font = Font::parse(face).unwrap();
-            for g in [&THREE_LOOKS, &FIVE_LOOKS] {
+            for g in [&FIVE_LOOKS] {
                 assert!(g.way_field.right() <= g.size_group.right() - 8, "inside the group");
                 for label in [WAY_LIST_LABEL, SIZE_LIST_LABEL] {
                     assert!(SIZE_LABEL_X + font.measure_label(label) + 3 <= g.way_field.x, "after {label}");
@@ -3201,13 +3176,13 @@ mod tests {
         for face in [include_str!("../tests/fixtures/ms-sans-serif-11px.font"), include_str!("../tests/fixtures/tahoma-11px.font")] {
             let font = Font::parse(face).unwrap();
             let fonts = Fonts { regular: &font, bold: &font };
-            for (style, later) in [(BarStyle::Classic, false), (BarStyle::Classic, true), (BarStyle::Xp, true), (BarStyle::Seven, true)] {
+            for style in [BarStyle::Classic, BarStyle::Xp, BarStyle::Seven] {
                 let mut v = values();
                 v.bar_style = style;
                 if style != BarStyle::Classic {
                     v.era = Era::Win2000;
                 }
-                let mut p = Properties::new(Sheet::Bevel95, v.era, v).with_later_looks(later);
+                let mut p = Properties::new(Sheet::Bevel95, v.era, v);
                 p.show_page(THEME);
                 assert_eq!(p.current_page(), Page::Theme);
                 let l = layout(&p, &fonts);
@@ -3248,7 +3223,7 @@ mod tests {
         v.era = Era::Win2000;
         v.scale = Scale::from_quarters(10);
         v.xp_upscaled = true;
-        let mut p = Properties::new(Sheet::Bevel95, Era::Win2000, v).with_later_looks(true);
+        let mut p = Properties::new(Sheet::Bevel95, Era::Win2000, v);
         p.show_page(THEME);
         assert!(p.tab_stops().contains(&Part::XpDrawn(true)) && !p.tab_stops().contains(&Part::XpDrawn(false)));
         assert!(!p.enabled(Part::WayList), "upscaled: the ways do not apply");
@@ -3264,7 +3239,7 @@ mod tests {
         for style in [BarStyle::Classic, BarStyle::Seven] {
             let mut v = values();
             v.bar_style = style;
-            let mut q = Properties::new(Sheet::Bevel95, Era::Win2000, v).with_later_looks(true);
+            let mut q = Properties::new(Sheet::Bevel95, Era::Win2000, v);
             q.show_page(THEME);
             assert!(!q.enabled(Part::XpDrawn(true)) && !q.tab_stops().iter().any(|s| matches!(s, Part::XpDrawn(_))), "{style:?}");
         }
@@ -3289,8 +3264,8 @@ mod tests {
     #[test]
     fn windows_xp_is_the_fourth_look() {
         use crate::theme::BarStyle;
-        // Offered with `later_looks = yes` (brief 115).
-        let mut p = Properties::new(Sheet::Bevel95, Era::Win98, values()).with_later_looks(true);
+        // Always offered since 0.1.8 (hidden in 0.1.7: brief 115).
+        let mut p = Properties::new(Sheet::Bevel95, Era::Win98, values());
         p.show_page(THEME);
         assert_eq!(p.access_key('x'), Some(Part::LookXp));
         assert_eq!(p.arrow(Part::Look(Era::Win2000), true), Some(Part::LookXp));
@@ -3316,8 +3291,7 @@ mod tests {
         // The review of brief 114: the Look buttons' click areas do not overlap; each row's every
         // pixel row picks its own look.
         let bold = Font::parse(include_str!("../tests/fixtures/tahoma-11px-bold.font")).unwrap();
-        for g in [&THREE_LOOKS, &FIVE_LOOKS] {
-            let p = Properties { later_looks: g.looks.len() == 5, ..p.clone() };
+        for g in [&FIVE_LOOKS] {
             let l = layout(&p, &Fonts { regular: &font, bold: &bold });
             let rects: Vec<Rect> = g.looks.iter().map(|&(part, ..)| l.rect(part).unwrap()).collect();
             for pair in rects.windows(2) {
@@ -3330,37 +3304,29 @@ mod tests {
         }
     }
 
-    /// Brief 115, release 0.1.7: Windows XP and 7 hidden by default: three looks laid out as in
-    /// 0.1.6 (21 apart, no line under the groups, the groups below where they were), no access
-    /// key, no arrow, no Tab stop of theirs; a classic choice works as always. Shown while the
-    /// window opens in one of them (its way back), and with the line.
+    /// Release 0.1.8: Windows XP and 7 are always offered (hidden in 0.1.7 behind `later_looks`,
+    /// brief 115): under a classic look the five rows, their access keys and the arrows to them,
+    /// the line under the groups; a `later_looks` line left in a settings.txt changes nothing and
+    /// warns of nothing.
     #[test]
-    fn xp_and_7_are_hidden_unless_asked_for() {
-        use crate::theme::BarStyle;
+    fn xp_and_7_are_always_offered() {
         let font = Font::parse(include_str!("../tests/fixtures/tahoma-11px.font")).unwrap();
         let bold = Font::parse(include_str!("../tests/fixtures/tahoma-11px-bold.font")).unwrap();
         let fonts = Fonts { regular: &font, bold: &bold };
-        let mut p = Properties::new(Sheet::Bevel95, Era::Win98, values()).with_later_looks(false);
-        p.show_page(THEME);
-        assert!(!p.later_looks);
-        assert_eq!((p.access_key('x'), p.access_key('7')), (None, None));
-        assert_eq!(p.arrow(Part::Look(Era::Win2000), true), Some(Part::Look(Era::Win2000)), "the last of three");
-        let l = layout(&p, &fonts);
-        assert!(l.rect(Part::LookXp).is_none() && l.rect(Part::LookSeven).is_none());
-        let r = l.rect(Part::Look(Era::Win2000)).unwrap();
-        assert_eq!((r.x, r.y, r.h), (36, 126, 16));
-        assert_eq!(l.rect(Part::SizeList), Some(Rect::new(LIST_X, 179, 58, 21)), "the Size group right under the Look group");
-        assert!(p.choose(Part::Look(Era::Win2000)));
-        assert_eq!((p.values.era, p.values.bar_style), (Era::Win2000, BarStyle::Classic));
-        // Opened while in XP or 7: shown, the way back included.
-        for style in [BarStyle::Xp, BarStyle::Seven] {
-            let mut p = Properties::new(Sheet::Bevel95, Era::Win2000, Values { era: Era::Win2000, bar_style: style, ..values() }).with_later_looks(false);
+        for era in Era::ALL {
+            let mut p = Properties::new(Sheet::Bevel95, era, Values { era, ..values() });
             p.show_page(THEME);
-            assert!(p.later_looks && p.access_key('x') == Some(Part::LookXp));
+            assert_eq!((p.access_key('x'), p.access_key('7')), (Some(Part::LookXp), Some(Part::LookSeven)), "{era:?}");
+            assert_eq!(p.arrow(Part::Look(Era::Win2000), true), Some(Part::LookXp));
+            let l = layout(&p, &fonts);
+            assert!(l.rect(Part::LookXp).is_some() && l.rect(Part::LookSeven).is_some(), "{era:?}");
+            assert_eq!(l.rect(Part::SizeList), Some(FIVE_LOOKS.size_field));
         }
-        // The line in settings.txt, read.
-        assert!(crate::config::parse("later_looks = yes\n").0.later_looks);
-        assert!(!crate::config::parse("").0.later_looks);
+        for line in ["later_looks = yes\n", "later_looks = no\n", "later_looks = maybe\n"] {
+            let (config, warnings) = crate::config::parse(line);
+            assert!(warnings.is_empty(), "{line}: {warnings:?}");
+            assert_eq!(config.bar_style, crate::config::parse("").0.bar_style);
+        }
     }
 
     /// Brief 102: the Desktop page's Monitor Lines group, one Tab stop (the choice in force), its
