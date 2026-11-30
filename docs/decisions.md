@@ -9101,3 +9101,43 @@ The white row under an open menu shows the menu's top edge in XP's capture (125 
   pointer: Search's and Folders' hot frames match to 22 and 2 levels outside XP's pointer; Folders
   held down matches with its white name. The rest of each capture (the task pane, Tiles) is not
   compared: later steps.
+
+### Step 3: the file area (XP's icons, selection, Details header, Luna scroll bars)
+
+- **XP's own icons** (`core::xp_icons`, `Desktop::xp_window`, `Desktop::xp_picture`): in XP's folder
+  window the places (My Computer, My Documents, Control Panel, My Network Places, the Recycle Bin),
+  folders, drives (floppy shell32 7, hard disk 9, CD 12) and the kinds the survey proved (a text
+  file shell32 152, a program user32 100) show XP's own icon, 32 in Large Icons and 16 in the small
+  views, from the owner's XP files at their native sizes (`xp4/icon/...`, 16, 32, 48). The
+  person's own pictures (a file's or a shortcut's own) stay today's, unconverted, as on the XP
+  desktop. PROVISIONAL: the other kinds the 2000 look knew (.ini, .bat, .dll ...) keep the 2000
+  look's picture (XP's own were not surveyed), shortcuts keep the 2000 arrow; above size 1 the
+  1x icons are enlarged with the window (the desktop's larger live pictures of commit 61a92d2 are
+  not wired into the folder window yet).
+- **Selection** (`theme::WINXP_FILES`, used for the file area only): 316AC5 with white letters, the
+  icon half tinted (`desktop_art::selected`, as XP's desktop); a window without the keyboard shows
+  the selection in Luna's face ECE9D8 with black letters.
+- **Details' header** (`folder::xp_files`): 20 rows, luna's ListViewHeader item per column
+  (margins 8, 8, 3, 4: the face EBEADB, the bottom rows shading to CBC7B8, the C7C5B2 and white
+  divider), the background part right of the last column, titles Tahoma 8 black 11 in and 3 down,
+  the sorted column's ACA899 triangle (9 wide, 5 high) 10 after its title; held down the pressed
+  state. Rows start right under it. PROVISIONAL: the hot state (the orange line) is drawn by the
+  painter but the window does not track the header under the pointer yet; the sorted column's
+  F7F7F7 tint is not drawn.
+- **Luna scroll bars** (`core::luna_scroll`, a shared piece any XP-framed window can use; switched
+  on for the folder window's file area and tree only): track, arrow buttons with their glyphs,
+  thumb with its gripper, from luna's parts by the theme rule; held arrows and thumbs pressed.
+  PROVISIONAL: Bevel95's folder window lays its bars 16 wide (about 190 places of its layout use
+  that number), XP's are 17: the parts are drawn one pixel narrower; no hot states.
+- **The status bar**: XP's is off by default (the survey, section 7): XP's window has its own
+  remembered choice (`folders.txt` `status_bar_xp`, written only once switched on; View > Status
+  Bar switches it), the classic looks keep theirs. When on it is still the 2000 look's status bar
+  (PROVISIONAL: luna's StatusBackground not drawn yet).
+- **Not done in this step**: XP's view metrics (Icons' 75x75 cells, List's and Details' 17-row
+  rows, Tiles, Thumbnails, the grouped My Computer): the views keep the 2000 window's metrics and
+  names (Large Icons, Small Icons, List, Details). The Folders tree keeps the 2000 drawing
+  (PROVISIONAL), its pictures the 2000 look's.
+- **Proof**: golden pictures (new) `winxp-folder-files-icons`, `-list`, `-details`,
+  `-details-behind`, `-scrolled` (`core/tests/xp_folder.rs`); `xp_icons` unit test (every icon
+  at 16, 32, 48 not empty). By tests only: the pixels of the header and scroll bars were not
+  compared with XP's captures in this step.

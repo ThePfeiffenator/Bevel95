@@ -52,6 +52,8 @@ pub struct Window {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Saved {
     pub status_bar: bool,
+    /// XP's folder window's own (XP folder windows: off by default, as XP had it).
+    pub status_bar_xp: bool,
     /// By folder: its path in lower case, or "::my-computer".
     pub windows: BTreeMap<String, Window>,
     /// The Explorer window (the one with the tree) as it was last closed: one place for all of
@@ -209,6 +211,7 @@ impl Default for Saved {
     fn default() -> Saved {
         Saved {
             status_bar: true,
+            status_bar_xp: false,
             windows: BTreeMap::new(),
             explorer: None,
             tree_width: None,
@@ -236,6 +239,10 @@ impl Saved {
         for line in text.lines() {
             let line = line.trim_end_matches('\r');
             if line.starts_with('#') || line.trim().is_empty() {
+                continue;
+            }
+            if let Some(v) = line.strip_prefix("status_bar_xp = ") {
+                saved.status_bar_xp = v.trim() == "yes";
                 continue;
             }
             if let Some(v) = line.strip_prefix("status_bar = ") {
@@ -360,6 +367,9 @@ impl Saved {
              # was (x y width height maximized arrange auto-arrange folder). Written by Bevel95.\n",
         );
         out += &format!("status_bar = {}\n", if self.status_bar { "yes" } else { "no" });
+        if self.status_bar_xp {
+            out += "status_bar_xp = yes\n";
+        }
         if let Some(w) = self.tree_width {
             out += &format!("tree_width = {w}\n");
         }

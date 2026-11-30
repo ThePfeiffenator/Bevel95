@@ -1752,7 +1752,8 @@ fn create_window(shows: Shows, exploring: bool, facts: Facts) -> Option<HWND> {
     let files = matches!(shows, Shows::Folder(_)) || shows == Shows::Desktop;
     let mut form = FolderWindow::new(era, &title, art::small(era, small), files, size);
     form.set_xp(look.theme.bar_style == bevel_core::theme::BarStyle::Xp);
-    form.status_bar = SAVED.with(|s| s.borrow().status_bar);
+    // XP's window has its own, off by default (XP folder windows).
+    form.status_bar = SAVED.with(|s| if form.is_xp() { s.borrow().status_bar_xp } else { s.borrow().status_bar });
     // The tree: in an Explorer window; in 98's and 2000's own windows of folders closed with it.
     let with_tree = exploring || (era != Era::Win95 && SAVED.with(|s| s.borrow().tree_folders.contains(&key)));
     if with_tree {
@@ -3456,6 +3457,7 @@ impl Hosted for FolderHost {
                         s.form.set_xp(xp);
                     }
                     h.form.set_xp(xp);
+                    h.form.status_bar = SAVED.with(|s| if h.form.is_xp() { s.borrow().status_bar_xp } else { s.borrow().status_bar });
                     show_row(h);
                     if icon.is_some() {
                         dropped_record |= load_places(h, Relaid::Reopened);
@@ -3611,12 +3613,15 @@ fn run(hwnd: HWND, command: Command, by_keyboard: bool) {
         }),
         Command::InvertSelection => kit::update::<FolderHost>(|h| h.form.view.invert_selection()),
         Command::StatusBar => {
-            let on = kit::with::<FolderHost, _>(|h| !h.form.status_bar).unwrap_or(true);
-            SAVED.with(|s| s.borrow_mut().status_bar = on);
+            let (on, xp) = kit::with::<FolderHost, _>(|h| (!h.form.status_bar, h.form.is_xp())).unwrap_or((true, false));
+            SAVED.with(|s| if xp { s.borrow_mut().status_bar_xp = on } else { s.borrow_mut().status_bar = on });
             save();
             for w in kit::windows::<FolderHost>() {
                 kit::scope::<FolderHost, _>(w, || {
                     kit::update::<FolderHost>(|h| {
+                        if h.form.is_xp() != xp {
+                            return;
+                        }
                         h.form.status_bar = on;
                         let size = h.form.size_now();
                         let max = h.form.maximized;

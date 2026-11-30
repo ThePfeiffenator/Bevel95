@@ -33,11 +33,13 @@ pub mod tabs;
 pub mod tree_art;
 pub mod web;
 pub mod xp_bar;
+pub mod xp_files;
 #[cfg(test)]
 mod arrange_tests;
 
 use std::collections::HashMap;
 
+use crate::luna_scroll;
 use crate::desktop_icons::{Button as IconButton, Desktop, EditKey, HEADER_H, HeaderPart, Item, Key as IconKey, Mods as IconMods, Picture, ROW_H, ViewMode};
 use crate::fb::{Framebuffer, Icon, Rect};
 use crate::kit::{Button, Effect, Form, Key, Mods, Pointer, Press};
@@ -772,6 +774,7 @@ impl FolderWindow {
         }
         self.era = era;
         self.xp &= era == Era::Win2000;
+        self.view.xp_window = self.xp;
         self.view.set_era(era);
         self.list = None;
         self.bar = explorer::State::default();
@@ -886,6 +889,7 @@ impl FolderWindow {
         let xp = xp && self.era == Era::Win2000;
         if self.xp != xp {
             self.xp = xp;
+            self.view.xp_window = xp;
             self.list = None;
             self.bar = explorer::State::default();
             if self.tree_shown {
@@ -1472,9 +1476,17 @@ impl FolderWindow {
         s
     }
 
+    /// Details' header's height (XP's 20, the classic looks' 17).
+    fn header_h(&self) -> i32 {
+        if self.xp { xp_files::HEADER_H } else { HEADER_H }
+    }
+
     /// How far Details' rows start below the list's top: the header, and in Windows 2000 two rows
     /// of white under it (`win2000-truecolor-view-v1-details-one`: rows from 19).
     fn header_space(&self) -> i32 {
+        if self.xp {
+            return xp_files::HEADER_H;
+        }
         HEADER_H + if self.era == Era::Win2000 { 2 } else { 0 }
     }
 
@@ -1886,6 +1898,11 @@ impl FolderWindow {
         let c = &theme.colors;
         let (v, h) = self.bar_rects();
         let held = |p: Scroll| self.pressed == Some(Part::Scroll(p));
+        if self.xp {
+            let thumb_held = |p: Part| if self.pressed == Some(p) { luna_scroll::State::Pressed } else { luna_scroll::State::Normal };
+            xp_bars(fb, v, h, self.v_thumb(), self.h_thumb(), |s| held(s), thumb_held(Part::VThumb), thumb_held(Part::HThumb));
+            return;
+        }
         if let Some(bar) = v {
             track(fb, theme, bar);
             arrow(fb, theme, Rect::new(bar.x, bar.y, BAR, BAR), Scroll::Up, held(Scroll::Up));
@@ -2072,6 +2089,32 @@ pub(crate) fn paint_grip(fb: &mut Framebuffer, theme: &Theme, w: i32, h: i32, f:
 
 /// The scroll bar's track: the checkerboard of white and face color (the browser's page bars too,
 /// `core::web::scroll`).
+/// XP's folder window: Luna's scroll bars (`luna_scroll`) in the bars' places.
+#[allow(clippy::too_many_arguments)]
+fn xp_bars(fb: &mut Framebuffer, v: Option<Rect>, h: Option<Rect>, vt: Option<Rect>, ht: Option<Rect>, held: impl Fn(Scroll) -> bool, vs: luna_scroll::State, hs: luna_scroll::State) {
+    use luna_scroll::{Arrow, State};
+    let st = |s: Scroll| if held(s) { State::Pressed } else { State::Normal };
+    if let Some(bar) = v {
+        luna_scroll::track(fb, bar, true, State::Normal);
+        luna_scroll::arrow(fb, Rect::new(bar.x, bar.y, BAR, BAR), Arrow::Up, st(Scroll::Up));
+        luna_scroll::arrow(fb, Rect::new(bar.x, bar.bottom() - BAR, BAR, BAR), Arrow::Down, st(Scroll::Down));
+        if let Some(t) = vt {
+            luna_scroll::thumb(fb, t, true, vs);
+        }
+    }
+    if let Some(bar) = h {
+        luna_scroll::track(fb, bar, false, State::Normal);
+        luna_scroll::arrow(fb, Rect::new(bar.x, bar.y, BAR, BAR), Arrow::Left, st(Scroll::Left));
+        luna_scroll::arrow(fb, Rect::new(bar.right() - BAR, bar.y, BAR, BAR), Arrow::Right, st(Scroll::Right));
+        if let Some(t) = ht {
+            luna_scroll::thumb(fb, t, false, hs);
+        }
+    }
+    if let (Some(v), Some(h)) = (v, h) {
+        luna_scroll::corner(fb, Rect::new(v.x, h.y, BAR, BAR));
+    }
+}
+
 pub(crate) fn track(fb: &mut Framebuffer, theme: &Theme, r: Rect) {
     let c = &theme.colors;
     for y in r.y..r.bottom() {
@@ -2175,6 +2218,10 @@ impl Form for FolderWindow {
             }
             let (v, h) = self.tree_bar_rects();
             let held = |p: Scroll| self.pressed == Some(Part::TreeScroll(p));
+            if self.xp {
+                let n = luna_scroll::State::Normal;
+                xp_bars(fb, v, h, self.tree_v_thumb(), self.tree_h_thumb(), |s| held(s), n, n);
+            } else {
             if let Some(bar) = v {
                 track(fb, theme, bar);
                 arrow(fb, theme, Rect::new(bar.x, bar.y, BAR, BAR), Scroll::Up, held(Scroll::Up));
@@ -2194,6 +2241,7 @@ impl Form for FolderWindow {
             if let (Some(v), Some(h)) = (v, h) {
                 fb.fill(Rect::new(v.x, h.y, BAR, BAR), c.face);
             }
+            }
         }
         let list = self.list();
         if list.w > 4 && list.h > 4 {
@@ -2212,7 +2260,9 @@ impl Form for FolderWindow {
             } else if rows.w > 0 && rows.h > 0 {
                 // While the tree has the keyboard the icons show no focus frame (`*-tree-tab`).
                 let active = self.view.active && !(self.tree_shown && self.tree_focus);
-                self.view.paint_as(fb, theme, fonts, rows, active);
+                // XP: its selection colours (316AC5; ECE9D8 behind).
+                let files = if self.xp { &crate::theme::WINXP_FILES } else { theme };
+                self.view.paint_as(fb, files, fonts, rows, active);
             }
             if self.view.mode() == ViewMode::Details && shown.w > 0 && shown.h > 0 && !self.barricaded() {
                 let pressed = match self.pressed {
@@ -2221,11 +2271,15 @@ impl Form for FolderWindow {
                 };
                 let (by, reversed) = self.view.sorted();
                 let sorted = Some((self.view.details.column_of(by), reversed));
-                let header = Rect::new(shown.x, shown.y, shown.w, HEADER_H.min(shown.h));
+                let header = Rect::new(shown.x, shown.y, shown.w, self.header_h().min(shown.h));
                 let mut strip = Framebuffer::new(header.w, header.h, 0);
                 // 2000's two white rows between the header and the first row.
-                fb.fill(Rect::new(shown.x, shown.y + HEADER_H, shown.w, (self.header_space() - HEADER_H).min((shown.h - HEADER_H).max(0))), crate::desktop_icons::WINDOW);
-                crate::desktop_icons::paint_header(&mut strip, theme, fonts.regular, self.era, self.view.details, &self.view.columns, Rect::new(0, 0, header.w, header.h), -self.scroll.0, pressed, sorted);
+                fb.fill(Rect::new(shown.x, shown.y + self.header_h(), shown.w, (self.header_space() - self.header_h()).min((shown.h - self.header_h()).max(0))), crate::desktop_icons::WINDOW);
+                if self.xp {
+                    xp_files::paint_header(&mut strip, fonts.regular, self.view.details, &self.view.columns, Rect::new(0, 0, header.w, header.h), -self.scroll.0, None, pressed, sorted);
+                } else {
+                    crate::desktop_icons::paint_header(&mut strip, theme, fonts.regular, self.era, self.view.details, &self.view.columns, Rect::new(0, 0, header.w, header.h), -self.scroll.0, pressed, sorted);
+                }
                 fb.blit(&strip, header.x, header.y);
                 // A divider being dragged: an inverted line from the header's top down the list.
                 if let Some((k, from, to)) = self.divider_drag {
@@ -2334,7 +2388,7 @@ impl Form for FolderWindow {
             return Some(p);
         }
         let shown = self.shown();
-        if self.view.mode() == ViewMode::Details && shown.contains(x, y) && y < shown.y + HEADER_H {
+        if self.view.mode() == ViewMode::Details && shown.contains(x, y) && y < shown.y + self.header_h() {
             return match crate::desktop_icons::header_hit(&self.view.columns, shown.x - self.scroll.0, x) {
                 Some(HeaderPart::Button(k)) => Some(Part::Header(k)),
                 Some(HeaderPart::Divider(k)) => Some(Part::Divider(k)),
@@ -2390,7 +2444,7 @@ impl Form for FolderWindow {
             Part::Header(k) if self.view.mode() == ViewMode::Details && k < self.view.columns.len() => {
                 let shown = self.shown();
                 let x = shown.x - self.scroll.0 + self.view.columns[..k].iter().sum::<i32>();
-                Some(Rect::new(x, shown.y, self.view.columns[k], HEADER_H))
+                Some(Rect::new(x, shown.y, self.view.columns[k], self.header_h()))
             }
             _ => None,
         }

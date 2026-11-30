@@ -801,6 +801,10 @@ pub const WINXP_MENUS: Theme = Theme {
     ..WINXP
 };
 
+/// XP's folder window's file area (XP folder windows): the selection 316AC5 with white letters,
+/// behind (the window without the keyboard) Luna's face ECE9D8 with black (the survey, section 6).
+pub const WINXP_FILES: Theme = Theme { colors: Colors { face: rgb(0xECE9D8), ..WINXP_MENUS.colors }, ..WINXP_MENUS };
+
 /// Windows 7 Basic's taskbar (brief 114; `seven`, `seven_bar`): the 2000 look for everything else,
 /// the bar 40 high, its slots 60 wide every 62 from x 59, notification icons every 24. Always True
 /// Color.

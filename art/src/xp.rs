@@ -107,6 +107,21 @@ pub(crate) const ENTRIES: &[Entry] = &[
     // 10x28 (4 of 7).
     xp("xp/folder-combo-button", include_bytes!("../assets/xp/folder-combo-button.rgba")),
     xp("xp/folder-combo-glyph", include_bytes!("../assets/xp/folder-combo-glyph.rgba")),
+    // Details' header: ListViewHeader's item 18x54 (normal, hot, pressed; margins 8, 8, 3, 4; red
+    // see-through) and the background right of the last column 1x17 (margins 0, 0, 0, 3).
+    xp("xp/folder-header-item", include_bytes!("../assets/xp/folder-header-item.rgba")),
+    xp("xp/folder-header-back", include_bytes!("../assets/xp/folder-header-back.rgba")),
+    // Luna's scroll bar (`core::luna_scroll`; from `private/probes/xp-assets/parts`): the arrow
+    // buttons 17x272 (up, down, left, right, each normal, hot, pressed, disabled), their glyphs 9x144,
+    // the thumbs 15x88 (down) and 22x60 (across), their grippers 8x32 each, the tracks 17x68 each.
+    xp("xp/scroll-arrows", include_bytes!("../assets/xp/scroll-arrows.rgba")),
+    xp("xp/scroll-glyphs", include_bytes!("../assets/xp/scroll-glyphs.rgba")),
+    xp("xp/scroll-thumb-v", include_bytes!("../assets/xp/scroll-thumb-v.rgba")),
+    xp("xp/scroll-thumb-h", include_bytes!("../assets/xp/scroll-thumb-h.rgba")),
+    xp("xp/scroll-gripper-v", include_bytes!("../assets/xp/scroll-gripper-v.rgba")),
+    xp("xp/scroll-gripper-h", include_bytes!("../assets/xp/scroll-gripper-h.rgba")),
+    xp("xp/scroll-track-v", include_bytes!("../assets/xp/scroll-track-v.rgba")),
+    xp("xp/scroll-track-h", include_bytes!("../assets/xp/scroll-track-h.rgba")),
     // ---- XP upscaled above size 1 (brief 121): 4x masters, BEVEL95'S OWN ENLARGEMENTS of XP's
     // pictures, not Microsoft's. Each exactly 4 times its 1x Luna part, straight alpha, brought in
     // from the owner's kit by `tools/dev/xp-kit.ps1` (the private inventory names each one's
@@ -232,6 +247,33 @@ pub(crate) const ENTRIES: &[Entry] = &[
     xp("xp4/icon/recycle-bin-empty-48", include_bytes!("../assets/xp4/icons/recycle-bin-empty-48.rgba")),
     xp("xp4/icon/recycle-bin-full-32", include_bytes!("../assets/xp4/icons/recycle-bin-full-32.rgba")),
     xp("xp4/icon/recycle-bin-full-48", include_bytes!("../assets/xp4/icons/recycle-bin-full-48.rgba")),
+    // XP's folder window (`core::xp_icons`): the file area's own icons, each the native 32-bit image
+    // of the owner's XP file (shell32 1, a file of no known kind, has only 8-bit images): folder 4,
+    // My Network Places 18, Recycle Bin 32 and 33 at 16; floppy 7, hard disk 9, CD 12, a text file
+    // 152, no known kind 1, a program (user32 100) at 16, 32 and 48. Brought in by
+    // `private/probes/xp-folders/to-art-folder.ps1`.
+    xp("xp4/icon/folder-16", include_bytes!("../assets/xp4/icons/folder-16.rgba")),
+    xp("xp4/icon/my-network-places-16", include_bytes!("../assets/xp4/icons/my-network-places-16.rgba")),
+    xp("xp4/icon/recycle-bin-empty-16", include_bytes!("../assets/xp4/icons/recycle-bin-empty-16.rgba")),
+    xp("xp4/icon/recycle-bin-full-16", include_bytes!("../assets/xp4/icons/recycle-bin-full-16.rgba")),
+    xp("xp4/icon/drive-floppy-16", include_bytes!("../assets/xp4/icons/drive-floppy-16.rgba")),
+    xp("xp4/icon/drive-floppy-32", include_bytes!("../assets/xp4/icons/drive-floppy-32.rgba")),
+    xp("xp4/icon/drive-floppy-48", include_bytes!("../assets/xp4/icons/drive-floppy-48.rgba")),
+    xp("xp4/icon/drive-fixed-16", include_bytes!("../assets/xp4/icons/drive-fixed-16.rgba")),
+    xp("xp4/icon/drive-fixed-32", include_bytes!("../assets/xp4/icons/drive-fixed-32.rgba")),
+    xp("xp4/icon/drive-fixed-48", include_bytes!("../assets/xp4/icons/drive-fixed-48.rgba")),
+    xp("xp4/icon/drive-cd-16", include_bytes!("../assets/xp4/icons/drive-cd-16.rgba")),
+    xp("xp4/icon/drive-cd-32", include_bytes!("../assets/xp4/icons/drive-cd-32.rgba")),
+    xp("xp4/icon/drive-cd-48", include_bytes!("../assets/xp4/icons/drive-cd-48.rgba")),
+    xp("xp4/icon/file-text-16", include_bytes!("../assets/xp4/icons/file-text-16.rgba")),
+    xp("xp4/icon/file-text-32", include_bytes!("../assets/xp4/icons/file-text-32.rgba")),
+    xp("xp4/icon/file-text-48", include_bytes!("../assets/xp4/icons/file-text-48.rgba")),
+    xp("xp4/icon/file-unknown-16", include_bytes!("../assets/xp4/icons/file-unknown-16.rgba")),
+    xp("xp4/icon/file-unknown-32", include_bytes!("../assets/xp4/icons/file-unknown-32.rgba")),
+    xp("xp4/icon/file-unknown-48", include_bytes!("../assets/xp4/icons/file-unknown-48.rgba")),
+    xp("xp4/icon/file-program-16", include_bytes!("../assets/xp4/icons/file-program-16.rgba")),
+    xp("xp4/icon/file-program-32", include_bytes!("../assets/xp4/icons/file-program-32.rgba")),
+    xp("xp4/icon/file-program-48", include_bytes!("../assets/xp4/icons/file-program-48.rgba")),
     // Bliss, XP's wallpaper: the disc's own file as it is (I386\BLISS.JP_ expanded, 51,127 bytes,
     // 800x600 baseline JPEG). Decoded by `core::jpeg` it equals the installed Bliss.bmp in every
     // pixel (Setup converted this file to that BMP), so the program carries 51 KB, not 1.44 MB.

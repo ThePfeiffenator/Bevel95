@@ -480,6 +480,10 @@ pub struct Desktop {
     /// `XP_CELL`), painted by `crate::xp_desktop`. Its arrangement is kept apart from the classic
     /// looks' in desktop.txt (its lines begin with "xp ").
     xp: bool,
+    /// In Windows XP's folder window (`folder::FolderWindow::set_xp`): XP's own icons for the
+    /// places, folders, drives and the kinds XP's survey proved (`xp_icons`), selected as XP
+    /// tinted them (half the selection colour).
+    pub xp_window: bool,
     /// The lines of desktop.txt that belong to the other arrangement (the classic looks' while
     /// this is the XP desktop, XP's while it is a classic one), written back as they were read.
     other_lines: Vec<String>,
@@ -685,6 +689,7 @@ impl Desktop {
             newcomer_arranged: [false; NEWCOMERS.len()],
             newcomer_shown: [false; NEWCOMERS.len()],
             xp: false,
+            xp_window: false,
             other_lines: Vec::new(),
         };
         d.items = d.with_own(Vec::new());
@@ -2520,6 +2525,12 @@ impl Desktop {
     fn picture(&self, theme: &Theme, i: usize, selected: bool) -> Option<Icon> {
         let item = &self.items[i];
         let highlight = theme.colors.menu_highlight;
+        if self.xp_window
+            && !item.shortcut
+            && let Some(icon) = self.xp_picture(i, ICON)
+        {
+            return Some(if selected { desktop_art::selected(&icon, highlight) } else { icon });
+        }
         let art = |a: Art| desktop_art::picture(self.era, a, selected, highlight);
         let mut icon = match &item.picture {
             Picture::System(System::MyComputer) => art(Art::MyComputer)?,
@@ -2565,6 +2576,36 @@ impl Desktop {
             }
         }
         Some(icon)
+    }
+
+    /// XP's own icon of item `i` at `n` square in XP's folder window (`xp_icons`), where XP's is
+    /// known: the places, folders, drives, a text file, a program. `None` for the rest (the person's
+    /// own pictures stay today's; other kinds keep the 2000 look's, PROVISIONAL).
+    pub(crate) fn xp_picture(&self, i: usize, n: i32) -> Option<Icon> {
+        use crate::xp_icons::{self, XpIcon};
+        let item = &self.items[i];
+        let what = match &item.picture {
+            Picture::System(System::MyComputer) | Picture::Art(Art::MyComputer) => XpIcon::MyComputer,
+            Picture::System(System::MyDocuments) | Picture::Art(Art::MyDocuments) => XpIcon::MyDocuments,
+            Picture::System(System::RecycleBin) => {
+                if self.recycle_full {
+                    XpIcon::RecycleFull
+                } else {
+                    XpIcon::RecycleEmpty
+                }
+            }
+            Picture::System(System::MyNetworkPlaces) => XpIcon::MyNetworkPlaces,
+            Picture::Folder | Picture::Art(Art::Folder) => XpIcon::Folder,
+            Picture::Art(Art::ControlPanel) => XpIcon::ControlPanel,
+            Picture::Art(Art::Drive(k)) => match k {
+                crate::folder::art::DriveKind::Floppy => XpIcon::DriveFloppy,
+                crate::folder::art::DriveKind::CdRom => XpIcon::DriveCd,
+                _ => XpIcon::DriveFixed,
+            },
+            Picture::Kind(k) => xp_icons::for_file(&item.id, *k == crate::file_kinds::Kind::Program)?,
+            _ => return None,
+        };
+        Some(xp_icons::icon(what, n))
     }
 
     /// What the icons stand on and their labels' color: the desktop's color and white; a window's

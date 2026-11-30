@@ -1978,3 +1978,12 @@ Drawn by `core::folder::xp_bar`; window rows (XP's, the frame's 30 included), 80
 | frames | Toolbar.Button 20x138 (margins 4, 4, 4, 4), ToolbarButtonsSplit 24x138 (4, 2, 4, 4), ToolbarButtonsSplitDropdown 11x138 (2, 4, 4, 4); states normal, hot, pressed, disabled, checked, hot+checked |
 | address | "Address" 7F7C73 at x 10, cell top 98; combo 53..738 (686 x 22), border 7F9DB9; picture at 56, 97; text pen 76, cell top 99; ComboButton 15 x 18 at 722, 96 (margins 3), glyph 10x7 at +2, +5 |
 | Go | 741..791 (51 x 22); shell32 230/231 (20 x 20) at 744, 95; "Go" pen 768, cell top 98 |
+
+## XP folder window: the file area (`private/probes/xp-folders/notes.md` section 6)
+
+| what | value |
+|---|---|
+| selection | 316AC5, white letters, icon half tinted; behind ECE9D8, black |
+| Details header | 20 rows; ListViewHeader item 18x18 (normal, hot, pressed), margins 8, 8, 3, 4; face EBEADB, bottom rows E2DECD, D6D2C2, CBC7B8; divider C7C5B2 + FFFFFF (rows 3..15); title pen 11 in, cell top 3; sort triangle ACA899 9x5, 10 after the title, 7 down |
+| scroll bar | 17 wide on XP (Bevel95's folder window: 16); arrows ScrollArrows 17x17 + 9x9 glyph centred; thumb 15x22 / 22x15 margins 5, gripper 8x8 centred; track 17x17 |
+| icons | folder shell32 4, floppy 7, hard disk 9, CD 12, My Computer 16, My Documents 235, Control Panel 330, My Network Places 18, Recycle Bin 32/33, text 152, unknown 1, program user32 100 |

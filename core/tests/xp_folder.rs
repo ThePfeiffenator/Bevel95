@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 use bevel_core::fb::{Framebuffer, Icon, Rect};
 use bevel_core::folder::FolderWindow;
 use bevel_core::folder::explorer::Tool;
+use bevel_core::desktop_icons::{Item, Picture, ViewMode};
+use bevel_core::file_kinds::Kind;
 use bevel_core::folder::menus::Nav;
 use bevel_core::kit::Form;
 use bevel_core::luna;
@@ -76,6 +78,38 @@ fn window(w: i32, h: i32, change: impl FnOnce(&mut FolderWindow)) -> Framebuffer
     out
 }
 
+fn file(id: &str, folder: bool) -> Item {
+    let name = id.rsplit('\\').next().unwrap().to_string();
+    Item {
+        id: id.into(),
+        name,
+        picture: if folder { Picture::Folder } else { Picture::Kind(Kind::Ending) },
+        shortcut: false,
+        folder,
+        type_name: if folder { "File Folder".into() } else { "Text Document".into() },
+        size: if folder { 0 } else { 2048 },
+        modified: 0,
+    }
+}
+
+/// A folder of two folders and three files in `mode`, the second file selected; `active`: the
+/// window in front.
+fn files(mode: ViewMode, active: bool) -> Framebuffer {
+    window(520, 260, |w| {
+        w.files = true;
+        w.set_items(vec![
+            file("C:\\T\\Letters", true),
+            file("C:\\T\\Pictures", true),
+            file("C:\\T\\Notes.txt", false),
+            file("C:\\T\\Plan.txt", false),
+            file("C:\\T\\Setup.exe", false),
+        ]);
+        w.set_view_mode(mode);
+        w.view.select_only(Some(3));
+        w.set_active(active);
+    })
+}
+
 fn goldens() -> Vec<(&'static str, Framebuffer)> {
     let s = |change: fn(&mut FolderWindow)| window(520, 200, change);
     vec![
@@ -93,6 +127,14 @@ fn goldens() -> Vec<(&'static str, Framebuffer)> {
             }),
         ),
         ("winxp-folder-go-hot", s(|w| w.bar.hot_go = true)),
+        ("winxp-folder-files-icons", files(ViewMode::Large, true)),
+        ("winxp-folder-files-list", files(ViewMode::List, true)),
+        ("winxp-folder-files-details", files(ViewMode::Details, true)),
+        ("winxp-folder-files-details-behind", files(ViewMode::Details, false)),
+        ("winxp-folder-files-scrolled", window(360, 240, |w| {
+            w.set_items((0..30).map(|k| file(&format!("C:\\T\\File {k}.txt"), false)).collect());
+            w.set_view_mode(ViewMode::Details);
+        })),
     ]
 }
 
