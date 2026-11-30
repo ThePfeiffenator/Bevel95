@@ -2604,6 +2604,31 @@ fn part_of(fb: &Framebuffer, r: Rect) -> Framebuffer {
     out
 }
 
+/// The XP desktop over an 800x600 screen with XP's 30-row bar (the bar not drawn), the five own
+/// icons, at `quarters` drawn UPSCALED or EXACT; `selected`: My Computer selected after a key with
+/// the desktop active; `crop`: only that 1x part (times the size).
+fn xp_desktop_scene(quarters: i32, upscaled: bool, selected: bool, crop: Option<Rect>) -> Framebuffer {
+    use bevel_core::scale::Scale;
+    let scale = Scale::from_quarters(quarters);
+    let font = load_font(&WIN2000, false);
+    let mut d = bevel_core::desktop_icons::Desktop::new_xp(Rect::new(0, 0, 800, 570));
+    d.show_internet(true);
+    if selected {
+        d.active = true;
+        d.keys_used = true;
+        d.select_only(Some(1));
+    }
+    let (w, h) = (scale.len(800), scale.len(600));
+    let ground = bevel_core::xp_desktop::ground(w, h, &[]);
+    let mut out = ground.clone();
+    let part = crop.unwrap_or(Rect::new(0, 0, 800, 600));
+    bevel_core::xp_desktop::paint(&mut out, &ground, &d, &bevel_core::theme::WINXP, &font, scale, upscaled, part);
+    let s = scale.rect(part);
+    let mut cut = Framebuffer::new(s.w, s.h, 0);
+    cut.blit(&out, -s.x, -s.y);
+    cut
+}
+
 /// The XP Start menu (made-up names, nothing under the pointer) over `two_colours` with a margin
 /// of 6, at `quarters`: at 1x as painted, above it enlarged the EXACT way or UPSCALED (brief 125:
 /// its rounded top corners see-through in both ways).
@@ -2803,6 +2828,10 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
         Scene { section, name: "winxp-start-menu-corners-exact-200".into(), caption: "The same at 2, the EXACT way: the 1x corners enlarged", image: xp_corners(8, false) },
         Scene { section, name: "winxp-start-menu-corners-upscaled-150".into(), caption: "The same at 1.5, UPSCALED: the corners by the master's soft edge", image: xp_corners(6, true) },
         Scene { section, name: "winxp-start-menu-corners-upscaled-200".into(), caption: "The same at 2, UPSCALED", image: xp_corners(8, true) },
+        Scene { section, name: "winxp-desktop".into(), caption: "The XP desktop at 800x600, size 1: Bliss as it is, the four icons of the left column and the Recycle Bin in its corner", image: xp_desktop_scene(4, true, false, None) },
+        Scene { section, name: "winxp-desktop-selected".into(), caption: "The XP desktop's left column, My Computer selected after a key (316AC5 box, the picture tinted half, the focus frame)", image: xp_desktop_scene(4, true, true, Some(Rect::new(0, 0, 100, 330))) },
+        Scene { section, name: "winxp-desktop-upscaled-200".into(), caption: "The XP desktop at 2, UPSCALED (top left): Bliss stretched smoothly to the screen's pixels, the pictures from XP's 48s, the letters enlarged", image: xp_desktop_scene(8, true, true, Some(Rect::new(0, 0, 100, 170))) },
+        Scene { section, name: "winxp-desktop-exact-200".into(), caption: "The same at 2, the EXACT way: XP's 32x32 pictures enlarged in blocks", image: xp_desktop_scene(8, false, true, Some(Rect::new(0, 0, 100, 170))) },
         Scene {
             section: "Windows 7 (bar style)",
             name: "win7-bar-slots".into(),

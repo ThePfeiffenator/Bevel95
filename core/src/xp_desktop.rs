@@ -1,0 +1,600 @@
+//! The XP desktop (a first version, 2026-11-29): Bliss stretched over the whole screen and the
+//! desktop's icons with XP's soft 32-bit pictures and shadowed labels, under the Windows XP style.
+//! Measured on the owner's XP Reference PC (`private/probes/xp-desktop/notes.md`; theme-spec.md,
+//! "The XP desktop").
+//!
+//! Unlike the classic desktops, which are painted at 1x and enlarged as a whole, the XP desktop is
+//! painted straight at the screen's own pixels (`paint`): the wallpaper stretched smoothly to them
+//! (`stretch`), the pictures at their final size (`icon_at`), and only the 1x things (the labels
+//! with their shadows, the selection boxes, the rename box) drawn at 1x and enlarged as the XP
+//! style's letters are. At size 1 every part is XP's own rule.
+
+use crate::art::Look;
+use crate::desktop_icons::{Desktop, Picture as Shown, System};
+use crate::display::Picture;
+use crate::fb::{Framebuffer, Icon, Rect};
+use crate::scale::{Scale, Way};
+use crate::text::Font;
+use crate::theme::{Era, Theme};
+
+/// The selected label's box and the colour a selected picture is tinted with (316AC5, measured).
+const SELECTED: u32 = 0xFF31_6AC5;
+/// One line of a label (Tahoma 8's line pitch).
+const LINE_H: i32 = 13;
+/// A dragged icon's share over what is under it (the 2000 look's way: PROVISIONAL).
+const DRAG_ALPHA: u32 = 120;
+
+/// XP's desktop colour behind the wallpaper (`Control Panel\Colors` Background "0 78 152"; a
+/// desktop with the wallpaper (None) showed it in every pixel).
+pub const DESKTOP: u32 = 0xFF00_4E98;
+
+/// The disc's bliss.jpg (`art` key `xp/bliss`).
+const BLISS_FILE: &[u8] = crate::art::bytes("xp/bliss", crate::art::Look::WinXp);
+
+/// The picture the XP desktop's wallpaper is drawn from for a screen of `w` x `h` pixels: today
+/// always Bliss's 800x600 (the only one there is). The seam for a larger master (the owner's to
+/// make): the best source for the wanted size will be chosen here, and nothing else changes.
+pub fn wallpaper_source(_w: i32, _h: i32) -> Option<std::sync::Arc<Picture>> {
+    thread_local! {
+        static BLISS: std::cell::RefCell<Option<std::sync::Arc<Picture>>> = const { std::cell::RefCell::new(None) };
+    }
+    BLISS.with(|b| {
+        let mut b = b.borrow_mut();
+        if b.is_none() {
+            *b = crate::jpeg::decode(BLISS_FILE).map(std::sync::Arc::new);
+        }
+        b.clone()
+    })
+}
+
+/// `src` stretched to `w` x `h` as XP's Stretch did (notes.md, "XP's Stretch": bilinear with the
+/// edges aligned, u = x (sw - 1) / (w - 1), the horizontal pass rounded, the vertical one cut down,
+/// then one level less; the shape never kept). Exact rationals, no floating point. On the owner's
+/// XP it leaves about a third of the pixels one level off (at most 2): XP's own integer steps
+/// drift by up to 0.015 pixels and are not known.
+pub fn stretch(src: &Picture, w: i32, h: i32) -> Framebuffer {
+    let mut out = Framebuffer::new(w.max(0), h.max(0), DESKTOP);
+    let (sw, sh) = (src.width, src.height);
+    if sw <= 0 || sh <= 0 || w <= 0 || h <= 0 {
+        return out;
+    }
+    if (w, h) == (sw, sh) {
+        // A screen of the picture's own size shows it as it is (the owner's 800x600 XP: every
+        // pixel Bliss's own, not one level darker).
+        out.pixels.copy_from_slice(&src.pixels);
+        return out;
+    }
+    // Each output column's two source columns and the second one's weight, r / d.
+    let steps = |n: i32, s: i32| -> (Vec<(usize, usize, i64)>, i64) {
+        let d = i64::from((n - 1).max(1));
+        let v = (0..n)
+            .map(|x| {
+                let t = i64::from(x) * i64::from(s - 1);
+                let i = (t / d) as i32;
+                (i as usize, (i + 1).min(s - 1) as usize, t % d)
+            })
+            .collect();
+        (v, d)
+    };
+    let (cols, d) = steps(w, sw);
+    let (rows, e) = steps(h, sh);
+    let ch = |p: u32, k: u32| i64::from((p >> k) & 0xFF);
+    // The horizontal pass of one source row, rounded (kept for the two rows in use).
+    let pass = |j: usize| -> Vec<[i64; 3]> {
+        let row = &src.pixels[j * sw as usize..(j + 1) * sw as usize];
+        cols.iter()
+            .map(|&(i, i1, r)| {
+                let (a, b) = (row[i], row[i1]);
+                [16, 8, 0].map(|k| (2 * (ch(a, k) * (d - r) + ch(b, k) * r) + d) / (2 * d))
+            })
+            .collect()
+    };
+    let mut cache: [(usize, Vec<[i64; 3]>); 2] = [(usize::MAX, Vec::new()), (usize::MAX, Vec::new())];
+    let row_of = |j: usize, cache: &mut [(usize, Vec<[i64; 3]>); 2]| -> Vec<[i64; 3]> {
+        if let Some(c) = cache.iter().find(|c| c.0 == j) {
+            return c.1.clone();
+        }
+        let v = pass(j);
+        cache.swap(0, 1);
+        cache[1] = (j, v.clone());
+        v
+    };
+    for (y, &(j, j1, s)) in rows.iter().enumerate() {
+        let (top, bottom) = (row_of(j, &mut cache), row_of(j1, &mut cache));
+        let line = &mut out.pixels[y * w as usize..(y + 1) * w as usize];
+        for (x, p) in line.iter_mut().enumerate() {
+            let v = |k: usize| ((top[x][k] * (e - s) + bottom[x][k] * s) / e - 1).clamp(0, 255) as u32;
+            *p = 0xFF00_0000 | v(0) << 16 | v(1) << 8 | v(2);
+        }
+    }
+    out
+}
+
+/// The XP desktop's ground over its whole area (`w` x `h` screen pixels holding `screens`, the
+/// main one first; none: the whole area is one): the desktop colour, and Bliss stretched over each
+/// screen by itself, its bar's rows included, as XP stretched it over its one screen.
+pub fn ground(w: i32, h: i32, screens: &[Rect]) -> Framebuffer {
+    let mut fb = Framebuffer::new(w.max(0), h.max(0), DESKTOP);
+    let whole = [Rect::new(0, 0, w.max(0), h.max(0))];
+    for s in if screens.is_empty() { &whole[..] } else { screens } {
+        if let Some(src) = wallpaper_source(s.w, s.h) {
+            fb.blit(&stretch(&src, s.w, s.h), s.x, s.y);
+        }
+    }
+    fb
+}
+
+/// XP's own pictures of the desktop's icons, 32x32 and 48x48 (`art`, `xp4/icon/...`).
+const MY_DOCUMENTS: [&[u8]; 2] = [crate::art::bytes("xp4/icon/my-documents-32", Look::WinXp), crate::art::bytes("xp4/icon/my-documents-48", Look::WinXp)];
+const MY_COMPUTER: [&[u8]; 2] = [crate::art::bytes("xp4/icon/my-computer-32", Look::WinXp), crate::art::bytes("xp4/icon/my-computer-48", Look::WinXp)];
+const NETWORK: [&[u8]; 2] = [crate::art::bytes("xp4/icon/my-network-places-32", Look::WinXp), crate::art::bytes("xp4/icon/my-network-places-48", Look::WinXp)];
+const INTERNET: [&[u8]; 2] = [crate::art::bytes("xp4/icon/internet-32", Look::WinXp), crate::art::bytes("xp4/icon/internet-48", Look::WinXp)];
+const BIN_EMPTY: [&[u8]; 2] = [crate::art::bytes("xp4/icon/recycle-bin-empty-32", Look::WinXp), crate::art::bytes("xp4/icon/recycle-bin-empty-48", Look::WinXp)];
+const BIN_FULL: [&[u8]; 2] = [crate::art::bytes("xp4/icon/recycle-bin-full-32", Look::WinXp), crate::art::bytes("xp4/icon/recycle-bin-full-48", Look::WinXp)];
+const FOLDER: [&[u8]; 2] = [crate::art::bytes("xp4/icon/folder-32", Look::WinXp), crate::art::bytes("xp4/icon/folder-48", Look::WinXp)];
+
+/// Straight RGBA bytes as an `Icon` (`n` square).
+fn rgba(bytes: &[u8], n: i32) -> Icon {
+    let pixels: Vec<u32> = bytes.chunks(4).map(|p| u32::from(p[3]) << 24 | u32::from(p[0]) << 16 | u32::from(p[1]) << 8 | u32::from(p[2])).collect();
+    Icon { width: n, height: n, pixels }
+}
+
+/// Icon `i`'s picture as XP stores it: the 32x32 (`large` false) or its own 48x48 (none for the
+/// person's items, whose today's 32x32 picture is all there is). A shortcut gets the 2000 look's
+/// arrow on its 32x32 (XP's own arrow is not among the owner's files yet: PROVISIONAL).
+pub fn picture(d: &Desktop, i: usize, large: bool) -> Option<Icon> {
+    let item = d.items.get(i)?;
+    let (k, n) = if large { (1, 48) } else { (0, 32) };
+    let own = |set: [&[u8]; 2]| Some(rgba(set[k], n));
+    let base = match &item.picture {
+        Shown::System(System::MyDocuments) => own(MY_DOCUMENTS),
+        Shown::System(System::MyComputer) => own(MY_COMPUTER),
+        Shown::System(System::MyNetworkPlaces) => own(NETWORK),
+        Shown::System(System::InternetExplorer) => own(INTERNET),
+        Shown::System(System::RecycleBin) => own(if d.recycle_full { BIN_FULL } else { BIN_EMPTY }),
+        Shown::System(System::WindowsExplorer) => None,
+        Shown::Folder => own(FOLDER),
+        _ if large => None,
+        Shown::Own(icon) => icon.clone(),
+        Shown::Shell(p) => p.large.clone(),
+        Shown::Kind(kind) => crate::file_kinds::picture(Era::Win2000, crate::theme::Depth::TrueColor, *kind, &item.id, false),
+        Shown::Art(a) => crate::desktop_art::picture(Era::Win2000, *a, false, SELECTED),
+    };
+    let mut icon = base?;
+    if item.shortcut && !large {
+        let arrow = crate::desktop_art::shortcut_arrow(Era::Win2000);
+        for (p, a) in icon.pixels.iter_mut().zip(&arrow.pixels) {
+            if a >> 24 != 0 {
+                *p = *a;
+            }
+        }
+    }
+    Some(icon)
+}
+
+/// Icon `i`'s picture at its final size (`scale` times 32): at size 1 XP's own 32x32; above it
+/// drawn upscaled (`upscaled`: its largest own picture, the 48, scaled smoothly to the box, never
+/// in blocks) or exactly (the 32 enlarged by the way the size is drawn, as the XP bar's EXACT way).
+pub fn final_picture(d: &Desktop, i: usize, scale: Scale, upscaled: bool) -> Option<Icon> {
+    let n = scale.len(32);
+    if n == 32 {
+        return picture(d, i, false);
+    }
+    if upscaled {
+        let src = picture(d, i, true).or_else(|| picture(d, i, false))?;
+        return Some(crate::xp4::resample(&src, n, n));
+    }
+    let p = picture(d, i, false)?;
+    let pre = Framebuffer { width: 32, height: 32, pixels: p.pixels.iter().map(|&c| premultiply(c)).collect() };
+    let big = scale.enlarge_premultiplied(&pre);
+    Some(Icon { width: big.width, height: big.height, pixels: big.pixels.iter().map(|&c| unpremultiply(c)).collect() })
+}
+
+fn premultiply(c: u32) -> u32 {
+    let a = c >> 24;
+    let m = |k: u32| ((((c >> k) & 0xFF) * a + 127) / 255) << k;
+    a << 24 | m(16) | m(8) | m(0)
+}
+
+fn unpremultiply(c: u32) -> u32 {
+    let a = c >> 24;
+    if a == 0 {
+        return 0;
+    }
+    let m = |k: u32| ((((c >> k) & 0xFF) * 255 + a / 2) / a).min(255) << k;
+    a << 24 | m(16) | m(8) | m(0)
+}
+
+/// One channel of a picture's pixel `s` (see-through `a`) over `bg` as XP's desktop laid it: a
+/// channel of 128 or less one higher, then the blend rounded up (notes.md, "Compositing": the
+/// closest rule found, 137 to 372 of 1024 pixels a level off, at most 2).
+fn over(s: u32, a: u32, bg: u32) -> u32 {
+    let s = if s <= 128 { s + 1 } else { s };
+    ((s * a + bg * (255 - a) + 254) / 255).min(255)
+}
+
+/// The same, selected: a pixel more than half opaque is half picture, half 316AC5 (notes.md:
+/// ((round(s a / 255) + hl + 1) >> 1) + round(bg (255 - a) / 255)); the others as plain.
+fn over_selected(s: u32, a: u32, bg: u32, hl: u32) -> u32 {
+    if a <= 128 {
+        return over(s, a, bg);
+    }
+    let p = (s * a + 127) / 255;
+    (((p + hl + 1) >> 1) + (bg * (255 - a) + 127) / 255).min(255)
+}
+
+/// Lays `icon` (straight alpha) with its corner at (x, y) of `out`, inside `clip`; `opacity` of
+/// 255 is the picture as it is (a cut or dragged one shows less).
+fn lay(out: &mut Framebuffer, icon: &Icon, x: i32, y: i32, clip: Rect, selected: bool, opacity: u32) {
+    let (x0, y0) = (x.max(clip.x).max(0), y.max(clip.y).max(0));
+    let (x1, y1) = ((x + icon.width).min(clip.right()).min(out.width), (y + icon.height).min(clip.bottom()).min(out.height));
+    for fy in y0..y1 {
+        for fx in x0..x1 {
+            let p = icon.pixels[((fy - y) * icon.width + fx - x) as usize];
+            let a = (p >> 24) * opacity / 255;
+            if a == 0 {
+                continue;
+            }
+            let at = (fy * out.width + fx) as usize;
+            let bg = out.pixels[at];
+            let ch = |k: u32| {
+                let (s, b) = ((p >> k) & 0xFF, (bg >> k) & 0xFF);
+                if selected { over_selected(s, a, b, (SELECTED >> k) & 0xFF) } else { over(s, a, b) }
+            };
+            out.pixels[at] = 0xFF00_0000 | ch(16) << 16 | ch(8) << 8 | ch(0);
+        }
+    }
+}
+
+/// Draws icon `i`'s label into `layer` (a see-through 1x picture whose corner is `origin` on the
+/// desktop): the soft black shadow of every letter's pixel (notes.md: the 4x5 block from one left
+/// and above to two right and three below; n letter pixels reaching a pixel give it 16 n - 3 of
+/// black), then, selected, the box of 316AC5, then the white letters.
+fn label_into(layer: &mut Framebuffer, origin: (i32, i32), font: &Font, lines: &[String], boxr: Rect, selected: bool) {
+    let (bw, bh) = (boxr.w, boxr.h);
+    let mut mask = Framebuffer::new(bw.max(0), bh.max(0), 0);
+    for (n, line) in lines.iter().enumerate() {
+        let x = 2 + (bw - 4 - font.measure(line)) / 2;
+        font.draw(&mut mask, x, n as i32 * LINE_H, line, 0xFFFF_FFFF);
+    }
+    // The shadow's reach: one pixel left and above, two right, three below the box.
+    let (gw, gh) = (bw + 3, bh + 4);
+    let mut count = vec![0u32; (gw.max(0) * gh.max(0)) as usize];
+    for ty in 0..bh {
+        for tx in 0..bw {
+            if mask.get(tx, ty) >> 24 == 0 {
+                continue;
+            }
+            for dy in -1..=3 {
+                for dx in -1..=2 {
+                    let (cx, cy) = (tx + dx + 1, ty + dy + 1);
+                    if cx >= 0 && cy >= 0 && cx < gw && cy < gh {
+                        count[(cy * gw + cx) as usize] += 1;
+                    }
+                }
+            }
+        }
+    }
+    for cy in 0..gh {
+        for cx in 0..gw {
+            let n = count[(cy * gw + cx) as usize];
+            let a = (16 * n as i32 - 3).clamp(0, 255) as u32;
+            let (x, y) = (boxr.x + cx - 1 - origin.0, boxr.y + cy - 1 - origin.1);
+            // Where two labels' shadows meet, the darker one.
+            if a > 0 && x >= 0 && y >= 0 && x < layer.width && y < layer.height && layer.get(x, y) >> 24 < a {
+                layer.set(x, y, a << 24);
+            }
+        }
+    }
+    if selected {
+        layer.fill(Rect::new(boxr.x - origin.0, boxr.y - origin.1, bw, bh), SELECTED);
+    }
+    for ty in 0..bh {
+        for tx in 0..bw {
+            if mask.get(tx, ty) >> 24 != 0 {
+                layer.set(boxr.x + tx - origin.0, boxr.y + ty - origin.1, 0xFFFF_FFFF);
+            }
+        }
+    }
+}
+
+/// Lays the 1x `layer` (straight alpha; its corner at `origin`, a multiple of 4 in 1x pixels, so
+/// that its enlargement joins the whole desktop's) over `out` at `scale`, inside `clip`, its
+/// see-through values times `opacity`/255. A whole size enlarges it in blocks, as the XP style's
+/// letters are; a quarter size by the way chosen for it.
+fn lay_layer(out: &mut Framebuffer, layer: &Framebuffer, origin: (i32, i32), scale: Scale, clip: Rect, opacity: u32) {
+    let (ox, oy) = (scale.at(origin.0), scale.at(origin.1));
+    let pre = Framebuffer { width: layer.width, height: layer.height, pixels: layer.pixels.iter().map(|&c| premultiply(c)).collect() };
+    let way = if scale.way == Way::EvenLight { Way::Even } else { scale.way };
+    let big = scale.with_way(way).enlarge_part(&pre, Rect::new(0, 0, scale.len(layer.width), scale.len(layer.height)));
+    let (x0, y0) = (ox.max(clip.x).max(0), oy.max(clip.y).max(0));
+    let (x1, y1) = ((ox + big.width).min(clip.right()).min(out.width), (oy + big.height).min(clip.bottom()).min(out.height));
+    for fy in y0..y1 {
+        for fx in x0..x1 {
+            let p = big.pixels[((fy - oy) * big.width + fx - ox) as usize];
+            let a = (p >> 24) * opacity / 255;
+            if a == 0 {
+                continue;
+            }
+            let at = (fy * out.width + fx) as usize;
+            let bg = out.pixels[at];
+            let ch = |k: u32| (((p >> k) & 0xFF) * opacity / 255 + (((bg >> k) & 0xFF) * (255 - a) + 127) / 255).min(255);
+            out.pixels[at] = 0xFF00_0000 | ch(16) << 16 | ch(8) << 8 | ch(0);
+        }
+    }
+}
+
+/// Windows' focus frame (DrawFocusRect) on the 1x rectangle `r`: every other pixel of its edge,
+/// those whose x + y is odd, inverted, at `scale` (each 1x pixel's screen pixels), inside `clip`.
+fn focus_frame(out: &mut Framebuffer, r: Rect, scale: Scale, clip: Rect) {
+    if r.w <= 0 || r.h <= 0 {
+        return;
+    }
+    let mut dot = |x: i32, y: i32| {
+        if (x + y).rem_euclid(2) != 1 {
+            return;
+        }
+        let s = scale.rect(Rect::new(x, y, 1, 1));
+        for fy in s.y.max(clip.y).max(0)..s.bottom().min(clip.bottom()).min(out.height) {
+            for fx in s.x.max(clip.x).max(0)..s.right().min(clip.right()).min(out.width) {
+                let at = (fy * out.width + fx) as usize;
+                out.pixels[at] ^= 0x00FF_FFFF;
+            }
+        }
+    };
+    for x in r.x..r.right() {
+        dot(x, r.y);
+        if r.h > 1 {
+            dot(x, r.bottom() - 1);
+        }
+    }
+    for y in r.y + 1..r.bottom() - 1 {
+        dot(r.x, y);
+        if r.w > 1 {
+            dot(r.right() - 1, y);
+        }
+    }
+}
+
+fn intersects(a: Rect, b: Rect) -> bool {
+    a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom()
+}
+
+/// Paints the part `region` (desktop pixels at 1x) of the XP desktop `d` into `out`, which holds
+/// the whole desktop at the screen's own pixels (`scale` times the 1x area), from `ground` (the
+/// same size: `ground()`): the wallpaper, every icon that reaches into it, the selection rectangle,
+/// the dragged icons and the rename box. Returns the screen pixels painted.
+pub fn paint(out: &mut Framebuffer, ground: &Framebuffer, d: &Desktop, theme: &Theme, font: &Font, scale: Scale, upscaled: bool, region: Rect) -> Rect {
+    // A 1x area on whole multiples of 4, so that a quarter size's enlargement joins the rest.
+    let x0 = (region.x - 3).div_euclid(4) * 4;
+    let y0 = (region.y - 4).div_euclid(4) * 4;
+    let x1 = (region.right() + 3 + 3).div_euclid(4) * 4;
+    let y1 = (region.bottom() + 4 + 3).div_euclid(4) * 4;
+    let r = Rect::new(x0, y0, x1 - x0, y1 - y0);
+    let clip = {
+        let s = scale.rect(r);
+        let (a, b) = (s.x.max(0), s.y.max(0));
+        Rect::new(a, b, s.right().min(out.width) - a, s.bottom().min(out.height) - b)
+    };
+    if clip.w <= 0 || clip.h <= 0 {
+        return Rect::new(0, 0, 0, 0);
+    }
+    for y in clip.y..clip.bottom() {
+        let at = (y * out.width + clip.x) as usize;
+        if y < ground.height && clip.right() <= ground.width {
+            let from = (y * ground.width + clip.x) as usize;
+            out.pixels[at..at + clip.w as usize].copy_from_slice(&ground.pixels[from..from + clip.w as usize]);
+        } else {
+            out.pixels[at..at + clip.w as usize].fill(DESKTOP);
+        }
+    }
+    let mut layer = Framebuffer::new(r.w, r.h, 0);
+    let mut rings = Vec::new();
+    let renaming = d.renaming();
+    for i in d.paint_order() {
+        if !intersects(d.bounds(font, i), r) {
+            continue;
+        }
+        let selected = d.shows_selected(i, d.active) && renaming != Some(i);
+        let pic = d.icon_rect(i);
+        if let Some(icon) = final_picture(d, i, scale, upscaled) {
+            let opacity = if d.is_faded(i) { 128 } else { 255 };
+            lay(out, &icon, scale.at(pic.x), scale.at(pic.y), clip, selected, opacity);
+        }
+        if renaming == Some(i) {
+            continue;
+        }
+        let (lines, boxr) = d.label(font, i);
+        label_into(&mut layer, (r.x, r.y), font, &lines, boxr, selected);
+        if d.active && d.focus == Some(i) && d.keys_used {
+            rings.push(boxr);
+        }
+    }
+    d.paint_rename(&mut layer, theme, font, r);
+    lay_layer(out, &layer, (r.x, r.y), scale, clip, 255);
+    if let Some((delta, items)) = d.drag_now() {
+        // Each dragged icon as it shows selected, see-through (the 2000 look's way: PROVISIONAL).
+        let mut dragged = Framebuffer::new(r.w, r.h, 0);
+        for &i in items.iter().filter(|&&i| i < d.items.len()) {
+            let pic = d.icon_rect(i);
+            if let Some(icon) = final_picture(d, i, scale, upscaled) {
+                lay(out, &icon, scale.at(pic.x + delta.0), scale.at(pic.y + delta.1), clip, true, DRAG_ALPHA);
+            }
+            let (lines, boxr) = d.label(font, i);
+            let moved = Rect::new(boxr.x + delta.0, boxr.y + delta.1, boxr.w, boxr.h);
+            label_into(&mut dragged, (r.x, r.y), font, &lines, moved, true);
+        }
+        lay_layer(out, &dragged, (r.x, r.y), scale, clip, DRAG_ALPHA);
+    }
+    for ring in rings.into_iter().chain(d.band_now()) {
+        focus_frame(out, ring, scale, clip);
+    }
+    clip
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn private() -> std::path::PathBuf {
+        match std::env::var_os("BEVEL95_PRIVATE") {
+            Some(p) => std::path::PathBuf::from(p),
+            None => std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("private"),
+        }
+    }
+
+    /// FNV-1a over the pixels' red, green and blue.
+    fn fnv(p: &Picture) -> u64 {
+        p.pixels.iter().flat_map(|&c| [(c >> 16) as u8, (c >> 8) as u8, c as u8]).fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+    }
+
+    fn tahoma() -> Font {
+        crate::text::stored("Tahoma", 11, false).expect("Tahoma 8")
+    }
+
+    /// The disc's bliss.jpg decodes to the installed Bliss.bmp's pixels: their fingerprint, taken
+    /// from the BMP by the ignored test below (which compares every pixel).
+    #[test]
+    fn bliss_is_xps_own_picture() {
+        let p = wallpaper_source(800, 600).expect("decoded");
+        assert_eq!((p.width, p.height, fnv(&p)), (800, 600, 0x78EF_1303_BBAD_3BBD));
+        assert_eq!(BLISS_FILE.len(), 51_127, "the disc's file as it is");
+    }
+
+    #[test]
+    fn the_stretch_aligns_the_edges_and_ends_one_level_dark() {
+        let src = Picture { width: 3, height: 2, pixels: vec![0xFF0A_1420, 0xFF64_6464, 0xFFC8_FF00, 0xFF00_0000, 0xFFFF_FFFF, 0xFF80_8080] };
+        let out = stretch(&src, 7, 5);
+        let less = |p: u32| 0xFF00_0000 | [16, 8, 0].iter().map(|&k| (((p >> k) & 0xFF).saturating_sub(1)) << k).fold(0, |a, b| a | b);
+        assert_eq!(out.get(0, 0), less(src.pixels[0]));
+        assert_eq!(out.get(6, 0), less(src.pixels[2]));
+        assert_eq!(out.get(0, 4), less(src.pixels[3]));
+        assert_eq!(out.get(6, 4), less(src.pixels[5]));
+        // A flat picture shows its value less one, 0 stays 0.
+        let flat = Picture { width: 4, height: 4, pixels: vec![0xFF00_7F01; 16] };
+        assert!(stretch(&flat, 13, 9).pixels.iter().all(|&p| p == 0xFF00_7E00));
+        // Bliss over a 1024x768 screen: the first pixel is Bliss's own, one level darker; over
+        // its own 800x600 every pixel is Bliss's own.
+        let bliss = wallpaper_source(800, 600).unwrap();
+        assert_eq!(stretch(&bliss, 1024, 768).get(0, 0), less(bliss.pixels[0]));
+        assert_eq!(stretch(&bliss, 800, 600).pixels, bliss.pixels);
+    }
+
+    /// The icons' measured places (notes.md, 800x600 with the 30-pixel bar) and the corner rule at
+    /// the other captured screens.
+    #[test]
+    fn the_icons_stand_where_xp_put_them() {
+        let mut d = Desktop::new_xp(Rect::new(0, 0, 800, 570));
+        d.show_internet(true);
+        let names: Vec<&str> = d.items.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names, ["My Documents", "My Computer", "My Network Places", "Internet Explorer", "Recycle Bin"]);
+        let at: Vec<(i32, i32)> = (0..5).map(|i| (d.icon_rect(i).x, d.icon_rect(i).y)).collect();
+        assert_eq!(at, [(24, 2), (24, 83), (24, 164), (24, 245), (744, 488)]);
+        let font = tahoma();
+        // The label boxes as measured selected: My Computer x 6..73, y 119..133; My Network Places
+        // (two lines) x 10..70, y 200..227; Recycle Bin x 731..788, y 524..538.
+        let boxes: Vec<Rect> = [1, 2, 4].iter().map(|&i| d.label(&font, i).1).collect();
+        assert_eq!(boxes, [Rect::new(6, 119, 68, 15), Rect::new(10, 200, 61, 28), Rect::new(731, 524, 58, 15)]);
+        assert_eq!(d.label(&font, 2).0, ["My Network", "Places"]);
+        assert_eq!(d.label(&font, 3).0, ["Internet", "Explorer"]);
+        assert_eq!(d.label(&font, 0).0, ["My Documents"]);
+        // Without Bevel95's browser there is no Internet icon.
+        d.show_internet(false);
+        assert!(d.items.iter().all(|i| i.id != System::InternetExplorer.id()));
+        // Other screens: the bin 56 from the right edge, on the last whole row.
+        for (w, h) in [(1024, 738), (1280, 994), (1280, 770), (640, 450)] {
+            let d = Desktop::new_xp(Rect::new(0, 0, w, h));
+            let bin = d.index_of(System::RecycleBin.id()).unwrap();
+            let r = d.icon_rect(bin);
+            assert_eq!((r.x, r.y), (w - 56, 2 + 81 * (h / 81 - 1)), "{w}x{h}");
+        }
+    }
+
+    /// The classic looks never ask for an XP picture or place: their icons, grid and file stay.
+    #[test]
+    fn the_classic_desktops_are_untouched() {
+        for era in Era::ALL {
+            let d = Desktop::new(era, Rect::new(0, 0, 800, 572));
+            assert!(!d.is_xp());
+            assert!(d.items.iter().all(|i| i.id != System::MyNetworkPlaces.id()));
+            for i in 0..d.items.len() {
+                let r = d.icon_rect(i);
+                assert_eq!(((r.x - 21) % 75, (r.y - 2) % 75), (0, 0));
+            }
+        }
+    }
+
+    /// desktop.txt keeps both arrangements: each desktop reads its own lines and writes the
+    /// other's back as they were; a file from before the XP desktop is read and written back
+    /// without loss, and an older Bevel95 skips the XP lines (they start with "xp ").
+    #[test]
+    fn desktop_txt_keeps_both_arrangements() {
+        let old = "# old\narrange = type\nauto_arrange = no\ninternet_explorer = arranged\n0 0 ::my-documents\n75 150 C:\\Desk\\a.txt\n";
+        let mut classic = Desktop::new(Era::Win2000, Rect::new(0, 0, 800, 572));
+        classic.load_places(old);
+        let classic_text = classic.places_text();
+        for line in ["arrange = type", "auto_arrange = no", "internet_explorer = arranged", "0 0 ::my-documents", "75 150 C:\\Desk\\a.txt"] {
+            assert!(classic_text.lines().any(|l| l == line), "{line} kept");
+        }
+        // The XP desktop reads none of the classic lines and keeps them all.
+        let mut xp = Desktop::new_xp(Rect::new(0, 0, 800, 570));
+        xp.load_places(&classic_text);
+        assert_eq!(xp.arrangement(), crate::desktop_icons::Arrange::Name);
+        xp.set_arrange(crate::desktop_icons::Arrange::Size);
+        xp.line_up();
+        let both = xp.places_text();
+        for line in classic_text.lines().filter(|l| !l.starts_with('#')) {
+            assert!(both.lines().any(|l| l == line), "{line} kept by the XP desktop");
+        }
+        assert!(both.lines().any(|l| l == "xp arrange = size"));
+        // Read back by a classic desktop: its own as before, the XP lines kept.
+        let mut again = Desktop::new(Era::Win2000, Rect::new(0, 0, 800, 572));
+        again.load_places(&both);
+        assert_eq!(again.arrangement(), crate::desktop_icons::Arrange::Type);
+        let text = again.places_text();
+        assert!(text.lines().any(|l| l == "xp arrange = size"));
+        assert_eq!(text.lines().filter(|l| l.starts_with("xp ")).count(), both.lines().filter(|l| l.starts_with("xp ")).count());
+        // An XP line means nothing to the classic reading (an older Bevel95 reads the same way).
+        assert!(again.places_text().lines().filter(|l| !l.starts_with("xp ") && !l.starts_with('#')).all(|l| classic_text.contains(l)));
+    }
+
+    /// The upscaled way draws the 48 smoothly to the box; the exact way the 32 in blocks; size 1
+    /// XP's own 32.
+    #[test]
+    fn pictures_follow_the_size_and_the_way() {
+        let d = Desktop::new_xp(Rect::new(0, 0, 800, 570));
+        let one = final_picture(&d, 1, Scale::ONE, true).unwrap();
+        assert_eq!(one.pixels, rgba(MY_COMPUTER[0], 32).pixels);
+        let up = final_picture(&d, 1, Scale::whole(2), true).unwrap();
+        assert_eq!((up.width, up.height), (64, 64));
+        let exact = final_picture(&d, 1, Scale::whole(2), false).unwrap();
+        let blocky = (0..32).all(|y| (0..32).all(|x| exact.pixels[(2 * y * 64 + 2 * x) as usize] == exact.pixels[((2 * y + 1) * 64 + 2 * x + 1) as usize]));
+        assert!(blocky, "the exact way enlarges in blocks");
+        assert_ne!(up.pixels, exact.pixels, "the upscaled way is drawn from the 48");
+        assert_eq!(final_picture(&d, 1, Scale::from_quarters(6), true).unwrap().pixels, rgba(MY_COMPUTER[1], 48).pixels, "1.5: the native 48");
+    }
+
+    #[test]
+    #[ignore = "needs the owner's XP files in private/probes/xp-desktop"]
+    fn bliss_decodes_to_the_installed_bitmap() {
+        let bmp = std::fs::read(private().join("probes/xp-desktop/files/installed/WINDOWS/Web/Wallpaper/Bliss.bmp")).expect("Bliss.bmp");
+        let ours = wallpaper_source(800, 600).expect("decoded");
+        assert_eq!((ours.width, ours.height), (800, 600));
+        let mut differ = 0;
+        let mut worst = 0;
+        for y in 0..600usize {
+            for x in 0..800usize {
+                let o = 54 + (599 - y) * 2400 + x * 3;
+                let want = [bmp[o + 2], bmp[o + 1], bmp[o]];
+                let p = ours.pixels[y * 800 + x];
+                let got = [(p >> 16) as u8, (p >> 8) as u8, p as u8];
+                if want != got {
+                    differ += 1;
+                    worst = worst.max((0..3).map(|k| (i32::from(want[k]) - i32::from(got[k])).abs()).max().unwrap());
+                }
+            }
+        }
+        println!("Bliss: {differ} of 480000 pixels differ (at most {worst}); fnv {:016X}", fnv(&ours));
+        assert_eq!(differ, 0, "at most {worst} levels");
+    }
+}

@@ -156,6 +156,11 @@ pub struct Look {
     pub theme: &'static Theme,
     pub font: Font,
     pub scale: bevel_core::scale::Scale,
+    /// The XP desktop (the Windows XP style): XP's icons over Bliss, painted at the screen's own
+    /// pixels (`bevel_core::xp_desktop`).
+    pub xp: bool,
+    /// Under XP above size 1: drawn upscaled (`xp_drawn = upscaled`), not exactly enlarged.
+    pub xp_upscaled: bool,
     /// The look's wallpaper and pattern (`display_window::choice`).
     pub background: bevel_core::display::Choice,
     /// Its picture once read, when it is one to read (a JPEG, the person's own picture): read on
@@ -1288,7 +1293,10 @@ unsafe extern "system" fn cbt(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRES
 pub fn open_item(id: String) {
     // My Computer, folders and (98, 2000) My Documents open in Bevel95's own folder windows
     // (folders.exe); the Recycle Bin and files open as Windows' own.
-    let era = LOOK.lock().ok().and_then(|l| l.as_ref().map(|l| l.era));
+    // The XP desktop opens what the XP Start menu's entries open: Windows' own places and Explorer
+    // (Bevel95's folder windows are not used under the XP style).
+    let (era, xp) = LOOK.lock().ok().and_then(|l| l.as_ref().map(|l| (Some(l.era), l.xp))).unwrap_or((None, false));
+    let era = if xp { None } else { era };
     let folder = if id == "::my-documents" && era != Some(bevel_core::theme::Era::Win95) {
         crate::start_menu::documents_folder().map(|p| p.to_string_lossy().into_owned())
     } else {
@@ -1323,6 +1331,7 @@ pub fn open_item(id: String) {
         let target = match id.as_str() {
             "::my-computer" => String::from("shell:::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"),
             "::recycle-bin" => String::from("shell:RecycleBinFolder"),
+            "::my-network-places" => String::from("shell:NetworkPlacesFolder"),
             "::my-documents" => match crate::start_menu::documents_folder() {
                 Some(p) => p.to_string_lossy().into_owned(),
                 None => String::from("shell:Personal"),
@@ -1358,6 +1367,7 @@ fn item_kind(id: &str) -> String {
         "::recycle-bin" => String::from("the Recycle Bin"),
         "::internet-explorer" => String::from("Internet Explorer"),
         "::windows-explorer" => String::from("Windows Explorer"),
+        "::my-network-places" => String::from("My Network Places"),
         _ if id.starts_with("::") => String::from("one of the desktop's own icons"),
         _ => crate::log::path_kind(std::path::Path::new(id)),
     }

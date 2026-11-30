@@ -1144,6 +1144,8 @@ pub fn sync_desktop() {
             theme: app.theme,
             font: app.regular.clone(),
             scale: app.scale,
+            xp: false,
+            xp_upscaled: app.xp_upscaled,
             background: crate::display_window::choice(app.era),
             picture: None,
         })

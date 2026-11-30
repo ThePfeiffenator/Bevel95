@@ -99,6 +99,7 @@ fn shell_name(target: &Target) -> String {
     match target.kind {
         ItemKind::System(System::MyComputer) => String::from("::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"),
         ItemKind::System(System::RecycleBin) => String::from("::{645FF040-5081-101B-9F08-00AA002F954E}"),
+        ItemKind::System(System::MyNetworkPlaces) => String::from("::{208D2C60-3AEA-1069-A2D7-08002B30309D}"),
         ItemKind::System(System::MyDocuments) => {
             crate::shell::documents_folder().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
         }

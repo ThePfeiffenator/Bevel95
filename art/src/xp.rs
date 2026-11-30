@@ -176,4 +176,21 @@ pub(crate) const ENTRIES: &[Entry] = &[
     xp("xp4/icon/windows-messenger-16", include_bytes!("../assets/xp4/icons/windows-messenger-16.rgba")),
     xp("xp4/icon/windows-messenger-32", include_bytes!("../assets/xp4/icons/windows-messenger-32.rgba")),
     xp("xp4/icon/windows-messenger-48", include_bytes!("../assets/xp4/icons/windows-messenger-48.rgba")),
+    // The XP desktop (a first version, 2026-11-29; private/probes/xp-desktop/notes.md): its own
+    // icons, the native 32-bit 32x32 and 48x48 images from the owner's XP files as above (My
+    // Documents, My Computer and Internet Explorer are the Start menu's rows of the same files):
+    // My Network Places shell32 18, Recycle Bin shell32 32 (empty) and 33 (full), a folder
+    // shell32 4. Brought in by `tools/dev/xp-kit.ps1`.
+    xp("xp4/icon/folder-32", include_bytes!("../assets/xp4/icons/folder-32.rgba")),
+    xp("xp4/icon/folder-48", include_bytes!("../assets/xp4/icons/folder-48.rgba")),
+    xp("xp4/icon/my-network-places-32", include_bytes!("../assets/xp4/icons/my-network-places-32.rgba")),
+    xp("xp4/icon/my-network-places-48", include_bytes!("../assets/xp4/icons/my-network-places-48.rgba")),
+    xp("xp4/icon/recycle-bin-empty-32", include_bytes!("../assets/xp4/icons/recycle-bin-empty-32.rgba")),
+    xp("xp4/icon/recycle-bin-empty-48", include_bytes!("../assets/xp4/icons/recycle-bin-empty-48.rgba")),
+    xp("xp4/icon/recycle-bin-full-32", include_bytes!("../assets/xp4/icons/recycle-bin-full-32.rgba")),
+    xp("xp4/icon/recycle-bin-full-48", include_bytes!("../assets/xp4/icons/recycle-bin-full-48.rgba")),
+    // Bliss, XP's wallpaper: the disc's own file as it is (I386\BLISS.JP_ expanded, 51,127 bytes,
+    // 800x600 baseline JPEG). Decoded by `core::jpeg` it equals the installed Bliss.bmp in every
+    // pixel (Setup converted this file to that BMP), so the program carries 51 KB, not 1.44 MB.
+    xp("xp/bliss", include_bytes!("../assets/xp/bliss.jpg")),
 ];

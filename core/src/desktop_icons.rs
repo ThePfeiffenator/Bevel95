@@ -75,7 +75,17 @@ pub enum System {
     /// desktop): "Windows Explorer" in every look; it starts `programs\folders.exe` in its Explorer
     /// mode, as the Programs menu's entry does.
     WindowsExplorer,
+    /// The XP desktop's My Network Places (XP's Desktop Items offered it; the owner's XP desktop
+    /// showed it, `winxp-truecolor-desk-icons`): it opens Windows' own Network places.
+    MyNetworkPlaces,
 }
+
+/// The XP desktop's grid (notes.md: the icons 81 apart down; across not seen, 81 as the classic
+/// desktops' grid is square: PROVISIONAL), and the picture's place in its cell (24, 2).
+pub const XP_CELL: i32 = 81;
+const XP_ICON_X: i32 = 24;
+/// The start of the XP desktop's lines in desktop.txt.
+const XP_PREFIX: &str = "xp ";
 
 impl System {
     pub fn name(self) -> &'static str {
@@ -85,6 +95,7 @@ impl System {
             System::RecycleBin => "Recycle Bin",
             System::InternetExplorer => "Internet Explorer",
             System::WindowsExplorer => "Windows Explorer",
+            System::MyNetworkPlaces => "My Network Places",
         }
     }
 
@@ -105,6 +116,7 @@ impl System {
             System::RecycleBin => "::recycle-bin",
             System::InternetExplorer => "::internet-explorer",
             System::WindowsExplorer => "::windows-explorer",
+            System::MyNetworkPlaces => "::my-network-places",
         }
     }
 
@@ -159,6 +171,13 @@ fn own_icons(host: Host, era: Era) -> &'static [System] {
         Host::Window => &[],
     }
 }
+
+/// The XP desktop's own icons in its order (`winxp-truecolor-desk-icons`): the left column My
+/// Documents, My Computer, My Network Places, Internet Explorer (while Bevel95's browser is there),
+/// and the Recycle Bin, which stands in the bottom right corner (`Desktop::column_cells`).
+/// XP SP3 offered no Internet Explorer icon; a person of that time often had it (the owner: "those
+/// icons make good additions to the desktop to make an immediate nostalgia impact").
+const XP_ICONS: [System; 5] = [System::MyDocuments, System::MyComputer, System::MyNetworkPlaces, System::InternetExplorer, System::RecycleBin];
 
 /// What an icon's picture is.
 #[derive(Clone, Debug)]
@@ -457,6 +476,13 @@ pub struct Desktop {
     /// while its program is there; a desktop made for a test or a comparison with a capture does
     /// not unless asked).
     newcomer_shown: [bool; NEWCOMERS.len()],
+    /// The XP desktop (the Windows XP style): XP's own icons, grid and places (`XP_ICONS`,
+    /// `XP_CELL`), painted by `crate::xp_desktop`. Its arrangement is kept apart from the classic
+    /// looks' in desktop.txt (its lines begin with "xp ").
+    xp: bool,
+    /// The lines of desktop.txt that belong to the other arrangement (the classic looks' while
+    /// this is the XP desktop, XP's while it is a classic one), written back as they were read.
+    other_lines: Vec<String>,
 }
 
 /// Moved icons' places (x, y, id) in the order they were moved (`Desktop::moved_places`).
@@ -658,6 +684,8 @@ impl Desktop {
             unstepped: None,
             newcomer_arranged: [false; NEWCOMERS.len()],
             newcomer_shown: [false; NEWCOMERS.len()],
+            xp: false,
+            other_lines: Vec::new(),
         };
         d.items = d.with_own(Vec::new());
         d.selected = vec![false; d.items.len()];
@@ -671,6 +699,14 @@ impl Desktop {
     /// came, else after the files (the first free place: its coming moves none of the person's
     /// icons).
     fn with_own(&self, files: Vec<Item>) -> Vec<Item> {
+        if self.xp && self.host == Host::Desktop {
+            // XP's own icons, the Internet icon while its program is there; no newcomers.
+            let ie = newcomer_index(System::InternetExplorer).is_some_and(|k| self.newcomer_shown[k]);
+            let mut items: Vec<Item> =
+                XP_ICONS.iter().filter(|&&s| s != System::InternetExplorer || ie).map(|&s| Item::system_in(s, self.era)).collect();
+            items.extend(files);
+            return items;
+        }
         let mut items: Vec<Item> = own_icons(self.host, self.era).iter().map(|&s| Item::system_in(s, self.era)).collect();
         let shown = |arranged: bool| {
             NEWCOMERS
@@ -699,6 +735,47 @@ impl Desktop {
             let files = self.files();
             let items = self.with_own(files);
             self.replace_items(items);
+        }
+    }
+
+    /// The XP desktop (the Windows XP style), in the 2000 look's era for everything that is not
+    /// its own (menus, the rename box, the questions: PROVISIONAL).
+    pub fn new_xp(area: Rect) -> Desktop {
+        let mut d = Desktop::hosted(Host::Desktop, Era::Win2000, area);
+        d.xp = true;
+        let items = d.with_own(Vec::new());
+        d.replace_items(items);
+        d
+    }
+
+    /// Whether this is the XP desktop.
+    pub fn is_xp(&self) -> bool {
+        self.xp
+    }
+
+    /// A large icon's cell, across and down: 75 on the classic desktops, 81 on XP's.
+    fn big_cell(&self) -> i32 {
+        if self.xp { XP_CELL } else { CELL }
+    }
+
+    /// The picture's place in its cell.
+    fn icon_xy(&self) -> (i32, i32) {
+        (if self.xp { XP_ICON_X } else { ICON_X }, ICON_Y)
+    }
+
+    /// The selection rectangle being drawn (desktop pixels), for `xp_desktop`.
+    pub(crate) fn band_now(&self) -> Option<Rect> {
+        match &self.gesture {
+            Some(Gesture::Band { from, to, .. }) => Some(band_rect(*from, *to)),
+            _ => None,
+        }
+    }
+
+    /// The icons being dragged and how far, for `xp_desktop`.
+    pub(crate) fn drag_now(&self) -> Option<((i32, i32), Vec<usize>)> {
+        match &self.gesture {
+            Some(Gesture::Drag { from, to, items }) => Some(((to.0 - from.0, to.1 - from.1), items.clone())),
+            _ => None,
         }
     }
 
@@ -1061,7 +1138,7 @@ impl Desktop {
         let text_w = lines.iter().map(line_w).max().unwrap_or(0);
         let pad = self.edit_pad();
         let cell = self.cell(i);
-        let label_x = cell.x + (CELL - (text_w + 4)).div_euclid(2);
+        let label_x = cell.x + (self.big_cell() - (text_w + 4)).div_euclid(2);
         let label_y = cell.y + LABEL_Y;
         let n = lines.len() as i32;
         // One line: 1 pixel of white above and below. Several: Windows 95 and 98 gave the box 3.
@@ -1351,7 +1428,7 @@ impl Desktop {
     /// A grid cell's size in view `mode`.
     fn cell_size_of(&self, mode: ViewMode) -> (i32, i32) {
         match mode {
-            ViewMode::Large => (CELL, CELL),
+            ViewMode::Large => (self.big_cell(), self.big_cell()),
             _ => (self.small_w.max(1), ROW_H),
         }
     }
@@ -1380,21 +1457,63 @@ impl Desktop {
 
     /// Every item in its slot, in item order (the columns of the start, or a window's rows).
     fn column_cells(&self) -> Vec<(i32, i32)> {
-        (0..self.items.len() as i32).map(|i| self.slot(i)).collect()
+        let Some(bin) = self.xp_corner() else {
+            return (0..self.items.len() as i32).map(|i| self.slot(i)).collect();
+        };
+        // The XP desktop: the Recycle Bin in the bottom right corner (notes.md: its picture 56
+        // pixels from the screen's right edge, on the last whole row; Arrange Icons too:
+        // PROVISIONAL), the others in columns from the top left, round it.
+        let (b, corner) = bin;
+        let c = self.big_cell();
+        let mut k = 0;
+        (0..self.items.len())
+            .map(|i| {
+                if i == b {
+                    return corner;
+                }
+                loop {
+                    let s = self.slot(k);
+                    k += 1;
+                    if (s.0 - corner.0).abs() >= c || (s.1 - corner.1).abs() >= c || k > 4 * self.items.len() as i32 + 64 {
+                        return s;
+                    }
+                }
+            })
+            .collect()
+    }
+
+    /// The XP desktop's Recycle Bin and its corner cell (from the area's corner): the cell whose
+    /// picture lies 56 pixels from the area's right edge (800 - 56 = 744 on the owner's XP), on the
+    /// last whole row (2 + 6 x 81 = 488 above an 800x600 screen's bar). None elsewhere.
+    fn xp_corner(&self) -> Option<(usize, (i32, i32))> {
+        if !self.xp || self.host != Host::Desktop {
+            return None;
+        }
+        let b = self.index_of(System::RecycleBin.id())?;
+        let (_, rows) = self.grid();
+        Some((b, ((self.area.w - 56 - XP_ICON_X).max(0), (rows - 1).max(0) * XP_CELL)))
     }
 
     /// Whether a cell lies wholly in the area (anywhere right of and below a window's corner: the
     /// window scrolls to it).
     fn fits(&self, c: (i32, i32)) -> bool {
+        let cell = self.reach();
         match self.host {
-            Host::Desktop => c.0 >= 0 && c.1 >= 0 && c.0 <= (self.area.w - CELL).max(0) && c.1 <= (self.area.h - CELL).max(0),
+            Host::Desktop => c.0 >= 0 && c.1 >= 0 && c.0 <= (self.area.w - cell).max(0) && c.1 <= (self.area.h - cell).max(0),
             Host::Window => c.0 >= 0 && c.1 >= 0,
         }
     }
 
+    /// How far an icon's cell must stay inside the area: a whole cell, but on XP 80 of its 81
+    /// pixels (its picture 24 + 32 + 24: the Recycle Bin's corner cell ends at the screen's edge).
+    fn reach(&self) -> i32 {
+        if self.xp { XP_CELL - 1 } else { CELL }
+    }
+
     fn clamp(&self, c: (i32, i32)) -> (i32, i32) {
+        let cell = self.reach();
         match self.host {
-            Host::Desktop => (c.0.clamp(0, (self.area.w - CELL).max(0)), c.1.clamp(0, (self.area.h - CELL).max(0))),
+            Host::Desktop => (c.0.clamp(0, (self.area.w - cell).max(0)), c.1.clamp(0, (self.area.h - cell).max(0))),
             Host::Window => (c.0.max(0), c.1.max(0)),
         }
     }
@@ -1617,7 +1736,8 @@ impl Desktop {
     /// A new item made by the desktop's menu: when it shows, its picture's corner lies at (x, y)
     /// (desktop pixels: where the menu was opened).
     pub fn place_new(&mut self, id: &str, x: i32, y: i32) {
-        let cell = self.clamp((x - self.area.x - ICON_X, y - self.area.y - ICON_Y));
+        let (ix, iy) = self.icon_xy();
+        let cell = self.clamp((x - self.area.x - ix, y - self.area.y - iy));
         self.pending.retain(|(p, _)| p != id);
         self.pending.push((id.to_string(), cell));
     }
@@ -1636,10 +1756,18 @@ impl Desktop {
              # (x y, from the top left of the screen without the bar, in the look's own pixels,\n\
              # then the item). Written by Bevel95; delete it to put the icons back into columns.\n",
         );
-        text += &format!("arrange = {}\n", self.arrange.word());
-        text += &format!("auto_arrange = {}\n", if self.auto_arrange { "yes" } else { "no" });
+        // The XP desktop's lines begin with "xp " (an older Bevel95 skips them; each arrangement
+        // keeps the other's lines as it read them).
+        let p = if self.xp { XP_PREFIX } else { "" };
+        let mine_first = !self.xp;
+        let other: String = self.other_lines.iter().map(|l| format!("{l}\n")).collect();
+        if !mine_first {
+            text += &other;
+        }
+        text += &format!("{p}arrange = {}\n", self.arrange.word());
+        text += &format!("{p}auto_arrange = {}\n", if self.auto_arrange { "yes" } else { "no" });
         for (i, system) in NEWCOMERS.iter().enumerate() {
-            if self.newcomer_arranged[i] && self.host == Host::Desktop {
+            if self.newcomer_arranged[i] && self.host == Host::Desktop && !self.xp {
                 // The newcomer stands in the look's order (brief 125; an older Bevel95 skips it).
                 text += &format!("{} = arranged\n", system.arranged_key());
             }
@@ -1648,8 +1776,11 @@ impl Desktop {
             let mut lines: Vec<(&String, &(i32, i32))> = places.iter().collect();
             lines.sort_by_key(|&(id, &(x, y))| (x, y, id.as_str()));
             for (id, (x, y)) in lines {
-                text += &format!("{x} {y} {id}\n");
+                text += &format!("{p}{x} {y} {id}\n");
             }
+        }
+        if mine_first {
+            text += &other;
         }
         text
     }
@@ -1658,11 +1789,22 @@ impl Desktop {
     pub fn load_places(&mut self, text: &str) {
         let mut places = HashMap::new();
         self.newcomer_arranged = [false; NEWCOMERS.len()];
+        self.other_lines.clear();
         for line in text.lines() {
             let line = line.trim_end_matches('\r');
             if line.starts_with('#') || line.trim().is_empty() {
                 continue;
             }
+            // The other arrangement's lines are kept as they are; the XP desktop reads its own
+            // without their "xp ".
+            let line = match (line.strip_prefix(XP_PREFIX), self.xp) {
+                (Some(own), true) => own,
+                (None, false) => line,
+                _ => {
+                    self.other_lines.push(line.to_string());
+                    continue;
+                }
+            };
             if let Some((key, value)) = line.split_once('=') {
                 match (key.trim(), value.trim()) {
                     ("arrange", v) => self.arrange = Arrange::from_word(v).unwrap_or(self.arrange),
@@ -1701,7 +1843,7 @@ impl Desktop {
     pub fn cell(&self, i: usize) -> Rect {
         let (x, y) = self.cells.get(i).copied().unwrap_or((0, 0));
         let (w, h) = match self.mode {
-            ViewMode::Large => (CELL, CELL),
+            ViewMode::Large => (self.big_cell(), self.big_cell()),
             ViewMode::Small => (self.small_w, ROW_H),
             ViewMode::List => (self.list_w, ROW_H),
             ViewMode::Details => (self.columns.first().copied().unwrap_or(0), ROW_H),
@@ -1715,7 +1857,8 @@ impl Desktop {
         if self.mode.small() {
             return self.small_icon_rect(c);
         }
-        Rect::new(c.x + ICON_X, c.y + ICON_Y, ICON, ICON)
+        let (ix, iy) = self.icon_xy();
+        Rect::new(c.x + ix, c.y + iy, ICON, ICON)
     }
 
     /// Whether icon `i`'s label shows in full: the focus icon's while the desktop has the
@@ -1736,7 +1879,7 @@ impl Desktop {
         let lines = label_lines(font, &self.items[i].name, self.era, expanded);
         let w = lines.iter().map(|l| font.measure(l)).max().unwrap_or(0) + 4;
         let h = lines.len() as i32 * LINE_H + 2;
-        (lines, Rect::new(cell.x + (CELL - w).div_euclid(2), cell.y + LABEL_Y, w, h))
+        (lines, Rect::new(cell.x + (self.big_cell() - w).div_euclid(2), cell.y + LABEL_Y, w, h))
     }
 
     /// Icon `i`'s label box (without its lines), measured once.
@@ -1756,17 +1899,22 @@ impl Desktop {
             sizes[i][k] = Some(size);
             size
         });
-        Rect::new(cell.x + (CELL - w).div_euclid(2), cell.y + LABEL_Y, w, lines * LINE_H + 2)
+        Rect::new(cell.x + (self.big_cell() - w).div_euclid(2), cell.y + LABEL_Y, w, lines * LINE_H + 2)
     }
 
     /// Everything icon `i` paints on.
     pub fn bounds(&self, font: &Font, i: usize) -> Rect {
-        union(self.icon_rect(i), self.label_box(font, i, self.cell(i), self.expanded(i)))
+        self.bounds_at(font, i, self.cell(i), self.expanded(i))
     }
 
     fn bounds_at(&self, font: &Font, i: usize, cell: Rect, expanded: bool) -> Rect {
-        let icon = if self.mode.small() { self.small_icon_rect(cell) } else { Rect::new(cell.x + ICON_X, cell.y + ICON_Y, ICON, ICON) };
-        union(icon, self.label_box(font, i, cell, expanded))
+        let (ix, iy) = self.icon_xy();
+        let icon = if self.mode.small() { self.small_icon_rect(cell) } else { Rect::new(cell.x + ix, cell.y + iy, ICON, ICON) };
+        let label = self.label_box(font, i, cell, expanded);
+        // XP's label shadow reaches a pixel above and below its box (notes.md: each letter's pixel
+        // darkens one row above it and three below).
+        let label = if self.xp { Rect::new(label.x - 1, label.y - 1, label.w + 2, label.h + 2) } else { label };
+        union(icon, label)
     }
 
     /// Whether (x, y) is on icon `i`'s picture or label.
@@ -1788,7 +1936,7 @@ impl Desktop {
         self.paint_order().into_iter().rev().find(|&i| self.on(font, i, x, y))
     }
 
-    fn paint_order(&self) -> Vec<usize> {
+    pub(crate) fn paint_order(&self) -> Vec<usize> {
         let mut order: Vec<usize> = (0..self.items.len()).filter(|&i| Some(i) != self.focus).collect();
         order.extend(self.focus.filter(|&f| f < self.items.len()));
         order
@@ -2222,7 +2370,7 @@ impl Desktop {
 
     /// Whether icon `i` shows selected now: selected with the keyboard here, or the place a drag
     /// would drop on.
-    fn shows_selected(&self, i: usize, active: bool) -> bool {
+    pub(crate) fn shows_selected(&self, i: usize, active: bool) -> bool {
         (active && self.is_selected(i)) || self.drop_hover == Some(i)
     }
 
@@ -2320,7 +2468,7 @@ impl Desktop {
         let rename_before = (self.rename_box(font).map(|b| b.0), self.renaming().map(|i| self.bounds(font, i)));
         let focus_before = self.focus;
         let old_bounds = |d: &Desktop, i: usize, l: &Look| {
-            let cell = Rect::new(d.area.x + l.2.0, d.area.y + l.2.1, CELL, CELL);
+            let cell = Rect::new(d.area.x + l.2.0, d.area.y + l.2.1, d.big_cell(), d.big_cell());
             let expanded = d.era == Era::Win95 || l.1;
             d.bounds_at(font, i, cell, expanded)
         };
@@ -2379,6 +2527,8 @@ impl Desktop {
             Picture::System(System::RecycleBin) => art(if self.recycle_full { Art::RecycleFull } else { Art::RecycleEmpty })?,
             Picture::System(System::InternetExplorer) => art(Art::InternetExplorer)?,
             Picture::System(System::WindowsExplorer) => art(Art::WindowsExplorer)?,
+            // Only the XP desktop has it, and it draws its own pictures (`xp_desktop`).
+            Picture::System(System::MyNetworkPlaces) => return None,
             Picture::Folder => art(Art::Folder)?,
             Picture::Art(a) => art(*a)?,
             Picture::Own(icon) => {
@@ -2501,6 +2651,14 @@ impl Desktop {
             }
             _ => {}
         }
+        self.paint_rename(&mut tmp, theme, font, region);
+        fb.blit(&tmp, region.x, region.y);
+    }
+
+    /// The rename box, drawn into `tmp`, whose top-left is `region`'s (desktop pixels at 1x).
+    pub(crate) fn paint_rename(&self, out: &mut Framebuffer, theme: &Theme, font: &Font, region: Rect) {
+        let mut tmp = out;
+        let c = &theme.colors;
         if let (Some(r), Some((b, starts))) = (&self.rename, self.rename_box(font))
             && intersects(b, region)
         {
@@ -2533,7 +2691,6 @@ impl Desktop {
                 }
             }
         }
-        fb.blit(&tmp, region.x, region.y);
     }
 
     /// Icon `i`'s picture while it is dragged, moved by `d`, in each look's way (the Reference
@@ -2545,7 +2702,8 @@ impl Desktop {
     fn paint_dragged(&self, fb: &mut Framebuffer, theme: &Theme, font: &Font, i: usize, d: (i32, i32), count: usize, origin: (i32, i32)) {
         let cell = shift(self.cell(i), (d.0 - origin.0, d.1 - origin.1));
         let (lines, label) = self.label_at(font, i, cell, self.expanded(i));
-        let icon_at = (cell.x + ICON_X, cell.y + ICON_Y);
+        let (ix, iy) = self.icon_xy();
+        let icon_at = (cell.x + ix, cell.y + iy);
         if self.era != Era::Win2000 && count > 1 {
             focus_frame(fb, Rect::new(cell.x + OUTLINE_X, cell.y, OUTLINE_W, OUTLINE_H), origin, theme);
             focus_frame(fb, Rect::new(label.x + 2, label.y + label.h / 2, label.w - 4, 2), origin, theme);

@@ -74,6 +74,8 @@ pub mod web;
 pub mod window;
 pub mod window_icons;
 pub mod window_menu;
+pub mod jpeg;
 pub mod xp;
+pub mod xp_desktop;
 pub mod xp_start;
 pub mod xp4;
