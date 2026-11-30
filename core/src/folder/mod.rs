@@ -2395,7 +2395,7 @@ impl Form for FolderWindow {
                 // 2000's two white rows between the header and the first row.
                 fb.fill(Rect::new(shown.x, shown.y + self.header_h(), shown.w, (self.header_space() - self.header_h()).min((shown.h - self.header_h()).max(0))), crate::desktop_icons::WINDOW);
                 if self.xp {
-                    xp_files::paint_header(&mut strip, fonts.regular, self.view.details, &self.view.columns, Rect::new(0, 0, header.w, header.h), -self.scroll.0, None, pressed, sorted);
+                    crate::luna::within((header.x, header.y), None, || xp_files::paint_header(&mut strip, fonts.regular, self.view.details, &self.view.columns, Rect::new(0, 0, header.w, header.h), -self.scroll.0, None, pressed, sorted));
                 } else {
                     crate::desktop_icons::paint_header(&mut strip, theme, fonts.regular, self.era, self.view.details, &self.view.columns, Rect::new(0, 0, header.w, header.h), -self.scroll.0, pressed, sorted);
                 }

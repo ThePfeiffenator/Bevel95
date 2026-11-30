@@ -9323,3 +9323,53 @@ The white row under an open menu shows the menu's top edge in XP's capture (125 
   (`live.ps1 -Scale 2`, `live/shots/s2-*.png`): the pane beside a real test folder with its links,
   Other Places' parent ("scratch"), Details folded. By tests only: every click on a link and a
   header (the real mouse was not used), the e-mail, print and share windows.
+
+### Second round, step 2: the window masters above size 1 (2026-11-30; the owner: "We could make those master. The agent could take a shot at them.")
+
+- **The masters**: a worker's 182 4x stand-ins (`private/probes/xp-folders/masters-kit`, its
+  `manifest.md` and `for-the-owner.md`: every one "good" or "passable", none left out by its maker),
+  each exactly 4 times its XP part, drawn again at 4x (gradients, crisp lines, the caption's corners
+  as a real arc of radius 7.5), NOT XP's own pixels and not yet the owner's. 180 are in `art`
+  (`xp4/window/<name>`, raw straight RGBA as the bar's `xp4` kit; `tools/dev/xp-window-kit.ps1`
+  brings the kit in again and writes `art/src/xp_window.rs`; 44 masters that are another one pixel
+  for pixel are stored once: 136 files, 3.65 MB). Not brought in: the kit's 128-pixel folder (XP's
+  own 48 averaged is already used, and better) and the throbber made from the 38-pixel flag (placed
+  differently from the 22-pixel one).
+- **The one lookup**: `luna::master(part, state)` (`core::luna_masters`, `name`: the part and state
+  to the kit's name). `luna::Part` gained the scroll bar's, the Details header's, the tab's and the
+  task pane's parts beside the frame's and `Part::Folder`. The frame's masters are in every program
+  (every window has XP's frame); the folder window's only in folders.exe (`use_folder_masters`, called
+  at its start).
+- **How they are laid** (`luna::parts`, `lay_part`, `lay_icon_part`, `within`, `lay_masters`): the
+  painters lay each part through `lay_part` (the same 1x pixels as before), which notes it while the
+  window host paints at a size above 1 with `xp_drawn = upscaled`: the part, its state, margins, its
+  rectangle in the window, what may show (a painter that paints into a smaller picture first says
+  where it goes, `within`) and the 1x pixels under it. The host enlarges the 1x picture as before, then
+  lays each noted part from its master shrunk by area to the part's picture times the size
+  (`xp4::resample`, kept once made), by XP's theme rule with the margins times the size, over what was
+  under it; every 1x pixel the parts do not explain (letters, icons, lines, the grayed pictures) stays
+  as the exact way enlarged it, as the bar's kit does. Whole and quarter sizes alike (the bar's kit
+  does both); the file area's icons are laid after (`lay_icons`). A fixed window's 3-row bottom (4 rows
+  without the second) and 3-column sides (the 4-pixel side without its outer column) are laid the
+  same way at the size.
+- **The corners** (`luna::corner_insets`): above size 1 in the upscaled way the window's shape
+  (`kit::shape`) is the caption master's corner at the size, see-through below half cut, the rest
+  opaque (the master's soft edge made all or nothing, as XP's own region is): at size 2 a 10-row arc
+  stepping by single screen pixels, no 2x2 stair. At size 1 and in the exact way XP's own cut
+  (`CORNER`) as before.
+- **Left out on purpose**: the toolbar pictures Back and Folders (the kit's "honest attempt"): tried
+  on the size-2 picture they looked no different from their neighbours Forward, Up, Search and
+  Views, which have no master and stay enlarged, and Back is grayed most of the time (a grayed picture
+  has no master); they are in `art` and switched off (`luna_masters::TOOL_PICTURES`).
+- **The program files' growth** (release, against the build before): bevel95.exe +1.19 MB, each of
+  the five other programs about +1.18 MB (the frame's masters), folders.exe +3.13 MB (the frame's and
+  the folder window's): 10.2 MB over the seven files.
+- **Proof**: golden pictures (new) `winxp-folder-masters-150`, `-200`, `-300` (`core/tests/xp_folder.rs`
+  `masters_at`: a Details folder with tabs, header and scroll bar, framed, drawn as the host draws it,
+  the shape cut; looked at: crisp caption, buttons, rebar, combo, Go, flag, header, tabs, scroll bar,
+  round corners); `luna_masters::tests::every_master_is_four_times_its_part` (every master the code
+  asks exists and is exactly 4 times its part), `the_corner_is_a_smooth_arc_above_size_1`,
+  `xp_folder::masters_leave_size_1_alone`; every older golden picture byte-identical (the 1x ones
+  and the XP comparison unchanged). Tried live (`live.ps1 -Scale 2` and `-Scale 1`, photographs
+  `live/shots/s2-*.png`, `*.png`): the real window at 2 crisp, at 1 unchanged. PrintWindow does not
+  show the window's shape, so the cut corners on screen are by tests only.

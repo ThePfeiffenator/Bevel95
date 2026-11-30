@@ -59,7 +59,6 @@ const TITLE_X: i32 = 13;
 const TITLE_Y: i32 = 7;
 /// The round button: 21 x 23, 24 from the header's right edge, 2 rows down.
 const BUTTON_W: i32 = 21;
-const BUTTON_H: i32 = 23;
 const BUTTON_RIGHT: i32 = 24;
 /// The body: links' pictures 13 in (the white line and 12 of padding), their words 36 in, 10 rows
 /// of padding above and below; the words wrap 17 before the body's right edge.
@@ -539,6 +538,17 @@ pub fn paint(fb: &mut Framebuffer, r: Rect, laid: &Laid, regular: &Font, bold: &
     if r.w <= 0 || r.h <= 0 {
         return;
     }
+    crate::luna::within((r.x, r.y), None, || paint_pane(fb, r, laid, regular, bold, scroll, hot, grayed, bar));
+}
+
+/// The 1x picture of the pane's header or its round buttons (all states).
+pub fn picture(part: crate::luna::Part) -> Icon {
+    if part == crate::luna::Part::TaskHeader { crate::luna::icon_of(HEADER, 186) } else { crate::luna::icon_of(BUTTONS, BUTTON_W) }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_pane(fb: &mut Framebuffer, r: Rect, laid: &Laid, regular: &Font, bold: &Font, scroll: i32, hot: Option<Hit>, grayed: impl Fn(Task) -> bool, bar: Option<((i32, i32), Option<Scroll>)>) {
+    use crate::luna::Part;
     let mut p = Framebuffer::new(r.w, r.h, WHITE);
     for row in 0..r.h - 1 {
         // Over the boxes' whole height while they are taller than the pane (the owner's XP).
@@ -548,13 +558,13 @@ pub fn paint(fb: &mut Framebuffer, r: Rect, laid: &Laid, regular: &Font, bold: &
     let buttons = crate::luna::icon_of(BUTTONS, BUTTON_W);
     for b in &laid.boxes {
         let h = Rect::new(b.header.x, b.header.y - scroll, b.header.w, b.header.h);
-        crate::xp::paint_part(&mut p, &header, 1, 0, (3, 1, 2, 0), h, false);
+        crate::luna::lay_part(&mut p, Part::TaskHeader, &header, 1, 0, (3, 1, 2, 0), h);
         let is_hot = hot == Some(Hit::Header(b.section));
         let title = bold.elide(b.section.title(), h.w - TITLE_X - BUTTON_RIGHT - 4);
         bold.draw(&mut p, h.x + TITLE_X, h.y + TITLE_Y, &title, if is_hot { HOT } else { TEXT });
         let state = if b.open { 0 } else { 2 } + i32::from(is_hot);
         let at = (h.right() - BUTTON_RIGHT, h.y + 2);
-        p.draw_icon(&Icon { width: BUTTON_W, height: BUTTON_H, pixels: buttons.pixels[(state * BUTTON_H * BUTTON_W) as usize..((state + 1) * BUTTON_H * BUTTON_W) as usize].to_vec() }, at.0, at.1);
+        crate::luna::lay_icon_part(&mut p, Part::TaskButton, &buttons, 4, state, at.0, at.1);
         let Some(body) = b.body else { continue };
         let body = Rect::new(body.x, body.y - scroll, body.w, body.h);
         p.fill(body, BODY);

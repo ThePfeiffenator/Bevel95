@@ -273,9 +273,13 @@ impl<H: Hosted> Host<H> {
         // 1x and laid again smoothly over the enlarged picture (`luna::lay_icons`).
         let q = self.look.scale.quarters();
         let whole = if self.luna && q > 4 && q % 4 == 0 { q / 4 } else { 1 };
-        let (((), recs), icons) = bevel_core::luna::with_icons(whole, || bevel_core::luna::record(|| form.paint(&mut fb, self.look.theme, &self.look.fonts())));
+        // And every part of XP's that has a 4x master noted at 1x and laid again from it
+        // (`luna::lay_masters`), at whole and quarter sizes alike.
+        let masters = self.luna && q > 4 && bevel_core::luna::upscaled();
+        let ((((), recs), icons), form_ops) =
+            bevel_core::luna::parts(masters, || bevel_core::luna::with_icons(whole, || bevel_core::luna::record(|| form.paint(&mut fb, self.look.theme, &self.look.fonts()))));
         let (ox, mut oy) = self.origin;
-        let mut ops = Vec::new();
+        let mut ops: Vec<bevel_core::luna::Op> = form_ops.into_iter().map(|op| op.moved(ox, self.origin.1)).collect();
         if self.luna {
             // XP's frame around the classic picture, `TALLER` rows above it (XP folder windows).
             let rec = bevel_core::luna::window_frame(recs, (w, h));
@@ -283,9 +287,10 @@ impl<H: Hosted> Host<H> {
                 let taller = rec.taller();
                 let mut framed = Framebuffer::new(w, h + taller, 0);
                 framed.blit(&fb, 0, taller);
-                ops = bevel_core::luna::paint(&mut framed, rec, self.luna_hot, &self.look.regular);
+                let frame_ops = bevel_core::luna::paint(&mut framed, rec, self.luna_hot, &self.look.regular);
                 fb = framed;
                 oy -= taller;
+                ops.extend(frame_ops.into_iter().map(|op| op.moved(ox, oy)));
             }
             *self.luna_rec.borrow_mut() = rec;
         }
@@ -302,11 +307,8 @@ impl<H: Hosted> Host<H> {
             fb = whole;
         }
         let mut big = self.look.scale.enlarge(&fb);
-        if !ops.is_empty() {
-            for op in &mut ops {
-                op.rect = bevel_core::fb::Rect::new(op.rect.x + ox, op.rect.y + oy, op.rect.w, op.rect.h);
-            }
-            bevel_core::luna::lay_masters(&mut big, &ops, self.look.scale);
+        if masters && !ops.is_empty() {
+            bevel_core::luna::lay_masters(&mut big, &fb, &ops, self.look.scale);
         }
         if !icons.is_empty() {
             bevel_core::luna::lay_icons(&mut big, &icons, whole, (ox, self.origin.1));
@@ -770,10 +772,18 @@ fn shape<H: Hosted>(hwnd: HWND) {
         } else {
             let top = oy - dy;
             let own = if corners {
-                let rest = CreateRectRgn(s.at(ox), s.at(top + 5), s.at(ox + w), s.at(oy + h));
-                for (row, &inset) in bevel_core::luna::CORNER.iter().enumerate() {
-                    let y = top + row as i32;
-                    let line = CreateRectRgn(s.at(ox + inset), s.at(y), s.at(ox + w - inset), s.at(y + 1));
+                // The cut corners in screen pixels: XP's own at size 1 and in the exact way, the
+                // caption master's smooth arc above size 1 in the upscaled way (`luna::corner_insets`).
+                let (left, right, y0) = (s.at(ox), s.at(ox + w), s.at(top));
+                // Each cut row: its screen rows and the first and last screen column shown.
+                let rows: Vec<(i32, i32, i32, i32)> = if s.quarters() > 4 && bevel_core::luna::upscaled() {
+                    bevel_core::luna::corner_insets(s).iter().enumerate().map(|(k, &(l, r))| (y0 + k as i32, y0 + k as i32 + 1, left + l, right - r)).collect()
+                } else {
+                    bevel_core::luna::CORNER.iter().enumerate().map(|(k, &inset)| (s.at(top + k as i32), s.at(top + k as i32 + 1), s.at(ox + inset), s.at(ox + w - inset))).collect()
+                };
+                let rest = CreateRectRgn(left, rows.last().map_or(y0, |r| r.1), right, s.at(oy + h));
+                for &(ya, yb, xa, xb) in &rows {
+                    let line = CreateRectRgn(xa, ya, xb, yb);
                     CombineRgn(rest, rest, line, RGN_OR);
                     DeleteObject(line);
                 }

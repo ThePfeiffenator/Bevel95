@@ -212,15 +212,24 @@ pub fn picture(part: Part) -> Icon {
     crate::luna::icon_of(bytes, w)
 }
 
-/// A rebar part's larger master (the "upscaled" way above size 1): asked of THE one lookup,
-/// `luna::master`; `None` for every part until the owner makes them, and the 1x picture is then
-/// enlarged with the window's whole picture, as the frame's are.
-pub fn master(part: Part) -> Option<Icon> {
-    crate::luna::master(crate::luna::Part::Folder(part))
+/// Lays a rebar part at 1x, noted for its larger master above size 1 (`luna::lay_part`; THE one
+/// lookup is `luna::master`).
+fn lay(fb: &mut Framebuffer, part: Part, states: i32, state: i32, margins: (i32, i32, i32, i32), r: Rect) {
+    crate::luna::lay_part(fb, crate::luna::Part::Folder(part), &picture(part), states, state, margins, r);
 }
 
-fn lay(fb: &mut Framebuffer, part: Part, states: i32, state: i32, margins: (i32, i32, i32, i32), r: Rect) {
-    crate::xp::paint_part(fb, &picture(part), states, state, margins, r, false);
+/// The cell of a toolbar picture in the strip `Part::Tools` (`hot`: shell32 215's).
+fn tool_cell(tool: Tool, hot: bool) -> Option<i32> {
+    let k = match tool {
+        Tool::Back => 0,
+        Tool::Forward => 1,
+        Tool::Up => 2,
+        Tool::Search => 3,
+        Tool::Folders => 4,
+        Tool::Views => 5,
+        _ => return None,
+    };
+    Some(k + if hot { 6 } else { 0 })
 }
 
 /// One of the 24-pixel toolbar pictures (`hot`: shell32 215's).
@@ -326,8 +335,12 @@ pub fn paint(fb: &mut Framebuffer, fonts: &Fonts, ch: &Chrome, titles: &[&str], 
         let shift = i32::from(pressed || checked || (open && b.arrow.is_none()));
         let lit = hot || pressed || checked || open;
         if let Some(p) = tool_picture(b.tool, lit) {
-            let p = if grayed { self::grayed(&p) } else { p };
-            crate::xp::paint_part(fb, &p, 1, 0, (0, 0, 0, 0), Rect::new(b.main.x + picture_x(b.tool) + shift, b.main.y + PICTURE_Y + shift, 24, 24), false);
+            let at = Rect::new(b.main.x + picture_x(b.tool) + shift, b.main.y + PICTURE_Y + shift, 24, 24);
+            match tool_cell(b.tool, lit).filter(|_| !grayed) {
+                // (the same pixels, laid from the strip of pictures so that a master can stand in)
+                Some(k) => lay(fb, Part::Tools, 12, k, (0, 0, 0, 0), at),
+                None => crate::xp::paint_part(fb, &if grayed { self::grayed(&p) } else { p }, 1, 0, (0, 0, 0, 0), at, false),
+            }
         }
         if b.tool == Tool::Views {
             // The black arrow of a button that is all one drop-down.

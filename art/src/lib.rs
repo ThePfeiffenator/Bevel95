@@ -37,6 +37,7 @@ mod tray;
 mod web;
 mod winhelp;
 mod xp;
+mod xp_window;
 
 /// The Windows a picture was taken from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -130,6 +131,7 @@ const GROUPS: &[&[Entry]] = &[
     colors16::ENTRIES,
     colors256::ENTRIES,
     xp::ENTRIES,
+    xp_window::ENTRIES,
     seven::ENTRIES,
 ];
 

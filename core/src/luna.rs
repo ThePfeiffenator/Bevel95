@@ -23,7 +23,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::art::Look;
 use crate::fb::{Framebuffer, Icon, Rect};
-use crate::scale::Scale;
 use crate::window::{ButtonLook, TitleButton};
 
 /// The rows XP's frame adds above a classic window's contents.
@@ -303,22 +302,45 @@ pub enum Part {
     /// A part of XP's folder window (`folder::xp_bar`, `xp_folder`): looked up here too, so that
     /// one lookup holds every larger master.
     Folder(crate::folder::xp_bar::Part),
+    /// Luna's scroll bar (`luna_scroll`): an arrow's button and glyph, the thumb, its gripper, the
+    /// track (true: vertical).
+    ScrollArrow,
+    ScrollGlyph,
+    ScrollThumb(bool),
+    ScrollGripper(bool),
+    ScrollTrack(bool),
+    /// The Details header's background and its items (`folder::xp_files`).
+    HeaderBack,
+    HeaderItem,
+    /// A tab (`folder::tabs`, XP's tab control).
+    Tab,
+    /// The task pane's header and its round button (`folder::xp_tasks`).
+    TaskHeader,
+    TaskButton,
 }
 
-/// One part as it was laid at 1x.
-#[derive(Clone, Copy, Debug)]
-pub struct Op {
-    pub part: Part,
-    pub states: i32,
-    pub state: i32,
-    pub margins: (i32, i32, i32, i32),
-    pub rect: Rect,
+pub use crate::luna_masters::{Op, corner_insets, lay_icon_part, lay_part, lay_masters, master, parts, use_folder_masters, within};
+
+/// Whether XP's pictures are drawn upscaled above size 1 (`xp_drawn`).
+pub fn upscaled() -> bool {
+    UPSCALED.load(Ordering::Relaxed)
 }
 
-/// The 1x picture of a part.
-fn picture(part: Part) -> Icon {
+/// The 1x picture of a frame part.
+pub(crate) fn picture(part: Part) -> Icon {
     let (bytes, w): (&[u8], i32) = match part {
         Part::Folder(p) => return crate::folder::xp_bar::picture(p),
+        // (the folder window's own parts: their painters hold their pictures)
+        Part::ScrollArrow
+        | Part::ScrollGlyph
+        | Part::ScrollThumb(_)
+        | Part::ScrollGripper(_)
+        | Part::ScrollTrack(_)
+        | Part::HeaderBack
+        | Part::HeaderItem
+        | Part::Tab
+        | Part::TaskHeader
+        | Part::TaskButton => return Icon { width: 0, height: 0, pixels: Vec::new() },
         Part::Caption => (CAPTION_PIC, 66),
         Part::Maximized => (MAXIMIZED_PIC, 66),
         Part::Left => (LEFT_PIC, 5),
@@ -341,18 +363,13 @@ pub fn icon_of(bytes: &[u8], w: i32) -> Icon {
     Icon { width: w, height: bytes.len() as i32 / 4 / w, pixels }
 }
 
-/// THE one lookup for a part's larger master (the "upscaled" way above size 1, as the bar's `xp4`
-/// kit): `None` while the owner has made none, and the part is then XP's 1x picture enlarged as
-/// the window's whole picture is (`Scale::enlarge`). A master, 4 times the 1x picture, goes in
-/// here (with its art key) and is laid by `lay_masters`; nothing else changes.
-pub fn master(part: Part) -> Option<Icon> {
-    let _ = part;
-    None
-}
-
+/// Lays a frame part at 1x over `fb` (the window's whole picture) and notes it (`Op`) for the
+/// masters' way above size 1 (`lay_masters`).
 fn lay(fb: &mut Framebuffer, ops: &mut Vec<Op>, part: Part, states: i32, state: i32, margins: (i32, i32, i32, i32), rect: Rect) {
-    crate::xp::paint_part(fb, &picture(part), states, state, margins, rect, false);
-    ops.push(Op { part, states, state, margins, rect });
+    let pic = picture(part);
+    let under = crate::luna_masters::snapshot(fb, rect);
+    crate::xp::paint_part(fb, &pic, states, state, margins, rect, false);
+    ops.push(Op { part, pic, states, state, margins, rect, clip: Rect::new(0, 0, fb.width, fb.height), under, icon: false, dropped: None });
 }
 
 /// Paints XP's frame over `fb`, the framed picture: the classic picture moved down `TALLER` rows
@@ -408,26 +425,30 @@ fn paint_kind(fb: &mut Framebuffer, rec: &Record, hot: Option<TitleButton>) -> V
         let side = h - ch - f;
         if kind == Kind::Fixed {
             for (part, x) in [(Part::Left, 0), (Part::Right, w - 3)] {
+                // (noted in the 4-pixel strip's place, its outer column left out: the masters' way
+                // lays them so)
+                let at = Rect::new(x - 1, ch, 4, side);
+                let under = crate::luna_masters::snapshot(fb, at);
+                let pic = picture(part);
                 let mut four = Framebuffer::new(4, side, 0);
-                lay(&mut four, &mut ops, part, 2, state, (2, 2, 0, 0), Rect::new(0, 0, 4, side));
+                crate::xp::paint_part(&mut four, &pic, 2, state, (2, 2, 0, 0), Rect::new(0, 0, 4, side), false);
                 fb.blit_part(&four, Rect::new(1, 0, 3, side), x, ch);
+                ops.push(Op { part, pic, states: 2, state, margins: (2, 2, 0, 0), rect: at, clip: Rect::new(x, ch, 3, side), under, icon: false, dropped: None });
             }
-            // (recorded in the 4-pixel strip's place: the masters' way lays them so later)
-            let n = ops.len();
-            ops[n - 2].rect = Rect::new(-1, ch, 4, side);
-            ops[n - 1].rect = Rect::new(w - 4, ch, 4, side);
         } else {
             lay(fb, &mut ops, Part::Left, 2, state, (2, 2, 0, 0), Rect::new(0, ch, f, side));
             lay(fb, &mut ops, Part::Right, 2, state, (2, 2, 0, 0), Rect::new(w - f, ch, f, side));
         }
         if kind == Kind::Fixed {
             // The 4-row bottom (the picture's rows 0, 1, 3, 4) without its second row.
+            let at = Rect::new(0, h - 3, w, 3);
+            let under = crate::luna_masters::snapshot(fb, at);
+            let pic = picture(Part::Bottom);
             let mut four = Framebuffer::new(w, 4, 0);
-            lay(&mut four, &mut ops, Part::Bottom, 2, state, (5, 5, 2, 2), Rect::new(0, 0, w, 4));
+            crate::xp::paint_part(&mut four, &pic, 2, state, (5, 5, 2, 2), Rect::new(0, 0, w, 4), false);
             fb.blit_part(&four, Rect::new(0, 0, w, 1), 0, h - 3);
             fb.blit_part(&four, Rect::new(0, 2, w, 2), 0, h - 2);
-            let n = ops.len();
-            ops[n - 1].rect = Rect::new(0, h - 4, w, 4);
+            ops.push(Op { part: Part::Bottom, pic, states: 2, state, margins: (5, 5, 2, 2), rect: at, clip: at, under, icon: false, dropped: Some(1) });
         } else {
             lay(fb, &mut ops, Part::Bottom, 2, state, (5, 5, 2, 2), Rect::new(0, h - f, w, f));
         }
@@ -473,18 +494,3 @@ const TEXT_X_ICON: i32 = 22;
 const TEXT_X: i32 = 4;
 const TEXT_Y: i32 = 4;
 
-/// Above size 1, the "upscaled" way: every part laid at 1x that has a larger master (`master`) is
-/// laid again over `big` (the whole picture already enlarged) from its master, at the size, by XP's
-/// theme rule with the margins times the size. Parts without a master stay as enlarged.
-pub fn lay_masters(big: &mut Framebuffer, ops: &[Op], scale: Scale) {
-    if scale.quarters() <= 4 || !UPSCALED.load(Ordering::Relaxed) {
-        return;
-    }
-    for op in ops {
-        let Some(m) = master(op.part) else { continue };
-        let k = |v: i32| scale.len(v);
-        let (l, r, t, b) = op.margins;
-        let rect = Rect::new(scale.at(op.rect.x), scale.at(op.rect.y), k(op.rect.w), k(op.rect.h));
-        crate::xp::paint_part(big, &m, op.states, op.state, (k(l), k(r), k(t), k(b)), rect, false);
-    }
-}

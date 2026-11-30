@@ -29,9 +29,20 @@ const BACK: &[u8] = crate::art::exactly::<{ 17 * 4 }>("xp/folder-header-back", L
 /// the column and whether descending.
 #[allow(clippy::too_many_arguments)]
 pub fn paint_header(fb: &mut Framebuffer, font: &Font, columns: Columns, widths: &[i32], r: Rect, x0: i32, hot: Option<usize>, pressed: Option<usize>, sorted: Option<(usize, bool)>) {
+    crate::luna::within((r.x, r.y), None, || paint_bar(fb, font, columns, widths, r, x0, hot, pressed, sorted));
+}
+
+/// The 1x picture of the header's background or item (all states).
+pub fn picture(part: crate::luna::Part) -> crate::fb::Icon {
+    if part == crate::luna::Part::HeaderBack { crate::luna::icon_of(BACK, 1) } else { crate::luna::icon_of(ITEM, 18) }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_bar(fb: &mut Framebuffer, font: &Font, columns: Columns, widths: &[i32], r: Rect, x0: i32, hot: Option<usize>, pressed: Option<usize>, sorted: Option<(usize, bool)>) {
+    use crate::luna::Part;
     let mut bar = Framebuffer::new(r.w.max(0), HEADER_H, 0xFFFF_FFFF);
-    crate::xp::paint_part(&mut bar, &crate::luna::icon_of(BACK, 1), 1, 0, (0, 0, 0, 3), Rect::new(0, 0, r.w, HEADER_H), false);
-    let item = crate::luna::icon_of(ITEM, 18);
+    crate::luna::lay_part(&mut bar, Part::HeaderBack, &picture(Part::HeaderBack), 1, 0, (0, 0, 0, 3), Rect::new(0, 0, r.w, HEADER_H));
+    let item = picture(Part::HeaderItem);
     let titles = columns.titles();
     let mut x = x0 - r.x;
     for (k, &w) in widths.iter().enumerate() {
@@ -47,7 +58,7 @@ pub fn paint_header(fb: &mut Framebuffer, font: &Font, columns: Columns, widths:
         } else {
             0
         };
-        crate::xp::paint_part(&mut bar, &item, 3, state, (8, 8, 3, 4), b, false);
+        crate::luna::lay_part(&mut bar, Part::HeaderItem, &item, 3, state, (8, 8, 3, 4), b);
         let arrow = sorted.filter(|s| s.0 == k);
         let arrow_w = if arrow.is_some() { ARROW_GAP + 9 } else { 0 };
         let d = i32::from(state == 2);

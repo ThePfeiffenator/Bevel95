@@ -1945,6 +1945,12 @@ in the old style"):
 Windows XP Professional SP3, Luna blue, 96 DPI, on the owner's XP Reference PC. Drawn by
 `core::luna` (decisions.md, "XP folder windows").
 
+Above size 1 in the upscaled way (not measured, Bevel95's own): the top corners follow the caption
+master's arc, radius 7.5 at 1x fitted to XP's cut (rows 0 to 5 at 5, 3, 2, 1, 1, 0 are exactly the
+pixel centres inside that circle); at size 2 about ten cut rows, stepping by one or two screen
+pixels, as the master's see-through gives them (`luna::corner_insets`; tested in
+`the_corner_is_a_smooth_arc_above_size_1`).
+
 | what | value |
 |---|---|
 | caption rows, from the window's top | 30 sizable (frame 4 + 26), 29 fixed (3 + 26), 26 maximized |

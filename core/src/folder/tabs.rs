@@ -347,12 +347,17 @@ fn xp_tab_icon(tip: &str) -> crate::fb::Icon {
 /// with its place's XP icon and its name in Tahoma 8 black. The X: XP's small black X, under the
 /// pointer a Luna toolbar button's hot frame, held its pressed one (the owner's rule: tabs only,
 /// never a window's close button; XP had no original, PROVISIONAL).
+/// XP's tab picture (luna's Tab.TopTabItem, its five states one under the other).
+pub fn xp_tab_picture() -> crate::fb::Icon {
+    crate::luna::icon_of(XP_TAB, 18)
+}
+
 fn paint_xp(fb: &mut Framebuffer, font: &Font, row: &Row, l: &Layout) {
-    let part = crate::luna::icon_of(XP_TAB, 18);
+    let part = xp_tab_picture();
     fb.fill(l.strip, XP_FACE);
     let ly = l.strip.y + GAP + 2 + TAB_H;
     let draw = |fb: &mut Framebuffer, i: usize, r: Rect, state: i32| {
-        crate::xp::paint_part(fb, &part, 5, state, (6, 6, 6, 6), r, false);
+        crate::luna::lay_part(fb, crate::luna::Part::Tab, &part, 5, state, (6, 6, 6, 6), r);
         let t = l.tabs[i].unwrap_or(r);
         let top = r.y + (r.h - 16) / 2 + i32::from(state == 2);
         crate::xp::paint_part(fb, &xp_tab_icon(&row.tabs[i].tip), 1, 0, (0, 0, 0, 0), Rect::new(t.x + PAD, top, 16, 16), false);
@@ -372,7 +377,7 @@ fn paint_xp(fb: &mut Framebuffer, font: &Font, row: &Row, l: &Layout) {
     if let Some(b) = l.close {
         let buttons = crate::folder::xp_bar::picture(crate::folder::xp_bar::Part::Button);
         if row.close_look > 0 {
-            crate::xp::paint_part(fb, &buttons, 6, i32::from(row.close_look), (4, 4, 4, 4), b, false);
+            crate::luna::lay_part(fb, crate::luna::Part::Folder(crate::folder::xp_bar::Part::Button), &buttons, 6, i32::from(row.close_look), (4, 4, 4, 4), b);
         }
         let s = i32::from(row.close_look == 2);
         let (ox, oy) = (b.x + (b.w - 8) / 2 + s, b.y + (b.h - 7) / 2 + s);

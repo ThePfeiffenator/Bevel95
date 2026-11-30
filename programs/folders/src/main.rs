@@ -5895,6 +5895,8 @@ fn main() {
     // Never Bevel95's own folder as the working folder (decisions.md, "Folder windows").
     bevel_winkit::shell::start_in_profile();
     bevel_winkit::log::started();
+    // XP's folder window's parts have 4x masters too (only this program carries them).
+    bevel_core::luna::use_folder_masters();
     // A panic on a worker thread closes the windows: none is left looking alive (decisions.md).
     bevel_winkit::panic::install(bevel_winkit::panic::close_windows_after);
     look::dpi_aware();

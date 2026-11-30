@@ -154,6 +154,72 @@ fn folders_at(mode: ViewMode, size: i32) -> Framebuffer {
     big
 }
 
+/// A folder of 30 text files in Details (the header, both of the file area's scroll bars and the
+/// task pane), 520 x 300, with three tabs, framed and drawn at `quarters` as the window host draws it
+/// in the upscaled way (`luna::parts`, `with_icons`, `Scale::enlarge`, `lay_masters`, `lay_icons`),
+/// the window's shape cut (`luna::corner_insets`: nothing outside it).
+fn masters_at(quarters: i32) -> Framebuffer {
+    luna::set_upscaled(true);
+    luna::use_folder_masters();
+    let scale = bevel_core::scale::Scale::from_quarters(quarters);
+    let (regular, bold) = fonts();
+    let f = Fonts { regular: &regular, bold: &bold };
+    let folder = bevel_core::folder::art::small_in(Era::Win2000, true, bevel_core::folder::art::Small::Folder);
+    let mut form = FolderWindow::new(Era::Win2000, "Test Folder", folder.clone(), true, (560, 320 - luna::TALLER));
+    form.set_xp(true);
+    form.layout(&f);
+    form.show_place("Test Folder", folder.clone(), true, "E:\\Test Folder", folder);
+    form.set_items((0..30).map(|k| file(&format!("E:\\Test Folder\\File {k}.txt"), false)).collect());
+    form.set_view_mode(ViewMode::Details);
+    form.view.select_only(Some(2));
+    let tab = |id: u64, title: &str, tip: &str| Tab { id, title: title.into(), tip: tip.into() };
+    let tabs = vec![tab(1, "My Computer", "My Computer"), tab(2, "Test Folder", "E:\\Test Folder")];
+    form.set_tabs(Place::OverFiles, Row { tabs, front: 1, close_at: CloseAt::Tab, close_look: 0, xp: false });
+    form.layout(&f);
+    let (cw, chh) = form.size_now();
+    let whole = if quarters % 4 == 0 { quarters / 4 } else { 1 };
+    let mut classic = Framebuffer::new(cw, chh, 0);
+    let ((((), recs), notes), form_ops) = luna::parts(true, || luna::with_icons(whole, || luna::record(|| form.paint(&mut classic, &WINXP, &f))));
+    let rec = luna::window_frame(recs, (cw, chh)).expect("the frame was recorded");
+    let taller = rec.taller();
+    let mut out = Framebuffer::new(cw, chh + taller, 0);
+    out.blit(&classic, 0, taller);
+    let mut ops: Vec<luna::Op> = form_ops.into_iter().map(|op| op.moved(0, taller)).collect();
+    ops.extend(luna::paint(&mut out, &rec, None, &regular));
+    let mut big = scale.enlarge(&out);
+    luna::lay_masters(&mut big, &out, &ops, scale);
+    if whole > 1 {
+        luna::lay_icons(&mut big, &notes, whole, (0, taller));
+    }
+    for (y, (l, r)) in luna::corner_insets(scale).into_iter().enumerate() {
+        for x in (0..l).chain(big.width - r..big.width) {
+            big.set(x, y as i32, 0);
+        }
+    }
+    big
+}
+
+/// The masters' way changes nothing at size 1: the picture is the 1x painting itself, its corners
+/// XP's own cut.
+#[test]
+fn masters_leave_size_1_alone() {
+    let one = masters_at(4);
+    let scale = bevel_core::scale::Scale::whole(1);
+    let mut same = one.clone();
+    luna::lay_masters(&mut same, &one, &[], scale);
+    assert_eq!(same.pixels, one.pixels);
+    assert!(luna::corner_insets(scale).iter().map(|r| r.0).eq([5, 3, 2, 1, 1]));
+}
+
+#[test]
+#[ignore = "writes tests/golden/winxp-folder-masters-*.png (only these); run it on request"]
+fn write_xp_masters_goldens() {
+    for (name, image) in goldens().into_iter().filter(|(n, _)| n.starts_with("winxp-folder-masters")) {
+        write_png(&golden_path(name), &image);
+        println!("wrote {}", golden_path(name).display());
+    }
+}
+
 /// Under XP's style a folder window's folders are XP's own (shell32 4), never the 2000 look's: the
 /// owner's windows showed the 2000 look's folder (the view's XP switch was lost at every place
 /// shown), and its caption and address bar the 2000 look's small folder.
@@ -241,6 +307,9 @@ fn goldens() -> Vec<(&'static str, Framebuffer)> {
             w.set_items((0..30).map(|k| file(&format!("C:\\T\\File {k}.txt"), false)).collect());
             w.set_view_mode(ViewMode::Details);
         })),
+        ("winxp-folder-masters-150", masters_at(6)),
+        ("winxp-folder-masters-200", masters_at(8)),
+        ("winxp-folder-masters-300", masters_at(12)),
     ]
 }
 
