@@ -48,8 +48,8 @@ here is promised, and an issue is the place to say what matters to you.
   Above size 1 (upscaled) the frame, buttons, toolbar, scroll bars, tabs, header and task pane are
   drawn from 4x stand-in masters with round corners. XP's views are in: Tiles (the default), Icons,
   List and Details, and My Computer in XP's groups; the Folders tree in XP's dress (Windows
-  Explorer). Next sharp small pictures above size 1 and XP's own pictures for more kinds of file,
-  then Thumbnails.
+  Explorer); sharp small pictures above size 1, XP's own pictures for the kinds of file and drives,
+  and the person's own pictures read at 48 for Tiles. Next Thumbnails.
 - XP: All Programs in XP's own white list (today the 2000 look's cascade), grouped buttons with
   their count (today the 2000 look's scroll arrows on a full bar), the arrow hiding notification
   icons, XP's own speaker, network and battery pictures, the user's name in Franklin Gothic, sharp

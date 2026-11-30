@@ -203,6 +203,11 @@ pub enum Picture {
 pub struct ShellPicture {
     pub large: Option<Icon>,
     pub small: Option<Icon>,
+    /// XP's Tiles only (read under XP's style): the shell's own 48×48 picture, and at a whole size
+    /// above 1 drawn upscaled its largest picture averaged to the tile's box at that size
+    /// (`tiles::tile_picture`; without them the 32×32 made larger stands in).
+    pub tile: Option<Icon>,
+    pub tile_big: Option<Icon>,
 }
 
 /// One icon on the desktop.
@@ -2596,7 +2601,8 @@ impl Desktop {
             }
         };
         if item.shortcut {
-            let arrow = desktop_art::shortcut_arrow(self.era);
+            // XP's window: XP's own arrow (shell32 30).
+            let arrow = if self.xp_window { crate::xp_icons::icon(crate::xp_icons::XpIcon::ShortcutArrow, 32) } else { desktop_art::shortcut_arrow(self.era) };
             let arrow = if selected { desktop_art::selected(&arrow, highlight) } else { arrow };
             // In 16 colors each part as its own picture (the look's own drawing where it had one).
             let (arrow, base) = if theme.depth.reduced() {
@@ -2649,11 +2655,8 @@ impl Desktop {
             Picture::System(System::MyNetworkPlaces) => XpIcon::MyNetworkPlaces,
             Picture::Folder | Picture::Art(Art::Folder) => XpIcon::Folder,
             Picture::Art(Art::ControlPanel) => XpIcon::ControlPanel,
-            Picture::Art(Art::Drive(k)) => match k {
-                crate::folder::art::DriveKind::Floppy => XpIcon::DriveFloppy,
-                crate::folder::art::DriveKind::CdRom => XpIcon::DriveCd,
-                _ => XpIcon::DriveFixed,
-            },
+            Picture::Art(Art::Drive(k)) => xp_icons::drive(*k),
+            Picture::Art(Art::Printers) => XpIcon::Printers,
             Picture::Kind(k) => xp_icons::for_file(&item.id, *k == crate::file_kinds::Kind::Program)?,
             _ => return None,
         };

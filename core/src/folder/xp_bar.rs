@@ -386,6 +386,8 @@ pub fn paint_address(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, ch: &Ch
     let mut field = Framebuffer::new(text_clip.w, text_clip.h, WHITE);
     if let Some(icon) = a.icon {
         let (x, y) = ch.address_icon_at();
+        // Above size 1 (upscaled) laid smooth from XP's larger picture.
+        crate::luna::note_xp_icon(&field, (inside.x, inside.y), icon, x - inside.x, y - inside.y, |n| crate::xp_icons::bigger(icon, n));
         crate::xp::paint_part(&mut field, icon, 1, 0, (0, 0, 0, 0), Rect::new(x - inside.x, y - inside.y, icon.width, icon.height), false);
     }
     let (tx, ty) = ch.address_text_at();

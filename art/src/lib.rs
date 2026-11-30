@@ -37,6 +37,7 @@ mod tray;
 mod web;
 mod winhelp;
 mod xp;
+mod xp_kinds;
 mod xp_window;
 
 /// The Windows a picture was taken from.
@@ -131,6 +132,7 @@ const GROUPS: &[&[Entry]] = &[
     colors16::ENTRIES,
     colors256::ENTRIES,
     xp::ENTRIES,
+    xp_kinds::ENTRIES,
     xp_window::ENTRIES,
     seven::ENTRIES,
 ];

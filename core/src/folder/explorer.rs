@@ -661,6 +661,7 @@ pub fn paint_list(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, frame: Rec
     for (i, row) in rows.iter().enumerate() {
         let y = frame.y + 1 + i as i32 * LIST_ROW_H;
         let x = frame.x + 4 + 10 * row.level;
+        crate::luna::note_xp_icon(fb, (0, 0), &row.icon, x, y, |n| crate::xp_icons::bigger(&row.icon, n));
         crate::colors16::draw_picture(fb, theme, &row.icon, x, y);
         let tx = x + 20;
         let ty = y + 2;

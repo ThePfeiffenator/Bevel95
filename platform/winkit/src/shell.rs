@@ -460,6 +460,33 @@ fn list_icon(small: bool, index: i32) -> Option<Icon> {
     pixels.map(|p| live_picture(p, index))
 }
 
+/// XP's Tiles (`set_tiles`): whether the 48×48 pictures are read, and the whole size above 1 at
+/// which the largest picture is averaged to the tile's box (0: not).
+static TILES: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+
+/// Under XP's style (`xp`) the readers also read each picture's 48×48 for Tiles, and at a whole
+/// size `whole` above 1 drawn upscaled the largest picture averaged to 48 × `whole` (the XP desktop's
+/// way, commit 61a92d2). Nothing more is read in the classic looks. Set once a program's look is read.
+pub fn set_tiles(xp: bool, whole: i32) {
+    TILES.store(if xp { whole.max(1) } else { -1 }, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The Tiles pictures at `index` (`set_tiles`): the 48×48 (`None` when the shell has only a smaller
+/// one in its corner) and the large one at the size.
+fn tile_pictures(index: i32) -> (Option<Icon>, Option<Icon>) {
+    use windows_sys::Win32::UI::Shell::SHIL_EXTRALARGE;
+    let whole = TILES.load(std::sync::atomic::Ordering::Relaxed);
+    if whole < 1 {
+        return (None, None);
+    }
+    let tile = {
+        let _dpi = DpiUnaware::enter();
+        list_picture(SHIL_EXTRALARGE, index, 48, 32)
+    };
+    let big = (whole > 1).then(|| biggest_at(index)).flatten().map(|b| bevel_core::xp4::resample(&b, 48 * whole, 48 * whole));
+    (tile, big)
+}
+
 /// The pictures at `index` of the shell's lists (large and small), from the store or read now.
 pub fn pictures_at(index: i32) -> Arc<ShellPicture> {
     if let Ok(mut store) = STORE.lock() {
@@ -471,7 +498,8 @@ pub fn pictures_at(index: i32) -> Arc<ShellPicture> {
             return p.clone();
         }
     }
-    let picture = Arc::new(ShellPicture { large: list_icon(false, index), small: list_icon(true, index) });
+    let (tile, tile_big) = tile_pictures(index);
+    let picture = Arc::new(ShellPicture { large: list_icon(false, index), small: list_icon(true, index), tile, tile_big });
     if let Ok(mut store) = STORE.lock() {
         let s = store.get_or_insert_with(|| Store { pictures: HashMap::new(), clock: 0 });
         s.clock += 1;

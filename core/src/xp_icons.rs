@@ -32,6 +32,29 @@ pub enum XpIcon {
     FolderOpen,
     /// The Desktop (shell32 35).
     Desktop,
+    /// A removable drive (shell32 8), a network drive (10), the 5.25-inch floppy (6).
+    DriveRemovable,
+    DriveNetwork,
+    Drive525,
+    /// Printers and Faxes (shell32 138).
+    Printers,
+    /// XP's shortcut arrow (shell32 30; 16 and 32 only, 4-bit).
+    ShortcutArrow,
+    /// XP's own picture for a kind of file: an index into `xp_kinds::KINDS`.
+    Kind(u8),
+}
+
+/// XP's picture of a drive of `kind`.
+pub fn drive(kind: crate::folder::art::DriveKind) -> XpIcon {
+    use crate::folder::art::DriveKind as D;
+    match kind {
+        D::Floppy => XpIcon::DriveFloppy,
+        D::Floppy525 => XpIcon::Drive525,
+        D::Removable => XpIcon::DriveRemovable,
+        D::Network => XpIcon::DriveNetwork,
+        D::CdRom => XpIcon::DriveCd,
+        D::Fixed | D::RamDisk => XpIcon::DriveFixed,
+    }
 }
 
 macro_rules! sizes {
@@ -63,6 +86,12 @@ const EXPLORER: &[(i32, &[u8])] =
     sizes![16 => "xp4/icon/windows-explorer-16", 32 => "xp4/icon/windows-explorer-32", 48 => "xp4/icon/windows-explorer-48"];
 const FOLDER_OPEN: &[(i32, &[u8])] = sizes![16 => "xp4/icon/folder-open-16", 32 => "xp4/icon/folder-open-32", 48 => "xp4/icon/folder-open-48"];
 const DESKTOP: &[(i32, &[u8])] = sizes![16 => "xp4/icon/task-desktop-16", 32 => "xp4/icon/desktop-32", 48 => "xp4/icon/desktop-48"];
+const REMOVABLE: &[(i32, &[u8])] =
+    sizes![16 => "xp4/icon/drive-removable-16", 32 => "xp4/icon/drive-removable-32", 48 => "xp4/icon/drive-removable-48"];
+const NET_DRIVE: &[(i32, &[u8])] = sizes![16 => "xp4/icon/drive-network-16", 32 => "xp4/icon/drive-network-32", 48 => "xp4/icon/drive-network-48"];
+const FLOPPY_525: &[(i32, &[u8])] = sizes![16 => "xp4/icon/drive-525-16", 32 => "xp4/icon/drive-525-32", 48 => "xp4/icon/drive-525-48"];
+const PRINTERS: &[(i32, &[u8])] = sizes![16 => "xp4/icon/printers-16", 32 => "xp4/icon/printers-32", 48 => "xp4/icon/printers-48"];
+const ARROW: &[(i32, &[u8])] = sizes![16 => "xp4/icon/shortcut-arrow-16", 32 => "xp4/icon/shortcut-arrow-32"];
 
 /// `what` at `n` square: a native size as it is, else the next larger shrunk by area (above 48
 /// the 48 enlarged smoothly).
@@ -84,20 +113,74 @@ pub fn icon(what: XpIcon, n: i32) -> Icon {
         XpIcon::WindowsExplorer => EXPLORER,
         XpIcon::FolderOpen => FOLDER_OPEN,
         XpIcon::Desktop => DESKTOP,
+        XpIcon::DriveRemovable => REMOVABLE,
+        XpIcon::DriveNetwork => NET_DRIVE,
+        XpIcon::Drive525 => FLOPPY_525,
+        XpIcon::Printers => PRINTERS,
+        XpIcon::ShortcutArrow => ARROW,
+        XpIcon::Kind(k) => crate::xp_kinds::KINDS.get(usize::from(k)).map_or(UNKNOWN, |e| e.1),
     };
     let (size, bytes) = all.iter().copied().find(|&(s, _)| s >= n).unwrap_or(all[all.len() - 1]);
     let native = crate::luna::icon_of(bytes, size);
     if size == n { native } else { crate::xp4::resample(&native, n, n) }
 }
 
-/// XP's icon for a file of `name` the look drew by its kind, where the survey has XP's own: a text
-/// file and a program; `None` for every other kind (PROVISIONAL: it keeps the 2000 look's picture).
+/// Which XP icon `small` is, pixel for pixel at its own size (`None`: not one of XP's own).
+pub fn which(small: &Icon) -> Option<XpIcon> {
+    if small.width != small.height || !(16..=48).contains(&small.width) {
+        return None;
+    }
+    let named = [
+        XpIcon::Folder,
+        XpIcon::MyComputer,
+        XpIcon::MyDocuments,
+        XpIcon::ControlPanel,
+        XpIcon::MyNetworkPlaces,
+        XpIcon::RecycleEmpty,
+        XpIcon::RecycleFull,
+        XpIcon::DriveFloppy,
+        XpIcon::DriveFixed,
+        XpIcon::DriveCd,
+        XpIcon::Text,
+        XpIcon::Unknown,
+        XpIcon::Program,
+        XpIcon::WindowsExplorer,
+        XpIcon::FolderOpen,
+        XpIcon::Desktop,
+        XpIcon::DriveRemovable,
+        XpIcon::DriveNetwork,
+        XpIcon::Drive525,
+        XpIcon::Printers,
+    ];
+    let kinds = (0..crate::xp_kinds::KINDS.len()).filter_map(|k| u8::try_from(k).ok()).map(XpIcon::Kind);
+    named.into_iter().chain(kinds).find(|&k| icon(k, small.width).pixels == small.pixels)
+}
+
+/// The same XP picture as `small` made `n` square (XP's larger picture averaged to the box: the
+/// smooth way above size 1), or `None` when `small` is not one of XP's own (it stays enlarged with
+/// the window). For the painters of XP's small pictures: the caption, the address bar and its list,
+/// the tabs.
+pub fn bigger(small: &Icon, n: i32) -> Option<Icon> {
+    which(small).map(|k| icon(k, n))
+}
+
+/// XP's icon for a file of `name` the look drew by its kind:a text file (the survey's shell32 152)
+/// and a program (user32 100); every other kind the 2000 look draws by a fixed picture gets XP's
+/// picture of the same resource where the owner's XP has it (`xp_kinds`; the bitmap's is shimgvw 2,
+/// as XP showed it). `None`: XP has no such picture in Bevel95 (the 2000 look's stays, PROVISIONAL).
 pub fn for_file(name: &str, program: bool) -> Option<XpIcon> {
     if program {
         return Some(XpIcon::Program);
     }
     let ending = crate::file_kinds::ending(name)?;
-    matches!(ending.as_str(), "txt").then_some(XpIcon::Text)
+    if ending == "txt" {
+        return Some(XpIcon::Text);
+    }
+    let picture = match crate::file_kinds::known(crate::theme::Era::Win2000, &ending)?.1 {
+        crate::file_kinds::Shown::Fixed(p) | crate::file_kinds::Shown::OwnOrFixed(p) => p,
+        _ => return None,
+    };
+    crate::xp_kinds::KINDS.iter().position(|e| e.0 == picture).and_then(|i| u8::try_from(i).ok()).map(XpIcon::Kind)
 }
 
 #[cfg(test)]
@@ -106,7 +189,25 @@ mod tests {
 
     #[test]
     fn every_icon_has_its_native_sizes() {
-        for what in [XpIcon::Folder, XpIcon::DriveFixed, XpIcon::Text, XpIcon::Unknown, XpIcon::Program, XpIcon::MyComputer, XpIcon::WindowsExplorer, XpIcon::MyDocuments, XpIcon::FolderOpen, XpIcon::Desktop] {
+        let kinds = (0..crate::xp_kinds::KINDS.len()).map(|k| XpIcon::Kind(k as u8));
+        let named = [
+            XpIcon::Folder,
+            XpIcon::DriveFixed,
+            XpIcon::Text,
+            XpIcon::Unknown,
+            XpIcon::Program,
+            XpIcon::MyComputer,
+            XpIcon::WindowsExplorer,
+            XpIcon::MyDocuments,
+            XpIcon::FolderOpen,
+            XpIcon::Desktop,
+            XpIcon::DriveRemovable,
+            XpIcon::DriveNetwork,
+            XpIcon::Drive525,
+            XpIcon::Printers,
+            XpIcon::ShortcutArrow,
+        ];
+        for what in named.into_iter().chain(kinds) {
             for n in [16, 32, 48] {
                 let i = icon(what, n);
                 assert_eq!((i.width, i.height), (n, n), "{what:?} {n}");
@@ -115,6 +216,37 @@ mod tests {
         }
         assert_eq!(icon(XpIcon::Folder, 24).width, 24, "shrunk from 32");
         assert_eq!(for_file("Notes.TXT", false), Some(XpIcon::Text));
-        assert_eq!(for_file("a.ini", false), None);
+        assert_eq!(for_file("Tool.exe", true), Some(XpIcon::Program));
+        assert_eq!(for_file("unheard.xyz", false), None);
+    }
+
+    /// The 2000 look's kinds of file get XP's picture of the same resource (the bitmap shimgvw 2);
+    /// a kind XP has no picture of in Bevel95 keeps the 2000 look's.
+    #[test]
+    fn the_2000_kinds_get_xps_pictures() {
+        let named = |ending: &str| match for_file(&format!("a.{ending}"), false) {
+            Some(XpIcon::Kind(k)) => Some(crate::xp_kinds::KINDS[usize::from(k)].0),
+            _ => None,
+        };
+        assert_eq!(named("ini"), Some("shell32-151"));
+        assert_eq!(named("dll"), Some("shell32-154"));
+        assert_eq!(named("bat"), Some("shell32-153"));
+        assert_eq!(named("hlp"), Some("shell32-24"));
+        assert_eq!(named("fon"), Some("shell32-155"));
+        assert_eq!(named("bmp"), Some("mspaint-2"), "the bitmap: XP's shimgvw 2 under the 2000 look's name");
+        assert_eq!(named("avi"), None, "quartz is not among the owner's XP files read");
+    }
+
+    /// A small picture is known as XP's own pixel for pixel, and made larger from XP's own.
+    #[test]
+    fn a_small_xp_picture_is_found_again() {
+        use crate::folder::art::DriveKind;
+        assert_eq!(which(&icon(XpIcon::MyComputer, 16)), Some(XpIcon::MyComputer));
+        assert_eq!(which(&icon(drive(DriveKind::Removable), 16)), Some(XpIcon::DriveRemovable));
+        assert_eq!(bigger(&icon(XpIcon::Folder, 16), 32).map(|i| i.pixels), Some(icon(XpIcon::Folder, 32).pixels));
+        let not_xp = Icon { width: 16, height: 16, pixels: vec![0xFF12_3456; 256] };
+        assert_eq!(which(&not_xp), None);
+        assert_eq!(drive(DriveKind::Network), XpIcon::DriveNetwork);
+        assert_eq!(drive(DriveKind::RamDisk), XpIcon::DriveFixed);
     }
 }

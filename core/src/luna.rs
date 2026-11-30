@@ -149,6 +149,13 @@ pub fn noting_icons() -> Option<i32> {
 /// `fb`; while icons are noted, notes it with `big(n)`: the same picture made `n` square (`None`:
 /// not one of XP's own, it stays enlarged with the window).
 pub fn draw_xp_icon(fb: &mut Framebuffer, origin: (i32, i32), icon: &Icon, x: i32, y: i32, big: impl FnOnce(i32) -> Option<Icon>) {
+    note_xp_icon(fb, origin, icon, x, y, big);
+    fb.draw_icon(icon, x, y);
+}
+
+/// `draw_xp_icon`'s note alone, for a painter that draws the 1x picture its own way afterwards:
+/// call it before drawing (it keeps what lies under the box).
+pub fn note_xp_icon(fb: &Framebuffer, origin: (i32, i32), icon: &Icon, x: i32, y: i32, big: impl FnOnce(i32) -> Option<Icon>) {
     if let Some(whole) = noting_icons()
         && let Some(big) = big(icon.width * whole).filter(|b| b.width == icon.width * whole && b.height == icon.height * whole)
     {
@@ -167,8 +174,11 @@ pub fn draw_xp_icon(fb: &mut Framebuffer, origin: (i32, i32), icon: &Icon, x: i3
             }
         });
     }
-    fb.draw_icon(icon, x, y);
 }
+
+/// How the caption's icon is made larger above size 1 (`luna_masters::use_folder_masters` sets it to
+/// `xp_icons::bigger`; unset: the caption's icon stays enlarged with the window).
+pub static CAPTION_BIGGER: std::sync::OnceLock<fn(&Icon, i32) -> Option<Icon>> = std::sync::OnceLock::new();
 
 /// Lays the noted icons over `big` (the window's picture enlarged `whole` times; the notes moved by
 /// `offset` 1x pixels): each box's 1x background enlarged in blocks, the large picture over it.
@@ -456,7 +466,7 @@ fn paint_kind(fb: &mut Framebuffer, rec: &Record, hot: Option<TitleButton>) -> V
     }
     let shown = buttons(rec, w);
     if let Some(icon) = &rec.icon {
-        fb.draw_icon(icon, f + 2, f + 4);
+        draw_xp_icon(fb, (0, 0), icon, f + 2, f + 4, |n| CAPTION_BIGGER.get().and_then(|b| b(icon, n)));
     }
     let font = crate::text::xp_caption();
     let x = f + if rec.icon.is_some() { TEXT_X_ICON } else { TEXT_X };

@@ -280,6 +280,8 @@ impl<H: Hosted> Host<H> {
             bevel_core::luna::parts(masters, || bevel_core::luna::with_icons(whole, || bevel_core::luna::record(|| form.paint(&mut fb, self.look.theme, &self.look.fonts()))));
         let (ox, mut oy) = self.origin;
         let mut ops: Vec<bevel_core::luna::Op> = form_ops.into_iter().map(|op| op.moved(ox, self.origin.1)).collect();
+        // The caption's icon, noted as the form's icons are (XP's own laid smooth above size 1).
+        let mut frame_icons = Vec::new();
         if self.luna {
             // XP's frame around the classic picture, `TALLER` rows above it (XP folder windows).
             let rec = bevel_core::luna::window_frame(recs, (w, h));
@@ -287,7 +289,8 @@ impl<H: Hosted> Host<H> {
                 let taller = rec.taller();
                 let mut framed = Framebuffer::new(w, h + taller, 0);
                 framed.blit(&fb, 0, taller);
-                let frame_ops = bevel_core::luna::paint(&mut framed, rec, self.luna_hot, &self.look.regular);
+                let (frame_ops, caption_icons) = bevel_core::luna::with_icons(whole, || bevel_core::luna::paint(&mut framed, rec, self.luna_hot, &self.look.regular));
+                frame_icons = caption_icons;
                 fb = framed;
                 oy -= taller;
                 ops.extend(frame_ops.into_iter().map(|op| op.moved(ox, oy)));
@@ -312,6 +315,9 @@ impl<H: Hosted> Host<H> {
         }
         if !icons.is_empty() {
             bevel_core::luna::lay_icons(&mut big, &icons, whole, (ox, self.origin.1));
+        }
+        if !frame_icons.is_empty() {
+            bevel_core::luna::lay_icons(&mut big, &frame_icons, whole, (ox, oy));
         }
         blit(hdc, &big, big.width);
     }

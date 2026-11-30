@@ -272,6 +272,8 @@ fn explorer_tree(w: &mut FolderWindow) {
 /// The survey's Folders tree in an 800 x 600 window (the scenes' size) or a smaller one for the
 /// golden pictures, at whole `size` as the window host draws it (upscaled: smooth XP pictures).
 fn tree_at(w: i32, h: i32, size: i32, change: impl FnOnce(&mut FolderWindow)) -> Framebuffer {
+    // As the folder program at its start: its caption's XP picture smooth above size 1.
+    luna::use_folder_masters();
     let (regular, bold) = fonts();
     let f = Fonts { regular: &regular, bold: &bold };
     let folder = bevel_core::folder::art::small_in(Era::Win2000, true, bevel_core::folder::art::Small::Folder);
@@ -287,13 +289,102 @@ fn tree_at(w: i32, h: i32, size: i32, change: impl FnOnce(&mut FolderWindow)) ->
     let rec = luna::window_frame(recs, (cw, chh)).expect("the frame was recorded");
     let mut out = Framebuffer::new(cw, chh + rec.taller(), 0);
     out.blit(&classic, 0, rec.taller());
-    luna::paint(&mut out, &rec, None, &regular);
+    // The caption's icon noted as the window host notes it.
+    let (_, caption) = luna::with_icons(size, || luna::paint(&mut out, &rec, None, &regular));
     if size == 1 {
         return out;
     }
     let mut big = bevel_core::scale::Scale::whole(size).enlarge(&out);
     luna::lay_icons(&mut big, &notes, size, (0, rec.taller()));
+    luna::lay_icons(&mut big, &caption, size, (0, 0));
     big
+}
+
+/// Files of the kinds the 2000 look draws by a fixed picture, a program, a shortcut and a picture
+/// file, in `mode`, with two tabs (My Computer, a folder); XP's own picture for each kind.
+fn kinds(w: &mut FolderWindow, mode: ViewMode) {
+    let folder = bevel_core::folder::art::small_in(Era::Win2000, true, bevel_core::folder::art::Small::Folder);
+    w.show_place("Kinds", folder.clone(), true, "C:\\Kinds", folder);
+    w.status_bar = false;
+    let mut items: Vec<Item> = ["Notes.txt", "Setup.ini", "Driver.dll", "Start.bat", "Guide.hlp", "Photo.bmp", "Old.fon", "Page.htm", "Tool.exe", "Script.cmd"]
+        .iter()
+        .map(|n| {
+            let mut i = file(&format!("C:\\Kinds\\{n}"), false);
+            if n.ends_with(".exe") {
+                i.picture = Picture::Kind(Kind::Program);
+            }
+            i
+        })
+        .collect();
+    // A shortcut whose picture is its target's kind (a text file): XP's arrow over it.
+    let mut link = file("C:\\Kinds\\Readme.txt", false);
+    link.name = "Shortcut to Readme".into();
+    link.shortcut = true;
+    items.push(link);
+    w.set_items(items);
+    w.set_view_mode(mode);
+    let tab = |id: u64, title: &str, tip: &str| Tab { id, title: title.into(), tip: tip.into() };
+    w.set_tabs(Place::OverFiles, Row { tabs: vec![tab(1, "My Computer", "My Computer"), tab(2, "Kinds", "C:\\Kinds")], front: 1, close_at: CloseAt::Tab, close_look: 0, xp: false });
+}
+
+/// A disc of `n` square in `color` with a white ring, see-through around it (a made-up picture of
+/// the person's own: which size of it shows is told by its colour).
+fn disc(n: i32, color: u32) -> Icon {
+    let c = (n as f32 - 1.0) / 2.0;
+    let pixels = (0..n * n)
+        .map(|k| {
+            let d = (((k % n) as f32 - c).powi(2) + ((k / n) as f32 - c).powi(2)).sqrt();
+            if d > c { 0 } else if d > c * 0.8 { 0xFFFF_FFFF } else { 0xFF00_0000 | color }
+        })
+        .collect();
+    Icon { width: n, height: n, pixels }
+}
+
+/// Two of the person's own files in Tiles, the second a shortcut: Windows' 32×32 (red), its 48×48
+/// for the tile (green) and its largest averaged to the box at size 2 (blue).
+fn own_tiles(w: &mut FolderWindow) {
+    let folder = bevel_core::folder::art::small_in(Era::Win2000, true, bevel_core::folder::art::Small::Folder);
+    w.show_place("Own", folder.clone(), true, "C:\\Own", folder);
+    w.status_bar = false;
+    let shell = std::sync::Arc::new(bevel_core::desktop_icons::ShellPicture {
+        large: Some(disc(32, 0xC00000)),
+        small: Some(disc(16, 0xC00000)),
+        tile: Some(disc(48, 0x00A000)),
+        tile_big: Some(disc(96, 0x0000C0)),
+    });
+    let mut a = file("C:\\Own\\Paper.xyz", false);
+    a.picture = Picture::Shell(shell.clone());
+    let mut b = file("C:\\Own\\Paper link.xyz", false);
+    b.picture = Picture::Shell(shell);
+    b.shortcut = true;
+    w.set_items(vec![a, b]);
+    w.set_view_mode(ViewMode::Tiles);
+    w.view.select_only(Some(1));
+}
+
+/// XP's My Computer with every kind of drive.
+fn every_drive(w: &mut FolderWindow) {
+    let drive = |id: &str, name: &str, kind: DriveKind| Item {
+        id: id.into(),
+        name: name.into(),
+        picture: Picture::Art(bevel_core::desktop_art::Art::Drive(kind)),
+        shortcut: false,
+        folder: false,
+        type_name: String::new(),
+        size: 0,
+        modified: 0,
+    };
+    w.status_bar = false;
+    w.set_items(vec![
+        drive("A:\\", "3\u{bd} Floppy (A:)", DriveKind::Floppy),
+        drive("B:\\", "5\u{bc} Floppy (B:)", DriveKind::Floppy525),
+        drive("C:\\", "Local Disk (C:)", DriveKind::Fixed),
+        drive("D:\\", "CD Drive (D:)", DriveKind::CdRom),
+        drive("F:\\", "Removable Disk (F:)", DriveKind::Removable),
+        drive("Z:\\", "Share on Server (Z:)", DriveKind::Network),
+    ]);
+    w.view.set_details(bevel_core::desktop_icons::Columns::MyComputer);
+    w.set_view_mode(ViewMode::Tiles);
 }
 
 /// The Folders pane against the owner's XP (x 4..207: the pane and the bar beside it, rows 116..595).
@@ -552,6 +643,12 @@ fn goldens() -> Vec<(&'static str, Framebuffer)> {
         ("winxp-folder-tree-scrolled", tree_at(420, 260, 1, |w| survey_tree(w, true))),
         ("winxp-folder-tree-explorer", tree_at(560, 400, 1, explorer_tree)),
         ("winxp-folder-tree-200", tree_at(420, 260, 2, |w| survey_tree(w, true))),
+        ("winxp-folder-kinds-icons", tree_at(560, 360, 1, |w| kinds(w, ViewMode::Large))),
+        ("winxp-folder-kinds-list-200", tree_at(420, 260, 2, |w| kinds(w, ViewMode::List))),
+        ("winxp-folder-kinds-tiles", tree_at(620, 420, 1, |w| kinds(w, ViewMode::Tiles))),
+        ("winxp-folder-every-drive", tree_at(620, 360, 1, every_drive)),
+        ("winxp-folder-own-tiles", tree_at(520, 240, 1, own_tiles)),
+        ("winxp-folder-own-tiles-200", tree_at(520, 240, 2, own_tiles)),
         ("winxp-folder-masters-150", masters_at(6)),
         ("winxp-folder-masters-200", masters_at(8)),
         ("winxp-folder-masters-300", masters_at(12)),

@@ -1923,6 +1923,12 @@ static XP_STYLE: AtomicBool = AtomicBool::new(false);
 fn xp_look(era: Era, look: &kit::Look) -> (Era, bool) {
     let xp = look.theme.bar_style == bevel_core::theme::BarStyle::Xp;
     XP_STYLE.store(xp, Ordering::SeqCst);
+    // XP's Tiles: the person's own pictures read at 48, and at a whole size above 1 drawn upscaled
+    // also Windows' largest picture averaged to the box (read with the other pictures, off the
+    // windows' threads).
+    let q = look.scale.quarters();
+    let whole = if q > 4 && q % 4 == 0 && bevel_core::luna::upscaled() { q / 4 } else { 1 };
+    shell::set_tiles(xp, whole);
     (if xp { Era::Win2000 } else { era }, xp)
 }
 

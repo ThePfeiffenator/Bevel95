@@ -182,12 +182,33 @@ impl Desktop {
         (lines, Rect::new(icon.x + LABEL_X, y, w, n * LINE))
     }
 
-    /// The tile's picture at 48: XP's own where it has one, else the 32-pixel picture made larger
-    /// smoothly (a stand-in: PROVISIONAL, today's 48-pixel picture is not read yet).
+    /// The person's own picture `n` square for a tile (`n` 48: the shell's 48×48; larger: its
+    /// largest averaged to the box), with XP's shortcut arrow over a shortcut's; `None` until read.
+    fn own_tile(&self, i: usize, n: i32) -> Option<Icon> {
+        let Picture::Shell(p) = &self.items[i].picture else { return None };
+        let mut icon = if n == TILE_ICON { p.tile.clone()? } else { p.tile_big.clone().filter(|b| b.width == n && b.height == n)? };
+        if self.items[i].shortcut {
+            let arrow = crate::xp_icons::icon(crate::xp_icons::XpIcon::ShortcutArrow, n);
+            for (q, a) in icon.pixels.iter_mut().zip(&arrow.pixels) {
+                if a >> 24 != 0 {
+                    *q = *a;
+                }
+            }
+        }
+        Some(icon)
+    }
+
+    /// The tile's picture at 48: XP's own where it has one, else the person's own 48×48 (read under
+    /// XP's style), else the 32-pixel picture made larger smoothly (a stand-in until it is read).
     fn tile_picture(&self, theme: &Theme, i: usize, selected: bool) -> Option<Icon> {
         if self.xp_window
             && !self.items[i].shortcut
             && let Some(icon) = self.xp_picture(i, TILE_ICON)
+        {
+            return Some(if selected { tinted(&icon, theme.colors.menu_highlight) } else { icon });
+        }
+        if self.xp_window
+            && let Some(icon) = self.own_tile(i, TILE_ICON)
         {
             return Some(if selected { tinted(&icon, theme.colors.menu_highlight) } else { icon });
         }
@@ -232,7 +253,15 @@ impl Desktop {
             if let Some(icon) = self.tile_picture(theme, i, selected && lit) {
                 let icon = if faded { super::cut_picture(self.era, &icon, super::WINDOW) } else { icon };
                 crate::luna::draw_xp_icon(tmp, (region.x, region.y), &icon, r.x - region.x, r.y - region.y, |n| {
-                    let big = self.xp_big(theme, i, n, false, faded, super::WINDOW)?;
+                    let big = match self.xp_big(theme, i, n, false, faded, super::WINDOW) {
+                        Some(b) => b,
+                        // The person's own picture: Windows' largest averaged to the box (read
+                        // with the other pictures; until then the 1x one stays enlarged).
+                        None => {
+                            let own = self.own_tile(i, n)?;
+                            if faded { super::cut_picture(self.era, &own, super::WINDOW) } else { own }
+                        }
+                    };
                     Some(if selected && lit { tinted(&big, theme.colors.menu_highlight) } else { big })
                 });
             }

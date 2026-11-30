@@ -817,13 +817,11 @@ fn xp_kind(kind: NodeKind, open: bool) -> Option<crate::xp_icons::XpIcon> {
         NodeKind::Desktop => XpIcon::Desktop,
         NodeKind::MyDocuments => XpIcon::MyDocuments,
         NodeKind::MyComputer => XpIcon::MyComputer,
-        NodeKind::Drive(DriveKind::Floppy | DriveKind::Floppy525) => XpIcon::DriveFloppy,
-        NodeKind::Drive(DriveKind::CdRom) => XpIcon::DriveCd,
-        NodeKind::Drive(_) => XpIcon::DriveFixed,
+        NodeKind::Drive(k) => crate::xp_icons::drive(k),
         NodeKind::ControlPanel => XpIcon::ControlPanel,
         NodeKind::RecycleBin => XpIcon::RecycleEmpty,
         NodeKind::NetworkPlaces => XpIcon::MyNetworkPlaces,
-        NodeKind::Printers => return None,
+        NodeKind::Printers => XpIcon::Printers,
     })
 }
 

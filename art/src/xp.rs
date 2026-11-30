@@ -154,6 +154,23 @@ pub(crate) const ENTRIES: &[Entry] = &[
     xp("xp4/icon/folder-open-48", include_bytes!("../assets/xp4/icons/folder-open-48.rgba")),
     xp("xp4/icon/desktop-32", include_bytes!("../assets/xp4/icons/desktop-32.rgba")),
     xp("xp4/icon/desktop-48", include_bytes!("../assets/xp4/icons/desktop-48.rgba")),
+    // Third round, step 3: the other drives (shell32 8 removable, 10 network, 6 the 5.25-inch floppy:
+    // 8-bit only), Printers and Faxes (shell32 138) and XP's shortcut arrow (shell32 30: 4-bit only,
+    // 16 and 32).
+    xp("xp4/icon/drive-removable-16", include_bytes!("../assets/xp4/icons/drive-removable-16.rgba")),
+    xp("xp4/icon/drive-removable-32", include_bytes!("../assets/xp4/icons/drive-removable-32.rgba")),
+    xp("xp4/icon/drive-removable-48", include_bytes!("../assets/xp4/icons/drive-removable-48.rgba")),
+    xp("xp4/icon/drive-network-16", include_bytes!("../assets/xp4/icons/drive-network-16.rgba")),
+    xp("xp4/icon/drive-network-32", include_bytes!("../assets/xp4/icons/drive-network-32.rgba")),
+    xp("xp4/icon/drive-network-48", include_bytes!("../assets/xp4/icons/drive-network-48.rgba")),
+    xp("xp4/icon/drive-525-16", include_bytes!("../assets/xp4/icons/drive-525-16.rgba")),
+    xp("xp4/icon/drive-525-32", include_bytes!("../assets/xp4/icons/drive-525-32.rgba")),
+    xp("xp4/icon/drive-525-48", include_bytes!("../assets/xp4/icons/drive-525-48.rgba")),
+    xp("xp4/icon/printers-16", include_bytes!("../assets/xp4/icons/printers-16.rgba")),
+    xp("xp4/icon/printers-32", include_bytes!("../assets/xp4/icons/printers-32.rgba")),
+    xp("xp4/icon/printers-48", include_bytes!("../assets/xp4/icons/printers-48.rgba")),
+    xp("xp4/icon/shortcut-arrow-16", include_bytes!("../assets/xp4/icons/shortcut-arrow-16.rgba")),
+    xp("xp4/icon/shortcut-arrow-32", include_bytes!("../assets/xp4/icons/shortcut-arrow-32.rgba")),
     // ---- XP upscaled above size 1 (brief 121): 4x masters, BEVEL95'S OWN ENLARGEMENTS of XP's
     // pictures, not Microsoft's. Each exactly 4 times its 1x Luna part, straight alpha, brought in
     // from the owner's kit by `tools/dev/xp-kit.ps1` (the private inventory names each one's

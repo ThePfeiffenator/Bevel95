@@ -100,14 +100,12 @@ pub fn xp_small(what: Small) -> Option<Icon> {
     let x = match what {
         Small::MyComputer => XpIcon::MyComputer,
         Small::Folder | Small::ClosedFolder => XpIcon::Folder,
-        Small::Drive(DriveKind::Floppy | DriveKind::Floppy525) => XpIcon::DriveFloppy,
-        Small::Drive(DriveKind::CdRom) => XpIcon::DriveCd,
-        Small::Drive(_) => XpIcon::DriveFixed,
+        Small::Drive(kind) => crate::xp_icons::drive(kind),
         Small::MyDocuments => XpIcon::MyDocuments,
         Small::RecycleBin => XpIcon::RecycleEmpty,
         Small::ControlPanel => XpIcon::ControlPanel,
         Small::Desktop => XpIcon::Desktop,
-        Small::Printers => return None,
+        Small::Printers => XpIcon::Printers,
     };
     Some(icon(x, 16))
 }

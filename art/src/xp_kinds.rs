@@ -1,0 +1,82 @@
+//! XP's own pictures for the kinds of file the 2000 look draws by a fixed picture (XP folder windows,
+//! third round, step 3): the same resource of the owner's XP (its shell32, iexplore, explorer ...;
+//! the bitmap's is shimgvw 2, as XP showed it), at the sizes XP has of 16, 32 and 48. Written by
+//! `private/probes/xp-folders/to-art-kinds.ps1`; the private list of where each came from is
+//! `private/art-inventory.md`.
+
+use crate::{Art, Depth, Entry, Look};
+
+const XP: &[Look] = &[Look::WinXp];
+
+const fn xp(what: &'static str, bytes: &'static [u8]) -> Entry {
+    Entry { what, looks: XP, depth: Depth::TrueColor, art: Art::Bytes(bytes) }
+}
+
+pub(crate) const ENTRIES: &[Entry] = &[
+    xp("xp4/kind/explorer-100-16", include_bytes!("../assets/xp4/kinds/explorer-100-16.rgba")),
+    xp("xp4/kind/explorer-100-32", include_bytes!("../assets/xp4/kinds/explorer-100-32.rgba")),
+    xp("xp4/kind/explorer-100-48", include_bytes!("../assets/xp4/kinds/explorer-100-48.rgba")),
+    xp("xp4/kind/explorer-103-16", include_bytes!("../assets/xp4/kinds/explorer-103-16.rgba")),
+    xp("xp4/kind/explorer-103-32", include_bytes!("../assets/xp4/kinds/explorer-103-32.rgba")),
+    xp("xp4/kind/explorer-103-48", include_bytes!("../assets/xp4/kinds/explorer-103-48.rgba")),
+    xp("xp4/kind/iexplore-32528-16", include_bytes!("../assets/xp4/kinds/iexplore-32528-16.rgba")),
+    xp("xp4/kind/iexplore-32528-32", include_bytes!("../assets/xp4/kinds/iexplore-32528-32.rgba")),
+    xp("xp4/kind/iexplore-32528-48", include_bytes!("../assets/xp4/kinds/iexplore-32528-48.rgba")),
+    xp("xp4/kind/iexplore-32529-16", include_bytes!("../assets/xp4/kinds/iexplore-32529-16.rgba")),
+    xp("xp4/kind/iexplore-32529-32", include_bytes!("../assets/xp4/kinds/iexplore-32529-32.rgba")),
+    xp("xp4/kind/iexplore-32529-48", include_bytes!("../assets/xp4/kinds/iexplore-32529-48.rgba")),
+    xp("xp4/kind/iexplore-32540-16", include_bytes!("../assets/xp4/kinds/iexplore-32540-16.rgba")),
+    xp("xp4/kind/iexplore-32540-32", include_bytes!("../assets/xp4/kinds/iexplore-32540-32.rgba")),
+    xp("xp4/kind/iexplore-32541-16", include_bytes!("../assets/xp4/kinds/iexplore-32541-16.rgba")),
+    xp("xp4/kind/iexplore-32541-32", include_bytes!("../assets/xp4/kinds/iexplore-32541-32.rgba")),
+    xp("xp4/kind/iexplore-32554-16", include_bytes!("../assets/xp4/kinds/iexplore-32554-16.rgba")),
+    xp("xp4/kind/iexplore-32554-32", include_bytes!("../assets/xp4/kinds/iexplore-32554-32.rgba")),
+    xp("xp4/kind/msimn-4-16", include_bytes!("../assets/xp4/kinds/msimn-4-16.rgba")),
+    xp("xp4/kind/msimn-4-32", include_bytes!("../assets/xp4/kinds/msimn-4-32.rgba")),
+    xp("xp4/kind/msimn-5-16", include_bytes!("../assets/xp4/kinds/msimn-5-16.rgba")),
+    xp("xp4/kind/msimn-5-32", include_bytes!("../assets/xp4/kinds/msimn-5-32.rgba")),
+    xp("xp4/kind/mspaint-2-16", include_bytes!("../assets/xp4/kinds/mspaint-2-16.rgba")),
+    xp("xp4/kind/mspaint-2-32", include_bytes!("../assets/xp4/kinds/mspaint-2-32.rgba")),
+    xp("xp4/kind/mspaint-2-48", include_bytes!("../assets/xp4/kinds/mspaint-2-48.rgba")),
+    xp("xp4/kind/mydocs-100-16", include_bytes!("../assets/xp4/kinds/mydocs-100-16.rgba")),
+    xp("xp4/kind/mydocs-100-32", include_bytes!("../assets/xp4/kinds/mydocs-100-32.rgba")),
+    xp("xp4/kind/mydocs-100-48", include_bytes!("../assets/xp4/kinds/mydocs-100-48.rgba")),
+    xp("xp4/kind/netshell-1-16", include_bytes!("../assets/xp4/kinds/netshell-1-16.rgba")),
+    xp("xp4/kind/netshell-1-32", include_bytes!("../assets/xp4/kinds/netshell-1-32.rgba")),
+    xp("xp4/kind/netshell-1-48", include_bytes!("../assets/xp4/kinds/netshell-1-48.rgba")),
+    xp("xp4/kind/netshell-121-32", include_bytes!("../assets/xp4/kinds/netshell-121-32.rgba")),
+    xp("xp4/kind/shell32-133-16", include_bytes!("../assets/xp4/kinds/shell32-133-16.rgba")),
+    xp("xp4/kind/shell32-133-32", include_bytes!("../assets/xp4/kinds/shell32-133-32.rgba")),
+    xp("xp4/kind/shell32-151-16", include_bytes!("../assets/xp4/kinds/shell32-151-16.rgba")),
+    xp("xp4/kind/shell32-151-32", include_bytes!("../assets/xp4/kinds/shell32-151-32.rgba")),
+    xp("xp4/kind/shell32-151-48", include_bytes!("../assets/xp4/kinds/shell32-151-48.rgba")),
+    xp("xp4/kind/shell32-152-16", include_bytes!("../assets/xp4/kinds/shell32-152-16.rgba")),
+    xp("xp4/kind/shell32-152-32", include_bytes!("../assets/xp4/kinds/shell32-152-32.rgba")),
+    xp("xp4/kind/shell32-152-48", include_bytes!("../assets/xp4/kinds/shell32-152-48.rgba")),
+    xp("xp4/kind/shell32-153-16", include_bytes!("../assets/xp4/kinds/shell32-153-16.rgba")),
+    xp("xp4/kind/shell32-153-32", include_bytes!("../assets/xp4/kinds/shell32-153-32.rgba")),
+    xp("xp4/kind/shell32-154-16", include_bytes!("../assets/xp4/kinds/shell32-154-16.rgba")),
+    xp("xp4/kind/shell32-154-32", include_bytes!("../assets/xp4/kinds/shell32-154-32.rgba")),
+    xp("xp4/kind/shell32-154-48", include_bytes!("../assets/xp4/kinds/shell32-154-48.rgba")),
+    xp("xp4/kind/shell32-155-16", include_bytes!("../assets/xp4/kinds/shell32-155-16.rgba")),
+    xp("xp4/kind/shell32-155-32", include_bytes!("../assets/xp4/kinds/shell32-155-32.rgba")),
+    xp("xp4/kind/shell32-155-48", include_bytes!("../assets/xp4/kinds/shell32-155-48.rgba")),
+    xp("xp4/kind/shell32-156-16", include_bytes!("../assets/xp4/kinds/shell32-156-16.rgba")),
+    xp("xp4/kind/shell32-156-32", include_bytes!("../assets/xp4/kinds/shell32-156-32.rgba")),
+    xp("xp4/kind/shell32-156-48", include_bytes!("../assets/xp4/kinds/shell32-156-48.rgba")),
+    xp("xp4/kind/shell32-157-16", include_bytes!("../assets/xp4/kinds/shell32-157-16.rgba")),
+    xp("xp4/kind/shell32-157-32", include_bytes!("../assets/xp4/kinds/shell32-157-32.rgba")),
+    xp("xp4/kind/shell32-157-48", include_bytes!("../assets/xp4/kinds/shell32-157-48.rgba")),
+    xp("xp4/kind/shell32-178-16", include_bytes!("../assets/xp4/kinds/shell32-178-16.rgba")),
+    xp("xp4/kind/shell32-178-32", include_bytes!("../assets/xp4/kinds/shell32-178-32.rgba")),
+    xp("xp4/kind/shell32-178-48", include_bytes!("../assets/xp4/kinds/shell32-178-48.rgba")),
+    xp("xp4/kind/shell32-2-16", include_bytes!("../assets/xp4/kinds/shell32-2-16.rgba")),
+    xp("xp4/kind/shell32-2-32", include_bytes!("../assets/xp4/kinds/shell32-2-32.rgba")),
+    xp("xp4/kind/shell32-24-16", include_bytes!("../assets/xp4/kinds/shell32-24-16.rgba")),
+    xp("xp4/kind/shell32-24-32", include_bytes!("../assets/xp4/kinds/shell32-24-32.rgba")),
+    xp("xp4/kind/shell32-24-48", include_bytes!("../assets/xp4/kinds/shell32-24-48.rgba")),
+    xp("xp4/kind/shell32-3-16", include_bytes!("../assets/xp4/kinds/shell32-3-16.rgba")),
+    xp("xp4/kind/shell32-3-32", include_bytes!("../assets/xp4/kinds/shell32-3-32.rgba")),
+    xp("xp4/kind/shell32-43-16", include_bytes!("../assets/xp4/kinds/shell32-43-16.rgba")),
+    xp("xp4/kind/shell32-43-32", include_bytes!("../assets/xp4/kinds/shell32-43-32.rgba")),
+];

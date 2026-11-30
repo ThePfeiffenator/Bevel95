@@ -360,7 +360,9 @@ fn paint_xp(fb: &mut Framebuffer, font: &Font, row: &Row, l: &Layout) {
         crate::luna::lay_part(fb, crate::luna::Part::Tab, &part, 5, state, (6, 6, 6, 6), r);
         let t = l.tabs[i].unwrap_or(r);
         let top = r.y + (r.h - 16) / 2 + i32::from(state == 2);
-        crate::xp::paint_part(fb, &xp_tab_icon(&row.tabs[i].tip), 1, 0, (0, 0, 0, 0), Rect::new(t.x + PAD, top, 16, 16), false);
+        let icon = xp_tab_icon(&row.tabs[i].tip);
+        crate::luna::note_xp_icon(fb, (0, 0), &icon, t.x + PAD, top, |n| crate::xp_icons::bigger(&icon, n));
+        crate::xp::paint_part(fb, &icon, 1, 0, (0, 0, 0, 0), Rect::new(t.x + PAD, top, 16, 16), false);
         font.draw(fb, t.x + PAD + XP_ICON_ROOM, r.y + 3 + i32::from(state == 2), &l.labels[i], 0xFF00_0000);
     };
     for (i, t) in l.tabs.iter().enumerate() {

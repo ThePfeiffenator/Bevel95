@@ -452,6 +452,9 @@ static FOLDER: std::sync::OnceLock<&'static [(&'static str, &'static [u8])]> = s
 /// Called by the folder program at its start: its window's parts have masters too.
 pub fn use_folder_masters() {
     let _ = FOLDER.set(FOLDER_MASTERS);
+    // And the caption's small XP picture laid smooth above size 1 (only the folder program's
+    // captions show XP's own pictures: the others keep their programs' and their files' size).
+    let _ = crate::luna::CAPTION_BIGGER.set(crate::xp_icons::bigger);
 }
 
 /// THE one lookup for a part's 4x master in `state` (straight alpha), `None` without one.

@@ -9572,3 +9572,51 @@ the picker, the mail program and printing (not tried live: they are the person's
   Tried live (`live.ps1`, new shots `14-explorer`, `15-explorer-tree-behind`, and `s2-` at size 2): the tree
   beside a test folder, blue selection, grey after Tab, smooth pictures at size 2. By tests only: clicks on
   the X, plus boxes and rows (the real mouse was not used), My Network Places' and Control Panel's rows.
+### Third round, step 3: sharp small pictures and XP's own file pictures (2026-11-30)
+
+- **Smooth 16-pixel pictures above size 1** (upscaled, whole sizes): `xp_icons::which` knows a small
+  picture as one of XP's own pixel for pixel and `xp_icons::bigger` gives the same picture made the box's
+  size from XP's 32/48 (`icon`'s rule: shrunk by area). `luna::note_xp_icon` (the note of `draw_xp_icon`
+  alone, for painters that draw their own way) is called before the address bar's picture
+  (`xp_bar::paint_address`), the address list's rows (`explorer::paint_list`, a no-op outside XP's
+  frame) and the tabs' pictures (`tabs::paint_xp`); the caption's icon is noted by `luna::paint` through
+  `luna::CAPTION_BIGGER`, which only the folder program sets (`luna_masters::use_folder_masters`), and the
+  window host lays the caption's notes too (`kit`, `frame_icons`). The tree's are step 2's; List and
+  Details already were. A picture that is not XP's own (the person's files) stays enlarged as before.
+- **XP's own pictures for the kinds of file** (`xp_kinds`, generated with `art/src/xp_kinds.rs` by
+  `private/probes/xp-folders/to-art-kinds.ps1`): for every picture name of the 2000 look's table
+  (`file_kinds::tables`, `Fixed("<file>-<id>")`) whose resource the owner's XP has (`private/probes/xp-icons`,
+  46 files read), XP's image of the same resource at 16, 32 and 48 (32-bit, else 8-bit, else 4-bit; a
+  missing size made from the next): 26 pictures, among them the brief's INI and INF (shell32 151), DLL and
+  other system files (154), batch and command scripts (153: XP still had only its 4-bit window with the
+  gear), Help (24), fonts (155, 156, 157), HTML (iexplore 32529), the Desktop link (explorer 103); the
+  bitmap's is XP's shimgvw 2 (the survey's) under the 2000 look's name `mspaint-2`. `xp_icons::for_file`
+  finds them by the item's ending through the 2000 table (`XpIcon::Kind`); a kind whose resource XP's
+  files read do not hold (quartz's sounds and videos, cryptui's certificates, ...) keeps the 2000 look's
+  picture (PROVISIONAL), as do JPEG and GIF (their iexplore pictures are 4-bit only on XP and XP showed
+  them with shimgvw's: not surveyed, PROVISIONAL: they now show iexplore's 4-bit ones, the same resource).
+- **Places and drives**: XP's Desktop (shell32 35) and Printers and Faxes (138) for the caption, address
+  bar, tree and tabs; drives by kind everywhere in XP's window (`xp_icons::drive`): 3.5" floppy 7, 5.25"
+  floppy 6, removable 8, hard disk and RAM disk 9, CD 12, network 10. The last live photograph's
+  removable drive showing the hard disk is repaired by this.
+- **XP's shortcut arrow** (shell32 30, 4-bit only: 16 and 32) over a shortcut's picture in XP's window
+  (Icons, Tiles, the small views), in place of 2000's.
+- **The person's own pictures in Tiles** (`ShellPicture::tile`, `tile_big`; `shell::set_tiles`, set by the
+  folder program from its look): under XP's style the readers also read each picture's 48 x 48
+  (SHIL_EXTRALARGE, at 96 DPI; `None` when only a 32 sits in its corner), and at a whole size above 1
+  drawn upscaled Windows' largest picture (`biggest_at`) averaged to 48 x the size, both with the other
+  pictures, off the windows' threads, kept with them per picture. `tiles::own_tile` uses them (XP's arrow
+  over a shortcut's); until they are read the 32 made larger stands in (as before). Nothing more is read in
+  the classic looks or by the bar.
+- **The programs' size**: folders.exe +0.30 MB, bevel95.exe +0.30 MB (its XP desktop and Quick Search use
+  XP's pictures), the others +0.06 MB.
+- **Proof**: `core/tests/xp_folder.rs` golden pictures (new) `winxp-folder-kinds-icons`,
+  `-kinds-list-200`, `-kinds-tiles`, `-every-drive`, `-own-tiles`, `-own-tiles-200` (made-up colours
+  prove which picture shows: the 48 at size 1, the largest at size 2); redrawn deliberately (the survey's
+  bitmap now XP's, the address bar's and caption's pictures smooth at 2): `-details`, `-icons`, `-list`,
+  `-tiles`, `-tiles-behind`, `-tree*`, `-folders-icons-200`, `-folders-list-200`, `-masters-200`,
+  `-masters-300`; every classic golden picture unchanged. Unit tests `xp_icons::tests` (every picture at
+  16/32/48, the 2000 kinds' names, `which`/`bigger`/`drive`). Tried live (`live.ps1` with five more test
+  files, sizes 1 and 2: `s2-02-view-1.png` List smooth XP pictures, `s2-02-view-4.png` Tiles with the
+  unknown kind's own large picture sharp). By tests only: the caption and tabs at size 2 in a real window,
+  removable and network drives (none on the scratch try), shortcuts' arrows.
