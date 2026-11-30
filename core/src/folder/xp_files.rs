@@ -24,6 +24,73 @@ const ARROW: u32 = 0xFFAC_A899;
 const ITEM: &[u8] = crate::art::exactly::<{ 18 * 54 * 4 }>("xp/folder-header-item", Look::WinXp);
 const BACK: &[u8] = crate::art::exactly::<{ 17 * 4 }>("xp/folder-header-back", Look::WinXp);
 
+/// XP's status bar (the survey, section 7; `folder-test-icons-statusbar`, 800 wide): 23 rows above
+/// the bottom frame, luna's StatusBackground (68x15, margins 50, 17, 5, 9, tiled) over it all; the
+/// text part from the frame, the StatusPane divider (3 wide, its first column see-through) 237 and 159
+/// from the inside's right edge, the size part between them, the zone part (My Computer's picture
+/// and name) after the second; the right end with the size grip as XP drew it (17 wide), only while
+/// the window is not maximized. Letters Tahoma 8 black, 6 rows down.
+pub const STATUS_H: i32 = 23;
+const STATUS_BACK: &[u8] = crate::art::exactly::<{ 68 * 15 * 4 }>("xp/status-back", Look::WinXp);
+const STATUS_PANE: &[u8] = crate::art::exactly::<{ 3 * 15 * 4 }>("xp/status-pane", Look::WinXp);
+const STATUS_CORNER: &[u8] = crate::art::exactly::<{ 17 * 23 * 4 }>("xp/status-corner", Look::WinXp);
+/// The dividers' places from the inside's right edge; the letters' pens in each part, the zone's
+/// picture and its name; the letters' row.
+const PANE_1: i32 = 237;
+const PANE_2: i32 = 159;
+const TEXT_IN: i32 = 2;
+const SIZE_IN: i32 = 4;
+const ZONE_ICON_IN: i32 = 4;
+const ZONE_TEXT_IN: i32 = 24;
+const ZONE_ICON_Y: i32 = 4;
+const STATUS_TEXT_Y: i32 = 6;
+
+/// Paints XP's status bar for a window `size` (1x, the classic picture) with a frame of `frame`:
+/// `left` in the text part; with `right` (the parts shown: a menu's help has the whole bar) the size
+/// part's words and the zone (`zone`: My Computer's 16-pixel picture).
+#[allow(clippy::too_many_arguments)]
+pub fn paint_status(fb: &mut Framebuffer, font: &Font, size: (i32, i32), frame: i32, maximized: bool, left: &str, right: Option<&str>, zone: &crate::fb::Icon) {
+    let (w, h) = size;
+    let f = frame;
+    let top = h - f - STATUS_H;
+    let bar = Rect::new(f, top, (w - 2 * f).max(0), STATUS_H);
+    let x1 = bar.right();
+    let back = crate::luna::icon_of(STATUS_BACK, 68);
+    crate::xp::paint_part(fb, &back, 1, 0, (50, 17, 5, 9), bar, true);
+    if !maximized && bar.w >= 17 {
+        fb.draw_icon(&crate::luna::icon_of(STATUS_CORNER, 17), x1 - 17, top);
+    }
+    let ink = 0xFF00_0000;
+    // Each part's words cut to the part (`room`: from the pen to the part's end; PROVISIONAL: XP's
+    // own cutting of a long text was not captured, Bevel95 ends it with "...").
+    let words = |fb: &mut Framebuffer, text: &str, x: i32, room: i32| {
+        if room <= 0 || text.is_empty() {
+            return;
+        }
+        let text = font.elide(text, room);
+        font.draw(fb, x, top + STATUS_TEXT_Y, &text, ink);
+    };
+    let grip = if maximized { 0 } else { 13 };
+    let Some(right) = right else {
+        words(fb, left, f + TEXT_IN, x1 - grip - (f + TEXT_IN));
+        return;
+    };
+    let pane = crate::luna::icon_of(STATUS_PANE, 3);
+    let (p1, p2) = (x1 - PANE_1, x1 - PANE_2);
+    words(fb, left, f + TEXT_IN, p1 - (f + TEXT_IN));
+    for p in [p1, p2] {
+        if p > f {
+            crate::xp::paint_part(fb, &pane, 1, 0, (0, 0, 2, 2), Rect::new(p, top + 2, 3, STATUS_H - 2), true);
+        }
+    }
+    words(fb, right, p1 + 3 + SIZE_IN, p2 - (p1 + 3 + SIZE_IN));
+    let z = p2 + 3;
+    if z + ZONE_ICON_IN < x1 {
+        crate::luna::draw_xp_icon(fb, (0, 0), zone, z + ZONE_ICON_IN, top + ZONE_ICON_Y, |n| (n > 16).then(|| crate::xp_icons::icon(crate::xp_icons::XpIcon::MyComputer, n)));
+    }
+    words(fb, "My Computer", z + ZONE_TEXT_IN, x1 - grip - (z + ZONE_TEXT_IN));
+}
+
 /// Paints XP's Details header into `fb` at `r` (`x0`: where the first column starts after
 /// scrolling, window pixels); `hot`, `pressed`: the column under the pointer, held down; `sorted`:
 /// the column and whether descending.

@@ -2020,3 +2020,14 @@ Drawn by `core::folder::xp_bar`; window rows (XP's, the frame's 30 included), 80
 | line | row 138 ACA899, row 139 white, rows from 140 |
 | rows | 17 high; picture at 3 + 19 per level, row top; plus/minus box 9 x 9 (luna TreeView glyph) middle at 11 + 19 * (level - 1), 4 down; label pen picture + 21, 2 down |
 | selection | from label pen - 2, name width + 7, the row's 17 rows; 316AC5 white letters focused, ECE9D8 black letters not |
+
+## XP folder window: the status bar (measured 2026-11-30, `private/probes/xp-folders/notes.md` section 7, `folder-test-icons-statusbar`)
+
+| what | value |
+|---|---|
+| bar | 23 rows right above the bottom frame (rows 573..595 of 600), the frame's inside width; luna StatusBackground 68 x 15, margins 50, 17, 5, 9, tiled |
+| dividers | luna StatusPane 3 x 15 (first column see-through), margins 0, 0, 2, 2, tiled, from the bar's row 2 to its end; at the inside's right edge - 237 and - 159 (x 559 and 637 at 800 wide) |
+| words | Tahoma 8 black, 6 rows down; the text part's pen 2 in from the frame; the size part's 4 after the first divider's 3 columns; text "7 objects", size "9.19 KB" |
+| zone | after the second divider (x 640): My Computer's 16-pixel picture (shell32 16, 32-bit) 4 in and 4 down, "My Computer" 24 in |
+| grip | the bar's last 17 columns as XP drew them (the three-by-three dots, B8B4A3 / white, x 780..790 of the window's 800, rows 11..21 of the bar); none while maximized |
+| against the owner's XP | 69 of 18,216 pixels differ: 67 at the picture's soft edge by 1 or 2 levels, 2 a letter one pixel apart |

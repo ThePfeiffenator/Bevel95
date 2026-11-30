@@ -15,6 +15,17 @@ pub fn objects(shown: usize, hidden: usize) -> String {
     if hidden > 0 { format!("{shown} object(s) (plus {hidden} hidden)") } else { format!("{shown} object(s)") }
 }
 
+/// Windows XP's status bar: "7 objects" (`folder-test-icons-statusbar`); the hidden ones as 2000
+/// counted them (PROVISIONAL: not captured).
+pub fn objects_xp(shown: usize, hidden: usize) -> String {
+    if hidden > 0 { format!("{shown} objects (plus {hidden} hidden)") } else { format!("{shown} objects") }
+}
+
+/// Windows XP's "N objects selected" (PROVISIONAL: XP's words for a selection were not captured).
+pub fn selected_xp(n: usize) -> String {
+    format!("{n} objects selected")
+}
+
 /// "N object(s) selected".
 pub fn selected(n: usize) -> String {
     format!("{n} object(s) selected")

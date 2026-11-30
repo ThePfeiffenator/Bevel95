@@ -642,6 +642,13 @@ fn goldens() -> Vec<(&'static str, Framebuffer)> {
         })),
         ("winxp-folder-tree-scrolled", tree_at(420, 260, 1, |w| survey_tree(w, true))),
         ("winxp-folder-tree-explorer", tree_at(560, 400, 1, explorer_tree)),
+        // XP's status bar (fourth round): the survey's folder; two items selected; a menu's help.
+        ("winxp-folder-status", status_scene(640, 320, |_| {})),
+        ("winxp-folder-status-selected", status_scene(640, 320, |w| {
+            w.view.select_only(Some(3));
+            w.view.key(bevel_core::desktop_icons::Key::SelectAll);
+        })),
+        ("winxp-folder-status-help", status_scene(640, 320, |w| w.help = Some("Opens Help.".into()))),
         ("winxp-folder-tree-200", tree_at(420, 260, 2, |w| survey_tree(w, true))),
         ("winxp-folder-kinds-icons", tree_at(560, 360, 1, |w| kinds(w, ViewMode::Large))),
         ("winxp-folder-kinds-list-200", tree_at(420, 260, 2, |w| kinds(w, ViewMode::List))),
@@ -750,6 +757,37 @@ fn test_folder(w: i32, h: i32, change: impl FnOnce(&mut FolderWindow)) -> Frameb
         with_pane(f, WebKind::Folder);
         change(f);
     })
+}
+
+/// The survey's Test Folder in Icons with XP's status bar on (`folder-test-icons-statusbar`: "7
+/// objects", "9.19 KB", My Computer): the folder's size set to XP's (9,411 bytes on its PC).
+fn status_scene(w: i32, h: i32, change: impl FnOnce(&mut FolderWindow)) -> Framebuffer {
+    survey_folder(w, h, ViewMode::Large, |f| {
+        f.status_bar = true;
+        f.total_size = 9411;
+        let size = f.size_now();
+        f.resize(size, false);
+        change(f);
+    })
+}
+
+/// XP's status bar against the owner's XP: the 23 rows above the bottom frame (x 4..795).
+#[test]
+#[ignore = "needs the private captures of the owner's XP"]
+fn xp_status_bar_matches_the_owners_xp() {
+    let Some(xp) = whole("folder-test-icons-statusbar") else {
+        println!("no capture");
+        return;
+    };
+    let ours = status_scene(800, 600, |_| {});
+    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("private").join("probes").join("xp-folders").join("ours").join("folder-test-icons-statusbar.png");
+    write_png(&out, &ours);
+    let (n, d, m) = count(&ours, &xp, Rect::new(4, 573, 792, 23), &[]);
+    println!("status bar: {d} of {n} differ, at most {m}");
+    for (name, r) in [("text part", Rect::new(4, 573, 555, 23)), ("size part", Rect::new(559, 573, 81, 23)), ("zone and grip", Rect::new(640, 573, 156, 23))] {
+        let (n, d, m) = count(&ours, &xp, r, &[]);
+        println!("  {name}: {d} of {n} differ, at most {m}");
+    }
 }
 
 /// The task pane against the owner's XP: My Computer's, a plain folder's (nothing selected; a

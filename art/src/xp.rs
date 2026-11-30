@@ -125,6 +125,14 @@ pub(crate) const ENTRIES: &[Entry] = &[
     // 18x90: Tab.TopTabItem (TABITEMTOP), 5 states of 18 (normal, hot, selected, disabled, focused;
     // margins 6, 6, 6, 6): the XP folder window's tabs (`core::folder::tabs`).
     xp("xp/tab-item", include_bytes!("../assets/xp/tab-item.rgba")),
+    // The folder window's status bar (`core::folder::xp_files`, fourth round): StatusBackground 68x15
+    // (margins 50, 17, 5, 9; tiled), StatusPane 3x15 (the divider; its outer column and two rows at
+    // each end see-through; margins 0, 0, 2, 2; tiled), and the bar's right end 17x23 with the size
+    // grip as the owner's XP drew it (cut from the capture folder-test-icons-statusbar: comctl32 draws
+    // the grip in code).
+    xp("xp/status-back", include_bytes!("../assets/xp/status-back.rgba")),
+    xp("xp/status-pane", include_bytes!("../assets/xp/status-pane.rgba")),
+    xp("xp/status-corner", include_bytes!("../assets/xp/status-corner.rgba")),
     // The XP folder window's task pane (`core::folder::xp_tasks`; not luna's: XP SP3 draws it with
     // shellstyle.dll). 186x21: bitmap 112, a box's header (white to C6D3F7, the rounded top corners
     // see-through). 21x92: bitmaps 100 to 103, the round button, 4 states of 23 (collapse, its hot,

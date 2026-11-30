@@ -9671,6 +9671,23 @@ the picker, the mail program and printing (not tried live: they are the person's
   redrawn deliberately (47 files `winxp-folder-*`: the band's titles); every classic golden picture
   unchanged. Tried live (`live.ps1`, `live/shots/01-root.png`, `s2-01-root.png`). By tests only: the
   menus opened and their commands (menus opened by a test close at once).
+- **XP's status bar** (`xp_files::paint_status`, `STATUS_H` 23; still off by default, View > Status Bar
+  switches XP's own `status_bar_xp` as before): luna's StatusBackground over the bar, the StatusPane
+  dividers, the text part ("7 objects": `status::objects_xp`; a selection "N objects selected",
+  `selected_xp`, PROVISIONAL: not captured; one file selected keeps 2000's "Type: ... Size: ..."
+  without XP's date, PROVISIONAL), the size part (the folder's or the selection's size, "9.19 KB"), the
+  zone (My Computer's picture and name), the size grip; a menu's help over the whole bar; a web link's
+  words in the text part. Values in theme-spec.md ("XP folder window: the status bar"). New art (all
+  from the owner's XP): `xp/status-back`, `xp/status-pane` (luna's bitmaps) and `xp/status-corner` (the
+  bar's last 17 columns with the grip, cut from the capture: comctl32 draws the grip in code), brought
+  in by `private/probes/xp-folders/to-art-folder.ps1`. Text too long for its part ends in "..."
+  (PROVISIONAL). Above size 1 the bar is enlarged with the window (no masters), the zone's picture
+  laid smooth (`draw_xp_icon`). Proof: golden pictures (new) `winxp-folder-status`, `-status-selected`,
+  `-status-help`; the XP golden pictures that showed the status bar redrawn deliberately (they showed
+  2000's); against the owner's XP (`xp_status_bar_matches_the_owners_xp`): 69 of 18,216 pixels differ
+  (the text and size parts 0; 67 at the picture's soft edge by 1 or 2 levels, 2 a letter one pixel
+  apart). Tried live (`live.ps1`, the status bar switched on by the menu's test command where it was
+  tried; else by tests only).
 ## The icon pack (2026-11-30; the owner is having hand-made Windows 98 style icons drawn for popular programs and delivered the first, Google Chrome)
 
 - **What**: in the 95, 98 and 2000 looks at True Color with `icon_style = classic` (the default), a live

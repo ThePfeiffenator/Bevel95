@@ -1273,7 +1273,8 @@ impl FolderWindow {
         let (above, after_menu, over_panes) = self.row_shifts();
         // 98 and 2000: the rebar already carries a row above or inside it (`fit`).
         let top = if self.explorer() { self.chrome.list_top() } else { f + window::CAPTION_H + 1 + window::MENU_BAR_H + 1 + above + after_menu } + over_panes;
-        let bottom = self.size.1 - f - if self.status_bar { status_h(self.era) } else { 0 };
+        let status = if self.xp { xp_files::STATUS_H } else { status_h(self.era) };
+        let bottom = self.size.1 - f - if self.status_bar { status } else { 0 };
         Rect::new(f, top, self.size.0 - 2 * f, (bottom - top).max(0))
     }
 
@@ -1841,7 +1842,7 @@ impl FolderWindow {
     pub fn status(&self) -> Status {
         let selection = self.view.selection();
         if selection.is_empty() {
-            let mut left = status::objects(self.view.items.len(), self.hidden);
+            let mut left = if self.xp { status::objects_xp(self.view.items.len(), self.hidden) } else { status::objects(self.view.items.len(), self.hidden) };
             let mut right = if self.files { status::size_in(self.era, self.total_size) } else { String::new() };
             // Explorer added the drive's free space: 95 after the size, 2000 after the count.
             if let (true, Some(free)) = (self.tree_shown, self.disk_free) {
@@ -1859,6 +1860,7 @@ impl FolderWindow {
             [one] if self.era == Era::Win2000 && !one.folder && !matches!(one.picture, Picture::Art(_)) && !one.type_name.is_empty() => {
                 status::type_and_size(&one.type_name, one.size)
             }
+            _ if self.xp => status::selected_xp(selection.len()),
             _ => status::selected(selection.len()),
         };
         let right = if let [one] = items.as_slice()
@@ -2003,6 +2005,18 @@ impl FolderWindow {
     }
 
     fn paint_status(&self, fb: &mut Framebuffer, theme: &Theme, font: &Font) {
+        if self.xp {
+            // XP's own (the survey, section 7): a menu's help over the whole bar, else the three parts.
+            let (left, right) = match &self.help {
+                Some(help) => (help.clone(), None),
+                None => {
+                    let s = self.status();
+                    (self.link_hot.and_then(|l| l.status(self.era)).map_or(s.left, str::to_string), Some(s.right))
+                }
+            };
+            let zone = crate::xp_icons::icon(crate::xp_icons::XpIcon::MyComputer, 16);
+            return xp_files::paint_status(fb, font, self.size, self.frame(), self.maximized, &left, right.as_deref(), &zone);
+        }
         if self.explorer() {
             return self.paint_status_explorer(fb, theme, font);
         }
