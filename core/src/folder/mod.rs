@@ -153,6 +153,8 @@ pub enum Part {
     WebScroll(Scroll),
     /// XP's task pane (`xp_tasks`): a box's header, a link, its own scroll bar.
     XpTask(xp_tasks::Hit),
+    /// XP's task pane's own scroll thumb (dragged as the file area's).
+    TaskThumb,
     /// A drag of icons has begun: the platform hands it to Windows' drag and drop.
     DragOut,
     /// Tabs (brief 110): a tab pressed (its id: never its place in the row), the small X
@@ -274,6 +276,9 @@ pub struct FolderWindow {
     /// under the pointer (1) or pressed (2); where a tree's scroll thumb was grabbed.
     split_drag: Option<i32>,
     pub close_look: u8,
+    /// XP's window: the part under the pointer that XP draws hot (Details' header column, a tab,
+    /// the scroll bars' arrows and thumbs, the task pane's own); the classic looks have none.
+    pub xp_hot: Option<Part>,
     tree_grab: (i32, i32),
     /// Details: the divider being dragged (its column, the pointer's x where it was grabbed and
     /// now); 95 opened this window in List (its columns 112 wide).
@@ -397,6 +402,7 @@ impl FolderWindow {
             press_after_rename: None,
             drag_out: false,
             undo: None,
+            xp_hot: None,
             tab_place: tabs::Place::Off,
             tab_row: tabs::Row::default(),
             menu_base: Vec::new(),
@@ -1121,7 +1127,7 @@ impl FolderWindow {
             } else if py >= at + len {
                 Scroll::PageDown
             } else {
-                return Some(None);
+                return Some(Some(Part::TaskThumb));
             };
             return Some(Some(Part::XpTask(xp_tasks::Hit::Scroll(s))));
         }
@@ -1148,7 +1154,33 @@ impl FolderWindow {
             Some(Part::XpTask(xp_tasks::Hit::Scroll(s))) => Some(s),
             _ => None,
         };
-        xp_tasks::paint(fb, r, &laid, &fonts.body, &fonts.bold, self.tasks.scroll, self.tasks.hot, |t| self.task_grayed(t), bar.map(|b| (b, held)));
+        let hot = match self.xp_hot {
+            Some(Part::XpTask(xp_tasks::Hit::Scroll(s))) => Some(s),
+            _ => None,
+        };
+        let thumb = self.xp_state(Part::TaskThumb);
+        xp_tasks::paint(fb, r, &laid, &fonts.body, &fonts.bold, self.tasks.scroll, self.tasks.hot, |t| self.task_grayed(t), bar.map(|b| (b, held, hot, thumb)));
+    }
+
+    /// A part of XP's window as luna draws it: held down, under the pointer or neither.
+    fn xp_state(&self, part: Part) -> luna_scroll::State {
+        if self.pressed == Some(part) {
+            luna_scroll::State::Pressed
+        } else if self.xp_hot == Some(part) && self.pressed.is_none() {
+            luna_scroll::State::Hot
+        } else {
+            luna_scroll::State::Normal
+        }
+    }
+
+    /// The task pane's thumb dragged: it follows the pointer from where it was grabbed.
+    fn drag_task_thumb(&mut self, value: i32, y: i32) -> bool {
+        let Some((r, laid, Some((_, len)))) = self.tasks_laid() else { return false };
+        let span = (r.h - 1 - 2 * xp_tasks::SCROLL_W - len).max(1);
+        let most = (laid.height - r.h).max(0);
+        let before = self.tasks.scroll;
+        self.tasks.scroll = (value + (y - self.grab_at.1) * most / span).clamp(0, most);
+        self.tasks.scroll != before
     }
 
     /// Folds or unfolds a box of the task pane (the platform remembers it).
@@ -2059,8 +2091,7 @@ impl FolderWindow {
         let (v, h) = self.bar_rects();
         let held = |p: Scroll| self.pressed == Some(Part::Scroll(p));
         if self.xp {
-            let thumb_held = |p: Part| if self.pressed == Some(p) { luna_scroll::State::Pressed } else { luna_scroll::State::Normal };
-            xp_bars(fb, v, h, self.v_thumb(), self.h_thumb(), |s| held(s), thumb_held(Part::VThumb), thumb_held(Part::HThumb));
+            xp_bars(fb, v, h, self.v_thumb(), self.h_thumb(), |s| self.xp_state(Part::Scroll(s)), self.xp_state(Part::VThumb), self.xp_state(Part::HThumb));
             return;
         }
         if let Some(bar) = v {
@@ -2251,9 +2282,8 @@ pub(crate) fn paint_grip(fb: &mut Framebuffer, theme: &Theme, w: i32, h: i32, f:
 /// `core::web::scroll`).
 /// XP's folder window: Luna's scroll bars (`luna_scroll`) in the bars' places.
 #[allow(clippy::too_many_arguments)]
-fn xp_bars(fb: &mut Framebuffer, v: Option<Rect>, h: Option<Rect>, vt: Option<Rect>, ht: Option<Rect>, held: impl Fn(Scroll) -> bool, vs: luna_scroll::State, hs: luna_scroll::State) {
+fn xp_bars(fb: &mut Framebuffer, v: Option<Rect>, h: Option<Rect>, vt: Option<Rect>, ht: Option<Rect>, st: impl Fn(Scroll) -> luna_scroll::State, vs: luna_scroll::State, hs: luna_scroll::State) {
     use luna_scroll::{Arrow, State};
-    let st = |s: Scroll| if held(s) { State::Pressed } else { State::Normal };
     if let Some(bar) = v {
         luna_scroll::track(fb, bar, true, State::Normal);
         luna_scroll::arrow(fb, Rect::new(bar.x, bar.y, BAR, BAR), Arrow::Up, st(Scroll::Up));
@@ -2368,7 +2398,11 @@ impl Form for FolderWindow {
             if self.pressed == Some(Part::TabClose) {
                 row.close_look = 2;
             }
-            tabs::paint(fb, theme, fonts.regular, self.era, &row, &l);
+            let hot_tab = match (self.xp_hot, self.pressed) {
+                (Some(Part::Tab(id)), None) => Some(id),
+                _ => None,
+            };
+            tabs::paint_hot(fb, theme, fonts.regular, self.era, &row, &l, hot_tab);
         }
         if let Some(l) = self.pane_layout() {
             let contents = (self.era == Era::Win95).then_some(self.place_name.as_str());
@@ -2384,8 +2418,7 @@ impl Form for FolderWindow {
             let (v, h) = self.tree_bar_rects();
             let held = |p: Scroll| self.pressed == Some(Part::TreeScroll(p));
             if self.xp {
-                let n = luna_scroll::State::Normal;
-                xp_bars(fb, v, h, self.tree_v_thumb(), self.tree_h_thumb(), |s| held(s), n, n);
+                xp_bars(fb, v, h, self.tree_v_thumb(), self.tree_h_thumb(), |s| self.xp_state(Part::TreeScroll(s)), self.xp_state(Part::TreeVThumb), self.xp_state(Part::TreeHThumb));
             } else {
             if let Some(bar) = v {
                 track(fb, theme, bar);
@@ -2435,6 +2468,11 @@ impl Form for FolderWindow {
                     Some(Part::Header(k)) => Some(k),
                     _ => None,
                 };
+                // XP: the column under the pointer (its orange line), while nothing is held.
+                let hot_column = match (self.xp_hot, self.pressed) {
+                    (Some(Part::Header(k)), None) => Some(k),
+                    _ => None,
+                };
                 let (by, reversed) = self.view.sorted();
                 let sorted = Some((self.view.details.column_of(by), reversed));
                 let header = Rect::new(shown.x, shown.y, shown.w, self.header_h().min(shown.h));
@@ -2442,7 +2480,7 @@ impl Form for FolderWindow {
                 // 2000's two white rows between the header and the first row.
                 fb.fill(Rect::new(shown.x, shown.y + self.header_h(), shown.w, (self.header_space() - self.header_h()).min((shown.h - self.header_h()).max(0))), crate::desktop_icons::WINDOW);
                 if self.xp {
-                    crate::luna::within((header.x, header.y), None, || xp_files::paint_header(&mut strip, fonts.regular, self.view.details, &self.view.columns, Rect::new(0, 0, header.w, header.h), -self.scroll.0, None, pressed, sorted));
+                    crate::luna::within((header.x, header.y), None, || xp_files::paint_header(&mut strip, fonts.regular, self.view.details, &self.view.columns, Rect::new(0, 0, header.w, header.h), -self.scroll.0, hot_column, pressed, sorted));
                 } else {
                     crate::desktop_icons::paint_header(&mut strip, theme, fonts.regular, self.era, self.view.details, &self.view.columns, Rect::new(0, 0, header.w, header.h), -self.scroll.0, pressed, sorted);
                 }
@@ -2935,6 +2973,10 @@ impl Form for FolderWindow {
                 self.tasks_scroll(s);
                 Press::Done
             }
+            Some(Part::TaskThumb) => {
+                self.grab_at = (x, y);
+                Press::Grab(Part::TaskThumb, self.tasks.scroll)
+            }
             Some(Part::XpTask(xp_tasks::Hit::Task(t))) if self.task_grayed(t) => Press::Done,
             Some(Part::XpTask(h)) => {
                 // What the link was pressed for: it acts at its release only for exactly these.
@@ -3117,6 +3159,7 @@ impl Form for FolderWindow {
                 self.fit_tree();
                 self.tree.top != before
             }
+            Part::TaskThumb => self.drag_task_thumb(value, y),
             Part::TreeHThumb => {
                 let (_, Some(bar)) = self.tree_bar_rects() else { return false };
                 let Some((s, ..)) = self.tree_parts() else { return false };
@@ -3418,9 +3461,26 @@ impl Form for FolderWindow {
             Some(Part::XpTask(h @ xp_tasks::Hit::Task(t))) if !self.task_grayed(t) => Some(h),
             _ => None,
         };
+        // XP's window: the parts luna draws hot under the pointer (nothing in the classic looks).
+        let xp_hot = match part {
+            Some(
+                p @ (Part::Scroll(Scroll::Up | Scroll::Down | Scroll::Left | Scroll::Right)
+                | Part::VThumb
+                | Part::HThumb
+                | Part::TreeScroll(Scroll::Up | Scroll::Down | Scroll::Left | Scroll::Right)
+                | Part::TreeVThumb
+                | Part::TreeHThumb
+                | Part::Header(_)
+                | Part::Tab(_)
+                | Part::TaskThumb
+                | Part::XpTask(xp_tasks::Hit::Scroll(Scroll::Up | Scroll::Down))),
+            ) if self.xp => Some(p),
+            _ => None,
+        };
         let changed = (std::mem::replace(&mut self.close_look, close) != close)
             | (std::mem::replace(&mut self.link_hot, link) != link)
-            | (std::mem::replace(&mut self.tasks.hot, task) != task);
+            | (std::mem::replace(&mut self.tasks.hot, task) != task)
+            | (std::mem::replace(&mut self.xp_hot, xp_hot) != xp_hot);
         if !self.explorer() {
             return changed;
         }
@@ -3428,7 +3488,7 @@ impl Form for FolderWindow {
     }
 
     fn pointer_left(&mut self) -> bool {
-        let changed = (std::mem::replace(&mut self.close_look, 0) != 0) | self.link_hot.take().is_some() | self.tasks.hot.take().is_some();
+        let changed = (std::mem::replace(&mut self.close_look, 0) != 0) | self.link_hot.take().is_some() | self.tasks.hot.take().is_some() | self.xp_hot.take().is_some();
         (self.explorer() && self.set_hot(None)) || changed
     }
 }
@@ -3465,6 +3525,56 @@ mod tests {
         w.layout(&Fonts { regular: &r, bold: &b });
         w.set_items(items(n));
         w
+    }
+
+    /// XP's hot states (fourth round): the pointer over a scroll arrow, the thumb, a header column
+    /// lights it in XP's window only, and leaving the window puts it out; the task pane's own thumb
+    /// is dragged.
+    #[test]
+    fn xp_parts_light_under_the_pointer_and_the_task_thumb_drags() {
+        let (r, b) = fonts();
+        let f = Fonts { regular: &r, bold: &b };
+        let icon = || Icon { width: 16, height: 16, pixels: vec![0; 256] };
+        for xp in [true, false] {
+            let mut w = FolderWindow::new(Era::Win2000, "T", icon(), true, (360, 240));
+            w.set_xp(xp);
+            w.layout(&f);
+            w.set_items(items(40));
+            w.set_view_mode(ViewMode::Details);
+            w.layout(&f);
+            let (Some(v), _) = w.bar_rects() else { panic!("a scroll bar down") };
+            assert!(w.hover(v.x + 3, v.bottom() - 3) || !xp);
+            assert_eq!(w.xp_hot, xp.then_some(Part::Scroll(Scroll::Down)));
+            let t = w.v_thumb().unwrap();
+            w.hover(t.x + 3, t.y + t.h / 2);
+            assert_eq!(w.xp_hot, xp.then_some(Part::VThumb));
+            assert_eq!(w.xp_state(Part::VThumb), if xp { luna_scroll::State::Hot } else { luna_scroll::State::Normal });
+            let h = w.shown();
+            w.hover(h.x + 20, h.y + 5);
+            assert_eq!(w.xp_hot, xp.then_some(Part::Header(0)));
+            assert_eq!(w.pointer_left(), xp);
+            assert_eq!(w.xp_hot, None);
+        }
+        // The task pane's thumb: a small window with Details open scrolls; dragged down it follows.
+        let mut w = FolderWindow::new(Era::Win2000, "T", icon(), true, (520, 260));
+        w.set_xp(true);
+        w.layout(&f);
+        w.show_place("T", icon(), true, "C:\\T", icon());
+        w.web.fonts = Some(std::sync::Arc::new(web::WebFonts { body: r.clone(), bold: b.clone(), title: b.clone() }));
+        w.web.kind = web::Kind::Folder;
+        w.set_web(true);
+        w.set_items(items(3));
+        w.view.select_only(Some(0));
+        w.toggle_task_box(xp_tasks::Section::Details);
+        w.layout(&f);
+        let Some((pane, _, Some((at, len)))) = w.tasks_laid() else { panic!("the task pane scrolls") };
+        let (x, y) = (pane.right() - 5, pane.y + at + len / 2);
+        w.hover(x, y);
+        assert_eq!(w.xp_hot, Some(Part::TaskThumb));
+        w.grab_at = (x, y);
+        assert!(w.drag(Part::TaskThumb, 0, 0, x, y + 30));
+        assert!(w.tasks.scroll > 0);
+        assert!(!w.drag(Part::TaskThumb, 0, 0, x, y + 10_000) || w.tasks.scroll > 0);
     }
 
     /// A window whose icons were first put in rows while it was narrow (a first size smaller than

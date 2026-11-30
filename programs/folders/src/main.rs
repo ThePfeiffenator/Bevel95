@@ -3543,7 +3543,7 @@ impl Hosted for FolderHost {
                     }
                 }
             }
-            Part::List | Part::VThumb | Part::HThumb | Part::Scroll(_) | Part::Address => {}
+            Part::List | Part::VThumb | Part::HThumb | Part::TaskThumb | Part::Scroll(_) | Part::Address => {}
             Part::Tool(t) => tool(hwnd, t),
             Part::ToolArrow(t) => places_menu(hwnd, t),
             Part::AddressButton => toggle_list(),

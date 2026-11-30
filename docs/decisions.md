@@ -9686,8 +9686,22 @@ the picker, the mail program and printing (not tried live: they are the person's
   `-status-help`; the XP golden pictures that showed the status bar redrawn deliberately (they showed
   2000's); against the owner's XP (`xp_status_bar_matches_the_owners_xp`): 69 of 18,216 pixels differ
   (the text and size parts 0; 67 at the picture's soft edge by 1 or 2 levels, 2 a letter one pixel
-  apart). Tried live (`live.ps1`, the status bar switched on by the menu's test command where it was
-  tried; else by tests only).
+  apart). Tried live (`live.ps1` with `status_bar_xp = yes` in the scratch copy's folders.txt, sizes 1
+  and 2: `live/shots/01-root.png`, `s2-03-details-selected.png`). By tests only: a selection's words,
+  a menu's help, maximized.
+- **Hot states** (`FolderWindow::xp_hot`, set by the window host's existing hover and pointer-left
+  calls, XP's window only; no timer): Details' header column under the pointer in luna's hot state (the
+  orange line); a tab behind under the pointer in Tab.TopTabItem's hot state (`tabs::paint_hot`; the
+  classic rows ignore it); the scroll bars' arrows and thumbs (file area, Folders tree, the task pane's
+  own) in luna's hot state, held down in their pressed state (`xp_state`: pressed wins, nothing is hot
+  while a press is held). **The task pane's thumb is dragged** (`Part::TaskThumb`, `drag_task_thumb`:
+  it follows the pointer from where it was grabbed, as the file area's). PROVISIONAL: XP's own hover on
+  a scroll bar's track (none drawn) and the tree's name underline under the pointer are not drawn.
+  Proof: `folder::tests::xp_parts_light_under_the_pointer_and_the_task_thumb_drags` (hover over the
+  down arrow, the thumb, a header column: hot in XP, nothing in the 2000 window; leaving clears it; the
+  thumb dragged 30 pixels scrolls the pane); golden pictures (new) `winxp-folder-header-hot`,
+  `-scroll-arrow-hot`, `-scroll-thumb-hot`, `-tab-hot` (looked at); every older golden picture
+  unchanged. By tests only: the real pointer (the live try drives no mouse).
 ## The icon pack (2026-11-30; the owner is having hand-made Windows 98 style icons drawn for popular programs and delivered the first, Google Chrome)
 
 - **What**: in the 95, 98 and 2000 looks at True Color with `icon_style = classic` (the default), a live

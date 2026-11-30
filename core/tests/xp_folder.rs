@@ -10,7 +10,7 @@ use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
 use bevel_core::fb::{Framebuffer, Icon, Rect};
-use bevel_core::folder::FolderWindow;
+use bevel_core::folder::{FolderWindow, Part, Scroll};
 use bevel_core::folder::explorer::Tool;
 use bevel_core::desktop_icons::{Item, Picture, ViewMode};
 use bevel_core::file_kinds::Kind;
@@ -634,6 +634,25 @@ fn goldens() -> Vec<(&'static str, Framebuffer)> {
         ("winxp-folder-icons", survey_folder(620, 420, ViewMode::Large, |w| w.view.select_only(Some(3)))),
         ("winxp-folder-list", survey_folder(620, 420, ViewMode::List, |w| w.view.select_only(Some(3)))),
         ("winxp-folder-details", survey_folder(620, 420, ViewMode::Details, |w| w.view.select_only(Some(3)))),
+        // Hot states (fourth round): Size's header under the pointer; the down arrow and the thumb of
+        // a scrolled list; the task pane's thumb held; a tab behind under the pointer.
+        ("winxp-folder-header-hot", survey_folder(620, 420, ViewMode::Details, |w| w.xp_hot = Some(Part::Header(1)))),
+        ("winxp-folder-scroll-arrow-hot", window(360, 240, |w| {
+            w.set_items((0..30).map(|k| file(&format!("C:\\T\\File {k}.txt"), false)).collect());
+            w.set_view_mode(ViewMode::Details);
+            w.xp_hot = Some(Part::Scroll(Scroll::Down));
+        })),
+        ("winxp-folder-scroll-thumb-hot", window(360, 240, |w| {
+            w.set_items((0..30).map(|k| file(&format!("C:\\T\\File {k}.txt"), false)).collect());
+            w.set_view_mode(ViewMode::Details);
+            w.xp_hot = Some(Part::VThumb);
+        })),
+        ("winxp-folder-tab-hot", window(520, 240, |w| {
+            let tab = |id: u64, title: &str, tip: &str| Tab { id, title: title.into(), tip: tip.into() };
+            let tabs = vec![tab(1, "My Computer", "My Computer"), tab(2, "Local Disk (C:)", "C:\\"), tab(3, "Projects", "C:\\Projects")];
+            w.set_tabs(Place::OverFiles, Row { tabs, front: 1, close_at: CloseAt::Tab, close_look: 0, xp: false });
+            w.xp_hot = Some(Part::Tab(3));
+        })),
         ("winxp-folder-tree", tree_at(560, 400, 1, |w| survey_tree(w, true))),
         ("winxp-folder-tree-behind", tree_at(560, 400, 1, |w| survey_tree(w, false))),
         ("winxp-folder-tree-close-hot", tree_at(560, 400, 1, |w| {

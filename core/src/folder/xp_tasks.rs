@@ -554,10 +554,14 @@ fn gradient(row: i32, rows: i32) -> u32 {
     0xFF00_0000 | mix(TOP.0, BOTTOM.0) << 16 | mix(TOP.1, BOTTOM.1) << 8 | mix(TOP.2, BOTTOM.2)
 }
 
+/// The pane's own scroll bar: the thumb's place and length, the arrow or page held down, the arrow
+/// under the pointer, the thumb's state.
+pub type Bar = ((i32, i32), Option<Scroll>, Option<Scroll>, crate::luna_scroll::State);
+
 /// Paints the pane into `fb` at `r` (window pixels): its boxes `scroll` rows up, `hot` under the
-/// pointer, `bar`: its scroll bar's thumb (top, length) while it scrolls, and which part is held.
+/// pointer, `bar`: its scroll bar while it scrolls (`Bar`).
 #[allow(clippy::too_many_arguments)]
-pub fn paint(fb: &mut Framebuffer, r: Rect, laid: &Laid, regular: &Font, bold: &Font, scroll: i32, hot: Option<Hit>, grayed: impl Fn(Task) -> bool, bar: Option<((i32, i32), Option<Scroll>)>) {
+pub fn paint(fb: &mut Framebuffer, r: Rect, laid: &Laid, regular: &Font, bold: &Font, scroll: i32, hot: Option<Hit>, grayed: impl Fn(Task) -> bool, bar: Option<Bar>) {
     if r.w <= 0 || r.h <= 0 {
         return;
     }
@@ -570,7 +574,7 @@ pub fn picture(part: crate::luna::Part) -> Icon {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn paint_pane(fb: &mut Framebuffer, r: Rect, laid: &Laid, regular: &Font, bold: &Font, scroll: i32, hot: Option<Hit>, grayed: impl Fn(Task) -> bool, bar: Option<((i32, i32), Option<Scroll>)>) {
+fn paint_pane(fb: &mut Framebuffer, r: Rect, laid: &Laid, regular: &Font, bold: &Font, scroll: i32, hot: Option<Hit>, grayed: impl Fn(Task) -> bool, bar: Option<Bar>) {
     use crate::luna::Part;
     let mut p = Framebuffer::new(r.w, r.h, WHITE);
     for row in 0..r.h - 1 {
@@ -623,15 +627,15 @@ fn paint_pane(fb: &mut Framebuffer, r: Rect, laid: &Laid, regular: &Font, bold: 
             (if *is_bold { bold } else { regular }).draw(&mut p, *x, y - scroll, text, BLACK);
         }
     }
-    if let Some(((at, len), held)) = bar {
+    if let Some(((at, len), held, hot, thumb)) = bar {
         use crate::luna_scroll::{Arrow, State};
         let v = Rect::new(r.w - SCROLL_W, 0, SCROLL_W, r.h - 1);
-        let st = |s: Scroll| if held == Some(s) { State::Pressed } else { State::Normal };
+        let st = |s: Scroll| if held == Some(s) { State::Pressed } else if held.is_none() && hot == Some(s) { State::Hot } else { State::Normal };
         crate::luna_scroll::track(&mut p, v, true, State::Normal);
         crate::luna_scroll::arrow(&mut p, Rect::new(v.x, v.y, SCROLL_W, SCROLL_W), Arrow::Up, st(Scroll::Up));
         crate::luna_scroll::arrow(&mut p, Rect::new(v.x, v.bottom() - SCROLL_W, SCROLL_W, SCROLL_W), Arrow::Down, st(Scroll::Down));
         if len > 0 {
-            crate::luna_scroll::thumb(&mut p, Rect::new(v.x, at, SCROLL_W, len), true, State::Normal);
+            crate::luna_scroll::thumb(&mut p, Rect::new(v.x, at, SCROLL_W, len), true, thumb);
         }
     }
     fb.blit(&p, r.x, r.y);

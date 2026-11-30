@@ -291,8 +291,14 @@ fn paint_x(fb: &mut Framebuffer, theme: &Theme, era: Era, b: Rect, look: u8) {
 /// Paints the row: its strip in the look's face, the tabs not in front, the line running on to
 /// the row's end, the tab in front over it (opening into what is below), the X.
 pub fn paint(fb: &mut Framebuffer, theme: &Theme, font: &Font, era: Era, row: &Row, l: &Layout) {
+    paint_hot(fb, theme, font, era, row, l, None);
+}
+
+/// `paint` with the tab under the pointer (its id): XP's tab control draws it in its hot state (a
+/// tab not in front; the classic rows have no such state and ignore it).
+pub fn paint_hot(fb: &mut Framebuffer, theme: &Theme, font: &Font, era: Era, row: &Row, l: &Layout, hot: Option<u64>) {
     if row.xp {
-        return paint_xp(fb, font, row, l);
+        return paint_xp(fb, font, row, l, hot);
     }
     let c = &theme.colors;
     fb.fill(l.strip, c.face);
@@ -352,7 +358,7 @@ pub fn xp_tab_picture() -> crate::fb::Icon {
     crate::luna::icon_of(XP_TAB, 18)
 }
 
-fn paint_xp(fb: &mut Framebuffer, font: &Font, row: &Row, l: &Layout) {
+fn paint_xp(fb: &mut Framebuffer, font: &Font, row: &Row, l: &Layout, hot: Option<u64>) {
     let part = xp_tab_picture();
     fb.fill(l.strip, XP_FACE);
     let ly = l.strip.y + GAP + 2 + TAB_H;
@@ -369,7 +375,8 @@ fn paint_xp(fb: &mut Framebuffer, font: &Font, row: &Row, l: &Layout) {
         if let Some(t) = t
             && i != row.front
         {
-            draw(fb, i, Rect::new(t.x, t.y, t.w, t.h + 1), 0);
+            let state = i32::from(hot == Some(row.tabs[i].id));
+            draw(fb, i, Rect::new(t.x, t.y, t.w, t.h + 1), state);
         }
     }
     fb.hline(l.line.0, ly, l.line.1 - l.line.0, XP_PANE_EDGE);
