@@ -20,6 +20,8 @@ here is promised, and an issue is the place to say what matters to you.
 - Windows 98 Second Edition, and the first 1995 release of Windows 95.
 - In 16 and 256 Colors a few pictures are still converted by rule instead of drawn as the Windows
   drew them, and Help's pages at 256 colors are not yet dotted as the browser drew them.
+- Today's programs' icons are drawn in the old style at True Color (`icon_style`); not yet in the
+  notification area, nor at 16 and 256 Colors (there they keep the measured 16-color rule).
 - Other languages of Windows than English. Names in Latin, Greek and Cyrillic letters show as
   they are; Chinese, Japanese, Korean, Hebrew, Arabic, Thai and right-to-left text still show
   as "?".

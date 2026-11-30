@@ -8772,3 +8772,87 @@ about the internet names exactly two things: this check and the browser.
   - **After updating, the check is on without a question** (finding 11): an older settings.txt has
     no `update_check` line, so the default (on) applies; the box in Bevel95 Settings switches it
     off. Left as it is; said to the owner.
+
+## Today's icons in the old style (2026-11-29; the owner, looking at the study's sheet: "that "half tone" (R5) one looks good as a default to me, even without a setting, for the systems for which it should apply at least. The gradients and shines are quite close! I'm a bit surprised.")
+
+A program, file or shortcut that has no classic original in Bevel95 shows the picture today's
+Windows gives it. In True Color that picture kept its soft edge and its hundreds of colors, so
+next to the old looks' own pictures it looked like what it is: a Windows 11 icon. Since this
+change such a picture is drawn the way the old icons were, by recipe R5 of the icon-style study.
+
+- **What the study measured** (the private study `private/probes/icon-style`, round 2: eleven rich
+  256-color originals of Windows 98 and 2000 as the yardstick, `round2/yardstick.tsv`): the
+  originals have a hard edge (no half-see-through pixel), a median of 42 colors at 32×32 and 28 at
+  16×16 (Windows 11's: 300 to 580), shading by scattered dots in about a quarter of the picture
+  (none in a regular pattern), and a dark outline: on the top and left sides the outline is about
+  0.70 times as bright as the fill beside it, on the bottom and right sides about 0.12 (near
+  black). Of nine automatic recipes (R0 to R8, `round2/recipes.tsv`, the sheets
+  `round2/sheet-3x-teal.png`) the owner chose R5: 27 colors at 32 and 20 at 16, dots in about a
+  third of the picture, no outline pixel missing on any of the 48 samples.
+- **The recipe, step by step** (`core::icon_style`, a faithful port of the study's own code,
+  `round2/Round2.cs` and `recipes.ps1`; `core/tests/icon_style.rs` shows it gives the study's very
+  pixels for six of Microsoft's programs at 32 and 16, five of them refitted):
+  1. The source: the program's own 32×32 or 16×16 picture as Windows gives it. If its art
+     reaches the outer ring of the box (alpha 60 or more there: 35 of the study's 48 pictures),
+     there would be no room for the outline, so the program's largest picture (the shell's
+     256×256, else 48×48, else 32×32) is cropped to its art, made square, shrunk in linear light
+     to 30×30 (or 14×14) and set in the middle of the box, one pixel free all round.
+  2. The hard edge: a pixel at least half covered stays, fully; a fainter one goes, except a
+     pixel of at least 48 that is a ridge (no weaker than both its neighbours across it, both
+     below half), so a thin line does not vanish. The colors are already un-premultiplied
+     (`bevel_winkit::icon` draws on black and on white), so an edge pixel keeps its own color: no
+     dark fringe.
+  3. The colors: each pixel the nearest color of the old halftone palette (the 6×6×6 cube,
+     Internet Explorer's seven grays and Windows' static colors: 235 colors, the project's own
+     table), with Floyd-Steinberg error diffusion at half strength, the error passed only between
+     pixels of the picture.
+  4. The outline: every see-through pixel beside the picture (its four neighbours) gets a dark
+     shade of the fill two pixels inside: 0.70 times on the top and left, 0.12 times on the
+     bottom and right, snapped to the same palette. Step 1 makes sure it is never cut off.
+- **Where it applies, by what the picture is** (not by where it shows): every picture read live
+  from Windows for a program, file, shortcut or window and not replaced by an original from
+  `art/`. The readers hand it over as a `Live` (`icon_style::prepare`): the shell's lists in
+  `bevel_winkit::shell` (the desktop's items and folder windows' items, Large Icons and the small
+  views, the tree and the address bar's list where they show such a picture), the Start menu's,
+  Programs menu's, Documents', Favorites', Quick Launch's, Quick Search's and Remove's pictures
+  (`start_menu::file_icon`), and the task buttons and their window lists (`window_list::icon`).
+  The painters ask `icon_style::shown` for every picture they draw (`colors16::shown` and
+  `draw_picture`, `Desktop::picture`, the small views' `small_picture`; a small picture made from
+  a live large one is converted as its own picture, `shown_small`). A picture that was never
+  handed over as live can never be converted: originals from `art/`, Bevel95's own programs'
+  pictures, the classic window pictures that replace a window's own. And a live picture that is
+  already of the old kind (no half-see-through pixel and at most 256 colors: an old program's
+  icon, Bevel95's own programs' icons read back from their files) is left alone, so nothing gets a
+  second outline.
+- **Where it does not apply**: the Windows XP and 7 styles (their bar and Start menu keep their own
+  rules; the gate is the theme's `bar_style`); 16 and 256 colors (today's measured 16-color rule
+  stays as it is: `colors16::picture` converts the picture as Windows gives it, never the
+  conversion); the notification area (see below).
+- **Cost**: each picture is converted once and kept by its content (a fingerprint of its size and
+  pixels, checked against the picture; at most 2048 kept, the least used quarter going first). A
+  painter only looks the picture up (about 1 µs for a 32×32). The timing note
+  `platform/winkit/tests/icon_style_timing.rs` (only with `BEVEL95_TIMED=1`, release build, 300
+  empty files of 30 kinds, 22 different pictures, on the owner's PC 2026-11-29): listing with
+  each kind's picture 155 ms without the conversion, 270 to 285 ms with it on a first visit (the
+  shell's first reading of the 256×256 pictures is most of it; the conversions themselves take
+  15 ms for the 22 kinds at 32 and 16); a second visit in the same program costs nothing more
+  (the pictures are kept); the pictures-after step unchanged (about 385 ms both ways); 2400
+  lookups 2.6 ms.
+- **The switch, without a window** (the owner: "even without a setting"): `icon_style = classic |
+  modern` in settings.txt, `classic` without the line. No window writes it and no settings.txt is
+  rewritten for it; the default file's explanation (`config::DEFAULT_FILE`) says how to add it.
+  Each program reads it when it reads its look (`look::load`, the bar's settings); it takes effect
+  at the next start (pictures read under `modern` are not converted afterwards).
+- **PROVISIONAL**:
+  - The notification area is left as it is: its pictures are other programs' 16×16 glyphs that
+    change often and are mostly white or one color on the bar's gray (`darken_if_light`); the
+    sheets show the recipe at 16 for program icons only. A later question for the owner.
+  - 16 and 256 colors keep today's rule (`colors16`): whether the old style should replace it
+    there, and whether the 95 look should rather use its 16 colors for these pictures, are later
+    questions for the owner.
+  - The task button's largest picture: the window's own large picture when it is larger than
+    16×16, else the program file's (the study read program files only).
+  - Folder windows under the XP or 7 bar style still show the 2000 look, so they convert too (the
+    rule follows the look a window is drawn in).
+  - The first visit of a folder full of new kinds of files takes longer (above); reading the
+    48×48 picture instead of the 256×256 one would be quicker but not the study's recipe.

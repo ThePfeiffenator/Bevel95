@@ -179,11 +179,15 @@ pub fn picture(era: Era, icon: &Icon) -> Icon {
     Icon { width: icon.width, height: icon.height, pixels }
 }
 
-/// The picture as `theme` shows it: unchanged in True Color, converted in 16 colors. (A
-/// picture already in the 16 colors comes out the same, apart from half-see-through pixels.)
+/// The picture as `theme` shows it: in True Color unchanged (a live picture of today's Windows
+/// in the old style: `icon_style`), converted in 16 colors. (A picture already in the 16 colors
+/// comes out the same, apart from half-see-through pixels.)
 pub fn shown<'a>(theme: &Theme, icon: &'a Icon) -> Cow<'a, Icon> {
     match theme.depth {
-        Depth::TrueColor => Cow::Borrowed(icon),
+        Depth::TrueColor => match crate::icon_style::shown(theme, icon) {
+            Some(old) => Cow::Owned((*old).clone()),
+            None => Cow::Borrowed(icon),
+        },
         Depth::Sixteen => Cow::Owned(picture(theme.era, icon)),
         Depth::TwoFiftySix => {
             if let Some(own) = crate::colors256::own(theme, icon) {
@@ -207,6 +211,13 @@ pub fn shown<'a>(theme: &Theme, icon: &'a Icon) -> Cow<'a, Icon> {
 
 /// Draws a picture as `theme` shows it (see `shown`).
 pub fn draw_picture(fb: &mut Framebuffer, theme: &Theme, icon: &Icon, x: i32, y: i32) {
+    if theme.depth == Depth::TrueColor {
+        match crate::icon_style::shown(theme, icon) {
+            Some(old) => fb.draw_icon(&old, x, y),
+            None => fb.draw_icon(icon, x, y),
+        }
+        return;
+    }
     fb.draw_icon(&shown(theme, icon), x, y);
 }
 

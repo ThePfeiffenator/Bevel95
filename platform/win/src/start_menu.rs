@@ -681,10 +681,10 @@ pub fn file_icon(era: Era, path: &str) -> Option<Icon> {
         return known;
     }
     let _dpi = DpiUnaware::enter();
+    let index = icon_index(path);
     // SAFETY: the image list is the documented IImageList, called through its vtable; the icon
     // it hands out is ours to destroy.
     let icon = unsafe {
-        let index = icon_index(path);
         let list = image_list();
         match index {
             Some(index) if !list.is_null() => {
@@ -701,6 +701,15 @@ pub fn file_icon(era: Era, path: &str) -> Option<Icon> {
             }
             _ => None,
         }
+    };
+    // Today's picture: converted for the old style once (`bevel_core::icon_style`); what is kept
+    // here stays today's.
+    let icon = match (icon, index) {
+        (Some(icon), Some(index)) => {
+            use bevel_core::icon_style::{Live, prepare};
+            Some(prepare(Live::from_windows(icon), || bevel_winkit::shell::biggest_at(index).map(Live::from_windows)))
+        }
+        (icon, _) => icon,
     };
     if let Ok(mut cache) = FILE_ICONS.lock() {
         cache.insert(path.to_string(), icon.clone());

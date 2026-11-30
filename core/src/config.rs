@@ -82,6 +82,11 @@ pub struct Config {
     /// smoothly to the size (`upscaled`, the default since 2026-11-27: the owner, "Make upscaled
     /// default"). Written only when changed.
     pub xp_upscaled: bool,
+    /// `icon_style = classic | modern`: today's programs' icons in the old style in the 95, 98 and
+    /// 2000 looks at True Color (`classic`, the default since 2026-11-29: the owner's choice of the
+    /// study's recipe R5; `icon_style`), or as Windows draws them today (`modern`). No window sets
+    /// it: a person adds the line by hand, and nobody writes it.
+    pub icon_style: crate::icon_style::IconStyle,
 }
 
 /// The line of settings.txt that keeps the size of the bar style `style`.
@@ -276,6 +281,7 @@ impl Default for Config {
             scale_7: None,
             seven_thick_lines: false,
             xp_upscaled: true,
+            icon_style: crate::icon_style::IconStyle::Classic,
         }
     }
 }
@@ -376,6 +382,10 @@ monitor_lines = off
 
 # Quick Launch, the small icons right of the Start button: quick_launch = yes or no. Without such
 # a line each look decides (Windows 98 and 2000 yes, Windows 95 no).
+
+# Today's programs' icons are drawn in the old style in the Windows 95, 98 and 2000 looks at True
+# Color. To see them as Windows draws them today, add the line icon_style = modern (and
+# icon_style = classic, or no line, for the old style again). It takes effect at the next start.
 ";
 
 /// Where in a `Config` a yes/no setting lives.
@@ -511,6 +521,11 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
                 "upscaled" => config.xp_upscaled = true,
                 "exact" => config.xp_upscaled = false,
                 _ => warn("xp_drawn must be exact or upscaled"),
+            },
+            // By hand only: nobody writes this line.
+            "icon_style" => match crate::icon_style::IconStyle::from_setting(&value) {
+                Some(style) => config.icon_style = style,
+                None => warn("icon_style must be classic or modern"),
             },
             "seven_thick_lines" => match value.as_str() {
                 "yes" | "true" | "on" | "1" => config.seven_thick_lines = true,
@@ -717,6 +732,18 @@ mod tests {
         assert!(c.update_check && w.len() == 1);
         let text = with_setting(DEFAULT_FILE, "update_check", "no");
         assert_eq!(parse(&text), (Config { update_check: false, ..Config::default() }, vec![]));
+    }
+
+    #[test]
+    fn reads_the_icon_style_written_by_hand() {
+        use crate::icon_style::IconStyle;
+        // Classic unless a person wrote modern; the default file has no such line (a comment only).
+        assert_eq!(parse(DEFAULT_FILE), (Config::default(), vec![]));
+        assert_eq!(Config::default().icon_style, IconStyle::Classic);
+        assert_eq!(parse("icon_style = modern\n").0.icon_style, IconStyle::Modern);
+        assert_eq!(parse("icon_style = classic\n").0.icon_style, IconStyle::Classic);
+        let (c, w) = parse("icon_style = shiny\n");
+        assert!(c.icon_style == IconStyle::Classic && w.len() == 1);
     }
 
     #[test]

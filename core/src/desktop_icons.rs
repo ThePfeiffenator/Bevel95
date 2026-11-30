@@ -2531,12 +2531,15 @@ impl Desktop {
             Picture::System(System::MyNetworkPlaces) => return None,
             Picture::Folder => art(Art::Folder)?,
             Picture::Art(a) => art(*a)?,
+            // Today's live pictures, in the old style where it applies (`icon_style`).
             Picture::Own(icon) => {
-                let icon = icon.clone()?;
+                let icon = icon.as_ref()?;
+                let icon = crate::icon_style::shown(theme, icon).map_or_else(|| icon.clone(), |old| (*old).clone());
                 if selected { desktop_art::selected(&icon, highlight) } else { icon }
             }
             Picture::Shell(p) => {
-                let icon = p.large.clone()?;
+                let icon = p.large.as_ref()?;
+                let icon = crate::icon_style::shown(theme, icon).map_or_else(|| icon.clone(), |old| (*old).clone());
                 if selected { desktop_art::selected(&icon, highlight) } else { icon }
             }
             // Selected, as the shell's pictures are (the plain average with the selection color).

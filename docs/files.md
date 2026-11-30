@@ -8,7 +8,9 @@ stay, and so does the folder then.
 - `settings.txt`: the look, the size and every other setting (Bevel95 Settings and Taskbar
   Properties change it; it explains each line). Edit it in Notepad if you like and save it as UTF-8. A
   file Bevel95 cannot read (UTF-16, say) is left exactly as it is: Bevel95 runs on its defaults
-  until it can read it again, and saves no setting into it.
+  until it can read it again, and saves no setting into it. One line is yours only, written by
+  no window: `icon_style = modern` shows today's programs' icons as Windows draws them instead of
+  in the old style (the default, `classic`); it takes effect at the next start.
 - `programs.txt` and `programs.old.txt`: the programs you ticked for the Start menu, and a
   safety copy of that list.
 - `desktop.txt` and `folders.txt`: where the classic desktop's icons lie (the Windows XP

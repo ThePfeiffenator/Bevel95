@@ -963,6 +963,8 @@ fn settings_at(path: &std::path::Path) -> Config {
     for warning in warnings {
         log(&format!("settings.txt {warning}"));
     }
+    // Today's icons in the old style or not (by hand only: `icon_style`).
+    bevel_core::icon_style::set_style(settings.icon_style);
     settings
 }
 

@@ -48,7 +48,14 @@ pub fn load() -> (Era, Look) {
 fn settings() -> config::Config {
     // Missing or unreadable: the defaults (only read here; the bar keeps the file).
     let text = crate::state_file::read(&data_dir().join("settings.txt")).text().unwrap_or_default();
-    xp_as_2000(config::parse(&text).0)
+    with_icon_style(xp_as_2000(config::parse(&text).0))
+}
+
+/// Today's icons in the old style or not (`icon_style`, by hand only): the program follows the
+/// line each time it reads its look.
+fn with_icon_style(settings: config::Config) -> config::Config {
+    bevel_core::icon_style::set_style(settings.icon_style);
+    settings
 }
 
 /// Under Windows XP's bar style (brief 112) every program shows the 2000 look in True Color.
@@ -83,6 +90,9 @@ fn settings_and_tabs(read: crate::state_file::Read) -> (config::Config, Option<F
         Read::Unreadable(_) => false,
     };
     let settings = xp_as_2000(config::parse(&read.text().unwrap_or_default()).0);
+    if known {
+        bevel_core::icon_style::set_style(settings.icon_style);
+    }
     let tabs = known.then_some((settings.folder_tabs, settings.folder_tabs_close));
     (settings, tabs)
 }

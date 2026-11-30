@@ -609,10 +609,19 @@ impl Desktop {
             Picture::Art(Art::ControlPanel) => pane::picture(self.era, NodeKind::ControlPanel, false),
             Picture::Art(Art::Printers) => pane::picture(self.era, NodeKind::Printers, false),
             Picture::Art(_) | Picture::System(_) => return None,
-            Picture::Own(icon) => icon.as_ref()?.downscaled(SMALL_PICTURE),
+            // Today's live pictures, in the old style where it applies (`icon_style`); a small one
+            // made from a live large one is converted as its own picture.
+            Picture::Own(icon) => {
+                let large = icon.as_ref()?;
+                let small = large.downscaled(SMALL_PICTURE);
+                crate::icon_style::shown_small(theme, large, &small).map_or(small, |old| (*old).clone())
+            }
             Picture::Shell(p) => match (&p.small, &p.large) {
-                (Some(s), _) => s.clone(),
-                (None, Some(l)) => l.downscaled(SMALL_PICTURE),
+                (Some(s), _) => crate::icon_style::shown(theme, s).map_or_else(|| s.clone(), |old| (*old).clone()),
+                (None, Some(l)) => {
+                    let small = l.downscaled(SMALL_PICTURE);
+                    crate::icon_style::shown_small(theme, l, &small).map_or(small, |old| (*old).clone())
+                }
                 _ => return None,
             },
             Picture::Kind(k) => crate::file_kinds::picture(self.era, theme.depth, *k, &item.id, true)?,

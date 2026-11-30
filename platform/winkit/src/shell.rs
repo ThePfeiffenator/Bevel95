@@ -166,7 +166,7 @@ pub fn large_file_icon(path: &str) -> Option<Icon> {
         return None;
     }
     // SAFETY: the documented IImageList, called through its vtable; the icon is ours to destroy.
-    unsafe {
+    let pixels = unsafe {
         let get_icon: GetIcon = crate::com::method(list, GET_ICON_SLOT);
         let mut handle: HICON = null_mut();
         if get_icon(list, index, ILD_TRANSPARENT, &mut handle) != 0 || handle.is_null() {
@@ -175,7 +175,76 @@ pub fn large_file_icon(path: &str) -> Option<Icon> {
         let pixels = crate::icon::icon_pixels_at(handle, 32);
         DestroyIcon(handle);
         pixels
+    };
+    pixels.map(|p| live_picture(p, index))
+}
+
+/// A picture just read from the shell's lists at `index`: today's, so converted for the old style
+/// once (`bevel_core::icon_style::prepare`), its largest picture read only if needed.
+fn live_picture(icon: Icon, index: i32) -> Icon {
+    use bevel_core::icon_style::{Live, prepare};
+    prepare(Live::from_windows(icon), || {
+        // The 32×32 and the 16×16 of one place are read one after the other: the largest picture
+        // is read once for both.
+        LAST_BIGGEST.with(|last| {
+            let mut last = last.borrow_mut();
+            if let Some((i, big)) = last.as_ref()
+                && *i == index
+            {
+                return big.clone().map(Live::from_windows);
+            }
+            let big = biggest_at(index);
+            *last = Some((index, big.clone()));
+            big.map(Live::from_windows)
+        })
+    })
+}
+
+thread_local! {
+    /// The last largest picture read for a conversion (`live_picture`), by its place.
+    static LAST_BIGGEST: std::cell::RefCell<Option<(i32, Option<Icon>)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The largest real picture the shell has at `index` (the icon-style study's source for a
+/// refitted picture, `IconLab.Modern`): its 256×256 list's, else its 48×48 list's (each only when
+/// more than a smaller picture in the square's corner), else the 32×32 list's. Read at 96 DPI.
+pub fn biggest_at(index: i32) -> Option<Icon> {
+    use windows_sys::Win32::UI::Shell::{SHIL_EXTRALARGE, SHIL_JUMBO};
+    let _dpi = DpiUnaware::enter();
+    list_picture(SHIL_JUMBO, index, 256, 48)
+        .or_else(|| list_picture(SHIL_EXTRALARGE, index, 48, 32))
+        .or_else(|| list_picture(SHIL_LARGE, index, 32, 32))
+}
+
+/// Picture `index` of the system's list `which` (`native` square); `None` when only its top-left
+/// `smaller` square holds anything (a smaller picture in the corner of a larger list).
+fn list_picture(which: u32, index: i32, native: i32, smaller: i32) -> Option<Icon> {
+    let mut list: *mut c_void = null_mut();
+    // SAFETY: a valid IID and out-pointer; the reference is released below. The icon is ours to
+    // destroy.
+    let icon = unsafe {
+        if SHGetImageList(which as i32, &IID_IMAGE_LIST, &mut list) != 0 || list.is_null() {
+            return None;
+        }
+        let get_icon: GetIcon = crate::com::method(list, GET_ICON_SLOT);
+        let mut handle: HICON = null_mut();
+        let got = get_icon(list, index, ILD_TRANSPARENT, &mut handle) == 0 && !handle.is_null();
+        crate::com::release(list);
+        if !got {
+            return None;
+        }
+        let pixels = crate::icon::icon_pixels_at(handle, native);
+        DestroyIcon(handle);
+        pixels?
+    };
+    let outside_corner = |k: usize| {
+        let (x, y) = (k as i32 % native, k as i32 / native);
+        x >= smaller || y >= smaller
+    };
+    if native > smaller && icon.pixels.iter().enumerate().all(|(k, &p)| !outside_corner(k) || p >> 24 == 0) {
+        return None;
     }
+    Some(icon)
 }
 
 /// One file or folder as it was seen on the disk: its place, whether it is a folder, its size and
@@ -378,7 +447,7 @@ fn list_icon(small: bool, index: i32) -> Option<Icon> {
         return None;
     }
     // SAFETY: the documented IImageList, called through its vtable; the icon is ours to destroy.
-    unsafe {
+    let pixels = unsafe {
         let get_icon: GetIcon = crate::com::method(list, GET_ICON_SLOT);
         let mut handle: HICON = null_mut();
         if get_icon(list, index, ILD_TRANSPARENT, &mut handle) != 0 || handle.is_null() {
@@ -387,7 +456,8 @@ fn list_icon(small: bool, index: i32) -> Option<Icon> {
         let pixels = crate::icon::icon_pixels_at(handle, if small { 16 } else { 32 });
         DestroyIcon(handle);
         pixels
-    }
+    };
+    pixels.map(|p| live_picture(p, index))
 }
 
 /// The pictures at `index` of the shell's lists (large and small), from the store or read now.

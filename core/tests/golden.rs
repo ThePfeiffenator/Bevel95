@@ -1843,6 +1843,16 @@ fn scenes() -> Vec<Scene> {
             out.push(Scene { section, name: format!("{}-{state}", theme.slug), caption, image });
         };
         add("empty", "Empty bar", bar_image(theme, &fonts, false, vec![]));
+        add(
+            "modern-icons",
+            "Today's icons in the old style (made-up programs): hard edge, halftone colors with light diffusion, a dark outline",
+            modern_icons_scene(theme, era, &fonts, false),
+        );
+        add(
+            "modern-icons-today",
+            "The same with icon_style = modern: the pictures as Windows gives them today",
+            modern_icons_scene(theme, era, &fonts, true),
+        );
         add("three-groups", "Three groups: normal, active, flashing", bar_image(theme, &fonts, false, three_groups()));
         add("start-pressed", "Start pressed", bar_image(theme, &fonts, true, vec![]));
         add(
@@ -4423,6 +4433,165 @@ fn explorer_scene(theme: &Theme, era: Era, fonts: &Fonts, which: &str) -> Frameb
     w.paint(&mut fb, theme, fonts);
     screen.blit(&fb, at.0, at.1);
     screen
+}
+
+/// A made-up picture of today's kind (smooth gradients, soft edges), drawn here at `size`: no
+/// program's real icon. 0 a glossy disc, 1 a rounded square filling the whole box (it touches the
+/// border: refitted), 2 a pale document (nearly white: the outline gives it its edge), 3 a leaf.
+fn modern_icon(kind: usize, size: i32) -> Icon {
+    let lerp = |a: u32, b: u32, t: f64| {
+        let t = t.clamp(0.0, 1.0);
+        let ch = |s: u32| {
+            let (x, y) = (((a >> s) & 255) as f64, ((b >> s) & 255) as f64);
+            ((x + (y - x) * t).round() as u32) << s
+        };
+        ch(16) | ch(8) | ch(0)
+    };
+    let inside = |u: f64, v: f64| -> Option<u32> {
+        match kind {
+            0 => {
+                let (dx, dy) = (u - 0.5, v - 0.5);
+                let r = (dx * dx + dy * dy).sqrt();
+                if r > 0.44 {
+                    return None;
+                }
+                if (0.17..0.25).contains(&r) {
+                    return Some(lerp(0xFFFFFF, 0xBFE6FF, v));
+                }
+                Some(lerp(0x4FC3FF, 0x0A3D91, (u + v) / 2.0 + r * 0.4))
+            }
+            1 => {
+                let k = 0.2;
+                let (cx, cy) = (u.clamp(k, 1.0 - k), v.clamp(k, 1.0 - k));
+                if ((u - cx).powi(2) + (v - cy).powi(2)).sqrt() > k {
+                    return None;
+                }
+                // A white triangle pointing right.
+                if u > 0.38 && u < 0.7 && (v - 0.5).abs() < (0.7 - u) * 0.62 {
+                    return Some(lerp(0xFFFFFF, 0xFFE9D6, v));
+                }
+                Some(lerp(0xFFA21A, 0xC81E2A, v))
+            }
+            2 => {
+                if !(0.22..0.78).contains(&u) || !(0.08..0.92).contains(&v) {
+                    return None;
+                }
+                if (0.32..0.68).contains(&u) && ((v * 10.0) % 1.5) < 0.35 && v > 0.3 && v < 0.85 {
+                    return Some(lerp(0xB4BCC8, 0x8E98A6, u));
+                }
+                Some(lerp(0xFAFAFA, 0xE2E4E8, v))
+            }
+            _ => {
+                let (x, y) = (u - 0.5, v - 0.5);
+                let (a, b) = ((x + y) / 2f64.sqrt(), (x - y) / 2f64.sqrt());
+                if (a / 0.46).powi(2) + (b / 0.24).powi(2) > 1.0 {
+                    return None;
+                }
+                if b.abs() < 0.025 {
+                    return Some(0xE8FFB0);
+                }
+                Some(lerp(0x9BE33C, 0x1E6B1E, (u + v) / 2.0))
+            }
+        }
+    };
+    let mut pixels = Vec::with_capacity((size * size) as usize);
+    for y in 0..size {
+        for x in 0..size {
+            let (mut n, mut sum) = (0u32, [0u32; 3]);
+            for j in 0..4 {
+                for i in 0..4 {
+                    let (u, v) = ((x as f64 + (i as f64 + 0.5) / 4.0) / size as f64, (y as f64 + (j as f64 + 0.5) / 4.0) / size as f64);
+                    if let Some(c) = inside(u, v) {
+                        n += 1;
+                        sum[0] += (c >> 16) & 255;
+                        sum[1] += (c >> 8) & 255;
+                        sum[2] += c & 255;
+                    }
+                }
+            }
+            pixels.push(if n == 0 { 0 } else { ((n * 255 + 8) / 16) << 24 | (sum[0] / n) << 16 | (sum[1] / n) << 8 | sum[2] / n });
+        }
+    }
+    Icon { width: size, height: size, pixels }
+}
+
+/// Today's icons in the old style (`icon_style`): a folder window of four made-up programs, the bar
+/// with their windows and the Start menu's Programs menu listing them. `today`: the same with
+/// `icon_style = modern` (the pictures as Windows gives them). The test plays the reader: each
+/// picture is handed over as live, its larger drawing as the largest picture.
+fn modern_icons_scene(theme: &Theme, era: Era, fonts: &Fonts, today: bool) -> Framebuffer {
+    use bevel_core::desktop_icons::{Item as FileItem, Picture};
+    use bevel_core::folder::FolderWindow;
+    use bevel_core::folder::art::{self, Small};
+    use bevel_core::icon_style::{IconStyle, Live, prepare, with_style};
+    use bevel_core::kit::Form;
+    let live = |kind: usize, size: i32| prepare(Live::from_windows(modern_icon(kind, size)), || Some(Live::from_windows(modern_icon(kind, 128))));
+    let names = ["Wave Browser", "Player", "Notes", "Leaf Sync"];
+    with_style(if today { IconStyle::Modern } else { IconStyle::Classic }, || {
+        let small: Vec<Icon> = (0..4).map(|k| live(k, 16)).collect();
+        let large: Vec<Icon> = (0..4).map(|k| live(k, 32)).collect();
+        let screen_rect = Rect::new(0, 0, WIDTH, SCREEN_H);
+        let mut screen = Framebuffer::new(WIDTH, SCREEN_H, desktop(era));
+
+        // The folder window.
+        let mut w = FolderWindow::new(era, "Programs", art::small(era, Small::Folder), true, (320, 300));
+        w.layout(fonts);
+        if era != Era::Win95 {
+            w.show_place("Programs", art::small(era, Small::Folder), true, "C:\\Programs", art::listed(era, Small::Folder));
+        }
+        w.set_items(
+            (0..4)
+                .map(|k| FileItem {
+                    id: format!("C:\\Programs\\{}.exe", names[k]),
+                    name: names[k].to_string(),
+                    picture: Picture::Own(Some(large[k].clone())),
+                    shortcut: false,
+                    folder: false,
+                    type_name: "Application".into(),
+                    size: 1_000,
+                    modified: 0,
+                })
+                .collect(),
+        );
+        w.set_screen(300, 16);
+        w.layout(fonts);
+        let (ww, wh) = w.size_now();
+        let mut fb = Framebuffer::new(ww, wh, 0);
+        w.paint(&mut fb, theme, fonts);
+        screen.blit(&fb, 300, 16);
+
+        // The bar with their windows, the Start menu open on Programs.
+        let tasks: Vec<Task> = (0..4)
+            .map(|k| Task { title: names[k].to_string(), icon: Some(small[k].clone()), state: if k == 1 { TaskState::Active } else { TaskState::Normal } })
+            .collect();
+        let bar = bar_image(theme, fonts, true, tasks);
+        let bar_top = SCREEN_H - bar.height;
+        screen.blit(&bar, 0, bar_top);
+        let mut menu = start::menu(era, StartOptions::default(), "Admin", |e| icons::start_icon(era, e));
+        let programs_index = menu.entries.iter().position(|e| e.label == "&Programs").expect("Programs");
+        menu.hover = Some(programs_index);
+        menu.show_keys = era.always_shows_keys();
+        let (mfb, layout) = menu_image(theme, fonts, &menu, MenuStyle::Start);
+        let button = layout::start_button(theme, fonts);
+        let button = Rect::new(button.x, bar_top + button.y, button.w, button.h);
+        let (x, y) = place_start_menu(button, mfb.width, mfb.height, screen_rect);
+        screen.blit(&mfb, x, y);
+        let group = icons::program_group(era);
+        let mut programs = Folder::default();
+        programs.folder_mut(&["Accessories"]);
+        for name in names {
+            programs.add(&[], Item { name: name.to_string(), target: name.to_string() });
+        }
+        let mut sub = programs.menu(Some(&group), |item| names.iter().position(|n| *n == item.target).map(|k| small[k].clone()));
+        sub.hover = Some(2);
+        sub.show_keys = menu.show_keys;
+        let (sub_fb, _) = menu_image(theme, fonts, &sub, MenuStyle::Cascade);
+        let parent = Rect::new(x, y, mfb.width, mfb.height);
+        let entry = entry_on_screen(parent, &layout, programs_index);
+        let (sx, sy) = place_submenu(parent, entry, sub_fb.width, sub_fb.height, 3, theme.start_menu.submenu, screen_rect);
+        screen.blit(&sub_fb, sx, sy);
+        screen
+    })
 }
 
 fn era_prefix(era: Era) -> &'static str {

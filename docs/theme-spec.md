@@ -1923,3 +1923,19 @@ All on the Reference PCs at 800x600 True Color, Small Fonts; every value checked
 - Both: the status bar 20 rows under the page, as the folder window's; the resting logo is frame 0
   of each browser's own strip (shdocvw.dll 309, 43 frames; browseui.dll 306, 40 frames, its 41st
   its first again), about 47 ms a frame (IE 5's; IE 4's not caught turning).
+
+## The old icons, as a yardstick for today's (measured 2026-11-29, `private/probes/icon-style/round2/yardstick.tsv`)
+
+Eleven rich 256-color icons of Windows 98 and 2000 (My Computer, Network Neighborhood, Recycle
+Bin, CD drive, My Documents, Internet Explorer, Outlook Express; 2000's My Network Places, Recycle
+Bin, Explorer, Outlook Express), medians, used by `core::icon_style` (decisions.md, "Today's icons
+in the old style"):
+
+- Edge: hard, no half-see-through pixel.
+- Colors: 42 at 32×32, 28 at 16×16.
+- Shading: scattered dots in 23% of a 32×32 picture (a regular pattern in none), nearly flat at 16.
+- Outline: the outer pixel against the fill two pixels inside, by brightness: 0.70 on the top and
+  left sides, 0.12 on the bottom and right sides (near black; black itself on only some of them).
+- The palette of today's pictures in the old style: the halftone palette (the 6×6×6 cube, Internet
+  Explorer's grays F8 F1 EA E3 DD D7 CB, Windows' 20 static colors), 235 colors, with error
+  diffusion at half strength.

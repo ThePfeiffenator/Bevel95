@@ -349,6 +349,21 @@ fn text_of(buf: &[u16]) -> String {
 /// The window's 16×16 icon as pixels: its own small icon, else its class's, else the
 /// program file's.
 pub fn icon(hwnd: HWND, program_path: &str) -> Option<Icon> {
+    let own = icon_read(hwnd, program_path)?;
+    // Today's picture: converted for the old style once (`bevel_core::icon_style`; a picture of the
+    // old kind, as Bevel95's own windows', is left alone). Its largest: the window's own large
+    // picture, else the program file's.
+    use bevel_core::icon_style::{Live, prepare};
+    Some(prepare(Live::from_windows(own), || {
+        let big = window_big_icon(hwnd).filter(|b| b.width > 16).or_else(|| {
+            use windows_sys::Win32::UI::Shell::SHGFI_SYSICONINDEX;
+            shell_file_info(program_path, SHGFI_SYSICONINDEX).and_then(|info| bevel_winkit::shell::biggest_at(info.iIcon))
+        });
+        big.map(Live::from_windows)
+    }))
+}
+
+fn icon_read(hwnd: HWND, program_path: &str) -> Option<Icon> {
     if let Some(handle) = window_icon(hwnd) {
         return icon_pixels(handle); // the window's own icon: not ours to destroy
     }
