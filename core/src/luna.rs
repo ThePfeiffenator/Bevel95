@@ -112,6 +112,86 @@ pub(crate) fn note_menu_bar(make: impl FnOnce() -> MenuBar) {
 
 thread_local! {
     static RECORDING: RefCell<Option<Vec<Record>>> = const { RefCell::new(None) };
+    /// XP's icons drawn at 1x while a window's painting notes them (`with_icons`): the whole size.
+    static ICONS: RefCell<Option<(i32, Vec<IconNote>)>> = const { RefCell::new(None) };
+}
+
+/// An XP icon a window drew at 1x, to be laid again smoothly over the enlarged picture above size
+/// 1 (`xp_drawn = upscaled`): as the XP desktop draws its own icons, XP's largest picture made the
+/// box's size, never the 1x one in blocks (the owner, 2026-11-30: the folders "look like 98 ones").
+#[derive(Clone, Debug)]
+pub struct IconNote {
+    /// The icon's box at 1x and what may be drawn (the window's 1x pixels).
+    pub at: Rect,
+    pub clip: Rect,
+    /// What lay under the box before the icon (1x), and the icon at the box's size times the size.
+    pub under: Framebuffer,
+    pub big: Icon,
+}
+
+/// Runs `f` (a window's 1x painting) noting the XP icons it draws for size `whole` (a whole size
+/// above 1 with `xp_drawn = upscaled`; otherwise nothing is noted).
+pub fn with_icons<R>(whole: i32, f: impl FnOnce() -> R) -> (R, Vec<IconNote>) {
+    if whole <= 1 || !UPSCALED.load(Ordering::Relaxed) {
+        return (f(), Vec::new());
+    }
+    let outer = ICONS.with(|r| r.borrow_mut().replace((whole, Vec::new())));
+    let out = f();
+    let got = ICONS.with(|r| std::mem::replace(&mut *r.borrow_mut(), outer)).map(|n| n.1).unwrap_or_default();
+    (out, got)
+}
+
+/// The whole size the icons are noted for, while a painting notes them.
+pub fn noting_icons() -> Option<i32> {
+    ICONS.with(|r| r.borrow().as_ref().map(|n| n.0))
+}
+
+/// Draws `icon` into `fb` at (`x`, `y`) (`fb`'s origin lies at `origin` in the window), clipped to
+/// `fb`; while icons are noted, notes it with `big(n)`: the same picture made `n` square (`None`:
+/// not one of XP's own, it stays enlarged with the window).
+pub fn draw_xp_icon(fb: &mut Framebuffer, origin: (i32, i32), icon: &Icon, x: i32, y: i32, big: impl FnOnce(i32) -> Option<Icon>) {
+    if let Some(whole) = noting_icons()
+        && let Some(big) = big(icon.width * whole).filter(|b| b.width == icon.width * whole && b.height == icon.height * whole)
+    {
+        let mut under = Framebuffer::new(icon.width, icon.height, 0);
+        for uy in 0..icon.height {
+            for ux in 0..icon.width {
+                if (0..fb.width).contains(&(x + ux)) && (0..fb.height).contains(&(y + uy)) {
+                    under.set(ux, uy, fb.get(x + ux, y + uy));
+                }
+            }
+        }
+        let note = IconNote { at: Rect::new(x + origin.0, y + origin.1, icon.width, icon.height), clip: Rect::new(origin.0, origin.1, fb.width, fb.height), under, big };
+        ICONS.with(|r| {
+            if let Some((_, list)) = r.borrow_mut().as_mut() {
+                list.push(note);
+            }
+        });
+    }
+    fb.draw_icon(icon, x, y);
+}
+
+/// Lays the noted icons over `big` (the window's picture enlarged `whole` times; the notes moved by
+/// `offset` 1x pixels): each box's 1x background enlarged in blocks, the large picture over it.
+pub fn lay_icons(big: &mut Framebuffer, notes: &[IconNote], whole: i32, offset: (i32, i32)) {
+    for n in notes {
+        let mut patch = Framebuffer::new(n.at.w * whole, n.at.h * whole, 0);
+        for y in 0..patch.height {
+            for x in 0..patch.width {
+                patch.set(x, y, n.under.get(x / whole, y / whole) | 0xFF00_0000);
+            }
+        }
+        patch.draw_icon(&n.big, 0, 0);
+        let clip = Rect::new((n.clip.x + offset.0) * whole, (n.clip.y + offset.1) * whole, n.clip.w * whole, n.clip.h * whole);
+        let (bx, by) = ((n.at.x + offset.0) * whole, (n.at.y + offset.1) * whole);
+        for y in 0..patch.height {
+            for x in 0..patch.width {
+                if clip.contains(bx + x, by + y) && bx + x >= 0 && by + y >= 0 && bx + x < big.width && by + y < big.height {
+                    big.set(bx + x, by + y, patch.get(x, y));
+                }
+            }
+        }
+    }
 }
 
 static UPSCALED: AtomicBool = AtomicBool::new(true);

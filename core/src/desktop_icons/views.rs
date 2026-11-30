@@ -685,7 +685,10 @@ impl Desktop {
             if let Some(icon) = self.small_picture(theme, i, selected && lit && !sixteen) {
                 let icon = if self.is_faded(i) { crate::desktop_icons::cut_picture(self.era, &icon, crate::desktop_icons::WINDOW) } else { icon };
                 let icon = if sixteen { crate::desktop_icons::sixteen_picture(theme, &icon, selected && lit, (0, 0)) } else { icon };
-                tmp.draw_icon(&icon, r.x - region.x, r.y - region.y);
+                let faded = self.is_faded(i);
+                crate::luna::draw_xp_icon(tmp, (region.x, region.y), &icon, r.x - region.x, r.y - region.y, |n| {
+                    self.xp_big(theme, i, n, selected && lit && !sixteen, faded, crate::desktop_icons::WINDOW)
+                });
             }
             if self.mode == ViewMode::Details {
                 self.paint_cells(tmp, font, i, cell, region);

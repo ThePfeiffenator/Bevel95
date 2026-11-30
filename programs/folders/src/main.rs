@@ -1202,7 +1202,7 @@ fn show_new_place(h: &mut FolderHost, era: Era) {
         (_, place) => bevel_core::folder::address::wording(era, &place, &title),
     };
     let files = matches!(h.shows, Shows::Folder(_)) || h.shows == Shows::Desktop;
-    h.form.show_place(&title, art::small(era, small), files, &address, art::listed(era, small));
+    h.form.show_place(&title, small_art(era, small), files, &address, listed_art(era, small));
     place_known(h, era, &title);
     apply_web(h, era);
     show_row(h);
@@ -1221,7 +1221,7 @@ fn show_what_is_known(h: &mut FolderHost, era: Era) {
         (true, bevel_core::folder::history::Place::Folder(p)) => p,
         (_, place) => bevel_core::folder::address::wording(era, &place, &title),
     };
-    h.form.update_place(&title, art::small(era, small), &address, art::listed(era, small));
+    h.form.update_place(&title, small_art(era, small), &address, listed_art(era, small));
     place_known(h, era, &title);
     show_row(h);
     if era != Era::Win95 {
@@ -1691,7 +1691,7 @@ fn apply_facts(hwnd: HWND, id: usize, facts: Facts) {
             let before = h.form.view.items.len();
             let (title, small) = title_from(era, &h.shows, &h.facts);
             h.form.title = title;
-            h.form.icon = art::small(era, small);
+            h.form.icon = small_art(era, small);
             if era != Era::Win95 || h.form.tree_shown {
                 show_what_is_known(h, era);
             } else {
@@ -1760,7 +1760,7 @@ fn create_window(shows: Shows, exploring: bool, facts: Facts) -> Option<HWND> {
         None => status::first_size_in(era, count, (ww, wh)),
     };
     let files = matches!(shows, Shows::Folder(_)) || shows == Shows::Desktop;
-    let mut form = FolderWindow::new(era, &title, art::small(era, small), files, size);
+    let mut form = FolderWindow::new(era, &title, small_art(era, small), files, size);
     form.set_xp(look.theme.bar_style == bevel_core::theme::BarStyle::Xp);
     // XP's window has its own, off by default (XP folder windows).
     form.status_bar = SAVED.with(|s| if form.is_xp() { s.borrow().status_bar_xp } else { s.borrow().status_bar });
@@ -3207,8 +3207,24 @@ trait SmallIcon {
 
 impl SmallIcon for Small {
     fn icon(self, era: Era) -> bevel_core::fb::Icon {
-        art::small(era, self)
+        small_art(era, self)
     }
+}
+
+/// Whether the folder windows draw XP's window now (XP's bar style, the 2000 look's window).
+fn xp_now(_era: Era) -> bool {
+    ERA_LOOK.with(|l| l.borrow().as_ref().is_some_and(|(_, look)| look.theme.bar_style == bevel_core::theme::BarStyle::Xp))
+}
+
+/// The place's 16-pixel picture for the caption and the task button: XP's own under XP's style
+/// (`art::xp_small`; before 2026-11-30 the 2000 look's folder showed there), else the look's.
+fn small_art(era: Era, s: Small) -> bevel_core::fb::Icon {
+    art::small_in(era, xp_now(era), s)
+}
+
+/// The place's picture in the address bar and its list, XP's own under XP's style.
+fn listed_art(era: Era, s: Small) -> bevel_core::fb::Icon {
+    art::listed_in(era, xp_now(era), s)
 }
 
 /// The place Windows Explorer opened in: 95's and 98's the Windows drive, 2000's My Documents
@@ -3459,7 +3475,7 @@ impl Hosted for FolderHost {
                             // anew, the new look's remembered places; the early review's finding 2).
                             s.form.place_name = title.clone();
                             s.form.title = title;
-                            s.form.icon = art::small(era, small);
+                            s.form.icon = small_art(era, small);
                             s.session.clear();
                             s.owes_look = true;
                         }
@@ -3852,7 +3868,7 @@ fn relook(h: &mut FolderHost, era: Era) {
     h.form.set_era(era);
     let (title, small) = title_from(era, &h.shows, &h.facts);
     h.form.title = title;
-    h.form.icon = art::small(era, small);
+    h.form.icon = small_art(era, small);
     if era != Era::Win95 || h.form.tree_shown {
         show_new_place(h, era);
     }
@@ -4578,7 +4594,7 @@ fn toggle_list() {
     let Some(now) = kit::with::<FolderHost, _>(|h| h.shows.place()) else { return };
     let names = |p: &str| title_of(era, &Shows::Folder(PathBuf::from(p))).0;
     let entries = address::entries(era, &tree, &now, &names);
-    let rows: Vec<ListRow> = entries.iter().map(|e| ListRow { level: e.level, icon: art::listed(era, e.small), name: e.name.clone() }).collect();
+    let rows: Vec<ListRow> = entries.iter().map(|e| ListRow { level: e.level, icon: listed_art(era, e.small), name: e.name.clone() }).collect();
     // 2000 opened its list on the place shown, highlighted (`address-list`).
     let hot = (era == Era::Win2000).then(|| entries.iter().position(|e| e.place.as_ref() == Some(&now))).flatten();
     kit::update::<FolderHost>(|h| {

@@ -799,6 +799,9 @@ impl FolderWindow {
         let active = self.view.active;
         self.view = Desktop::in_window(self.era, Rect::new(0, 0, 0, 0));
         self.view.active = active;
+        // XP's own pictures stay with the window's new view (before 2026-11-30 they were lost at
+        // every place shown: the owner's windows showed the 2000 look's folders).
+        self.view.xp_window = self.xp;
         self.view.keep_order(!files);
         self.view.dots_origin = self.screen;
         self.scroll = (0, 0);
@@ -2217,7 +2220,7 @@ impl Form for FolderWindow {
             let close = if self.pressed == Some(Part::TreeClose) { 2 } else { self.close_look };
             pane::paint_chrome(fb, c, fonts.regular, self.era, &l, contents, close);
             if let Some((shown, ..)) = self.tree_parts() {
-                pane::paint_rows(fb, theme, fonts.regular, self.era, &self.tree, shown, self.tree_focus && self.active, self.era != Era::Win2000 || self.bar.show_keys, self.screen);
+                pane::paint_rows_in(fb, theme, fonts.regular, self.era, self.xp, &self.tree, shown, self.tree_focus && self.active, self.era != Era::Win2000 || self.bar.show_keys, self.screen);
             }
             let (v, h) = self.tree_bar_rects();
             let held = |p: Scroll| self.pressed == Some(Part::TreeScroll(p));

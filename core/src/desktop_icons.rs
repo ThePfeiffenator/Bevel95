@@ -2578,6 +2578,17 @@ impl Desktop {
         Some(icon)
     }
 
+    /// XP's icon of item `i` made `n` square for a larger size (`luna::draw_xp_icon`), selected and
+    /// faded as its 1x picture is; `None` where the 1x picture is not XP's own (it stays enlarged).
+    pub(crate) fn xp_big(&self, theme: &Theme, i: usize, n: i32, selected: bool, faded: bool, ground: u32) -> Option<Icon> {
+        if !self.xp_window || self.items[i].shortcut {
+            return None;
+        }
+        let icon = self.xp_picture(i, n)?;
+        let icon = if selected { desktop_art::selected(&icon, theme.colors.menu_highlight) } else { icon };
+        Some(if faded { cut_picture(self.era, &icon, ground) } else { icon })
+    }
+
     /// XP's own icon of item `i` at `n` square in XP's folder window (`xp_icons`), where XP's is
     /// known: the places, folders, drives, a text file, a program. `None` for the rest (the person's
     /// own pictures stay today's; other kinds keep the 2000 look's, PROVISIONAL).
@@ -2664,7 +2675,10 @@ impl Desktop {
             if let Some(icon) = self.picture(theme, i, selected && !sixteen) {
                 let icon = if self.is_faded(i) { cut_picture(self.era, &icon, ground) } else { icon };
                 let icon = if sixteen { sixteen_picture(theme, &icon, selected, (0, 0)) } else { icon };
-                tmp.draw_icon(&icon, r.x - region.x, r.y - region.y);
+                let faded = self.is_faded(i);
+                crate::luna::draw_xp_icon(&mut tmp, (region.x, region.y), &icon, r.x - region.x, r.y - region.y, |n| {
+                    self.xp_big(theme, i, n, selected && !sixteen, faded, ground)
+                });
             }
             if renaming == Some(i) {
                 continue;

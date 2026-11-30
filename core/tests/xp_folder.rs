@@ -120,6 +120,71 @@ fn tabbed(place: Place, close_at: CloseAt, close_look: u8) -> Framebuffer {
         w.set_tabs(place, Row { tabs, front: 1, close_at, close_look, xp: false });
     })
 }
+/// A folder full of plain folders (two hidden, one selected), shown as the folder program shows a
+/// place (`show_place` after `set_xp`), in `mode`; framed, at whole `size` as the window host draws
+/// it (`luna::with_icons`, `Scale::enlarge`, `luna::lay_icons`; `xp_drawn = upscaled`).
+fn folders_at(mode: ViewMode, size: i32) -> Framebuffer {
+    let (regular, bold) = fonts();
+    let f = Fonts { regular: &regular, bold: &bold };
+    let folder = bevel_core::folder::art::small_in(Era::Win2000, true, bevel_core::folder::art::Small::Folder);
+    let mut form = FolderWindow::new(Era::Win2000, "Windows", folder.clone(), true, (360, 220 - luna::TALLER));
+    form.set_xp(true);
+    form.layout(&f);
+    form.show_place("Windows", folder.clone(), true, "C:\\Windows", folder);
+    form.set_items((0..9).map(|k| file(&format!("C:\\Windows\\Folder {k}"), true)).collect());
+    form.view.set_hidden(["C:\\Windows\\Folder 2".to_string(), "C:\\Windows\\Folder 5".to_string()]);
+    form.set_view_mode(mode);
+    form.view.select_only(Some(4));
+    form.layout(&f);
+    let (cw, chh) = form.size_now();
+    let mut classic = Framebuffer::new(cw, chh, 0);
+    let (((), recs), notes) = luna::with_icons(size, || luna::record(|| form.paint(&mut classic, &WINXP, &f)));
+    let rec = luna::window_frame(recs, (cw, chh)).expect("the frame was recorded");
+    let mut out = Framebuffer::new(cw, chh + rec.taller(), 0);
+    out.blit(&classic, 0, rec.taller());
+    luna::paint(&mut out, &rec, None, &regular);
+    if size == 1 {
+        return out;
+    }
+    let mut big = bevel_core::scale::Scale::whole(size).enlarge(&out);
+    luna::lay_icons(&mut big, &notes, size, (0, rec.taller()));
+    big
+}
+
+/// Under XP's style a folder window's folders are XP's own (shell32 4), never the 2000 look's: the
+/// owner's windows showed the 2000 look's folder (the view's XP switch was lost at every place
+/// shown), and its caption and address bar the 2000 look's small folder.
+#[test]
+fn xp_folders_are_xps_own() {
+    let (regular, bold) = fonts();
+    let f = Fonts { regular: &regular, bold: &bold };
+    for mode in [ViewMode::Large, ViewMode::Small, ViewMode::List, ViewMode::Details] {
+        let mut form = FolderWindow::new(Era::Win2000, "Windows", my_computer(), true, (360, 220));
+        form.set_xp(true);
+        form.layout(&f);
+        form.show_place("Windows", my_computer(), true, "C:\\Windows", my_computer());
+        assert!(form.view.xp_window, "{mode:?}: the view keeps XP's pictures after a place is shown");
+        form.set_items(vec![file("C:\\Windows\\Folder", true)]);
+        form.set_view_mode(mode);
+        form.layout(&f);
+        let mut fb = Framebuffer::new(form.size_now().0, form.size_now().1, 0);
+        form.paint(&mut fb, &WINXP, &f);
+        let r = form.view.icon_rect(0);
+        let n = r.w;
+        let xp = bevel_core::xp_icons::icon(bevel_core::xp_icons::XpIcon::Folder, n);
+        let mut want = Framebuffer::new(n, n, 0xFFFF_FFFF);
+        want.draw_icon(&xp, 0, 0);
+        let mut got = Framebuffer::new(n, n, 0);
+        got.blit_part(&fb, r, 0, 0);
+        assert_eq!(got.pixels, want.pixels, "{mode:?}: the folder at {r:?} is XP's own ({n})");
+    }
+    use bevel_core::folder::art::{Small, small, small_in, listed_in};
+    for s in [Small::Folder, Small::ClosedFolder, Small::MyComputer, Small::MyDocuments, Small::Drive(bevel_core::folder::art::DriveKind::Fixed)] {
+        assert_ne!(small_in(Era::Win2000, true, s).pixels, small(Era::Win2000, s).pixels, "{s:?}: XP's own in the caption");
+        assert_eq!(listed_in(Era::Win2000, true, s).pixels, small_in(Era::Win2000, true, s).pixels, "{s:?}: the address bar's too");
+    }
+}
+
 fn goldens() -> Vec<(&'static str, Framebuffer)> {
     let s = |change: fn(&mut FolderWindow)| window(520, 200, change);
     vec![
@@ -144,6 +209,9 @@ fn goldens() -> Vec<(&'static str, Framebuffer)> {
         ("winxp-folder-files-list", files(ViewMode::List, true)),
         ("winxp-folder-files-details", files(ViewMode::Details, true)),
         ("winxp-folder-files-details-behind", files(ViewMode::Details, false)),
+        ("winxp-folder-folders-icons", folders_at(ViewMode::Large, 1)),
+        ("winxp-folder-folders-icons-200", folders_at(ViewMode::Large, 2)),
+        ("winxp-folder-folders-list-200", folders_at(ViewMode::List, 2)),
         ("winxp-folder-files-scrolled", window(360, 240, |w| {
             w.set_items((0..30).map(|k| file(&format!("C:\\T\\File {k}.txt"), false)).collect());
             w.set_view_mode(ViewMode::Details);

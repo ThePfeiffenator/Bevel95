@@ -9213,3 +9213,32 @@ The white row under an open menu shows the menu's top edge in XP's capture (125 
 - **Proof**: golden pictures (new) `winxp-folder-tabs-over-files`, `-under-address` (X hot),
   `-under-menu`, `-above-menu` (X pressed): three tabs each; the classic tabs' golden pictures
   unchanged; `core::folder::tabs` unit tests unchanged and passing.
+
+### Repair: XP's own folder pictures (2026-11-30; the owner: "we should get at least the folder icons right. The title bar and explorer ones here look like 98 ones?")
+
+- **The cause**: `FolderWindow::show_place` makes a new view for every place shown, and the new view
+  lost `xp_window` (set only by `set_xp` and a change of look): every real window showed the 2000
+  look's pictures after its first place, while the golden pictures (items set without a place
+  shown afterwards) did not show it. The caption, the task button, the address bar and its list
+  took the look's `art::small` / `art::listed`, which had no XP branch; the tree the same.
+- **The repair**: `show_place` keeps `xp_window`; `art::xp_small`, `small_in`, `listed_in` (XP's own
+  16-pixel pictures: folder shell32 4, drives 7, 9, 12, My Computer, My Documents, Control Panel,
+  the Recycle Bin; the Desktop and Printers keep the 2000 look's, PROVISIONAL); the folder
+  program's `small_art` / `listed_art` everywhere it chose a place's picture; the tree's rows
+  through `pane::picture_in` / `paint_rows_in`. Hidden and cut folders are XP's picture faded by
+  the same rule as before. The XP desktop already drew the person's folders with XP's own.
+- **Above size 1** (`xp_drawn = upscaled`, whole sizes): the file area's XP pictures are noted
+  while the window paints at 1x (`luna::with_icons`, `draw_xp_icon`: the box, its clip and what lay
+  under it) and laid again over the enlarged picture by the window host (`luna::lay_icons`): XP's
+  picture at the box's size (32 or 48 made smaller or larger smoothly by `xp_icons::icon`,
+  selected and faded as at 1x) over the box's background enlarged in blocks. `xp_drawn = exact`
+  and the quarter sizes: the 1x picture enlarged with the window, as that option means.
+  PROVISIONAL: the caption's, address bar's, tree's and tabs' 16-pixel pictures stay enlarged in
+  blocks above size 1.
+- **Proof**: `core/tests/xp_folder.rs` `xp_folders_are_xps_own` (after a place is shown, every view's
+  folder is XP's own pixel for pixel; the caption's and address's pictures are XP's); golden
+  pictures (new) `winxp-folder-folders-icons`, `-icons-200`, `-list-200` (looked at: smooth XP
+  folders, two hidden ones faded); the existing `winxp-folder-files-icons`, `-list`, `-details`,
+  `-details-behind`, `-scrolled` redrawn: they had recorded the wrong 2000 folders and text-file
+  pictures. Tried live at size 2 (`live.ps1 -Scale 2`, `live/shots/s2-*.png`): a real folder of
+  folders shows XP's folders smooth, XP's folder in the caption and the address bar.

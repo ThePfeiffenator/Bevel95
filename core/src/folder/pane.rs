@@ -657,6 +657,21 @@ pub fn page(h: i32) -> usize {
 // ---------------------------------------------------------------------------------------------
 // Pictures and painting.
 
+/// A row's picture in XP's folder window (`xp`: XP's own, `art::xp_small`) or in `era`.
+pub fn picture_in(era: Era, xp: bool, kind: NodeKind, open: bool) -> Icon {
+    let small = match kind {
+        NodeKind::Folder => Small::Folder,
+        NodeKind::Desktop => Small::Desktop,
+        NodeKind::MyDocuments => Small::MyDocuments,
+        NodeKind::MyComputer => Small::MyComputer,
+        NodeKind::Drive(k) => Small::Drive(k),
+        NodeKind::ControlPanel => Small::ControlPanel,
+        NodeKind::Printers => Small::Printers,
+        NodeKind::RecycleBin => Small::RecycleBin,
+    };
+    xp.then(|| art::xp_small(small)).flatten().unwrap_or_else(|| picture(era, kind, open))
+}
+
 /// A row's picture in `era` (`open`: a selected folder shows the open folder).
 pub fn picture(era: Era, kind: NodeKind, open: bool) -> Icon {
     match (era, kind) {
@@ -694,6 +709,12 @@ pub fn content_width(t: &Tree, font: &Font) -> i32 {
 /// rectangle's dots); `cues`: the focus rectangle shows (2000: once a key was pressed).
 #[allow(clippy::too_many_arguments)]
 pub fn paint_rows(fb: &mut Framebuffer, theme: &Theme, font: &Font, era: Era, t: &Tree, area: Rect, focused: bool, cues: bool, screen: (i32, i32)) {
+    paint_rows_in(fb, theme, font, era, false, t, area, focused, cues, screen);
+}
+
+/// `paint_rows` in XP's folder window (`xp`: XP's own pictures) or a classic look's.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_rows_in(fb: &mut Framebuffer, theme: &Theme, font: &Font, era: Era, xp: bool, t: &Tree, area: Rect, focused: bool, cues: bool, screen: (i32, i32)) {
     let c = &theme.colors;
     if area.w <= 0 || area.h <= 0 {
         return;
@@ -711,7 +732,7 @@ pub fn paint_rows(fb: &mut Framebuffer, theme: &Theme, font: &Font, era: Era, t:
             None => i == t.sel,
         };
         let lit = if t.drop_row.is_some() { selected } else { selected && focused };
-        let icon = picture(era, n.kind, selected && n.kind == NodeKind::Folder);
+        let icon = picture_in(era, xp, n.kind, selected && n.kind == NodeKind::Folder);
         // A hidden folder's picture faded as a cut one's, on the tree's white (PROVISIONAL).
         let icon = if n.hidden { crate::desktop_icons::cut_picture(era, &icon, rgb(0xFFFFFF)) } else { icon };
         let row = TreeRow {

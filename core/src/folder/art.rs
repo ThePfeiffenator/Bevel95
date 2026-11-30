@@ -91,6 +91,36 @@ pub fn printers(era: Era) -> Option<Icon> {
     }
 }
 
+/// XP's own 16×16 picture of `what` (XP's folder window: the caption, the address bar and its
+/// list, the tree, the tabs; `xp_icons`), where XP's is in Bevel95: every place but the Desktop and
+/// Printers (`None`: those keep the 2000 look's, PROVISIONAL). XP's caption, address bar and tree
+/// showed the closed folder (shell32 4) for a folder.
+pub fn xp_small(what: Small) -> Option<Icon> {
+    use crate::xp_icons::{XpIcon, icon};
+    let x = match what {
+        Small::MyComputer => XpIcon::MyComputer,
+        Small::Folder | Small::ClosedFolder => XpIcon::Folder,
+        Small::Drive(DriveKind::Floppy | DriveKind::Floppy525) => XpIcon::DriveFloppy,
+        Small::Drive(DriveKind::CdRom) => XpIcon::DriveCd,
+        Small::Drive(_) => XpIcon::DriveFixed,
+        Small::MyDocuments => XpIcon::MyDocuments,
+        Small::RecycleBin => XpIcon::RecycleEmpty,
+        Small::ControlPanel => XpIcon::ControlPanel,
+        Small::Desktop | Small::Printers => return None,
+    };
+    Some(icon(x, 16))
+}
+
+/// `small` in XP's folder window (`xp`) or a classic look's.
+pub fn small_in(era: Era, xp: bool, what: Small) -> Icon {
+    xp.then(|| xp_small(what)).flatten().unwrap_or_else(|| small(era, what))
+}
+
+/// `listed` in XP's folder window (`xp`) or a classic look's.
+pub fn listed_in(era: Era, xp: bool, what: Small) -> Icon {
+    xp.then(|| xp_small(what)).flatten().unwrap_or_else(|| listed(era, what))
+}
+
 /// The 16×16 picture of a folder window's title bar and task button (and in 98 and 2000 of the
 /// address bar and its list).
 pub fn small(era: Era, what: Small) -> Icon {

@@ -269,7 +269,11 @@ impl<H: Hosted> Host<H> {
         let form = self.hosted.form();
         let (w, h) = form.size();
         let mut fb = Framebuffer::new(w, h, 0);
-        let ((), recs) = bevel_core::luna::record(|| form.paint(&mut fb, self.look.theme, &self.look.fonts()));
+        // Under XP's frame at a whole size above 1 (`xp_drawn = upscaled`): XP's own icons noted at
+        // 1x and laid again smoothly over the enlarged picture (`luna::lay_icons`).
+        let q = self.look.scale.quarters();
+        let whole = if self.luna && q > 4 && q % 4 == 0 { q / 4 } else { 1 };
+        let (((), recs), icons) = bevel_core::luna::with_icons(whole, || bevel_core::luna::record(|| form.paint(&mut fb, self.look.theme, &self.look.fonts())));
         let (ox, mut oy) = self.origin;
         let mut ops = Vec::new();
         if self.luna {
@@ -303,6 +307,9 @@ impl<H: Hosted> Host<H> {
                 op.rect = bevel_core::fb::Rect::new(op.rect.x + ox, op.rect.y + oy, op.rect.w, op.rect.h);
             }
             bevel_core::luna::lay_masters(&mut big, &ops, self.look.scale);
+        }
+        if !icons.is_empty() {
+            bevel_core::luna::lay_icons(&mut big, &icons, whole, (ox, self.origin.1));
         }
         blit(hdc, &big, big.width);
     }
