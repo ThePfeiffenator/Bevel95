@@ -705,6 +705,7 @@ pub fn run() -> u32 {
     zones::set_clock(settings.clock_zone, settings.clock_dst);
     let theme = theme::bar_theme(settings.era, settings.colors, settings.bar_style);
     start_menu::set_own_programs(!settings.bar_style.is_later());
+    start_menu::set_xp_own_folders(settings.xp_folders_own);
     let regular = font::letters(theme.font_face, theme.font_px, false).with_period_glyphs();
     let bold = font::letters(theme.font_face, theme.font_px, true).with_period_glyphs();
 
@@ -2128,6 +2129,25 @@ pub fn seven_start_place(item: bevel_core::seven_start::Item) -> Option<String> 
         Item::Right(Right::Devices) => xp(XpRight::Printers),
         Item::Right(Right::DefaultPrograms) => Some("ms-settings:defaultapps".into()),
         Item::Right(Right::Help) => xp(XpRight::Help),
+        _ => None,
+    }
+}
+
+/// XP folder windows: the folder an entry of XP's Start menu opens in Bevel95's own XP folder window
+/// (My Computer, My Documents, My Pictures, My Music), unless `xp_folders = windows`; `None`:
+/// the entry opens as `xp_start_place` says.
+pub fn xp_own_folder(item: bevel_core::xp_start::Item) -> Option<String> {
+    use bevel_core::xp_start::{Item, Right};
+    use windows_sys::Win32::UI::Shell::{FOLDERID_Music, FOLDERID_Pictures};
+    if !start_menu::xp_own_folders() {
+        return None;
+    }
+    let dir = |p: Option<std::path::PathBuf>| p.filter(|p| p.is_dir()).map(|p| p.display().to_string());
+    match item {
+        Item::Right(Right::MyComputer) => Some("::my-computer".into()),
+        Item::Right(Right::MyDocuments) => dir(start_menu::documents_folder()),
+        Item::Right(Right::MyPictures) => dir(start_menu::known_folder(&FOLDERID_Pictures)),
+        Item::Right(Right::MyMusic) => dir(start_menu::known_folder(&FOLDERID_Music)),
         _ => None,
     }
 }

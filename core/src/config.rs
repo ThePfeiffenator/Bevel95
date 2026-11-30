@@ -82,6 +82,9 @@ pub struct Config {
     /// smoothly to the size (`upscaled`, the default since 2026-11-27: the owner, "Make upscaled
     /// default"). Written only when changed.
     pub xp_upscaled: bool,
+    /// `xp_folders = own | windows` (written by nobody; default own): under XP's bar style the
+    /// desktop's and the XP Start menu's folders open Bevel95's own XP folder window, or Windows' own.
+    pub xp_folders_own: bool,
     /// `icon_style = classic | modern`: today's programs' icons in the old style in the 95, 98 and
     /// 2000 looks at True Color (`classic`, the default since 2026-11-29: the owner's choice of the
     /// study's recipe R5; `icon_style`), or as Windows draws them today (`modern`). No window sets
@@ -281,6 +284,7 @@ impl Default for Config {
             scale_7: None,
             seven_thick_lines: false,
             xp_upscaled: true,
+            xp_folders_own: true,
             icon_style: crate::icon_style::IconStyle::Classic,
         }
     }
@@ -515,6 +519,12 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
             "scaling" => match Way::from_setting(&value) {
                 Some(way) => config.scaling = way,
                 None => warn("scaling must be even, even-light, nearest or smooth"),
+            },
+            // Not among the flags `flag_settings` writes: nobody writes this line.
+            "xp_folders" => match value.as_str() {
+                "own" => config.xp_folders_own = true,
+                "windows" => config.xp_folders_own = false,
+                _ => warn("xp_folders must be own or windows"),
             },
             // Not among the flags `flag_settings` writes: nobody writes this line.
             "xp_drawn" => match value.as_str() {
@@ -926,6 +936,8 @@ mod tests {
         let (c, w) = parse("xp_drawn = exact\n");
         assert!(!c.xp_upscaled && w.is_empty());
         assert!(parse("xp_drawn = blurry\n").0.xp_upscaled, "a wrong word: the default");
+        assert!(parse("").0.xp_folders_own && !parse("xp_folders = windows\n").0.xp_folders_own);
+        assert!(parse("xp_folders = own\n").0.xp_folders_own && parse("xp_folders = maybe\n").0.xp_folders_own);
     }
 
     #[test]

@@ -9141,3 +9141,32 @@ The white row under an open menu shows the menu's top edge in XP's capture (125 
   `-details-behind`, `-scrolled` (`core/tests/xp_folder.rs`); `xp_icons` unit test (every icon
   at 16, 32, 48 not empty). By tests only: the pixels of the header and scroll bars were not
   compared with XP's captures in this step.
+
+### Step 4: tried live, and the switch (`xp_folders`)
+
+- **Tried live** (`private/probes/xp-folders/live.ps1`: a scratch copy of the release folders.exe
+  in `private/probes/xp-folders/live` with its own settings.txt, the 2000 look under XP's bar style;
+  test folders of its own; commands by the program's test message posted to its hidden hub window,
+  keys posted to its own window; each window photographed alone with PrintWindow into
+  `live/shots`): opening a test folder, the four views, selecting, sorting by Name, a rename box
+  (F2, then Esc), into a folder, Back, Up, the address list, a small window with Luna scroll bars,
+  maximized. Repaired after looking at the photographs: the address bar shows a folder's whole
+  path under XP (XP's "Display the full path in the address bar", on in SP3; the 2000 look shows the
+  name), and the address list's selection is 316AC5. Not tried live: a drag between two windows
+  (it needs the real mouse; by tests only, the 2000 window's code), the Folders tree in a test
+  folder (refused outside a test folder by the test command's rule).
+- **The switch**: `xp_folders = own | windows` in settings.txt (`Config::xp_folders_own`), written
+  by nobody, default own, read at the bar's start. Under XP's bar style with `own`: the XP desktop's
+  My Computer and My Documents and folders on the desktop (`desktop::open_item`: the 2000 look's rule
+  with the era taken as 2000) and the XP Start menu's My Computer, My Documents, My Pictures and My
+  Music (`bar::xp_own_folder`, from `popup`) open Bevel95's folder program, which draws XP's window.
+  What the 2000 look also opens as Windows' own stays Windows' own: My Network Places, the Recycle
+  Bin, Control Panel, Printers and Faxes, files and shortcuts (a shortcut to a folder opens as
+  Windows opens it, as in the 2000 look). XP's Start menu has no entry for the user's folder in
+  Bevel95's XP menu (`xp_start::Right` has none), so none is switched. Windows Explorer (the desktop
+  icon and the Programs entry) is not shown under XP: Bevel95's own programs are left out under XP's
+  bar style (`start_menu::own_programs_hidden`), and changing that is more than a small step: left
+  as it is. With `windows` everything opens Windows' own as before. Nobody's settings.txt is
+  rewritten.
+- **Proof**: `config` unit test (the key's words and default). The switch's clicks were not tried
+  live (they are the owner's desktop and Start menu): the owner's checklist.

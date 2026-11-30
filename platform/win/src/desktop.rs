@@ -1381,7 +1381,9 @@ pub fn open_item(id: String) {
     // The XP desktop opens what the XP Start menu's entries open: Windows' own places and Explorer
     // (Bevel95's folder windows are not used under the XP style).
     let (era, xp) = LOOK.lock().ok().and_then(|l| l.as_ref().map(|l| (Some(l.era), l.xp))).unwrap_or((None, false));
-    let era = if xp { None } else { era };
+    // XP folder windows: under the XP style the 2000 look's folder program draws XP's window,
+    // unless `xp_folders = windows`.
+    let era = if xp { crate::start_menu::xp_own_folders().then_some(bevel_core::theme::Era::Win2000) } else { era };
     let folder = if id == "::my-documents" && era != Some(bevel_core::theme::Era::Win95) {
         crate::start_menu::documents_folder().map(|p| p.to_string_lossy().into_owned())
     } else {
@@ -1461,7 +1463,7 @@ fn item_kind(id: &str) -> String {
 /// Starts Bevel95's folder windows (`programs/folders.exe`) on `id` (a folder's path, or My
 /// Computer's id); a running one takes it over. False if the program is not there or would not
 /// start (Windows' own Explorer opens instead).
-fn open_in_folder_window(id: &str) -> bool {
+pub(crate) fn open_in_folder_window(id: &str) -> bool {
     let Some(exe) = std::env::current_exe().ok().and_then(|e| e.parent().and_then(|d| crate::start_menu::companion_file(d, "folders.exe")))
     else {
         log("desktop: folders.exe is missing; Windows' Explorer opens the folder");

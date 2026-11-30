@@ -266,6 +266,20 @@ fn own_programs_shown() -> bool {
     !NO_OWN_PROGRAMS.load(std::sync::atomic::Ordering::SeqCst)
 }
 
+/// `xp_folders` (XP folder windows): under XP's bar style the desktop's and the XP Start menu's
+/// folders open Bevel95's own XP folder window (own, the default) or Windows' own. Read at the bar's
+/// start.
+static XP_OWN_FOLDERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_xp_own_folders(own: bool) {
+    XP_OWN_FOLDERS.store(own, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Whether XP's folders open Bevel95's own XP folder window (`xp_folders = own`).
+pub fn xp_own_folders() -> bool {
+    XP_OWN_FOLDERS.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 /// Whether Bevel95's own programs are left out now (Windows XP's bar style).
 pub fn own_programs_hidden() -> bool {
     !own_programs_shown()

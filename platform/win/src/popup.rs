@@ -1410,6 +1410,14 @@ fn choose(level: usize, index: usize) {
                 None => return,
             },
             Some(item) => match crate::bar::xp_start_place(item) {
+                // XP folder windows: My Computer and the folders in Bevel95's own XP window.
+                Some(place) if let Some(folder) = crate::bar::xp_own_folder(item) => {
+                    close(false);
+                    if !crate::desktop::open_in_folder_window(&folder) {
+                        window_list::launch(&place);
+                    }
+                    return;
+                }
                 // A folder or Windows' own window: as the classic entries open theirs.
                 Some(place) => Action::Open(place),
                 None => {
