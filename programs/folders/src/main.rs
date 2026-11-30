@@ -1195,7 +1195,12 @@ fn named_place(arg: &str) -> Option<Shows> {
 /// pictures, the address, where Back, Forward and Up can go, the places 98's File menu lists.
 fn show_new_place(h: &mut FolderHost, era: Era) {
     let (title, small) = title_from(era, &h.shows, &h.facts);
-    let address = bevel_core::folder::address::wording(era, &h.shows.place(), &title);
+    // XP: a folder's whole path (its Folder Options' "Display the full path in the address bar",
+    // on in SP3: the survey, section 4).
+    let address = match (h.form.is_xp(), h.shows.place()) {
+        (true, bevel_core::folder::history::Place::Folder(p)) => p,
+        (_, place) => bevel_core::folder::address::wording(era, &place, &title),
+    };
     let files = matches!(h.shows, Shows::Folder(_)) || h.shows == Shows::Desktop;
     h.form.show_place(&title, art::small(era, small), files, &address, art::listed(era, small));
     place_known(h, era, &title);
@@ -1210,7 +1215,12 @@ fn show_new_place(h: &mut FolderHost, era: Era) {
 /// so items thrown away here would stay away until Refresh (an outside review of 2026-11-18).
 fn show_what_is_known(h: &mut FolderHost, era: Era) {
     let (title, small) = title_from(era, &h.shows, &h.facts);
-    let address = bevel_core::folder::address::wording(era, &h.shows.place(), &title);
+    // XP: a folder's whole path (its Folder Options' "Display the full path in the address bar",
+    // on in SP3: the survey, section 4).
+    let address = match (h.form.is_xp(), h.shows.place()) {
+        (true, bevel_core::folder::history::Place::Folder(p)) => p,
+        (_, place) => bevel_core::folder::address::wording(era, &place, &title),
+    };
     h.form.update_place(&title, art::small(era, small), &address, art::listed(era, small));
     place_known(h, era, &title);
     show_row(h);

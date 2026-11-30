@@ -2304,7 +2304,7 @@ impl Form for FolderWindow {
         }
         if let (Some((frame, top, shown)), Some((rows, hot))) = (self.list_shown(), &self.list) {
             let end = (top + shown).min(rows.len());
-            explorer::paint_list(fb, theme, fonts, frame, &rows[top..end], hot.and_then(|h| h.checked_sub(top)));
+            explorer::paint_list(fb, if self.xp { &crate::theme::WINXP_FILES } else { theme }, fonts, frame, &rows[top..end], hot.and_then(|h| h.checked_sub(top)));
         }
     }
 
