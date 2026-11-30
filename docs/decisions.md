@@ -8520,6 +8520,110 @@ right click menus?"; and (brief 124) yes to "reviewed and merged so you can try 
   or comparison changed: a desktop made for a test or a capture shows it only when asked. Not tried
   live: no second classic desktop can run beside the owner's.
 
+## The XP desktop (a first version, 2026-11-29; the owner: "Maybe we should do XP desktop now. The icons were definitely distinct for recycle bin and explorer etc. ... XP had a canonical wallpaper.")
+
+This section overrides "no classic desktop" under the XP style in "Windows XP: the taskbar and
+Start menu" (under 7 the desktop still shows nothing). Measurements: the owner's XP Reference PC
+(XP Professional SP3, 800x600 unless said), `private/probes/xp-desktop/notes.md`, captures
+`private/reference/refs/vm/winxp-truecolor-*`; numbers in theme-spec.md, "The XP desktop".
+
+- **When it shows**: under the Windows XP style, whenever the person's `desktop` setting says yes,
+  exactly as it would after switching to a classic look. No one's settings.txt is rewritten. So a
+  person already in the XP style sees, after this install, the XP desktop at once if their setting
+  is yes (the default, and what Setup asks), and Windows' own desktop as before if it is no; the
+  Bevel95 menu's desktop entry, its key Ctrl+Win+W and Quick Search's two desktop entries, greyed
+  or refused under XP until now, switch it (`BarCommand::shows_nothing_under(style)`: refused under
+  7 only; `bar_menu::own_menu_in(own, style)`). Bevel95 Settings' Desktop page was never greyed.
+- **The wallpaper: Bliss** (the owner: "XP had a canonical wallpaper"). The program carries the
+  disc's own `I386\BLISS.JP_` expanded, `bliss.jpg`, 51,127 bytes, as it is (`art` key `xp/bliss`):
+  the cheapest honest form. `core::jpeg` is a small baseline decoder written after the IJG library
+  XP's Setup used (Huffman with restart markers, jidctint.c 6b's slow integer IDCT and range
+  limit, the fancy 2x2 chroma upsampling, jdcolor.c's tables); decoded so, Bliss equals the
+  installed `Bliss.bmp` in all 480,000 pixels (`xp_desktop::tests::bliss_decodes_to_the_installed_bitmap`,
+  ignored; its fingerprint in the public `bliss_is_xps_own_picture`). Raw pixels would have cost
+  1.44 MB; Windows' own decoder would have left the golden pictures without Bliss.
+- **Shown stretched as XP did** (the owner: "stretch it as XP did I guess for now and I'll add an
+  upscaled option later"): over the whole screen, the bar's rows included, the shape never kept
+  (on a 16:10 or 16:9 screen the hills are wider and flatter, as on the owner's XP). The stretch is
+  notes.md's formula, `xp_desktop::stretch`: bilinear, edges aligned, u = x (799) / (W - 1), the
+  horizontal pass rounded, the vertical one cut down, one level less; exact rationals. Found here: a
+  screen of Bliss's own size shows it as it is (the 800x600 capture: every pixel Bliss's own, not
+  one level darker), so 800x600 copies it. Each screen gets its own stretch; the desktop colour
+  004E98 lies behind it and shows where no picture can be drawn.
+- **At every size, straight to the screen's real pixels** (the main session's decision,
+  PROVISIONAL): the XP desktop is not drawn at 1x and enlarged in blocks like the classic ones;
+  the ground is Bliss stretched by the same formula to the screen's pixels (`xp_desktop::ground`,
+  made once per size and screens), and the desktop window shows it 1:1 (`desktop.rs`, `XpPixels`).
+  **The seam for a larger master**: `xp_desktop::wallpaper_source(w, h)` returns the best source
+  picture for a wanted size (today always the 800x600); a Bliss drawn larger (the owner's to make)
+  goes in there and nothing else changes.
+- **The icons** (the owner on the extras beyond a fresh install's Recycle Bin: "those icons make
+  good additions to the desktop to make an immediate nostalgia impact, especially before we have
+  an explorer"; CLAUDE.local.md: pure is not a fresh install): `desktop_icons::Desktop::new_xp`, the
+  left column My Documents, My Computer, My Network Places (`System::MyNetworkPlaces`, new),
+  Internet Explorer (only while `programs\explorer-web.exe` is there), the Recycle Bin bottom right.
+  No Windows Explorer icon (Bevel95's folder program is not used under XP). Places as measured: the
+  picture at (24, 2) in an 81-pixel grid down (`XP_CELL`; across 81 too, as the classic grid is
+  square: PROVISIONAL), the Recycle Bin's picture 56 from the area's right edge on the last whole
+  row (744, 488 above an 800x600 screen's bar; its cell reaches the edge, so on XP a cell needs 80
+  of its 81 pixels inside the area). The bin keeps that corner in the columns before anything was
+  moved and after Arrange Icons (PROVISIONAL: XP's own Arrange was not tried); Auto Arrange packs
+  it into the columns as the 2000 rules do (PROVISIONAL). After resolution changes XP left the bin
+  near its old place; Bevel95 puts it in the new corner while nothing was moved.
+- **Pictures**: XP's own 32-bit images from the owner's files (`art` `xp4/icon/...`: My Documents
+  mydocs.dll 100, My Computer explorer.exe 100, Internet Explorer iexplore.exe 32528, all three
+  already there for the Start menu; new My Network Places shell32 18, Recycle Bin shell32 32 and
+  33, a folder shell32 4), 32 and 48 each (`tools/dev/xp-kit.ps1`). At size 1 the 32 with XP's
+  blend (notes.md's closest rule: a channel of 128 or less one higher, the blend rounded up).
+  Above size 1 with `xp_drawn = upscaled` (the default) the 48 scaled smoothly to the box
+  (`xp4::resample`: by area when it shrinks, bilinear when it grows; the native 48 at 1.5), never
+  in blocks; with `exact` the 32 enlarged by the way the size is drawn (blocks at whole sizes), as
+  the XP bar's EXACT way. The person's own files and shortcuts show through the same code path as
+  on the classic desktops (`desktop_items`), with today's picture enlarged the same way and XP's
+  label style; folders show XP's folder. A shortcut gets the 2000 look's arrow (XP's own arrow is
+  not among the owner's dumped files: PROVISIONAL).
+- **Labels**: the XP style's letters (Tahoma 8, the stored letters), white, centred on the picture,
+  the text cell 4 rows below it, wrapping at 71 pixels and two lines at most except on the focus
+  icon (the 2000 rules: PROVISIONAL where notes.md did not measure); the soft shadow by notes.md's
+  rule (each letter pixel darkens the 4x5 block from one left and above to two right and three
+  below; n of them give 16 n - 3 of black). No box behind an unselected label. Selected while the
+  desktop is active: the 316AC5 box (text advance + 2 each side, the cell's height + 2), white
+  letters, the shadow only outside it; the picture's pixels more than half opaque half picture,
+  half 316AC5. The focus frame after a key (2000's rule), inverted dots on the box's edge.
+  Inactive: no sign of selection. Above size 1 the labels, boxes and the rename box are drawn at
+  1x and enlarged as the XP style's letters are (blocks at whole sizes), over the smooth ground.
+- **Everything else through the existing machinery**: moving, several selected, the selection
+  rectangle, Line Up, Arrange, Auto Arrange, rename (the 2000 look's box), delete with the 2000
+  look's Confirm windows, drag and drop (a dragged icon see-through as 2000's: PROVISIONAL), the
+  desktop's and the items' menus in the 2000 look (as Bevel95's own windows under XP: PROVISIONAL).
+  **desktop.txt**: XP's arrangement is kept apart, on lines beginning with "xp " (`xp arrange =`,
+  `xp auto_arrange =`, `xp x y id`); each desktop reads only its own lines and writes the other's
+  back as it read them, so nothing of an existing desktop.txt is lost or rearranged; an older
+  Bevel95 skips the XP lines (an unknown key, a place whose x is no number) but would not keep
+  them when it saves. Switching between a classic look and XP makes the other desktop, reading
+  desktop.txt again.
+- **What the icons open**: what the XP Start menu's entries open today, Windows' own places: My
+  Documents the Documents folder, My Computer This PC, My Network Places Windows' Network
+  (`shell:NetworkPlacesFolder`), the Recycle Bin Windows' own, folders and files in Windows'
+  Explorer; Internet Explorer Bevel95's browser (shown in the 2000 look under XP, PROVISIONAL).
+- **Properties** on the XP desktop opens Windows' display settings for now (PROVISIONAL): Display
+  Properties with XP's list ((None) and Bliss) is not built; the 2000 look's would have listed
+  2000's wallpapers, which the XP desktop does not draw.
+- **Proof**: `xp_desktop::tests` (Bliss's fingerprint; the stretch's edges, its one level and the
+  800x600 copy; the five icons at the measured places and label boxes at 800x600 and the corner rule
+  at 1024x768, 1280x1024, 1280x800 and 640x480; the classic looks with no XP icon and their 75 grid;
+  desktop.txt with both arrangements read and written back without loss; the pictures by size and
+  way); `bar_menu::tests::switches_that_show_nothing_under_xp_and_7`; golden pictures (new)
+  `winxp-desktop` (800x600, size 1), `-selected`, `-upscaled-200`, `-exact-200`; the ignored
+  comparison `core/tests/xp_desktop_pc.rs` against the captures: the 800x600 wallpaper 0 of 430,059
+  differing; 1024x768 273,668 of 749,142, 1280x1024 475,673 of 1,265,494, 1280x800 366,406 of
+  978,998, all at most 2 levels (notes.md's tolerance; the captures' black last column masked);
+  each icon cell (81x72) 258 to 686 of about 5,800 differing, at most 2 levels except 2 to 12
+  pixels per label where today's Tahoma draws a letter one pixel off XP's (the "y" descender);
+  Internet Explorer's picture 360 of 1,024, at most 2. Not tried live: no second desktop can run
+  beside the owner's, and their screen was not photographed; whether their desktop now shows
+  under XP depends on their `desktop` setting, which was not read.
+
 ## The support note (2026-11-28, brief 125; the owner: "make the support part more prominent ... a note during each install at some point or after they install and can see it")
 
 - **One address in one place**: `about::SUPPORT_URL` = Bevel95's Patreon page, the one in the

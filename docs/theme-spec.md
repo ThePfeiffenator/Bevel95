@@ -1126,6 +1126,29 @@ said):
   item (a file made elsewhere) takes the first free cell, column by column (98: the first
   column was full, it went to 75,0).
 
+## The XP desktop (measured 2026-11-29, `private/probes/xp-desktop/notes.md`)
+
+Windows XP SP3 on the owner's Reference PC, 96 dpi, captures `winxp-truecolor-desktop`,
+`-1024-desktop`, `-1280-desktop`, `-wide-1280x800-desktop`, `-desk-*`, `-desk-recycle-sel`.
+
+| what | value |
+|---|---|
+| desktop colour | 004E98 (Background "0 78 152"; wallpaper (None): every pixel) |
+| wallpaper | Bliss, 800x600 (disc `bliss.jpg` = installed `Bliss.bmp`), WallpaperStyle 2 (Stretch) |
+| Stretch | whole screen incl. the bar's rows, shape not kept; bilinear, u = x (sw - 1) / (W - 1), v likewise, horizontal pass rounded, vertical cut down, then - 1 (about a third of the pixels 1 off, at most 2); a screen of the picture's own size: the picture as it is |
+| grid | picture at (24, 2) of an 81 cell, rows 81 apart (across not seen: 81 assumed) |
+| left column | My Documents, My Computer, My Network Places, Internet Explorer (pictures at y 2, 83, 164, 245) |
+| Recycle Bin | picture x = W - 56, y = 2 + 81 k on the last whole row above the bar (744, 488 at 800x600) |
+| pictures | 32x32 32-bit: mydocs.dll 100, explorer.exe 100, shell32 18, iexplore.exe 32528, shell32 32 (empty) |
+| blend | channel <= 128 one higher, then ceil((s a + bg (255 - a)) / 255) (rounded blend: max 2 off) |
+| label | Tahoma 8, FFFFFF, line pitch 13, centred on the picture, text cell 4 rows below it (cap top + 39) |
+| wrap | "My Documents" one line; "My Network Places", "Internet Explorer" two (limit between 70 and the whole name) |
+| shadow | black; each text pixel darkens (-1..+2, -1..+3); A = 16 n - 3; out = (bg (255 - A) + 127) / 255 |
+| selected label | box 316AC5, text advance + 2 each side, cell top to cell bottom + 2 (My Computer x 6..73, y 119..133); white; no shadow inside |
+| selected picture | alpha > 128: ((round(s a / 255) + 316AC5 + 1) >> 1) + round(bg (255 - a) / 255) |
+| focus frame | the box's edge, pixels with x + y odd inverted (CE953A on 316AC5), after a key |
+| inactive | no sign of selection |
+
 ## The menu on an icon
 Read off the Reference PCs at 800x600 True Color (`private/reference/refs/vm/<era>-truecolor-item-*`,
 2026-11-12; the same in all three unless said):

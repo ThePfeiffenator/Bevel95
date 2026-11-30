@@ -11,8 +11,9 @@ stay, and so does the folder then.
   until it can read it again, and saves no setting into it.
 - `programs.txt` and `programs.old.txt`: the programs you ticked for the Start menu, and a
   safety copy of that list.
-- `desktop.txt` and `folders.txt`: where the classic desktop's icons lie, and each folder
-  window's place, size and view, and where the icons you moved in a folder lie.
+- `desktop.txt` and `folders.txt`: where the classic desktop's icons lie (the Windows XP
+  desktop's on its own lines, beginning with "xp "), and each folder window's place, size and
+  view, and where the icons you moved in a folder lie.
 - `background.txt`: the wallpaper and pattern chosen for each look in Display Properties.
 - `undo.txt`, `task-order.txt`, `run-history.txt`, `quick-search.txt`: the folder windows' list
   of recent file operations, the order of the task buttons, the commands typed into Run, the

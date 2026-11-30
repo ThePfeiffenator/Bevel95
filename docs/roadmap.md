@@ -34,6 +34,11 @@ here is promised, and an issue is the place to say what matters to you.
 ## Windows XP and 7
 - Both are offered from 0.1.8 as first versions: their taskbar and Start menu only, the rest
   shown in the Windows 2000 look, without the classic desktop and Bevel95's own programs.
+- XP's desktop, a first version (after 0.1.8): Bliss stretched as XP did, My Documents, My
+  Computer, My Network Places, Internet Explorer and the Recycle Bin with XP's own pictures and
+  shadowed labels. Still to come: a Bliss drawn for larger screens, more XP wallpapers and XP's
+  own Display Properties, XP's own shortcut arrow and menus, and XP folder windows for the icons
+  to open.
 - XP: All Programs in XP's own white list (today the 2000 look's cascade), grouped buttons with
   their count (today the 2000 look's scroll arrows on a full bar), the arrow hiding notification
   icons, XP's own speaker, network and battery pictures, the user's name in Franklin Gothic, sharp
@@ -41,7 +46,7 @@ here is promised, and an issue is the place to say what matters to you.
   (the task button, Log Off and Turn Off).
 - 7: All Programs and typing in the search box in place (today the 2000 look's cascade and Quick
   Search), the jump lists and window pictures, 7's own speaker, network and battery pictures.
-- Under both: Quick Launch (XP), the classic desktop and Bevel95's own programs.
+- Under both: Quick Launch (XP), Bevel95's own programs; under 7 the desktop.
 
 ## Programs
 - More classic programs: Notepad, Paint and others. Today there are Minesweeper, Solitaire and
