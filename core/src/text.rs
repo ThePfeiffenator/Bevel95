@@ -75,6 +75,33 @@ pub fn segoe(px: i32, italic: bool) -> &'static Font {
     })
 }
 
+/// Windows XP's caption letters (Luna's title bars, brief 128): Trebuchet MS bold 10 pt (13 px)
+/// with XP's "Standard" smoothing, as GDI draws them from the owner's XP's own trebucbd.ttf
+/// (bevel-winkit's `font::gdi::tests::regenerate_xp_caption_letters`), read once and kept.
+pub fn xp_caption() -> &'static Font {
+    static FONT: LazyLock<Font> = LazyLock::new(|| match Font::from_stored_gray(XP_CAPTION, "Trebuchet MS", true) {
+        Ok(font) => font,
+        Err(e) => panic!("Bevel95's built-in letters cannot be read (a mistake in the program): {e}"),
+    });
+    &FONT
+}
+
+/// How smoothed letters darken (`Font::draw_gray`): a channel where the letters are darker than
+/// what lies under them takes a far smaller share than one where they are lighter (GDI's smoothing
+/// is not linear: the stored shares are its white on black). Measured on the owner's XP: the
+/// caption's 0A1883 shadow over the blue, each share's green and blue fitted (`core/tests/xp_frame.rs`).
+const DARKER: [(u8, u8); 15] = [
+    (104, 14), (124, 20), (140, 30), (154, 37), (167, 45), (178, 56), (189, 65), (199, 76),
+    (208, 87), (217, 99), (225, 113), (233, 131), (240, 150), (248, 177), (255, 255),
+];
+
+fn darker(share: u8) -> u8 {
+    DARKER.iter().find(|&&(s, _)| s >= share).map_or(255, |&(s, d)| if s == share { d } else { (u32::from(d) * u32::from(share) / u32::from(s)) as u8 })
+}
+
+/// The stored form of `xp_caption`.
+pub const XP_CAPTION: &[u8] = crate::art::bytes("letters/trebuchet-ms-13px-bold-smooth", crate::art::ANY);
+
 /// Every stored face, size and weight (for the checks and for making them again).
 pub fn stored_list() -> impl Iterator<Item = (&'static str, i32, bool)> {
     STORED.iter().map(|&(face, px, bold, _)| (face, px, bold))
@@ -125,6 +152,10 @@ pub struct Font {
     /// coverage level (0..=6, sixths) of red, green and blue for each pixel of its ink box
     /// (`ink_w` × height × 3); empty for the plain letters of the classic looks.
     levels: Vec<Vec<u8>>,
+    /// Smoothed letters (Windows XP's "Standard" font smoothing, brief 128: its title bars): per
+    /// glyph, in `glyphs`' order, its ink box's share of ink, 0..=255, per pixel row by row
+    /// (`ink_w` × height); empty for every other font.
+    gray: Vec<Vec<u8>>,
 }
 
 /// The regular and bold faces of one era's UI font.
@@ -276,7 +307,100 @@ impl Font {
         if glyphs.binary_search_by_key(&FALLBACK, |g| g.ch).is_err() {
             return Err(format!("{name}: needs a '{FALLBACK}' glyph"));
         }
-        Ok(Font { name, bold, height, ascent, overhang: 0, glyphs, levels: Vec::new() })
+        Ok(Font { name, bold, height, ascent, overhang: 0, glyphs, levels: Vec::new(), gray: Vec::new() })
+    }
+
+    /// Smoothed letters (`gray`): `glyphs` with, per glyph, its ink box's share of ink (0..=255),
+    /// pixel by pixel row by row. A glyph's `ink` is set where the share is at least half.
+    pub fn new_gray(name: String, bold: bool, height: i32, ascent: i32, glyphs: Vec<(Glyph, Vec<u8>)>) -> Result<Font, String> {
+        let mut glyphs = glyphs;
+        glyphs.sort_by_key(|(g, _)| g.ch);
+        if let Some((g, _)) = glyphs.iter().find(|(g, a)| a.len() != (g.ink_w.max(0) * height) as usize) {
+            return Err(format!("{name}: the smoothing of {:?} has the wrong size", g.ch));
+        }
+        let (glyphs, gray): (Vec<Glyph>, Vec<Vec<u8>>) = glyphs
+            .into_iter()
+            .map(|(mut g, a)| {
+                g.ink = a.iter().map(|&v| v >= 128).collect();
+                (g, a)
+            })
+            .unzip();
+        let font = Font::new(name, bold, height, ascent, glyphs)?;
+        Ok(Font { gray, ..font })
+    }
+
+    /// The stored form of smoothed letters: b'G', the cell's height and baseline, then per letter
+    /// its character (2 bytes, little-endian), advance, ink's start (signed) and width, and its
+    /// share of ink, a byte a pixel.
+    pub fn to_stored_gray(&self) -> Result<Vec<u8>, String> {
+        let byte = |v: i32, what: &str| u8::try_from(v).map_err(|_| format!("{}: {what} {v} does not fit a byte", self.name));
+        let mut out = vec![b'G', byte(self.height, "height")?, byte(self.ascent, "ascent")?];
+        for (g, a) in self.glyphs.iter().zip(&self.gray) {
+            let code = u16::try_from(g.ch as u32).map_err(|_| format!("{}: {:?} is beyond 16 bits", self.name, g.ch))?;
+            out.extend(code.to_le_bytes());
+            out.push(byte(g.advance, "advance")?);
+            out.push(i8::try_from(g.ink_x).map_err(|_| format!("{}: ink start {} does not fit", self.name, g.ink_x))? as u8);
+            out.push(byte(g.ink_w, "ink width")?);
+            out.extend(a);
+        }
+        Ok(out)
+    }
+
+    /// Smoothed letters back from `to_stored_gray`'s bytes (an error, never a panic).
+    pub fn from_stored_gray(bytes: &[u8], name: &str, bold: bool) -> Result<Font, String> {
+        let short = || format!("{name}: the stored letters end early");
+        let (height, ascent) = match bytes {
+            [b'G', h, a, ..] => (i32::from(*h), i32::from(*a)),
+            _ => return Err(format!("{name}: not stored smoothed letters")),
+        };
+        if ascent > height || height == 0 {
+            return Err(format!("{name}: a baseline of {ascent} in a cell of {height}"));
+        }
+        let mut at = 3;
+        let mut glyphs = Vec::new();
+        while at < bytes.len() {
+            let head = bytes.get(at..at + 5).ok_or_else(short)?;
+            let ch = char::from_u32(u32::from(u16::from_le_bytes([head[0], head[1]]))).ok_or_else(|| format!("{name}: not a character"))?;
+            let ink_w = i32::from(head[4]);
+            let n = (ink_w * height) as usize;
+            let share = bytes.get(at + 5..at + 5 + n).ok_or_else(short)?.to_vec();
+            glyphs.push((Glyph { ch, advance: i32::from(head[2]), ink_x: i32::from(head[3] as i8), ink_w, ink: Vec::new() }, share));
+            at += 5 + n;
+        }
+        Font::new_gray(name.to_string(), bold, height, ascent, glyphs)
+    }
+
+    /// `draw` for smoothed letters: the line's shares first (where two letters' boxes meet, the
+    /// larger), then each pixel `back · (255 − a) / 255 + color · a / 255`, rounded.
+    fn draw_gray(&self, fb: &mut Framebuffer, x: i32, y: i32, text: &str, color: u32) -> i32 {
+        let mut pen = x;
+        let mut cover: std::collections::BTreeMap<(i32, i32), u8> = std::collections::BTreeMap::new();
+        for ch in text.chars() {
+            let Some(i) = self.glyph_index(ch) else { continue };
+            let (g, a) = (&self.glyphs[i], &self.gray[i]);
+            for row in 0..self.height {
+                for col in 0..g.ink_w {
+                    let v = a[(row * g.ink_w + col) as usize];
+                    if v > 0 {
+                        let e = cover.entry((pen + g.ink_x + col, y + row)).or_default();
+                        *e = (*e).max(v);
+                    }
+                }
+            }
+            pen += g.advance;
+        }
+        for ((px, py), a) in cover {
+            if px >= 0 && py >= 0 && px < fb.width && py < fb.height {
+                let back = fb.get(px, py);
+                let mix = |s: u32| {
+                    let (b, f) = ((back >> s) & 255, (color >> s) & 255);
+                    let a = u32::from(if f >= b { a } else { darker(a) }) + 1;
+                    ((b * (256 - a) + f * a) >> 8) << s
+                };
+                fb.set(px, py, 0xFF00_0000 | mix(16) | mix(8) | mix(0));
+            }
+        }
+        pen - x
     }
 
     /// ClearType letters: `glyphs` with, per glyph, its ink box's coverage levels (0..=6) of red,
@@ -506,6 +630,9 @@ impl Font {
 
     /// Draws `text` with the top of the font's cell at `y`. Returns the width drawn.
     pub fn draw(&self, fb: &mut Framebuffer, x: i32, y: i32, text: &str, color: u32) -> i32 {
+        if !self.gray.is_empty() {
+            return self.draw_gray(fb, x, y, text, color);
+        }
         if self.is_smooth() {
             return self.draw_smooth(fb, x, y, text, color);
         }

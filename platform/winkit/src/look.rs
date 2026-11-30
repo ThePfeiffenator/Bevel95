@@ -42,7 +42,15 @@ pub fn main_screen() -> (RECT, u32) {
 pub fn load() -> (Era, Look) {
     let settings = settings();
     let scale = settings.scale_at(main_screen().1);
-    (settings.era, for_look(settings.era, settings.colors, scale))
+    (settings.era, for_settings(&settings, scale))
+}
+
+/// The look of `settings` at `scale`: under Windows XP's bar style the 2000 look's theme as the
+/// bar's XP style holds it (`theme::WINXP`: every window then gets XP's frame, `luna`; brief 128).
+fn for_settings(settings: &config::Config, scale: Scale) -> Look {
+    bevel_core::luna::set_upscaled(settings.xp_upscaled);
+    let look = for_look(settings.era, settings.colors, scale);
+    if settings.bar_style == theme::BarStyle::Xp { Look { theme: &theme::WINXP, ..look } } else { look }
 }
 
 fn settings() -> config::Config {
@@ -78,7 +86,7 @@ pub type FolderTabs = (bevel_core::folder::tabs::Place, bevel_core::folder::tabs
 pub fn load_with_tabs() -> (Era, Look, Option<FolderTabs>) {
     let (settings, tabs) = settings_and_tabs(crate::state_file::read(&data_dir().join("settings.txt")));
     let scale = settings.scale_at(main_screen().1);
-    (settings.era, for_look(settings.era, settings.colors, scale), tabs)
+    (settings.era, for_settings(&settings, scale), tabs)
 }
 
 /// The settings a reading gives, and the tabs when the reading says what they are.
@@ -105,7 +113,16 @@ pub fn colors() -> Depth {
 /// The same letters and theme for a caller that supplies its own era and logical scale (in the
 /// colors Bevel95 is set to).
 pub fn for_era(era: Era, scale: Scale) -> Look {
-    for_look(era, colors(), scale)
+    let settings = settings();
+    let look = for_look(era, settings.colors, scale);
+    // The 2000 look under XP's bar style: XP's frame (brief 128).
+    if era == Era::Win2000 && settings.bar_style == theme::BarStyle::Xp { Look { theme: &theme::WINXP, ..look } } else { look }
+}
+
+/// `for_look` with the bar's style: the 2000 look under XP's style gets XP's frame (brief 128).
+pub fn for_look_in(era: Era, depth: Depth, scale: Scale, style: theme::BarStyle) -> Look {
+    let look = for_look(era, depth, scale);
+    if era == Era::Win2000 && style == theme::BarStyle::Xp { Look { theme: &theme::WINXP, ..look } } else { look }
 }
 
 /// The stored letters and theme of `era` in `depth` colors at `scale`. Nothing here asks Windows:

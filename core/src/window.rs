@@ -33,7 +33,7 @@ pub const fn outer_size(client: (i32, i32)) -> (i32, i32) {
 }
 
 /// A title bar button.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TitleButton {
     Help,
     Minimize,
@@ -221,6 +221,15 @@ pub fn paint_frame(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, f: &Frame
     for b in f.buttons {
         title_button(fb, c, b);
     }
+    // Under the XP style the window host draws XP's frame in place of this one (`luna`).
+    crate::luna::note(|| crate::luna::Record {
+        kind: crate::luna::Kind::Fixed,
+        title: f.title.to_string(),
+        icon: f.icon.cloned(),
+        active: f.active,
+        buttons: f.buttons.to_vec(),
+        size: (fb.width, fb.height),
+    });
 }
 
 /// The frame of a window that can be resized: 4 pixels (2 of them face color) where a dialog's
@@ -278,6 +287,17 @@ pub fn paint_sizable_frame(
         let dst = ((y + frame) * fb.width + frame) as usize;
         fb.pixels[dst..dst + width as usize].copy_from_slice(&strip.pixels[src..src + width as usize]);
     }
+    crate::luna::note(|| crate::luna::Record {
+        kind: if maximized { crate::luna::Kind::Maximized } else { crate::luna::Kind::Sizable },
+        title: title.to_string(),
+        icon: Some(icon.clone()),
+        active,
+        buttons: buttons
+            .iter()
+            .map(|b| ButtonLook { rect: sizable_button_rect(fb.width, maximized, b.button), ..*b })
+            .collect(),
+        size: (fb.width, fb.height),
+    });
     if maximized {
         let r = sizable_button_rect(fb.width, true, TitleButton::Maximize);
         fb.fill(r.inset(2, 2, 2, 2), c.face);

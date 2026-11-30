@@ -64,6 +64,27 @@ pub(crate) const ENTRIES: &[Entry] = &[
     xp("xp/menu-separator-left", include_bytes!("../assets/xp/menu-separator-left.rgba")),
     xp("xp/menu-separator-right", include_bytes!("../assets/xp/menu-separator-right.rgba")),
     xp("xp/menu-right-icons", include_bytes!("../assets/xp/menu-right-icons.rgba")),
+    // The window frame (Luna), every Bevel95 window under the XP style (brief 128; `core::luna`):
+    // luna.msstyles' bitmaps as stored, brought in by `private/probes/xp-folders/to-art.ps1`.
+    // 66x58: FrameCaption, active then inactive (29 rows each; margins 28, 35, 9, 17; magenta: the
+    // rounded top corners). 66x58: FrameMaximized, the same.
+    xp("xp/luna-frame-caption", include_bytes!("../assets/xp/luna-frame-caption.rgba")),
+    xp("xp/luna-frame-maximized", include_bytes!("../assets/xp/luna-frame-maximized.rgba")),
+    // 5x62: FrameLeft and FrameRight (2 states of 31; margins 2, 2). 49x10: FrameBottom (2 of 5;
+    // margins 5, 5, 2, 2).
+    xp("xp/luna-frame-left", include_bytes!("../assets/xp/luna-frame-left.rgba")),
+    xp("xp/luna-frame-right", include_bytes!("../assets/xp/luna-frame-right.rgba")),
+    xp("xp/luna-frame-bottom", include_bytes!("../assets/xp/luna-frame-bottom.rgba")),
+    // 21x168: CaptionButton and CloseButton, 8 states of 21 (normal, hot, pressed, disabled, then
+    // the same four inactive; alpha).
+    xp("xp/luna-caption-button", include_bytes!("../assets/xp/luna-caption-button.rgba")),
+    xp("xp/luna-close-button", include_bytes!("../assets/xp/luna-close-button.rgba")),
+    // 13x104: the 13-pixel glyphs (96 DPI's), 8 states of 13 (magenta or alpha).
+    xp("xp/luna-glyph-minimize", include_bytes!("../assets/xp/luna-glyph-minimize.rgba")),
+    xp("xp/luna-glyph-maximize", include_bytes!("../assets/xp/luna-glyph-maximize.rgba")),
+    xp("xp/luna-glyph-restore", include_bytes!("../assets/xp/luna-glyph-restore.rgba")),
+    xp("xp/luna-glyph-close", include_bytes!("../assets/xp/luna-glyph-close.rgba")),
+    xp("xp/luna-glyph-help", include_bytes!("../assets/xp/luna-glyph-help.rgba")),
     // ---- XP upscaled above size 1 (brief 121): 4x masters, BEVEL95'S OWN ENLARGEMENTS of XP's
     // pictures, not Microsoft's. Each exactly 4 times its 1x Luna part, straight alpha, brought in
     // from the owner's kit by `tools/dev/xp-kit.ps1` (the private inventory names each one's

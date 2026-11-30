@@ -170,12 +170,58 @@ struct Host<H: Hosted> {
     /// form and the list.
     origin: (i32, i32),
     extent: (i32, i32),
+    /// Windows XP's frame goes around this window (brief 128, `luna`): the look is XP's style's
+    /// and the form paints a classic window frame over its whole picture. The window is then
+    /// `luna::TALLER` rows taller than the form, above it.
+    luna: bool,
+    /// The XP caption button under the pointer, and the one a press on XP's caption holds.
+    luna_hot: Option<bevel_core::window::TitleButton>,
+    luna_held: Option<bevel_core::window::TitleButton>,
+    /// What the form's frame showed at its last painting (XP's frame is drawn and hit from it).
+    luna_rec: RefCell<Option<bevel_core::luna::Record>>,
 }
 
-/// The rectangle the window must cover, in the form's coordinates: the form and its open list.
-fn bounds<F: Form>(form: &F) -> bevel_core::fb::Rect {
+/// Whether XP's frame goes around `form` painted with `look`, and the frame it paints: a dry
+/// painting at 1x, recorded (`luna::record`).
+fn luna_of<F: Form>(form: &F, look: &Look) -> Option<bevel_core::luna::Record> {
+    if look.theme.bar_style != bevel_core::theme::BarStyle::Xp {
+        return None;
+    }
     let (w, h) = form.size();
-    let own = bevel_core::fb::Rect::new(0, 0, w, h);
+    let mut fb = Framebuffer::new(w.max(1), h.max(1), 0);
+    let ((), recs) = bevel_core::luna::record(|| form.paint(&mut fb, look.theme, &look.fonts()));
+    bevel_core::luna::window_frame(recs, (w, h))
+}
+
+thread_local! {
+    /// The screen rows XP's frame adds to each window that has it (brief 128): `classic_rect`.
+    static TALLER_BY: RefCell<Vec<(HWND, i32)>> = const { RefCell::new(Vec::new()) };
+}
+
+fn note_taller(hwnd: HWND, rows: i32) {
+    TALLER_BY.with(|t| {
+        let mut t = t.borrow_mut();
+        t.retain(|(h, _)| *h != hwnd);
+        if rows > 0 {
+            t.push((hwnd, rows));
+        }
+    });
+}
+
+/// A window's rectangle as it would be with the classic frame (`r` shortened by the rows XP's
+/// frame adds at its top; brief 128): what a program remembers of its window, so that a size
+/// remembered in one look neither shrinks nor grows the window's contents in the other. The
+/// window's top-left corner stays where it is.
+pub fn classic_rect(hwnd: HWND, r: RECT) -> RECT {
+    let rows = TALLER_BY.with(|t| t.borrow().iter().find(|(h, _)| *h == hwnd).map_or(0, |(_, n)| *n));
+    RECT { bottom: r.bottom - rows, ..r }
+}
+
+/// The rectangle the window must cover, in the form's coordinates: the form (with XP's frame's
+/// `dy` rows above it) and its open list.
+fn bounds<F: Form>(form: &F, dy: i32) -> bevel_core::fb::Rect {
+    let (w, h) = form.size();
+    let own = bevel_core::fb::Rect::new(0, -dy, w, h + dy);
     let Some(d) = form.drop_rect() else { return own };
     let (x0, y0) = (d.x.min(0), d.y.min(0));
     let (x1, y1) = (d.right().max(w), d.bottom().max(h));
@@ -189,6 +235,8 @@ enum Later<P> {
     RestartCaret,
     /// An open list came or went: the window grows or shrinks around it (`reshape`).
     Reshape,
+    /// Maximized or restored under XP's frame: its corners come or go (`shape`).
+    Shape,
 }
 
 impl<H: Hosted> Host<H> {
@@ -202,25 +250,59 @@ impl<H: Hosted> Host<H> {
         self.hosted.form_mut().layout(&fonts);
     }
 
+    /// The rows XP's frame adds above the form (0 without it).
+    fn dy(&self) -> i32 {
+        if self.luna { bevel_core::luna::TALLER } else { 0 }
+    }
+
+    /// Finds whether XP's frame goes around the window (at the start and after a change of look).
+    fn find_luna(&mut self) {
+        let rec = luna_of(self.hosted.form(), &self.look);
+        self.luna = rec.is_some();
+        *self.luna_rec.borrow_mut() = rec;
+        if !self.luna {
+            (self.luna_hot, self.luna_held) = (None, None);
+        }
+    }
+
     fn paint(&self, hdc: windows_sys::Win32::Graphics::Gdi::HDC) {
         let form = self.hosted.form();
         let (w, h) = form.size();
         let mut fb = Framebuffer::new(w, h, 0);
-        form.paint(&mut fb, self.look.theme, &self.look.fonts());
-        if self.extent != (w, h) || self.origin != (0, 0) || form.drop_rect().is_some() {
+        let ((), recs) = bevel_core::luna::record(|| form.paint(&mut fb, self.look.theme, &self.look.fonts()));
+        let (ox, mut oy) = self.origin;
+        let mut ops = Vec::new();
+        if self.luna {
+            // XP's frame around the classic picture, `TALLER` rows above it (brief 128).
+            let rec = bevel_core::luna::window_frame(recs, (w, h));
+            if let Some(rec) = &rec {
+                let mut framed = Framebuffer::new(w, h + bevel_core::luna::TALLER, 0);
+                framed.blit(&fb, 0, bevel_core::luna::TALLER);
+                ops = bevel_core::luna::paint(&mut framed, rec, self.luna_hot);
+                fb = framed;
+                oy -= bevel_core::luna::TALLER;
+            }
+            *self.luna_rec.borrow_mut() = rec;
+        }
+        if self.extent != (fb.width, fb.height) || (ox, oy) != (0, 0) || form.drop_rect().is_some() {
             // An open list (past the form's edges or not): the form and the list, each where
             // it goes.
-            let (ox, oy) = self.origin;
             let mut whole = Framebuffer::new(self.extent.0, self.extent.1, 0);
             whole.blit(&fb, ox, oy);
             if let Some(d) = form.drop_rect() {
                 let mut list = Framebuffer::new(d.w, d.h, 0);
                 form.paint_drop(&mut list, self.look.theme, &self.look.fonts());
-                whole.blit(&list, d.x + ox, d.y + oy);
+                whole.blit(&list, d.x + ox, d.y + self.origin.1);
             }
             fb = whole;
         }
-        let big = self.look.scale.enlarge(&fb);
+        let mut big = self.look.scale.enlarge(&fb);
+        if !ops.is_empty() {
+            for op in &mut ops {
+                op.rect = bevel_core::fb::Rect::new(op.rect.x + ox, op.rect.y + oy, op.rect.w, op.rect.h);
+            }
+            bevel_core::luna::lay_masters(&mut big, &ops, self.look.scale);
+        }
         blit(hdc, &big, big.width);
     }
 
@@ -236,6 +318,55 @@ impl<H: Hosted> Host<H> {
             let (x, y) = point(lparam);
             on_form(x, y)
         };
+        // XP's caption (brief 128): its buttons light under the pointer, and a press on it goes to
+        // the form at its classic caption (`luna::classic_point`), so that dragging, the double
+        // click, the icon's menu and the buttons do what they did.
+        let mut luna_repaint = false;
+        let lparam = match self.luna_rec.borrow().as_ref().filter(|_| self.luna) {
+            Some(rec) if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | WM_LBUTTONUP | WM_MOUSEMOVE | WM_RBUTTONDOWN | WM_RBUTTONUP | WM_RBUTTONDBLCLK) => {
+                use bevel_core::luna;
+                let (x, y) = at(lparam);
+                let caption = luna::in_caption(rec.kind, y);
+                let under = if caption { luna::button_at(rec, rec.size.0, x, y + luna::TALLER).filter(|b| b.enabled).map(|b| b.button) } else { None };
+                let hot = if self.luna_held.is_some() { under.filter(|b| Some(*b) == self.luna_held) } else { under };
+                if hot != self.luna_hot {
+                    self.luna_hot = hot;
+                    luna_repaint = true;
+                }
+                if msg == WM_LBUTTONDOWN && under.is_some() {
+                    self.luna_held = under;
+                }
+                let mapped = match self.luna_held {
+                    // A held button: its classic middle while the pointer is on it, else away.
+                    Some(b) => {
+                        let classic = rec.buttons.iter().find(|c| c.button == b).map(|c| (c.rect.x + c.rect.w / 2, c.rect.y + c.rect.h / 2));
+                        if under == Some(b) { classic } else { Some((-100, -100)) }
+                    }
+                    None if caption => Some(luna::classic_point(rec, x, y)),
+                    None => None,
+                };
+                if msg == WM_LBUTTONUP {
+                    self.luna_held = None;
+                }
+                match mapped {
+                    Some((mx, my)) => {
+                        let (px, py) = (s.at(mx + ox), s.at(my + oy));
+                        ((py as u16 as usize) << 16 | px as u16 as usize) as LPARAM
+                    }
+                    None => lparam,
+                }
+            }
+            _ => lparam,
+        };
+        if msg == WM_MOUSELEAVE && self.luna_hot.take().is_some() {
+            luna_repaint = true;
+        }
+        let at = |lparam: LPARAM| {
+            let (x, y) = point(lparam);
+            on_form(x, y)
+        };
+        let dy = self.dy();
+        let mut luna_shape = false;
         let form = self.hosted.form_mut();
         let (answer, effects, changed) = match msg {
             WM_NCHITTEST if self.resizable => {
@@ -257,7 +388,7 @@ impl<H: Hosted> Host<H> {
                 unsafe {
                     let limits = &mut *(lparam as *mut MINMAXINFO);
                     limits.ptMinTrackSize.x = s.len(min_w.max(1));
-                    limits.ptMinTrackSize.y = s.len(min_h.max(1));
+                    limits.ptMinTrackSize.y = s.len(min_h.max(1) + dy);
                     let monitor = MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST);
                     let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
                     if GetMonitorInfoW(monitor, &mut info) != 0 {
@@ -420,16 +551,20 @@ impl<H: Hosted> Host<H> {
                     let w = i32::from(lparam as u16);
                     let h = i32::from((lparam >> 16) as u16);
                     // Round up: a non-integral last row or column is clipped by the client DC.
-                    let form = (s.old_cover(w), s.old_cover(h));
+                    // XP's frame's rows above the form are not the form's (brief 128).
+                    let form = (s.old_cover(w), s.old_cover(h) - dy);
                     self.hosted.resized(form, wparam as u32 == SIZE_MAXIMIZED);
-                    if !s.is_whole() && self.origin == (0, 0) {
+                    if !s.is_whole() && self.origin == (0, dy) {
                         // Between whole numbers the form's picture is a part-pixel wider than
                         // the window: the window keeps the size Windows gave it (fitting it to
                         // the picture would grow it again at every step, a maximized window
                         // past the work area).
-                        self.extent = self.hosted.form().size();
+                        let (fw, fh) = self.hosted.form().size();
+                        self.extent = (fw, fh + dy);
                     }
                 }
+                // Maximized or not: XP's frame's corners come or go (`shape`).
+                luna_shape = self.luna && !minimized;
                 (None, Vec::new(), self.resizable && !minimized)
             }
             WM_MOVE if self.resizable => {
@@ -448,10 +583,15 @@ impl<H: Hosted> Host<H> {
         if changed {
             self.hosted.input_changed();
             self.relayout();
-            if bounds(self.hosted.form()) != self.bounds_now() {
+            if bounds(self.hosted.form(), self.dy()) != self.bounds_now() {
                 later.push(Later::Reshape);
             }
             later.push(Later::Repaint);
+        } else if luna_repaint {
+            later.push(Later::Repaint);
+        }
+        if luna_shape {
+            later.push(Later::Shape);
         }
         (answer, later)
     }
@@ -578,7 +718,7 @@ pub fn update<H: Hosted>(f: impl FnOnce(&mut H)) {
 fn reshape<H: Hosted>(hwnd: HWND) {
     let Some((old, new, s)) = lift::<H, _>(|host| {
         let old = host.bounds_now();
-        let new = bounds(host.hosted.form());
+        let new = bounds(host.hosted.form(), host.dy());
         host.origin = (-new.x, -new.y);
         host.extent = (new.w, new.h);
         (old, new, host.look.scale)
@@ -588,29 +728,59 @@ fn reshape<H: Hosted>(hwnd: HWND) {
     if old == new {
         return;
     }
-    let (w, h) = lift::<H, _>(|host| host.hosted.form().size()).unwrap_or((new.w, new.h));
-    let drop = lift::<H, _>(|host| host.hosted.form().drop_rect()).flatten();
     let mut r = RECT::default();
-    // SAFETY: our own window; regions are made here and handed to Windows (which then owns
-    // them) or deleted.
+    // SAFETY: our own window.
     unsafe {
         GetWindowRect(hwnd, &mut r);
         // The form's corner stays on the same screen pixel.
         let (x, y) = (r.left + s.at(-old.x) - s.at(-new.x), r.top + s.at(-old.y) - s.at(-new.y));
         SetWindowPos(hwnd, null_mut(), x, y, s.len(new.w), s.len(new.h), SWP_NOZORDER | SWP_NOACTIVATE | windows_sys::Win32::UI::WindowsAndMessaging::SWP_NOREDRAW);
-        let (ox, oy) = (-new.x, -new.y);
-        let region = match drop {
-            Some(d) if new != bevel_core::fb::Rect::new(0, 0, w, h) => {
-                let own = CreateRectRgn(s.at(ox), s.at(oy), s.at(ox + w), s.at(oy + h));
+    }
+    shape::<H>(hwnd);
+}
+
+/// Shapes the window by a region: to the form and its open list while a list reaches past the
+/// form, and under XP's frame (brief 128) to the frame's cut top corners (`luna::CORNER`) unless
+/// maximized; none otherwise.
+fn shape<H: Hosted>(hwnd: HWND) {
+    let Some((s, (ox, oy), (w, h), dy, drop, past)) = lift::<H, _>(|host| {
+        let (w, h) = host.hosted.form().size();
+        let dy = host.dy();
+        let past = bounds(host.hosted.form(), dy) != bevel_core::fb::Rect::new(0, -dy, w, h + dy);
+        (host.look.scale, host.origin, (w, h), dy, host.hosted.form().drop_rect(), past)
+    }) else {
+        return;
+    };
+    // SAFETY: our own window; regions are made here and handed to Windows (which then owns
+    // them) or deleted.
+    unsafe {
+        let corners = dy > 0 && IsZoomed(hwnd) == 0;
+        let drop = drop.filter(|_| past);
+        let region = if !corners && !past {
+            null_mut()
+        } else {
+            let top = oy - dy;
+            let own = if corners {
+                let rest = CreateRectRgn(s.at(ox), s.at(top + 5), s.at(ox + w), s.at(oy + h));
+                for (row, &inset) in bevel_core::luna::CORNER.iter().enumerate() {
+                    let y = top + row as i32;
+                    let line = CreateRectRgn(s.at(ox + inset), s.at(y), s.at(ox + w - inset), s.at(y + 1));
+                    CombineRgn(rest, rest, line, RGN_OR);
+                    DeleteObject(line);
+                }
+                rest
+            } else {
+                CreateRectRgn(s.at(ox), s.at(top), s.at(ox + w), s.at(oy + h))
+            };
+            if let Some(d) = drop {
                 let list = CreateRectRgn(s.at(d.x + ox), s.at(d.y + oy), s.at(d.right() + ox), s.at(d.bottom() + oy));
                 CombineRgn(own, own, list, RGN_OR);
                 DeleteObject(list);
-                own
             }
-            _ => null_mut(),
+            own
         };
         if SetWindowRgn(hwnd, region, 1) == 0 {
-            log_win32("SetWindowRgn (a window's open list)");
+            log_win32("SetWindowRgn (a window's shape)");
             if !region.is_null() {
                 DeleteObject(region);
             }
@@ -716,10 +886,13 @@ pub fn open_another<H: Hosted>(
     register::<H>();
     let scale = look.scale;
     hosted.form_mut().layout(&look.fonts());
+    // XP's frame (brief 128): the window `TALLER` rows taller than the form, above it.
+    let luna = luna_of(hosted.form(), &look);
+    let dy = if luna.is_some() { bevel_core::luna::TALLER } else { 0 };
     let (w, h) = hosted.form().size();
-    let (w, h) = (scale.len(w), scale.len(h));
+    let (w, h) = (scale.len(w), scale.len(h + dy));
     let (x, y) = place(w, h);
-    hosted.form_mut().set_screen(scale.old(x), scale.old(y));
+    hosted.form_mut().set_screen(scale.old(x), scale.old(y) + dy);
     let class = wide(KIT_CLASS);
     let title = wide(hosted.form().title());
     let (ex_style, style, owner) = match &kind {
@@ -744,7 +917,7 @@ pub fn open_another<H: Hosted>(
     }
     let resizable = matches!(kind, Kind::ResizableProgram { .. });
     let modal_owner = if matches!(kind, Kind::Dialog { .. }) { owner } else { null_mut() };
-    let extent = hosted.form().size();
+    let (fw, fh) = hosted.form().size();
     let mut host = Host {
         hwnd,
         hosted,
@@ -755,12 +928,20 @@ pub fn open_another<H: Hosted>(
         icons,
         resizable,
         leave_armed: false,
-        origin: (0, 0),
-        extent,
+        origin: (0, dy),
+        extent: (fw, fh + dy),
+        luna: luna.is_some(),
+        luna_hot: None,
+        luna_held: None,
+        luna_rec: RefCell::new(luna),
     };
     host.relayout();
     WINDOWS.with(|w| w.borrow_mut().push(Slot { hwnd, kind: TypeId::of::<H>(), host: Some(Box::new(host)) }));
     let _scope = Scope::enter(TypeId::of::<H>(), hwnd);
+    if dy > 0 {
+        note_taller(hwnd, scale.len(dy));
+        shape::<H>(hwnd);
+    }
     // SAFETY: our own window and timers; a dialog's owner waits for it.
     unsafe {
         for &(id, ms) in H::timers() {
@@ -817,6 +998,7 @@ pub fn close<H: Hosted>() {
     if let Some(host) = host {
         host.hosted.closed();
     }
+    note_taller(slot.hwnd, 0);
 }
 
 /// After the look or the size changed: the open window of kind `H` paints with `look` from now
@@ -824,20 +1006,25 @@ pub fn close<H: Hosted>() {
 /// where it is).
 pub fn retheme_with<H: Hosted>(look: Look, place: impl FnOnce(i32, i32, RECT) -> (i32, i32)) {
     let scale = look.scale;
-    let Some((hwnd, w, h)) = lift::<H, (HWND, i32, i32)>(|host| {
+    let Some((hwnd, w, h, dy)) = lift::<H, _>(|host| {
         host.look = Look { scale, ..look };
         host.relayout();
+        // XP's frame comes or goes with the look (brief 128).
+        host.find_luna();
+        let dy = host.dy();
         let (w, h) = host.hosted.form().size();
-        (host.origin, host.extent) = ((0, 0), (w, h));
-        (host.hwnd, scale.len(w), scale.len(h))
+        (host.origin, host.extent) = ((0, dy), (w, h + dy));
+        (host.hwnd, scale.len(w), scale.len(h + dy), dy)
     }) else {
         return;
     };
+    note_taller(hwnd, scale.len(dy));
     let now = window_rect(hwnd);
     let (x, y) = place(w, h, now);
-    lift::<H, ()>(|host| host.hosted.form_mut().set_screen(scale.old(x), scale.old(y)));
+    lift::<H, ()>(|host| host.hosted.form_mut().set_screen(scale.old(x), scale.old(y) + dy));
     move_window(hwnd, x, y, w, h);
     reshape::<H>(hwnd);
+    shape::<H>(hwnd);
 }
 
 /// After a change of the form's size (a game's bigger field): the window takes the new size,
@@ -1088,6 +1275,7 @@ fn carry_out<H: Hosted>(hwnd: HWND, later: Todo<H>) {
                 unsafe { InvalidateRect(hwnd, null(), 0) };
             }
             Later::Reshape => reshape::<H>(hwnd),
+            Later::Shape => shape::<H>(hwnd),
             Later::RestartCaret => {
                 lift::<H, ()>(|host| {
                     host.caret_on = true;

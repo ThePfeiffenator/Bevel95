@@ -152,6 +152,8 @@ impl Classic {
         let mut bounds = RECT::default();
         // SAFETY: this is our open viewer. Read its actual monitor and top after a user move.
         let normal = unsafe { IsIconic(hwnd) == 0 && IsZoomed(hwnd) == 0 && GetWindowRect(hwnd, &mut bounds) != 0 };
+        // As with the classic frame (XP's is taller: brief 128).
+        let bounds = kit::classic_rect(hwnd, bounds);
         let monitor = monitor_info(hwnd);
         let mut was_article = false;
         kit::update::<Self>(|h| {

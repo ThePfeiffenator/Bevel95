@@ -431,20 +431,22 @@ struct Ask {
     lf_height: i32,
     charset: u8,
     raster: bool,
+    /// Smoothed (`ANTIALIASED_QUALITY`: Windows XP's "Standard" smoothing; only XP's caption).
+    smooth: bool,
 }
 
 impl Ask {
     /// `px` pixels per em (GDI lfHeight = -px), any kind of font: how every atlas asks for code
     /// page 1252, and Tahoma and Verdana for every code page.
     fn em(px: i32, charset: u8) -> Ask {
-        Ask { lf_height: -px, charset, raster: false }
+        Ask { lf_height: -px, charset, raster: false, smooth: false }
     }
 
     /// A bitmap font as Windows sizes one, by its whole cell (a positive lfHeight), bitmap fonts
     /// first (`OUT_RASTER_PRECIS`): MS Sans Serif in another code page, so that nothing but the
     /// code page's own bitmap file at the cell of the 1252 one answers.
     fn bitmap_cell(cell: i32, charset: u8) -> Ask {
-        Ask { lf_height: cell, charset, raster: true }
+        Ask { lf_height: cell, charset, raster: true, smooth: false }
     }
 }
 
@@ -571,7 +573,7 @@ impl Canvas {
                 u32::from(ask.charset),
                 u32::from(precision),
                 u32::from(CLIP_DEFAULT_PRECIS),
-                u32::from(NONANTIALIASED_QUALITY),
+                u32::from(if ask.smooth { windows_sys::Win32::Graphics::Gdi::ANTIALIASED_QUALITY } else { NONANTIALIASED_QUALITY }),
                 u32::from(DEFAULT_PITCH | FF_DONTCARE),
                 face_w.as_ptr(),
             );
@@ -617,10 +619,15 @@ impl Canvas {
     }
 
     fn ink(&self, x: i32, y: i32) -> bool {
+        self.share(x, y) != 0
+    }
+
+    /// The share of ink at (x, y): white text on black, so any channel (smoothed text is grey).
+    fn share(&self, x: i32, y: i32) -> u8 {
         assert!(x >= 0 && y >= 0 && x < self.width && y < self.height);
         // SAFETY: in bounds (checked above) of the DIB's pixels, which live as long as `self`.
         let p = unsafe { self.bits.add((y * self.width + x) as usize).read() };
-        p & 0x00FF_FFFF != 0
+        ((p >> 16) & 0xFF).max((p >> 8) & 0xFF).max(p & 0xFF) as u8
     }
 
     fn text_out(&self, x: i32, y: i32, text: &[u16]) {
@@ -709,12 +716,82 @@ mod tests {
     #[test]
     #[ignore = "writes art/assets/fonts; run it with `cargo regen-letters`"]
     fn regenerate_stored_letters() {
+        // `BEVEL95_REGEN_FACE=<face>` makes only that face's files again (a new face, brief 128).
+        let only = std::env::var("BEVEL95_REGEN_FACE").ok();
         for (face, px, bold) in bevel_core::text::stored_list() {
+            if only.as_deref().is_some_and(|o| !o.eq_ignore_ascii_case(face)) {
+                continue;
+            }
             let font = render(face, px, bold).unwrap();
             let path = stored_path(face, px, bold);
             std::fs::write(&path, font.to_stored().unwrap()).unwrap();
             println!("wrote {} ({} letters)", path.display(), font.glyphs().len());
         }
+    }
+
+    /// Windows XP's caption letters as GDI smooths them (brief 128): Trebuchet MS bold 13 px,
+    /// `ANTIALIASED_QUALITY` (XP's "Standard" smoothing), from the owner's XP's own trebucbd.ttf
+    /// (in the private folder; Windows 11's newer file draws some letters a pixel wider), loaded
+    /// for this process alone; every character of `charset`. GDI's share of ink is laid linearly
+    /// over the caption (`Font::draw_gray`), which the comparison with the owner's XP's captions
+    /// checks (`core/tests/xp_frame.rs`). Run:
+    /// `cargo test -p bevel-winkit --lib -- --ignored --exact font::gdi::tests::regenerate_xp_caption_letters`
+    #[test]
+    #[ignore = "writes art/assets/fonts/trebuchet-ms-13px-bold-smooth.gray; needs the private XP font file"]
+    fn regenerate_xp_caption_letters() {
+        let font = xp_caption_from_gdi();
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../art/assets/fonts/trebuchet-ms-13px-bold-smooth.gray");
+        std::fs::write(&path, font.to_stored_gray().unwrap()).unwrap();
+        println!("wrote {} ({} letters)", path.display(), font.glyphs().len());
+    }
+
+    /// The stored XP caption letters are what GDI draws from XP's own file (ignored: the file is
+    /// private).
+    #[test]
+    #[ignore = "needs the private XP font file"]
+    fn the_xp_caption_letters_are_what_gdi_draws() {
+        let stored = bevel_core::text::xp_caption();
+        assert_eq!(*stored, xp_caption_from_gdi());
+    }
+
+    fn xp_caption_from_gdi() -> Font {
+        let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../private/probes/xp-pc/files/installed/WINDOWS/Fonts/trebucbd.ttf");
+        assert!(file.is_file(), "{} is missing", file.display());
+        let wide: Vec<u16> = file.as_os_str().encode_wide().chain([0]).collect();
+        // SAFETY: a null-terminated path; FR_PRIVATE keeps the font to this test process.
+        assert!(unsafe { AddFontResourceExW(wide.as_ptr(), FR_PRIVATE, null()) } > 0);
+        let _dpi = DpiUnaware::enter();
+        let ask = Ask { smooth: true, ..Ask::em(13, ANSI_CHARSET) };
+        let mut canvas = Canvas::asked(GLYPH_W, GLYPH_H, "Trebuchet MS", true, ask).unwrap();
+        assert_eq!(canvas.face, "Trebuchet MS");
+        let (ascent, height) = (canvas.metrics.tmAscent, canvas.metrics.tmHeight);
+        let mut glyphs = Vec::new();
+        for ch in charset() {
+            let mut buf = [0u16; 2];
+            let units = ch.encode_utf16(&mut buf);
+            canvas.clear();
+            canvas.text_out(ORIGIN_X, ORIGIN_Y, units);
+            let advance = canvas.extent(units);
+            let (mut min_x, mut max_x) = (i32::MAX, i32::MIN);
+            for y in ORIGIN_Y..ORIGIN_Y + height {
+                for x in 0..GLYPH_W {
+                    if canvas.share(x, y) != 0 {
+                        min_x = min_x.min(x);
+                        max_x = max_x.max(x);
+                    }
+                }
+            }
+            assert!(min_x != 0 && max_x != GLYPH_W - 1, "{ch:?} may be cut off");
+            let (ink_x, ink_w) = if max_x < min_x { (0, 0) } else { (min_x - ORIGIN_X, max_x - min_x + 1) };
+            let mut share = Vec::with_capacity((ink_w * height) as usize);
+            for y in 0..height {
+                for x in 0..ink_w {
+                    share.push(canvas.share(min_x + x, ORIGIN_Y + y));
+                }
+            }
+            glyphs.push((bevel_core::text::Glyph { ch, advance, ink_x, ink_w, ink: Vec::new() }, share));
+        }
+        Font::new_gray("Trebuchet MS".into(), true, height, ascent, glyphs).unwrap()
     }
 
     /// The stored letters are what Windows draws on this PC, letter for letter (advance, ink, its

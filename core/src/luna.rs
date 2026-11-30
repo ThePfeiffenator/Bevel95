@@ -1,0 +1,334 @@
+//! Windows XP's window frame (Luna, blue) around every Bevel95 window under the XP style (brief
+//! 128; the owner, 2026-11-30: "Might as well do blue frame for all"). Measured on the owner's XP
+//! Reference PC (`private/probes/xp-folders/notes.md`, section 1; docs/theme-spec.md, "XP window
+//! frame"): the title bar is luna's FrameCaption drawn by XP's theme rule (`xp::paint_part`,
+//! margins 28, 35, 9, 17), the sides and bottom FrameLeft, FrameRight and FrameBottom, the three
+//! caption buttons CaptionButton and CloseButton with their 13-pixel glyphs, the title in
+//! Trebuchet MS bold 13 px (white with an 0A1883 shadow one pixel down-right in front, D8E4F8
+//! behind), the top corners cut by a region (rows 0 to 4 start 5, 3, 2, 1, 1 pixels in).
+//!
+//! **How it goes around a window.** Every window's contents are laid out for the classic frame
+//! (`window`: 3 pixels for a dialog, 4 for a window that can be resized, none maximized, an
+//! 18-row caption). XP's frame has the same sides and a caption 7 rows taller (26 rows inside the
+//! frame where the classic one has 18 and a face row), so the window under XP is the classic
+//! picture moved down `TALLER` rows with XP's frame drawn over its edges: the classic caption and
+//! frame are covered, the contents are untouched. The classic painter tells what it drew (`note`,
+//! read by `record`): the kind of frame, the title, the icon, in front or not, the buttons and
+//! which is held. The window host (`bevel_winkit::kit`) composes the picture (`paint`), hands the
+//! caption's clicks to the form at its classic caption (`classic_point`), and shapes the window
+//! (`CORNER`).
+
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use crate::art::Look;
+use crate::fb::{Framebuffer, Icon, Rect};
+use crate::scale::Scale;
+use crate::window::{ButtonLook, TitleButton};
+
+/// The rows XP's frame adds above a classic window's contents.
+pub const TALLER: i32 = 7;
+/// The caption's rows inside the frame (the frame's own rows above them are part of the picture).
+pub const CAPTION: i32 = 26;
+/// The cut top corners: the first pixel shown on rows 0 to 4 (mirrored on the right).
+pub const CORNER: [i32; 5] = [5, 3, 2, 1, 1];
+/// A caption button: 21 square, 2 apart, 2 inside the frame.
+pub const BUTTON: i32 = 21;
+const BUTTON_STEP: i32 = 23;
+/// The title's ink: the shadow behind it in front, its color in front and behind.
+pub const SHADOW: u32 = 0xFF0A_1883;
+pub const TEXT: u32 = 0xFFFF_FFFF;
+pub const TEXT_BEHIND: u32 = 0xFFD8_E4F8;
+
+/// The kind of frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// A dialog's or a program's window of fixed size: 3 pixels.
+    Fixed,
+    /// A window that can be resized: 4 pixels.
+    Sizable,
+    /// Maximized: no frame, FrameMaximized's 26-row caption.
+    Maximized,
+}
+
+impl Kind {
+    /// The frame's width (the same as the classic frame's).
+    pub const fn frame(self) -> i32 {
+        match self {
+            Kind::Fixed => 3,
+            Kind::Sizable => 4,
+            Kind::Maximized => 0,
+        }
+    }
+
+    /// The caption's rows from the window's top (the frame's top rows included): 29, 30 or 26.
+    pub const fn caption_h(self) -> i32 {
+        self.frame() + CAPTION
+    }
+}
+
+/// What a classic frame painter drew: everything XP's frame needs to show the same window.
+#[derive(Clone, Debug)]
+pub struct Record {
+    pub kind: Kind,
+    pub title: String,
+    pub icon: Option<Icon>,
+    pub active: bool,
+    /// The classic buttons, left to right, in the classic picture's places.
+    pub buttons: Vec<ButtonLook>,
+    /// The size of the picture the frame was painted over.
+    pub size: (i32, i32),
+}
+
+thread_local! {
+    static RECORDING: RefCell<Option<Vec<Record>>> = const { RefCell::new(None) };
+}
+
+static UPSCALED: AtomicBool = AtomicBool::new(true);
+
+/// How XP's pictures are drawn above size 1 (`xp_drawn`): upscaled (true) or exactly, enlarged.
+pub fn set_upscaled(upscaled: bool) {
+    UPSCALED.store(upscaled, Ordering::Relaxed);
+}
+
+/// Runs `f` (a window's 1x painting) and gives back the frames it painted, in order.
+pub fn record<R>(f: impl FnOnce() -> R) -> (R, Vec<Record>) {
+    let outer = RECORDING.with(|r| r.borrow_mut().replace(Vec::new()));
+    let out = f();
+    let got = RECORDING.with(|r| std::mem::replace(&mut *r.borrow_mut(), outer)).unwrap_or_default();
+    (out, got)
+}
+
+/// Called by the classic frame painters: what they drew, while a recording runs.
+pub(crate) fn note(make: impl FnOnce() -> Record) {
+    RECORDING.with(|r| {
+        if let Some(list) = r.borrow_mut().as_mut() {
+            list.push(make());
+        }
+    });
+}
+
+/// The frame that went around the whole picture of `size` (the last one painted so).
+pub fn window_frame(recorded: Vec<Record>, size: (i32, i32)) -> Option<Record> {
+    recorded.into_iter().rev().find(|r| r.size == size)
+}
+
+/// Where XP puts the `i`-th caption button from the right in a window `width` wide.
+pub const fn button_rect(kind: Kind, width: i32, i: i32) -> Rect {
+    let f = kind.frame();
+    Rect::new(width - f - 2 - BUTTON - i * BUTTON_STEP, f + 2, BUTTON, BUTTON)
+}
+
+/// The buttons as XP shows them in a window `width` wide: each classic button and its place.
+pub fn buttons(rec: &Record, width: i32) -> Vec<(ButtonLook, Rect)> {
+    let n = rec.buttons.len() as i32;
+    rec.buttons.iter().enumerate().map(|(i, b)| (*b, button_rect(rec.kind, width, n - 1 - i as i32))).collect()
+}
+
+/// The button under (x, y) of the framed picture `width` wide.
+pub fn button_at(rec: &Record, width: i32, x: i32, y: i32) -> Option<ButtonLook> {
+    buttons(rec, width).into_iter().find(|(_, r)| r.contains(x, y)).map(|(b, _)| b)
+}
+
+/// Where a point (x, y) of the classic picture's coordinates that lies in XP's caption (y from
+/// `-TALLER`) goes for the form to handle as a press on its own caption: a button's middle for an
+/// XP button, else the same column on the classic caption's middle row, kept left of the classic
+/// buttons (dragging, the double click that maximizes, the icon's menu).
+pub fn classic_point(rec: &Record, x: i32, y: i32) -> (i32, i32) {
+    let width = rec.size.0;
+    if let Some(b) = button_at(rec, width, x, y + TALLER) {
+        return (b.rect.x + b.rect.w / 2, b.rect.y + b.rect.h / 2);
+    }
+    let f = rec.kind.frame();
+    let right = rec.buttons.iter().map(|b| b.rect.x).min().unwrap_or(width - f) - 3;
+    (x.clamp(f, right.max(f)), f + 9)
+}
+
+/// Whether (x, y) of the classic picture is in XP's caption (its rows above the contents).
+pub const fn in_caption(rec_kind: Kind, y: i32) -> bool {
+    y < rec_kind.caption_h() - TALLER
+}
+
+// Luna's pictures, looked up while the program is built (bevel-art `xp/luna-...`).
+const CAPTION_PIC: &[u8] = crate::art::exactly::<{ 66 * 58 * 4 }>("xp/luna-frame-caption", Look::WinXp);
+const MAXIMIZED_PIC: &[u8] = crate::art::exactly::<{ 66 * 58 * 4 }>("xp/luna-frame-maximized", Look::WinXp);
+const LEFT_PIC: &[u8] = crate::art::exactly::<{ 5 * 62 * 4 }>("xp/luna-frame-left", Look::WinXp);
+const RIGHT_PIC: &[u8] = crate::art::exactly::<{ 5 * 62 * 4 }>("xp/luna-frame-right", Look::WinXp);
+const BOTTOM_PIC: &[u8] = crate::art::exactly::<{ 49 * 10 * 4 }>("xp/luna-frame-bottom", Look::WinXp);
+const BUTTON_PIC: &[u8] = crate::art::exactly::<{ 21 * 168 * 4 }>("xp/luna-caption-button", Look::WinXp);
+const CLOSE_PIC: &[u8] = crate::art::exactly::<{ 21 * 168 * 4 }>("xp/luna-close-button", Look::WinXp);
+const MINIMIZE_GLYPH: &[u8] = crate::art::exactly::<{ 13 * 104 * 4 }>("xp/luna-glyph-minimize", Look::WinXp);
+const MAXIMIZE_GLYPH: &[u8] = crate::art::exactly::<{ 13 * 104 * 4 }>("xp/luna-glyph-maximize", Look::WinXp);
+const RESTORE_GLYPH: &[u8] = crate::art::exactly::<{ 13 * 104 * 4 }>("xp/luna-glyph-restore", Look::WinXp);
+const CLOSE_GLYPH: &[u8] = crate::art::exactly::<{ 13 * 104 * 4 }>("xp/luna-glyph-close", Look::WinXp);
+const HELP_GLYPH: &[u8] = crate::art::exactly::<{ 13 * 104 * 4 }>("xp/luna-glyph-help", Look::WinXp);
+
+/// A part of the frame, for the larger masters (`master`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Part {
+    Caption,
+    Maximized,
+    Left,
+    Right,
+    Bottom,
+    Button,
+    Close,
+    Glyph(TitleButton, bool),
+}
+
+/// One part as it was laid at 1x.
+#[derive(Clone, Copy, Debug)]
+pub struct Op {
+    pub part: Part,
+    pub states: i32,
+    pub state: i32,
+    pub margins: (i32, i32, i32, i32),
+    pub rect: Rect,
+}
+
+/// The 1x picture of a part.
+fn picture(part: Part) -> Icon {
+    let (bytes, w): (&[u8], i32) = match part {
+        Part::Caption => (CAPTION_PIC, 66),
+        Part::Maximized => (MAXIMIZED_PIC, 66),
+        Part::Left => (LEFT_PIC, 5),
+        Part::Right => (RIGHT_PIC, 5),
+        Part::Bottom => (BOTTOM_PIC, 49),
+        Part::Button => (BUTTON_PIC, 21),
+        Part::Close => (CLOSE_PIC, 21),
+        Part::Glyph(TitleButton::Minimize, _) => (MINIMIZE_GLYPH, 13),
+        Part::Glyph(TitleButton::Maximize, false) => (MAXIMIZE_GLYPH, 13),
+        Part::Glyph(TitleButton::Maximize, true) => (RESTORE_GLYPH, 13),
+        Part::Glyph(TitleButton::Close, _) => (CLOSE_GLYPH, 13),
+        Part::Glyph(TitleButton::Help, _) => (HELP_GLYPH, 13),
+    };
+    let pixels = bytes.chunks(4).map(|p| u32::from(p[3]) << 24 | u32::from(p[0]) << 16 | u32::from(p[1]) << 8 | u32::from(p[2])).collect();
+    Icon { width: w, height: bytes.len() as i32 / 4 / w, pixels }
+}
+
+/// THE one lookup for a part's larger master (the "upscaled" way above size 1, as the bar's `xp4`
+/// kit): `None` while the owner has made none, and the part is then XP's 1x picture enlarged as
+/// the window's whole picture is (`Scale::enlarge`). A master, 4 times the 1x picture, goes in
+/// here (with its art key) and is laid by `lay_masters`; nothing else changes.
+pub fn master(part: Part) -> Option<Icon> {
+    let _ = part;
+    None
+}
+
+fn lay(fb: &mut Framebuffer, ops: &mut Vec<Op>, part: Part, states: i32, state: i32, margins: (i32, i32, i32, i32), rect: Rect) {
+    crate::xp::paint_part(fb, &picture(part), states, state, margins, rect, false);
+    ops.push(Op { part, states, state, margins, rect });
+}
+
+/// Paints XP's frame over `fb`, the framed picture: the classic picture moved down `TALLER` rows
+/// (`rec.size` plus those rows). `hot`: the button under the pointer. Gives back the parts laid.
+///
+/// A fixed window (the owner's XP, Folder Options): the caption is the picture's own 29 rows,
+/// the bottom 3 rows by the theme's rule (the picture's rows 0, 3 and 4), and each side is the
+/// 4-pixel side with its outer column cut (FrameLeft's and FrameRight's columns 1, 3 and 4).
+pub fn paint(fb: &mut Framebuffer, rec: &Record, hot: Option<TitleButton>) -> Vec<Op> {
+    paint_kind(fb, rec, hot)
+}
+
+fn corners(fb: &mut Framebuffer) {
+    let w = fb.width;
+    for (y, &inset) in CORNER.iter().enumerate() {
+        for x in 0..inset {
+            fb.set(x, y as i32, 0);
+            fb.set(w - 1 - x, y as i32, 0);
+        }
+    }
+}
+
+fn paint_kind(fb: &mut Framebuffer, rec: &Record, hot: Option<TitleButton>) -> Vec<Op> {
+    let mut ops = Vec::new();
+    let (w, h) = (fb.width, fb.height);
+    let kind = rec.kind;
+    let (f, ch) = (kind.frame(), kind.caption_h());
+    let state = i32::from(!rec.active);
+    let caption = if kind == Kind::Maximized { Part::Maximized } else { Part::Caption };
+    lay(fb, &mut ops, caption, 2, state, (28, 35, 9, 17), Rect::new(0, 0, w, ch));
+    if f > 0 {
+        let side = h - ch - f;
+        if kind == Kind::Fixed {
+            for (part, x) in [(Part::Left, 0), (Part::Right, w - 3)] {
+                let mut four = Framebuffer::new(4, side, 0);
+                lay(&mut four, &mut ops, part, 2, state, (2, 2, 0, 0), Rect::new(0, 0, 4, side));
+                fb.blit_part(&four, Rect::new(1, 0, 3, side), x, ch);
+            }
+            // (recorded in the 4-pixel strip's place: the masters' way lays them so later)
+            let n = ops.len();
+            ops[n - 2].rect = Rect::new(-1, ch, 4, side);
+            ops[n - 1].rect = Rect::new(w - 4, ch, 4, side);
+        } else {
+            lay(fb, &mut ops, Part::Left, 2, state, (2, 2, 0, 0), Rect::new(0, ch, f, side));
+            lay(fb, &mut ops, Part::Right, 2, state, (2, 2, 0, 0), Rect::new(w - f, ch, f, side));
+        }
+        if kind == Kind::Fixed {
+            // The 4-row bottom (the picture's rows 0, 1, 3, 4) without its second row.
+            let mut four = Framebuffer::new(w, 4, 0);
+            lay(&mut four, &mut ops, Part::Bottom, 2, state, (5, 5, 2, 2), Rect::new(0, 0, w, 4));
+            fb.blit_part(&four, Rect::new(0, 0, w, 1), 0, h - 3);
+            fb.blit_part(&four, Rect::new(0, 2, w, 2), 0, h - 2);
+            let n = ops.len();
+            ops[n - 1].rect = Rect::new(0, h - 4, w, 4);
+        } else {
+            lay(fb, &mut ops, Part::Bottom, 2, state, (5, 5, 2, 2), Rect::new(0, h - f, w, f));
+        }
+        corners(fb);
+    }
+    let shown = buttons(rec, w);
+    if let Some(icon) = &rec.icon {
+        fb.draw_icon(icon, f + 2, f + 4);
+    }
+    let font = crate::text::xp_caption();
+    let x = f + if rec.icon.is_some() { TEXT_X_ICON } else { TEXT_X };
+    let room = shown.first().map_or(w - f, |(_, r)| r.x) - 2 - x;
+    let title = font.elide(&rec.title, room.max(0));
+    let y = f + TEXT_Y;
+    if rec.active {
+        font.draw(fb, x + 1, y + 1, &title, SHADOW);
+        font.draw(fb, x, y, &title, TEXT);
+    } else {
+        font.draw(fb, x, y, &title, TEXT_BEHIND);
+    }
+    for (b, r) in shown {
+        let base = if !b.enabled {
+            3
+        } else if b.pressed {
+            2
+        } else if hot == Some(b.button) {
+            1
+        } else {
+            0
+        };
+        let state = base + if rec.active { 0 } else { 4 };
+        let back = if b.button == TitleButton::Close { Part::Close } else { Part::Button };
+        lay(fb, &mut ops, back, 8, state, (5, 5, 5, 5), r);
+        let glyph = Part::Glyph(b.button, kind == Kind::Maximized);
+        lay(fb, &mut ops, glyph, 8, state, (0, 0, 0, 0), Rect::new(r.x + 4, r.y + 4, 13, 13));
+    }
+    ops
+}
+
+/// The title's place: its pen 22 pixels inside the frame after the icon (5 without one), its
+/// cell's top 4 rows inside (the capitals' tops on the 8th row, as on the owner's XP).
+const TEXT_X_ICON: i32 = 22;
+const TEXT_X: i32 = 4;
+const TEXT_Y: i32 = 4;
+
+/// Above size 1, the "upscaled" way: every part laid at 1x that has a larger master (`master`) is
+/// laid again over `big` (the whole picture already enlarged) from its master, at the size, by XP's
+/// theme rule with the margins times the size. Parts without a master stay as enlarged.
+pub fn lay_masters(big: &mut Framebuffer, ops: &[Op], scale: Scale) {
+    if scale.quarters() <= 4 || !UPSCALED.load(Ordering::Relaxed) {
+        return;
+    }
+    for op in ops {
+        let Some(m) = master(op.part) else { continue };
+        let k = |v: i32| scale.len(v);
+        let (l, r, t, b) = op.margins;
+        let rect = Rect::new(scale.at(op.rect.x), scale.at(op.rect.y), k(op.rect.w), k(op.rect.h));
+        crate::xp::paint_part(big, &m, op.states, op.state, (k(l), k(r), k(t), k(b)), rect, false);
+    }
+}

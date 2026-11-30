@@ -74,6 +74,7 @@ pub mod volume;
 pub mod web;
 pub mod window;
 pub mod window_icons;
+pub mod luna;
 pub mod window_menu;
 pub mod jpeg;
 pub mod xp;

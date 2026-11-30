@@ -27,6 +27,9 @@ pub(crate) const ENTRIES: &[Entry] = &[
     file!("letters/tahoma-11px", EVERY_LOOK, TrueColor, "fonts/tahoma-11px.glyphs"),
     file!("letters/tahoma-11px-bold", EVERY_LOOK, TrueColor, "fonts/tahoma-11px-bold.glyphs"),
     file!("letters/tahoma-17px-bold", EVERY_LOOK, TrueColor, "fonts/tahoma-17px-bold.glyphs"),
+    // Windows XP's caption (Luna's title bars): Trebuchet MS bold 10 pt (13 px) with XP's
+    // "Standard" smoothing, drawn from the owner's XP's own trebucbd.ttf (a share of ink per pixel).
+    file!("letters/trebuchet-ms-13px-bold-smooth", EVERY_LOOK, TrueColor, "fonts/trebuchet-ms-13px-bold-smooth.gray"),
     // The Windows 7 style's letters at its larger scales (brief 118; the stand-in for Segoe UI 9 pt
     // at the screen's DPI): Tahoma regular, 2 px more per quarter of 100%.
     file!("letters/tahoma-13px", EVERY_LOOK, TrueColor, "fonts/tahoma-13px.glyphs"),

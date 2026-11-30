@@ -207,6 +207,7 @@ pub fn setup(forced: bool) -> bool {
             if running_bar_is(&installed) {
                 log("setup: this copy is the installed one, and its bar is already running; said so");
                 let settings = bevel_core::config::parse(&state_file::read(&dir.join("settings.txt")).text().unwrap_or_default()).0;
+                SETUP_STYLE.with(|s| s.set(settings.bar_style));
                 say_in_look(settings.era, settings.colors, &bevel_core::setup::already_running(bevel_core::about::VERSION));
                 return false;
             }
@@ -235,6 +236,7 @@ pub fn setup(forced: bool) -> bool {
     } else {
         bevel_core::config::parse(&state_file::read(&dir.join("settings.txt")).text().unwrap_or_default()).0
     };
+    SETUP_STYLE.with(|s| s.set(settings.bar_style));
     let answer = match ask(kind, settings.era, settings.colors) {
         Ok(answer) => answer,
         Err(Unshown) => {
@@ -352,11 +354,26 @@ fn is_newer(bundle: &Bundle, exe: &Path, installed_bytes: &[u8], installed: &Pat
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Unshown;
 
+thread_local! {
+    /// The bar style of the copy Setup runs over (its settings.txt): under XP's, Setup's windows
+    /// get XP's frame around the 2000 look (brief 128).
+    static SETUP_STYLE: Cell<bevel_core::theme::BarStyle> = const { Cell::new(bevel_core::theme::BarStyle::Classic) };
+}
+
+/// Setup's look: the copy's look, or under XP's style the 2000 look with XP's frame.
+#[cfg_attr(test, allow(dead_code))]
+fn setup_look(era: Era, depth: Depth, scale: bevel_core::scale::Scale) -> bevel_winkit::kit::Look {
+    match SETUP_STYLE.with(Cell::get) {
+        bevel_core::theme::BarStyle::Xp => bevel_winkit::look::for_look_in(Era::Win2000, Depth::TrueColor, scale, bevel_core::theme::BarStyle::Xp),
+        _ => bevel_winkit::look::for_look(era, depth, scale),
+    }
+}
+
 /// Shows Bevel95 Setup and waits for it. `Err`: it could not be shown; `Ok(None)`: cancelled.
 fn ask(kind: SetupKind, era: Era, depth: Depth) -> Result<Option<(SetupChoice, Answers)>, Unshown> {
     bevel_winkit::look::dpi_aware();
     let (screen, dpi) = bevel_winkit::look::main_screen();
-    let look = bevel_winkit::look::for_look(era, depth, bevel_core::scale::Scale::whole(scale_for_dpi(dpi)));
+    let look = setup_look(era, depth, bevel_core::scale::Scale::whole(scale_for_dpi(dpi)));
     DEPTH.with(|d| d.set(depth));
     let form = SetupWindow::new(Setup::in_look(kind, era), &look.regular);
     ANSWER.with(|a| a.set(None));
@@ -382,7 +399,7 @@ fn closing_page(finished: Finished, era: Era, depth: Depth) {
     }
     bevel_winkit::look::dpi_aware();
     let (screen, dpi) = bevel_winkit::look::main_screen();
-    let look = bevel_winkit::look::for_look(era, depth, bevel_core::scale::Scale::whole(scale_for_dpi(dpi)));
+    let look = setup_look(era, depth, bevel_core::scale::Scale::whole(scale_for_dpi(dpi)));
     DEPTH.with(|d| d.set(depth));
     let form = SetupWindow::new(Setup::finished(finished, era), &look.regular);
     let opened = kit::open_with(SetupHost { form }, look.theme, look.regular, look.bold, look.scale, |w, h| {
@@ -1411,7 +1428,7 @@ fn say_in_look(era: Era, depth: Depth, text: &str) {
     use bevel_winkit::confirm::{self, MessageHost, Place};
     bevel_winkit::look::dpi_aware();
     let (screen, dpi) = bevel_winkit::look::main_screen();
-    let look = bevel_winkit::look::for_look(era, depth, bevel_core::scale::Scale::whole(scale_for_dpi(dpi)));
+    let look = setup_look(era, depth, bevel_core::scale::Scale::whole(scale_for_dpi(dpi)));
     confirm::show_message(Place { look, era, kind: kit::Kind::Tool, work: screen }, NAME, text);
     kit::run_until_closed::<MessageHost>();
 }
