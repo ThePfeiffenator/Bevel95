@@ -303,6 +303,8 @@ pub fn in_front() -> bool {
 /// Opens the window, empty, where the Run dialog opens; if it is open already, it comes
 /// forward as it is.
 pub fn open() {
+    // Under XP's style the folder windows' rows show XP's own pictures.
+    bevel_core::quick::set_xp(start_menu::own_programs_hidden());
     if let Some(hwnd) = kit::hwnd::<FindHost>() {
         take_focus(hwnd);
         return;

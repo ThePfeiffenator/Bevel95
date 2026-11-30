@@ -58,12 +58,15 @@ pub enum BarCommand {
     CheckForUpdates,
     /// Bevel95's Patreon page in the person's own browser (`about::SUPPORT_URL`; brief 125).
     Support,
+    /// The person's My Documents in a folder window (Quick Search under XP's style: the owner,
+    /// 2026-11-30, "I still can't launch it from quick search in XP").
+    MyDocuments,
 }
 
 impl BarCommand {
     /// In the order of their codes: new commands join the end, so the codes that scripts and
     /// tests send to the bar stay what they were.
-    const ALL: [BarCommand; 21] = [
+    const ALL: [BarCommand; 22] = [
         BarCommand::SwitchToWindowsTaskbar,
         BarCommand::Properties,
         BarCommand::Restart,
@@ -85,6 +88,7 @@ impl BarCommand {
         BarCommand::QuickLaunchRefresh,
         BarCommand::CheckForUpdates,
         BarCommand::Support,
+        BarCommand::MyDocuments,
     ];
 
     /// A number standing for the command in a window message (`from_code` reads it back).

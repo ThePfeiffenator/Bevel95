@@ -224,8 +224,9 @@ pub fn commands() -> Vec<Command> {
         bar("Switch to Windows desktop", &["desktop", "classic", "off", "wallpaper"], DesktopOff, "desktop-off"),
         bar("Run...", &["run", "command", "open"], Run, "run"),
         bar("Shut Down...", &["shut down", "turn off", "restart", "log off", "stand by", "power"], ShutDown, "shut-down"),
-        bar("Windows Explorer", &["explorer", "files", "folders"], Explorer, "explorer"),
+        bar("Windows Explorer", &["explorer", "files", "folders", "folder", "file explorer"], Explorer, "explorer"),
         bar("My Computer", &["computer", "drives", "files", "this pc"], MyComputer, "my-computer"),
+        bar("My Documents", &["documents", "my documents", "files", "folder", "folders"], MyDocuments, "my-documents"),
         bar("Restart Bevel95", &["restart", "reload"], Restart, "restart"),
         bar("Exit Bevel95", &["exit", "quit", "close"], Exit, "exit"),
         bar(concat!("About ", crate::product_name!()), &["about", "version", "build", "help", "licence", "license"], About, "about"),
@@ -248,12 +249,36 @@ pub fn commands() -> Vec<Command> {
     out
 }
 
+static XP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the bar shows XP's style (the bar sets it before Quick Search opens): the folder
+/// windows' rows then show XP's own pictures.
+pub fn set_xp(xp: bool) {
+    XP.store(xp, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// The command's small picture in `era`: that look's own picture of the same thing where it had
 /// one (Run, Shut Down, the Taskbar, Windows Explorer, My Computer, Control Panel for Date/Time),
 /// Bevel95's own silver B for what is Bevel95's own.
 pub fn picture(era: Era, action: Action) -> Option<Icon> {
+    picture_in(era, XP.load(std::sync::atomic::Ordering::Relaxed), action)
+}
+
+/// `picture` under XP's style (`xp`) or not.
+pub fn picture_in(era: Era, xp: bool, action: Action) -> Option<Icon> {
     use BarCommand::*;
+    // Under XP's style the folder windows' rows show XP's own 16-pixel pictures.
+    if xp {
+        use crate::xp_icons::{XpIcon, icon};
+        match action {
+            Action::Bar(Explorer) => return Some(icon(XpIcon::WindowsExplorer, 16)),
+            Action::Bar(MyComputer) => return Some(icon(XpIcon::MyComputer, 16)),
+            Action::Bar(MyDocuments) => return Some(icon(XpIcon::MyDocuments, 16)),
+            _ => {}
+        }
+    }
     match action {
+        Action::Bar(MyDocuments) => Some(window_icons::icon(era, ClassicWindow::MyDocuments)),
         Action::Bar(Run) => crate::icons::start_icon_small(era, StartEntry::Run),
         Action::Bar(ShutDown) => crate::icons::start_icon_small(era, StartEntry::ShutDown),
         Action::Bar(Properties | SwitchToWindowsTaskbar) => crate::icons::target_icon(era, Target::BarSettings),
@@ -271,6 +296,24 @@ pub fn picture(era: Era, action: Action) -> Option<Icon> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The folder windows' three rows are found by the words a person types (the owner, 2026-11-30,
+    /// under XP's style) and show XP's own pictures under XP's style.
+    #[test]
+    fn the_folder_windows_rows_are_found_by_their_words() {
+        let all = commands();
+        let found = |word: &str| -> Vec<&str> { all.iter().filter(|c| c.name.to_lowercase().contains(word) || c.words.contains(&word)).map(|c| c.name.as_str()).collect() };
+        assert!(found("explorer").contains(&"Windows Explorer"));
+        assert!(found("computer").contains(&"My Computer"));
+        assert!(found("documents").contains(&"My Documents"));
+        for word in ["files", "folder"] {
+            assert!(found(word).contains(&"Windows Explorer") && found(word).contains(&"My Documents"), "{word}");
+        }
+        let xp = picture_in(Era::Win2000, true, Action::Bar(BarCommand::Explorer)).unwrap();
+        assert_eq!(xp.pixels, crate::xp_icons::icon(crate::xp_icons::XpIcon::WindowsExplorer, 16).pixels);
+        let docs = picture_in(Era::Win2000, true, Action::Bar(BarCommand::MyDocuments)).unwrap();
+        assert_eq!(docs.pixels, crate::xp_icons::icon(crate::xp_icons::XpIcon::MyDocuments, 16).pixels);
+    }
 
     #[test]
     fn the_table_holds_each_thing_to_do_once() {
@@ -314,6 +357,7 @@ mod tests {
                 "Shut Down...",
                 "Windows Explorer",
                 "My Computer",
+                "My Documents",
                 "Restart Bevel95",
                 "Exit Bevel95",
                 "About Bevel95",

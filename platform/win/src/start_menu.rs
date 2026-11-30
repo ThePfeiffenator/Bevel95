@@ -299,25 +299,40 @@ fn own_program_path(file: &str) -> Option<PathBuf> {
     companion_file(std::env::current_exe().ok()?.parent()?, file)
 }
 
+/// The full path to a program shipped with the running bar, under every style (XP's folder
+/// windows are Bevel95's folder program while its Programs menu leaves Bevel95's own out).
+pub fn companion_program(file: &str) -> Option<PathBuf> {
+    companion_file(std::env::current_exe().ok()?.parent()?, file)
+}
+
 /// Lists Bevel95's own programs in the Programs menu where Windows 95, 98 and 2000 kept them:
 /// the games under Accessories > Games, Calculator under Accessories. Nothing is written to the
 /// Start Menu folders: the entry is there while the program's file is present (and not under
 /// XP's bar style).
 fn add_own_programs(root: &mut Folder, dir: &Path) {
-    if !own_programs_shown() {
+    // Under XP's style only Windows Explorer (Accessories, as XP had it: Bevel95's XP folder
+    // window; the owner, 2026-11-30), and only while `xp_folders = own`; the rest stays left out.
+    let xp = !own_programs_shown();
+    if xp && !xp_own_folders() {
         return;
     }
     bevel_core::programs::add_own_programs(root, era_now(), |program| {
+        if xp && program.file != "folders.exe" {
+            return None;
+        }
         companion_file(dir, program.file).map(|path| path.display().to_string())
     });
 }
 
 /// Which of Bevel95's own programs `path` is the file of, if any (its number in `OWN_PROGRAMS`).
+/// Under XP's style only the folder program (Windows Explorer) is one.
 fn own_program(path: &str) -> Option<usize> {
     let file = Path::new(path).file_name()?.to_str()?;
+    let xp = !own_programs_shown();
     OWN_PROGRAMS.iter().position(|program| {
         program.file.eq_ignore_ascii_case(file)
-            && own_program_path(program.file).is_some_and(|own| own.display().to_string().eq_ignore_ascii_case(path))
+            && (!xp || (program.file == "folders.exe" && xp_own_folders()))
+            && companion_program(program.file).is_some_and(|own| own.display().to_string().eq_ignore_ascii_case(path))
     })
 }
 
@@ -335,6 +350,12 @@ pub fn is_own_program(path: &str) -> bool {
 
 /// The picture of one of Bevel95's own programs, if `path` is its file.
 fn own_program_icon(era: Era, path: &str) -> Option<Icon> {
+    if own_programs_hidden() {
+        // Under XP's style: XP's own Windows Explorer picture.
+        let i = own_program(path)?;
+        let n = (OWN_PROGRAMS[i].icon)(era).width.max(16);
+        return Some(bevel_core::xp_icons::icon(bevel_core::xp_icons::XpIcon::WindowsExplorer, n));
+    }
     own_program(path).map(|i| (OWN_PROGRAMS[i].icon)(era))
 }
 

@@ -264,6 +264,11 @@ pub(crate) const ENTRIES: &[Entry] = &[
     // shell32 4. Brought in by `tools/dev/xp-kit.ps1`.
     xp("xp4/icon/folder-32", include_bytes!("../assets/xp4/icons/folder-32.rgba")),
     xp("xp4/icon/folder-48", include_bytes!("../assets/xp4/icons/folder-48.rgba")),
+    // Windows Explorer: explorer.exe's icon 101 (the folder and the magnifying glass), 16, 32, 48
+    // (2026-11-30, Quick Search under XP's style). Brought in by `tools/dev/xp-kit.ps1`.
+    xp("xp4/icon/windows-explorer-16", include_bytes!("../assets/xp4/icons/windows-explorer-16.rgba")),
+    xp("xp4/icon/windows-explorer-32", include_bytes!("../assets/xp4/icons/windows-explorer-32.rgba")),
+    xp("xp4/icon/windows-explorer-48", include_bytes!("../assets/xp4/icons/windows-explorer-48.rgba")),
     xp("xp4/icon/my-network-places-32", include_bytes!("../assets/xp4/icons/my-network-places-32.rgba")),
     xp("xp4/icon/my-network-places-48", include_bytes!("../assets/xp4/icons/my-network-places-48.rgba")),
     xp("xp4/icon/recycle-bin-empty-32", include_bytes!("../assets/xp4/icons/recycle-bin-empty-32.rgba")),

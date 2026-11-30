@@ -2155,6 +2155,36 @@ pub fn xp_own_folder(item: bevel_core::xp_start::Item) -> Option<String> {
     }
 }
 
+/// Windows Explorer under XP's style: My Documents with the Folders tree, in Bevel95's XP folder
+/// window (`folders.exe --explore`), or Windows' own Explorer with `xp_folders = windows` (or when
+/// the folder program cannot start). Nothing is read on the bar's thread.
+pub fn xp_explorer() {
+    let docs = start_menu::documents_folder().map(|d| d.display().to_string());
+    if start_menu::xp_own_folders()
+        && let Some(exe) = start_menu::companion_program("folders.exe")
+    {
+        let mut c = std::process::Command::new(&exe);
+        if let Some(d) = &docs {
+            c.arg("--explore").arg(d);
+        }
+        match c.args(bevel_winkit::log::flag_for(&exe)).spawn() {
+            Ok(_) => return log("Windows Explorer (XP): Bevel95's folder window"),
+            Err(e) => log(&format!("Windows Explorer (XP): could not start the folder windows ({e}); Windows' Explorer opens")),
+        }
+    }
+    // Windows' own Explorer, by its whole path, on My Documents with its folder pane.
+    // (System32's parent is the Windows folder, where explorer.exe is)
+    let system = std::path::PathBuf::from(bevel_winkit::shell::system_program("explorer.exe"));
+    let explorer = system.parent().and_then(|s| s.parent()).map_or_else(|| std::path::PathBuf::from("C:\\Windows\\explorer.exe"), |w| w.join("explorer.exe"));
+    let mut c = std::process::Command::new(&explorer);
+    if let Some(d) = &docs {
+        c.arg(format!("/e,{d}"));
+    }
+    if let Err(e) = c.spawn() {
+        log(&format!("Windows Explorer (XP): Windows' Explorer did not start ({e})"));
+    }
+}
+
 /// Carries out an entry of Windows 7's Start menu that is no place (brief 114): the search box
 /// opens Quick Search (PROVISIONAL: 7 searched in place); Shut down and its arrow the 2000 look's
 /// Shut Down window (PROVISIONAL).
@@ -3332,11 +3362,20 @@ fn run_command(bar: HWND, code: usize, shift: bool) {
         BarCommand::Find => open_find(),
         BarCommand::Run => dialogs::open(DialogKind::Run),
         BarCommand::ShutDown => dialogs::open(DialogKind::ShutDown),
+        // Under XP's style (the owner, 2026-11-30: "I still can't launch it from quick search in
+        // XP"): XP's Windows Explorer opened My Documents with Folders on (the survey, section 9),
+        // in Bevel95's XP folder window, or Windows' own with `xp_folders = windows`.
+        BarCommand::Explorer if start_menu::own_programs_hidden() => xp_explorer(),
         BarCommand::Explorer => match start_menu::own_program_target("folders.exe") {
             Some(target) => window_list::launch(&target),
             None => log("Quick Search: the folder windows' program is missing"),
         },
         BarCommand::MyComputer => desktop::open_item("::my-computer".into()),
+        BarCommand::MyDocuments => match start_menu::documents_folder() {
+            // (as the desktop's My Documents opens: the look's rule, under XP the XP window)
+            Some(d) => desktop::open_item(d.display().to_string()),
+            None => log("Quick Search: My Documents has no folder"),
+        },
         BarCommand::DesktopOn => set_desktop(true),
         BarCommand::DesktopOff => set_desktop(false),
         BarCommand::About => {

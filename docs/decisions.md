@@ -9428,3 +9428,29 @@ Copy, E-mail and Delete and a press does nothing); `xp_links` tests `the_picked_
 a copy there), `e_mail_attaches_only_what_the_window_shows` (links and subfolders left out, both
 limits), `only_no_mail_program_opens_default_apps`, `the_message_is_always_shown_first`. By tests only:
 the picker, the mail program and printing (not tried live: they are the person's files and mail).
+### Windows Explorer, My Computer and My Documents under XP's style (2026-11-30; the owner: "I still can't launch it from quick search in XP")
+
+- **The cause**: Quick Search's "Windows Explorer" started the folder program through
+  `start_menu::own_program_target`, which gives nothing under XP's style (Bevel95's own programs are
+  left out there): the row did nothing but a log line.
+- **Quick Search** (`core::quick`): "Windows Explorer" (words explorer, files, folders, folder, file
+  explorer), "My Computer" (computer, drives, files, this pc) and the new "My Documents" (documents,
+  my documents, files, folder, folders; `BarCommand::MyDocuments`, code 21, added at the end). Under
+  XP's style (`quick::set_xp`, set by the bar when Quick Search opens) their pictures are XP's own
+  16-pixel ones (`quick::picture_in`; `XpIcon::WindowsExplorer`, explorer.exe's icon 101, the folder
+  and magnifying glass, art `xp4/icon/windows-explorer-16/32/48`, PROVISIONAL: which of
+  explorer.exe's icons XP's Accessories entry showed was not captured). Under XP's style Windows
+  Explorer opens Bevel95's XP folder window on My Documents with the Folders tree (the survey,
+  section 9: `bar::xp_explorer`, `folders.exe --explore <My Documents>`); with `xp_folders = windows`
+  Windows' own Explorer (`explorer.exe /e,<My Documents>`, by its whole path). My Computer and My
+  Documents open as the desktop's icons do (`desktop::open_item`: Bevel95's XP window, or Windows' own
+  with `windows`).
+- **All Programs > Accessories > Windows Explorer** under XP's style (`start_menu::add_own_programs`):
+  only that one of Bevel95's own programs (the rest stay left out as decided), only with
+  `xp_folders = own`, with XP's picture (`own_program_icon`); it starts the folder program, which under
+  XP opens My Documents with the tree (`explorer_start`, the 2000 look's rule). In Quick Search that
+  program's row stands for the command of the same name (`find::with_commands`), as in the classic
+  looks.
+- **Proof**: `quick::tests::the_folder_windows_rows_are_found_by_their_words` (the five words, XP's
+  pictures), `find::tests` (the list now 40 commands), `xp_icons` (the new icon at 16, 32, 48). By tests
+  only: the clicks in Quick Search and the Start menu (the owner's bar, never driven by a test).

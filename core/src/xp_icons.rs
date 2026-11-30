@@ -26,6 +26,8 @@ pub enum XpIcon {
     Unknown,
     /// A program (user32 100).
     Program,
+    /// Windows Explorer (explorer.exe's icon 101).
+    WindowsExplorer,
 }
 
 macro_rules! sizes {
@@ -53,6 +55,8 @@ const CD: &[(i32, &[u8])] = sizes![16 => "xp4/icon/drive-cd-16", 32 => "xp4/icon
 const TEXT: &[(i32, &[u8])] = sizes![16 => "xp4/icon/file-text-16", 32 => "xp4/icon/file-text-32", 48 => "xp4/icon/file-text-48"];
 const UNKNOWN: &[(i32, &[u8])] = sizes![16 => "xp4/icon/file-unknown-16", 32 => "xp4/icon/file-unknown-32", 48 => "xp4/icon/file-unknown-48"];
 const PROGRAM: &[(i32, &[u8])] = sizes![16 => "xp4/icon/file-program-16", 32 => "xp4/icon/file-program-32", 48 => "xp4/icon/file-program-48"];
+const EXPLORER: &[(i32, &[u8])] =
+    sizes![16 => "xp4/icon/windows-explorer-16", 32 => "xp4/icon/windows-explorer-32", 48 => "xp4/icon/windows-explorer-48"];
 
 /// `what` at `n` square: a native size as it is, else the next larger shrunk by area (above 48
 /// the 48 enlarged smoothly).
@@ -71,6 +75,7 @@ pub fn icon(what: XpIcon, n: i32) -> Icon {
         XpIcon::Text => TEXT,
         XpIcon::Unknown => UNKNOWN,
         XpIcon::Program => PROGRAM,
+        XpIcon::WindowsExplorer => EXPLORER,
     };
     let (size, bytes) = all.iter().copied().find(|&(s, _)| s >= n).unwrap_or(all[all.len() - 1]);
     let native = crate::luna::icon_of(bytes, size);
@@ -93,7 +98,7 @@ mod tests {
 
     #[test]
     fn every_icon_has_its_native_sizes() {
-        for what in [XpIcon::Folder, XpIcon::DriveFixed, XpIcon::Text, XpIcon::Unknown, XpIcon::Program, XpIcon::MyComputer] {
+        for what in [XpIcon::Folder, XpIcon::DriveFixed, XpIcon::Text, XpIcon::Unknown, XpIcon::Program, XpIcon::MyComputer, XpIcon::WindowsExplorer, XpIcon::MyDocuments] {
             for n in [16, 32, 48] {
                 let i = icon(what, n);
                 assert_eq!((i.width, i.height), (n, n), "{what:?} {n}");
