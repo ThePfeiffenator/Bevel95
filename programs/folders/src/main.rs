@@ -3343,7 +3343,7 @@ impl Hosted for FolderHost {
         // SAFETY: our own window; a valid out-pointer.
         let (ok, maximized) = unsafe { (GetWindowPlacement(hwnd, &mut placement) != 0, IsZoomed(hwnd) != 0) };
         if ok {
-            // As with the classic frame (XP's is taller: brief 128).
+            // As with the classic frame (XP's is taller: XP folder windows).
             let r = kit::classic_rect(hwnd, placement.rcNormalPosition);
             let window = Window {
                 x: r.left,

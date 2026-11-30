@@ -1939,3 +1939,22 @@ in the old style"):
 - The palette of today's pictures in the old style: the halftone palette (the 6×6×6 cube, Internet
   Explorer's grays F8 F1 EA E3 DD D7 CB, Windows' 20 static colors), 235 colors, with error
   diffusion at half strength.
+
+## XP window frame (measured 2026-11-29, `private/probes/xp-folders/notes.md` section 1)
+
+Windows XP Professional SP3, Luna blue, 96 DPI, on the owner's XP Reference PC. Drawn by
+`core::luna` (decisions.md, "XP folder windows").
+
+| what | value |
+|---|---|
+| caption rows, from the window's top | 30 sizable (frame 4 + 26), 29 fixed (3 + 26), 26 maximized |
+| sides / bottom | 4 sizable, 3 fixed (FrameLeft/Right columns 1, 3, 4; FrameBottom rows 0, 3, 4), none maximized |
+| title bar | FrameCaption 66x29 (2 states), margins 28, 35, 9, 17, stretched nearest (29 rows to 30: one middle row doubled); maximized FrameMaximized, same margins |
+| sides, bottom | FrameLeft/FrameRight 5x31 (margins 2, 2), FrameBottom 49x5 (5, 5, 2, 2) |
+| cut corners | rows 0..4 start 5, 3, 2, 1, 1 px in, both top corners (a region, no blending); bottom square |
+| buttons | 21x21 at (frame + 2) from the top; Close's right edge frame + 2 from the window's; 2 apart; sizable 800 wide: 727, 750, 773, rows 6..26; Folder Options 386 wide: "?" 337, "X" 360, rows 5..25 |
+| button pictures | CaptionButton, CloseButton 21x168: normal, hot, pressed, disabled, then inactive the same; glyphs 13x13 at +4, +4, the same 8 states |
+| icon | 16x16 at (frame + 2, frame + 4) |
+| title | Trebuchet MS bold 10 pt (13 px), XP's "Standard" smoothing; pen at frame + 22 (after an icon), frame + 4 (none); cell top frame + 4 (capitals' tops at frame + 8) |
+| title colours | in front FFFFFF with a 0A1883 shadow at +1, +1; behind D8E4F8, no shadow |
+| smoothing | white over the blue: the share of ink as GDI draws white on black (16 levels: 0, 104, 124, 140, 154, 167, 178, 189, 199, 208, 217, 225, 233, 240, 248, 255), blended `(b·(255 − a) + f·(a + 1)) >> 8` (25..59 of 1,500 pixels 1 level off); the darker shadow by `text::DARKER` (104 → 14, 124 → 20, 140 → 30, 154 → 37, 167 → 45, 178 → 56, 189 → 65, 199 → 76, 208 → 87, 217 → 99, 225 → 113, 233 → 131, 240 → 150, 248 → 177) |

@@ -75,7 +75,7 @@ pub fn segoe(px: i32, italic: bool) -> &'static Font {
     })
 }
 
-/// Windows XP's caption letters (Luna's title bars, brief 128): Trebuchet MS bold 10 pt (13 px)
+/// Windows XP's caption letters (Luna's title bars, XP folder windows): Trebuchet MS bold 10 pt (13 px)
 /// with XP's "Standard" smoothing, as GDI draws them from the owner's XP's own trebucbd.ttf
 /// (bevel-winkit's `font::gdi::tests::regenerate_xp_caption_letters`), read once and kept.
 pub fn xp_caption() -> &'static Font {
@@ -152,7 +152,7 @@ pub struct Font {
     /// coverage level (0..=6, sixths) of red, green and blue for each pixel of its ink box
     /// (`ink_w` × height × 3); empty for the plain letters of the classic looks.
     levels: Vec<Vec<u8>>,
-    /// Smoothed letters (Windows XP's "Standard" font smoothing, brief 128: its title bars): per
+    /// Smoothed letters (Windows XP's "Standard" font smoothing, XP folder windows: its title bars): per
     /// glyph, in `glyphs`' order, its ink box's share of ink, 0..=255, per pixel row by row
     /// (`ink_w` × height); empty for every other font.
     gray: Vec<Vec<u8>>,

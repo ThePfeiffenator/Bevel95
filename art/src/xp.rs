@@ -64,7 +64,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
     xp("xp/menu-separator-left", include_bytes!("../assets/xp/menu-separator-left.rgba")),
     xp("xp/menu-separator-right", include_bytes!("../assets/xp/menu-separator-right.rgba")),
     xp("xp/menu-right-icons", include_bytes!("../assets/xp/menu-right-icons.rgba")),
-    // The window frame (Luna), every Bevel95 window under the XP style (brief 128; `core::luna`):
+    // The window frame (Luna), every Bevel95 window under the XP style (XP folder windows; `core::luna`):
     // luna.msstyles' bitmaps as stored, brought in by `private/probes/xp-folders/to-art.ps1`.
     // 66x58: FrameCaption, active then inactive (29 rows each; margins 28, 35, 9, 17; magenta: the
     // rounded top corners). 66x58: FrameMaximized, the same.

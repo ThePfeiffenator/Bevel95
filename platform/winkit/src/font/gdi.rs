@@ -716,7 +716,7 @@ mod tests {
     #[test]
     #[ignore = "writes art/assets/fonts; run it with `cargo regen-letters`"]
     fn regenerate_stored_letters() {
-        // `BEVEL95_REGEN_FACE=<face>` makes only that face's files again (a new face, brief 128).
+        // `BEVEL95_REGEN_FACE=<face>` makes only that face's files again (a new face, XP folder windows).
         let only = std::env::var("BEVEL95_REGEN_FACE").ok();
         for (face, px, bold) in bevel_core::text::stored_list() {
             if only.as_deref().is_some_and(|o| !o.eq_ignore_ascii_case(face)) {
@@ -729,7 +729,7 @@ mod tests {
         }
     }
 
-    /// Windows XP's caption letters as GDI smooths them (brief 128): Trebuchet MS bold 13 px,
+    /// Windows XP's caption letters as GDI smooths them (XP folder windows): Trebuchet MS bold 13 px,
     /// `ANTIALIASED_QUALITY` (XP's "Standard" smoothing), from the owner's XP's own trebucbd.ttf
     /// (in the private folder; Windows 11's newer file draws some letters a pixel wider), loaded
     /// for this process alone; every character of `charset`. GDI's share of ink is laid linearly

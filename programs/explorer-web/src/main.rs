@@ -176,7 +176,7 @@ impl Browser {
             let mut wp = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
             // SAFETY: our own window and a correctly sized struct.
             if unsafe { GetWindowPlacement(self.hwnd, &mut wp) } != 0 {
-                // As with the classic frame (XP's is taller: brief 128).
+                // As with the classic frame (XP's is taller: XP folder windows).
                 let n = bevel_winkit::kit::classic_rect(self.hwnd, wp.rcNormalPosition);
                 let s = self.scale;
                 let (w, h) = (s.old(n.right - n.left), s.old(n.bottom - n.top));

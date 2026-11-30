@@ -356,7 +356,7 @@ struct Unshown;
 
 thread_local! {
     /// The bar style of the copy Setup runs over (its settings.txt): under XP's, Setup's windows
-    /// get XP's frame around the 2000 look (brief 128).
+    /// get XP's frame around the 2000 look (XP folder windows).
     static SETUP_STYLE: Cell<bevel_core::theme::BarStyle> = const { Cell::new(bevel_core::theme::BarStyle::Classic) };
 }
 

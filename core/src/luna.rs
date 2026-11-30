@@ -1,5 +1,5 @@
-//! Windows XP's window frame (Luna, blue) around every Bevel95 window under the XP style (brief
-//! 128; the owner, 2026-11-30: "Might as well do blue frame for all"). Measured on the owner's XP
+//! Windows XP's window frame (Luna, blue) around every Bevel95 window under the XP style (XP folder
+//! windows; the owner, 2026-11-30: "Might as well do blue frame for all"). Measured on the owner's XP
 //! Reference PC (`private/probes/xp-folders/notes.md`, section 1; docs/theme-spec.md, "XP window
 //! frame"): the title bar is luna's FrameCaption drawn by XP's theme rule (`xp::paint_part`,
 //! margins 28, 35, 9, 17), the sides and bottom FrameLeft, FrameRight and FrameBottom, the three

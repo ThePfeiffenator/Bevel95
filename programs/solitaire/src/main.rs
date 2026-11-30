@@ -136,7 +136,7 @@ impl Hosted for Game {
             game.scale = paints.scale;
             if let Some(rect) = maximized {
                 let scale = game.scale;
-                // XP's frame takes its rows above the form (brief 128).
+                // XP's frame takes its rows above the form (XP folder windows).
                 let taller = if paints.theme.bar_style == bevel_core::theme::BarStyle::Xp { bevel_core::luna::TALLER } else { 0 };
                 game.form.set_size(
                     (scale.old_cover(rect.right - rect.left), scale.old_cover(rect.bottom - rect.top) - taller),

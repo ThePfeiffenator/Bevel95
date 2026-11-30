@@ -8881,3 +8881,125 @@ change such a picture is drawn the way the old icons were, by recipe R5 of the i
     rule follows the look a window is drawn in).
   - The first visit of a folder full of new kinds of files takes longer (above); reading the
     48×48 picture instead of the 256×256 one would be quicker but not the study's recipe.
+
+## XP folder windows (a first version, 2026-11-30; the owner: "I think we should do the file explorer for XP for a v2 reddit campaign again focused on xp communities")
+
+The owner's answers to the survey's questions (2026-11-30): "No tabs for now only because I need
+to decide the design and don't want to slow you down. They would need to feel faithful." | "Might
+as well do blue frame for all" | "I would keep the links and yes link to what you can." The
+survey of Windows XP's folder windows on the owner's XP Reference PC (XP Professional SP3, Luna
+blue, 96 DPI) is `private/probes/xp-folders/notes.md` and `plan.md`: every number below comes from
+there unless said; the cuts are in `private/probes/xp-folders/parts`, whole windows in `whole`,
+captures `private/reference/refs/vm/winxp-truecolor-folder-*`. Measured values are in theme-spec.md,
+"XP window frame".
+
+### Step 1: XP's frame (Luna) around every Bevel95 window under the XP style
+
+- **Every window, not only folder windows** (the owner: "blue frame for all"): under the XP bar style
+  every Bevel95 window that has a window frame gets XP's: folder windows, Bevel95 Settings and every
+  kit dialog of the bar (Run, Taskbar Properties, Date/Time, Shut Down, Log Off, About, Quick
+  Search's window), the Calculator, Minesweeper, Solitaire and their dialogs, the Help viewer,
+  Internet Explorer, Setup when it runs over a copy whose settings.txt says `bar_style = xp`
+  (`install::setup_look`). Their contents stay the 2000 look until later steps (a blue frame around
+  2000-look contents is expected for now). The 95, 98 and 2000 looks and the 7 style are unchanged:
+  every golden picture is the same, and 7 keeps the 2000 frame.
+- **How a program knows**: the programs read `bar_style` with the look (`look::load`, `for_era`,
+  `for_look_in`): under XP their theme is `theme::WINXP` (the 2000 theme with XP's bar style) where
+  it was `WIN2000`. A consequence: today's icons in the old style (`icon_style::applies`) no longer
+  convert pictures in Bevel95's programs under XP, as already in the bar's own windows and on the XP
+  desktop (XP showed today's full-colour pictures; PROVISIONAL, the next step replaces the folder
+  window's pictures by XP's own).
+- **The frame goes around the classic picture** (`core::luna`): every window's contents are laid
+  out for the classic frame (`core::window`: 3 pixels for a fixed window, 4 for one that can be
+  resized, none maximized, an 18-row caption and a face row). XP's frame has the same sides and a
+  caption 7 rows taller: 29 rows for a fixed window (3 + 26), 30 for a sizable one (4 + 26), 26
+  maximized. So instead of making `core::window`'s numbers per look (they are used by about 150
+  places of layout code in every program), the window under XP is the classic picture moved down
+  `luna::TALLER` (7) rows, with XP's frame drawn over its edges: the classic caption and frame are
+  covered exactly, the contents untouched. The classic painters (`window::paint_frame`,
+  `paint_sizable_frame`) note what they drew while a recording runs (`luna::record`, `note`): the
+  kind of frame, the title, the icon, in front or not, the buttons with which one is held and
+  which is greyed. The window host (`bevel_winkit::kit`) finds at a window's opening (and when the
+  look changes) whether the form paints a frame over its whole picture under XP's style (a dry 1x
+  painting, `luna_of`), makes the window 7 rows taller above the form (`bounds(form, dy)`, the
+  origin machinery the open lists already used), paints XP's frame over the picture
+  (`luna::paint`), and shapes the window by a region (`kit::shape`: the cut corners, combined with
+  an open list's region). The classic look's code paths are untouched: without XP's style the
+  host's numbers are the old ones (dy 0, no region unless a list is open).
+- **The parts** (`art` `xp/luna-*`, luna.msstyles' own bitmaps as stored, brought in by
+  `private/probes/xp-folders/to-art.ps1`): FrameCaption and FrameMaximized (active, inactive;
+  margins 28, 35, 9, 17, drawn by `xp::paint_part`, XP's theme rule), FrameLeft, FrameRight (2, 2),
+  FrameBottom (5, 5, 2, 2), CaptionButton and CloseButton (8 states: normal, hot, pressed,
+  disabled, then the same inactive), the 13-pixel glyphs (minimize, maximize, restore, close,
+  help; the same 8 states). A fixed window (the owner's XP, Folder Options): the caption is the
+  picture's own 29 rows, the bottom the 3 rows the theme rule gives (the picture's rows 0, 3, 4),
+  and each side the 4-pixel side without its outer column (columns 1, 3, 4: XP's own result,
+  measured, not what the rule gives for 3 columns).
+- **Places**: buttons 21 square, `frame + 2` from the top and the right, 2 apart, from the right:
+  Close, then Maximize (Restore while maximized) or a dialog's "?", then Minimize; a greyed
+  classic button shows XP's disabled state (Minesweeper's Maximize). The icon at (frame + 2,
+  frame + 4), the title's pen at frame + 22 after an icon (frame + 4 without one, Folder Options),
+  its cell top frame + 4. A long title ends in "..." two pixels before the first button
+  (PROVISIONAL: XP's own cut was not captured). Cut corners: rows 0 to 4 start 5, 3, 2, 1, 1 pixels
+  in (both top corners, `luna::CORNER`); none maximized; the bottom corners square.
+- **The title's letters: new stored letters**, Trebuchet MS bold 10 pt (13 px) **with XP's
+  "Standard" smoothing**: the survey said Trebuchet MS bold; the captures show the title smoothed
+  (grey levels at every edge), so plain stored letters could not match. Made by GDI with
+  `ANTIALIASED_QUALITY` from **the owner's XP's own trebucbd.ttf** (version of 2001, loaded for the
+  making process alone; Windows 11's newer file draws "My Computer" 2 pixels wider) and stored
+  with each pixel's share of ink (`Font::new_gray`, `to_stored_gray`; `art`
+  `letters/trebuchet-ms-13px-bold-smooth`, `fonts/*.gray`, 468 letters, every alphabet Bevel95
+  stores; made by bevel-winkit's ignored `font::gdi::tests::regenerate_xp_caption_letters`, checked
+  by the ignored `the_xp_caption_letters_are_what_gdi_draws`; the owner's brief asked for exactly this
+  regeneration, of this face only; `cargo regen-letters` now takes `BEVEL95_REGEN_FACE` to make one
+  face). Laid by `Font::draw_gray`: where the letters are lighter than what is under them, the
+  share as it is (`back·(256 − (a + 1)) + color·(a + 1)) / 256`); where darker (the 0A1883 shadow's
+  green and blue), a far smaller share, GDI's smoothing not being linear (`text::DARKER`, fitted per
+  share on the owner's capture). Shadow 0A1883 one pixel down-right in front, none behind; the title
+  white in front, D8E4F8 behind. The 15 stored faces are unchanged.
+- **Clicks on XP's caption** (`kit::Host::message`): the caption's rows are exactly the rows above
+  the classic contents, so every press there goes to the form at its classic caption
+  (`luna::classic_point`): on one of XP's buttons, that classic button's middle (the form presses,
+  shows and carries out its own button: Close, Minimize, Maximize/Restore, a dialog's "?"); elsewhere
+  the same column on the classic caption's middle row, kept left of the classic buttons, so the form's
+  own caption dragging, double click to maximize and the icon's click do what they did. A held XP
+  button follows the pointer (pressed while on it, as the form's own button does). The button under
+  the pointer is lit (hot) by the host alone; the pointer leaving the window puts it out. Resizing at
+  the 4-pixel borders and corners is Windows' own hit test as before (`resize_hit`, 4 pixels); the
+  smallest size is the form's plus the 7 rows.
+- **Remembered window sizes** (`kit::classic_rect`): a window under XP is 7 rows (times the size)
+  taller than the same contents with the classic frame, its top-left corner where it was. What the
+  programs remember of their windows (folder windows' folders.txt, Internet Explorer's, the Help
+  viewer's article size; Solitaire's maximized size on a change of look) is the rectangle as it
+  would be with the classic frame, so a size remembered in either look keeps the contents' size in
+  the other, and nothing grows at each opening. On the first opening under XP the contents sit 7
+  rows lower on the screen than they did under 2000 (the window's corner stays where it was).
+- **Above size 1**: the frame is drawn at 1x and the whole picture enlarged as before
+  (`Scale::enlarge`: blocks at whole sizes, the chosen way between them). The "upscaled" way's
+  seam: `luna::master(part)` is THE one lookup for a part's larger master, `None` for every part
+  until the owner makes them; `luna::lay_masters` lays the parts that have one again over the
+  enlarged picture at the size, by the theme rule with the margins times the size, as `xp4` does
+  for the bar (`luna::set_upscaled` follows `xp_drawn`). So today, at sizes above 1, both ways show
+  XP's 1x frame enlarged by the size's way, and the title's letters too (as the XP style's other
+  letters). The parts that need masters are listed in private/todo.md.
+- **Proof**: `core/tests/xp_frame.rs`: golden pictures (new) `winxp-frame-active`, `-inactive`,
+  `-maximized`, `-minimize-hot`, `-maximize-hot`, `-close-hot`, `-close-pressed`,
+  `-minimize-pressed`, `-inactive-close-hot`, `-dialog`, `-dialog-inactive`, `-long-title`;
+  `xp_frame_geometry` (the buttons' places, the caption's rows, where a press goes); the ignored
+  `xp_frame_matches_the_owners_xp` against the survey's whole windows: folder-mycomputer (800x600)
+  caption 0 of 20,813 pixels differing, buttons 0, sides 0, bottom 0, the title 50 of 1,500 by at
+  most 1 level; inactive the same with the title 25 by 1; maximized caption 2 by 1, title 59 by 1;
+  Folder Options (a dialog) caption, "?" and "X", sides and bottom 0, the title 53 by 1; the icon
+  (XP's My Computer from the Start menu's set, `xp4::menu_icon`) 154 of 256 by at most 2. The
+  captures of a button under the pointer (min-hot, max-hot, close-hot, close-pressed) have XP's
+  pointer and tooltip drawn in: outside them 0 differ in the caption and the sides away from the
+  tooltip; inside the buttons 15 to 47 differ, the pointer's shape and 3 to 5 pixels at the
+  button's lower left corner (not explained, PROVISIONAL). Tried live (a scratch copy of
+  Minesweeper with its own data folder, `tools/dev/minefield.ps1`, photographed alone): the frame,
+  the greyed Maximize, Close lit under the pointer, a real click on XP's Close closing the game.
+  By tests only: dragging by XP's caption, double-click to maximize, resizing, the maximized frame
+  of a real window, every other program's window.
+- **PROVISIONAL**: the caption's icon of a folder window in Folders mode (XP showed another icon,
+  not identified); the long title's cut; the 5 corner pixels of a hot button; XP's dialogs' title
+  without an icon (the Folder Options capture) applied to every Bevel95 dialog; a sizable window
+  without an icon (none exists today).

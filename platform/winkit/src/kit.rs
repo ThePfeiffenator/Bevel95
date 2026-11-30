@@ -170,7 +170,7 @@ struct Host<H: Hosted> {
     /// form and the list.
     origin: (i32, i32),
     extent: (i32, i32),
-    /// Windows XP's frame goes around this window (brief 128, `luna`): the look is XP's style's
+    /// Windows XP's frame goes around this window (XP folder windows, `luna`): the look is XP's style's
     /// and the form paints a classic window frame over its whole picture. The window is then
     /// `luna::TALLER` rows taller than the form, above it.
     luna: bool,
@@ -194,7 +194,7 @@ fn luna_of<F: Form>(form: &F, look: &Look) -> Option<bevel_core::luna::Record> {
 }
 
 thread_local! {
-    /// The screen rows XP's frame adds to each window that has it (brief 128): `classic_rect`.
+    /// The screen rows XP's frame adds to each window that has it (XP folder windows): `classic_rect`.
     static TALLER_BY: RefCell<Vec<(HWND, i32)>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -209,7 +209,7 @@ fn note_taller(hwnd: HWND, rows: i32) {
 }
 
 /// A window's rectangle as it would be with the classic frame (`r` shortened by the rows XP's
-/// frame adds at its top; brief 128): what a program remembers of its window, so that a size
+/// frame adds at its top; XP folder windows): what a program remembers of its window, so that a size
 /// remembered in one look neither shrinks nor grows the window's contents in the other. The
 /// window's top-left corner stays where it is.
 pub fn classic_rect(hwnd: HWND, r: RECT) -> RECT {
@@ -273,7 +273,7 @@ impl<H: Hosted> Host<H> {
         let (ox, mut oy) = self.origin;
         let mut ops = Vec::new();
         if self.luna {
-            // XP's frame around the classic picture, `TALLER` rows above it (brief 128).
+            // XP's frame around the classic picture, `TALLER` rows above it (XP folder windows).
             let rec = bevel_core::luna::window_frame(recs, (w, h));
             if let Some(rec) = &rec {
                 let mut framed = Framebuffer::new(w, h + bevel_core::luna::TALLER, 0);
@@ -318,7 +318,7 @@ impl<H: Hosted> Host<H> {
             let (x, y) = point(lparam);
             on_form(x, y)
         };
-        // XP's caption (brief 128): its buttons light under the pointer, and a press on it goes to
+        // XP's caption (XP folder windows): its buttons light under the pointer, and a press on it goes to
         // the form at its classic caption (`luna::classic_point`), so that dragging, the double
         // click, the icon's menu and the buttons do what they did.
         let mut luna_repaint = false;
@@ -551,7 +551,7 @@ impl<H: Hosted> Host<H> {
                     let w = i32::from(lparam as u16);
                     let h = i32::from((lparam >> 16) as u16);
                     // Round up: a non-integral last row or column is clipped by the client DC.
-                    // XP's frame's rows above the form are not the form's (brief 128).
+                    // XP's frame's rows above the form are not the form's (XP folder windows).
                     let form = (s.old_cover(w), s.old_cover(h) - dy);
                     self.hosted.resized(form, wparam as u32 == SIZE_MAXIMIZED);
                     if !s.is_whole() && self.origin == (0, dy) {
@@ -740,7 +740,7 @@ fn reshape<H: Hosted>(hwnd: HWND) {
 }
 
 /// Shapes the window by a region: to the form and its open list while a list reaches past the
-/// form, and under XP's frame (brief 128) to the frame's cut top corners (`luna::CORNER`) unless
+/// form, and under XP's frame (XP folder windows) to the frame's cut top corners (`luna::CORNER`) unless
 /// maximized; none otherwise.
 fn shape<H: Hosted>(hwnd: HWND) {
     let Some((s, (ox, oy), (w, h), dy, drop, past)) = lift::<H, _>(|host| {
@@ -886,7 +886,7 @@ pub fn open_another<H: Hosted>(
     register::<H>();
     let scale = look.scale;
     hosted.form_mut().layout(&look.fonts());
-    // XP's frame (brief 128): the window `TALLER` rows taller than the form, above it.
+    // XP's frame (XP folder windows): the window `TALLER` rows taller than the form, above it.
     let luna = luna_of(hosted.form(), &look);
     let dy = if luna.is_some() { bevel_core::luna::TALLER } else { 0 };
     let (w, h) = hosted.form().size();
@@ -1009,7 +1009,7 @@ pub fn retheme_with<H: Hosted>(look: Look, place: impl FnOnce(i32, i32, RECT) ->
     let Some((hwnd, w, h, dy)) = lift::<H, _>(|host| {
         host.look = Look { scale, ..look };
         host.relayout();
-        // XP's frame comes or goes with the look (brief 128).
+        // XP's frame comes or goes with the look (XP folder windows).
         host.find_luna();
         let dy = host.dy();
         let (w, h) = host.hosted.form().size();

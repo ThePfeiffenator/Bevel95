@@ -1,4 +1,4 @@
-//! Windows XP's window frame (Luna) around a Bevel95 window (`bevel_core::luna`, brief 128): its
+//! Windows XP's window frame (Luna) around a Bevel95 window (`bevel_core::luna`, XP folder windows): its
 //! golden pictures (`tests/golden/winxp-frame-*.png`, written only by the ignored
 //! `write_xp_frame_goldens`), and the comparison with the owner's XP Reference PC (ignored: it
 //! needs the private captures, `private/probes/xp-folders/whole/*.png`, each window cut alone):
