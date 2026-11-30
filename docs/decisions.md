@@ -8582,6 +8582,31 @@ Start menu" (under 7 the desktop still shows nothing). Measurements: the owner's
   on the classic desktops (`desktop_items`), with today's picture enlarged the same way and XP's
   label style; folders show XP's folder. A shortcut gets the 2000 look's arrow (XP's own arrow is
   not among the owner's dumped files: PROVISIONAL).
+- **The person's own items sharp above size 1** (2026-11-29; the owner, at size 2 upscaled: "my
+  icons look blurry and weird on my XP desktop so far rather than sharp"). The cause: their
+  picture was only today's 32×32 (the shell's large list, the classic desktops' reading), and
+  `final_picture` enlarged it with `xp4::resample`, bilinear, to 48, 64 or 96. Now, drawn upscaled
+  above size 1, each of the person's files and shortcuts (`xp_desktop::is_live`: a picture read
+  from Windows, never XP's own five, a folder or a kind) asks Windows for its picture at the box's
+  size (`live_wants`: the file at `scale` times 32), read by the bar's store of live pictures
+  (`seven_store`, `Asker::Desktop`; the XP Start menu's and the bar's machinery and rules: read
+  off the desktop's thread, a stand-in until it arrives, tried again up to three times
+  (`picture_store`), and the desktop painted again whole when pictures arrive:
+  `Bevel95.Desktop.LivePictures`). The picture is `window_list::read_icon_at`: the shell's
+  256×256, else (for a box up to 48) its 48×48, brought down by area averaging with each pixel
+  weighted by its alpha (`Icon::downscaled`, as the XP Start menu's and the bar's pictures: in
+  sRGB, not linear light; no fringe). A shortcut gets the 2000 arrow enlarged smoothly over it.
+  The stand-in, and the picture of a file whose largest frame is smaller than the box (the store
+  finds none and keeps the stand-in for good after its tries), is the 32×32 enlarged smoothly
+  as before (`xp4::resample`, bilinear): the one smooth step the upscaled way already uses for
+  XP's own 48s. Size 1 and `xp_drawn = exact`: the 32 as before. Today's pictures stay
+  unconverted here: the XP desktop never asks `icon_style` (XP showed full-color soft icons;
+  `the_old_style_never_reaches_the_xp_desktop`). Golden `winxp-desktop-live-200`.
+- **XP's own five above size 1, as they are drawn** (no change yet: the owner chooses between
+  larger masters and the 32 doubled): at 1.5 the native 48 (no filter); at 2, 3 and 4 the 48
+  enlarged bilinear in premultiplied color (`xp4::resample`) to 64, 96 and 128. A sharper honest
+  filter for 48 to 64 would be "sharp bilinear": the 48 doubled by nearest neighbour to 96, then
+  area-averaged down to 64 (only the seams between pixels are mixed); not built.
 - **Labels**: the XP style's letters (Tahoma 8, the stored letters), white, centred on the picture,
   the text cell 4 rows below it, wrapping at 71 pixels and two lines at most except on the focus
   icon (the 2000 rules: PROVISIONAL where notes.md did not measure); the soft shadow by notes.md's

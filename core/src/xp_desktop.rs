@@ -176,11 +176,71 @@ pub fn picture(d: &Desktop, i: usize, large: bool) -> Option<Icon> {
 /// drawn upscaled (`upscaled`: its largest own picture, the 48, scaled smoothly to the box, never
 /// in blocks) or exactly (the 32 enlarged by the way the size is drawn, as the XP bar's EXACT way).
 pub fn final_picture(d: &Desktop, i: usize, scale: Scale, upscaled: bool) -> Option<Icon> {
+    final_picture_with(d, i, scale, upscaled, &|_, _| None)
+}
+
+/// A live picture asked of Windows at a size: `live(file, n)` gives the file's picture at `n`×`n`
+/// as far as it is read yet (the bar's store: `seven_store::picture_at`), `None` meanwhile.
+pub type LivePictures<'a> = &'a dyn Fn(&str, i32) -> Option<Icon>;
+
+/// Whether icon `i` is one of the person's own items with today's picture read from Windows (a file
+/// or shortcut on their desktop), whose larger pictures Windows can give (`live_wants`); not XP's
+/// own icons, a folder or a kind the look draws itself.
+pub fn is_live(d: &Desktop, i: usize) -> bool {
+    matches!(d.items.get(i).map(|it| &it.picture), Some(Shown::Own(Some(_)) | Shown::Shell(_)))
+}
+
+/// The pictures the XP desktop wants read at its final size (the owner, 2026-11-29: "my icons look
+/// blurry and weird on my XP desktop"): each live item's file at `scale` times 32, only above size
+/// 1 and only when drawn upscaled (the exact way enlarges the 32 in blocks, as its name says).
+pub fn live_wants(d: &Desktop, scale: Scale, upscaled: bool) -> Vec<(String, i32)> {
+    let n = scale.len(32);
+    if n == 32 || !upscaled {
+        return Vec::new();
+    }
+    (0..d.items.len()).filter(|&i| is_live(d, i)).map(|i| (d.items[i].id.clone(), n)).collect()
+}
+
+/// `src` laid over `dst` (both straight alpha, the same size).
+fn over_straight(dst: &mut Icon, src: &Icon) {
+    for (d, &s) in dst.pixels.iter_mut().zip(&src.pixels) {
+        let sa = s >> 24;
+        if sa == 0 {
+            continue;
+        }
+        let da = *d >> 24;
+        let oa = sa * 255 + da * (255 - sa);
+        if oa == 0 {
+            continue;
+        }
+        let ch = |k: u32| {
+            let (sc, dc) = ((s >> k) & 0xFF, (*d >> k) & 0xFF);
+            ((sc * sa * 255 + dc * da * (255 - sa) + oa / 2) / oa).min(255) << k
+        };
+        *d = (oa + 127) / 255 << 24 | ch(16) | ch(8) | ch(0);
+    }
+}
+
+/// `final_picture` with the live pictures known so far: above size 1, drawn upscaled, a person's
+/// own item shows the picture Windows gives at the box's size (its largest frame brought down by
+/// area averaging: `window_list::read_icon_at`), a shortcut its arrow enlarged over it; until that
+/// picture is read, or when Windows has none as large as the box, its 32×32 enlarged smoothly as
+/// before (the stand-in).
+pub fn final_picture_with(d: &Desktop, i: usize, scale: Scale, upscaled: bool, live: LivePictures) -> Option<Icon> {
     let n = scale.len(32);
     if n == 32 {
         return picture(d, i, false);
     }
     if upscaled {
+        if is_live(d, i)
+            && let Some(mut big) = live(&d.items[i].id, n).filter(|b| b.width == n && b.height == n)
+        {
+            if d.items[i].shortcut {
+                let arrow = crate::xp4::resample(&crate::desktop_art::shortcut_arrow(Era::Win2000), n, n);
+                over_straight(&mut big, &arrow);
+            }
+            return Some(big);
+        }
         let src = picture(d, i, true).or_else(|| picture(d, i, false))?;
         return Some(crate::xp4::resample(&src, n, n));
     }
@@ -365,6 +425,12 @@ fn intersects(a: Rect, b: Rect) -> bool {
 /// same size: `ground()`): the wallpaper, every icon that reaches into it, the selection rectangle,
 /// the dragged icons and the rename box. Returns the screen pixels painted.
 pub fn paint(out: &mut Framebuffer, ground: &Framebuffer, d: &Desktop, theme: &Theme, font: &Font, scale: Scale, upscaled: bool, region: Rect) -> Rect {
+    paint_with(out, ground, d, theme, font, scale, upscaled, region, &|_, _| None)
+}
+
+/// `paint` with the live pictures read so far (`final_picture_with`).
+#[allow(clippy::too_many_arguments)]
+pub fn paint_with(out: &mut Framebuffer, ground: &Framebuffer, d: &Desktop, theme: &Theme, font: &Font, scale: Scale, upscaled: bool, region: Rect, live: LivePictures) -> Rect {
     // A 1x area on whole multiples of 4, so that a quarter size's enlargement joins the rest.
     let x0 = (region.x - 3).div_euclid(4) * 4;
     let y0 = (region.y - 4).div_euclid(4) * 4;
@@ -397,7 +463,7 @@ pub fn paint(out: &mut Framebuffer, ground: &Framebuffer, d: &Desktop, theme: &T
         }
         let selected = d.shows_selected(i, d.active) && renaming != Some(i);
         let pic = d.icon_rect(i);
-        if let Some(icon) = final_picture(d, i, scale, upscaled) {
+        if let Some(icon) = final_picture_with(d, i, scale, upscaled, live) {
             let opacity = if d.is_faded(i) { 128 } else { 255 };
             lay(out, &icon, scale.at(pic.x), scale.at(pic.y), clip, selected, opacity);
         }
@@ -417,7 +483,7 @@ pub fn paint(out: &mut Framebuffer, ground: &Framebuffer, d: &Desktop, theme: &T
         let mut dragged = Framebuffer::new(r.w, r.h, 0);
         for &i in items.iter().filter(|&&i| i < d.items.len()) {
             let pic = d.icon_rect(i);
-            if let Some(icon) = final_picture(d, i, scale, upscaled) {
+            if let Some(icon) = final_picture_with(d, i, scale, upscaled, live) {
                 lay(out, &icon, scale.at(pic.x + delta.0), scale.at(pic.y + delta.1), clip, true, DRAG_ALPHA);
             }
             let (lines, boxr) = d.label(font, i);
@@ -572,6 +638,96 @@ mod tests {
         assert!(blocky, "the exact way enlarges in blocks");
         assert_ne!(up.pixels, exact.pixels, "the upscaled way is drawn from the 48");
         assert_eq!(final_picture(&d, 1, Scale::from_quarters(6), true).unwrap().pixels, rgba(MY_COMPUTER[1], 48).pixels, "1.5: the native 48");
+    }
+
+    /// A made-up soft picture of `n`×`n` (a disc fading out), as today's Windows gives them.
+    fn soft(n: i32, color: u32) -> Icon {
+        let c = (n as f64 - 1.0) / 2.0;
+        let pixels = (0..n * n)
+            .map(|k| {
+                let (x, y) = ((k % n) as f64 - c, (k / n) as f64 - c);
+                let a = ((n as f64 * 0.45 - (x * x + y * y).sqrt()) * 128.0).clamp(0.0, 255.0) as u32;
+                if a == 0 { 0 } else { a << 24 | color }
+            })
+            .collect();
+        Icon { width: n, height: n, pixels }
+    }
+
+    fn with_item(shortcut: bool) -> Desktop {
+        let mut d = Desktop::new_xp(Rect::new(0, 0, 800, 570));
+        d.set_files(vec![crate::desktop_icons::Item {
+            id: "C:\\Desk\\Thing.lnk".into(),
+            name: "Thing".into(),
+            picture: Shown::Own(Some(soft(32, 0x2080E0))),
+            shortcut,
+            folder: false,
+            type_name: String::new(),
+            size: 1,
+            modified: 0,
+        }]);
+        d
+    }
+
+    /// The owner's blurry icons: a person's own item above size 1 shows Windows' picture at the box's
+    /// size once it is read (never the 32 enlarged); until then, or without one, the 32 enlarged
+    /// smoothly as before; the exact way and size 1 as before; XP's own icons never ask.
+    #[test]
+    fn the_persons_items_are_sharp_above_size_1() {
+        let d = with_item(false);
+        let i = d.index_of("C:\\Desk\\Thing.lnk").unwrap();
+        assert!(is_live(&d, i));
+        assert!((0..d.items.len()).filter(|&k| k != i).all(|k| !is_live(&d, k)), "XP's own icons are not asked for");
+        for (quarters, n) in [(6, 48), (8, 64), (12, 96)] {
+            let scale = Scale::from_quarters(quarters);
+            assert_eq!(live_wants(&d, scale, true), vec![("C:\\Desk\\Thing.lnk".to_string(), n)]);
+            let sharp = soft(n, 0x2080E0);
+            let live = |file: &str, size: i32| (file == "C:\\Desk\\Thing.lnk" && size == n).then(|| sharp.clone());
+            assert_eq!(final_picture_with(&d, i, scale, true, &live).unwrap(), sharp, "{n}: Windows' own picture at the box's size");
+            // Not read yet: the stand-in, the 32 enlarged smoothly (as before).
+            let stand_in = final_picture_with(&d, i, scale, true, &|_, _| None).unwrap();
+            assert_eq!(stand_in, crate::xp4::resample(&soft(32, 0x2080E0), n, n));
+            // A picture of the wrong size is never drawn.
+            let wrong = |_: &str, _: i32| Some(soft(32, 0xFF0000));
+            assert_eq!(final_picture_with(&d, i, scale, true, &wrong).unwrap(), stand_in);
+        }
+        // Size 1 and the exact way: nothing asked, the 32 as before.
+        assert!(live_wants(&d, Scale::ONE, true).is_empty());
+        assert!(live_wants(&d, Scale::whole(2), false).is_empty());
+        let any = |_: &str, _: i32| Some(soft(64, 0xFF0000));
+        assert_eq!(final_picture_with(&d, i, Scale::ONE, true, &any).unwrap(), soft(32, 0x2080E0));
+        assert_eq!(final_picture_with(&d, i, Scale::whole(2), false, &any), final_picture(&d, i, Scale::whole(2), false));
+        // A shortcut gets its arrow over the sharp picture (the arrow's black lies in the corner).
+        let d = with_item(true);
+        let i = d.index_of("C:\\Desk\\Thing.lnk").unwrap();
+        let sharp = |_: &str, _: i32| Some(soft(64, 0x2080E0));
+        let with_arrow = final_picture_with(&d, i, Scale::whole(2), true, &sharp).unwrap();
+        assert_ne!(with_arrow, soft(64, 0x2080E0));
+        assert_eq!(with_arrow.pixels[(32 * 64 + 32) as usize], soft(64, 0x2080E0).pixels[(32 * 64 + 32) as usize], "the middle untouched");
+    }
+
+    /// XP showed full-color soft icons: the old style (`icon_style`) never reaches the XP desktop,
+    /// even for a picture the readers converted for the classic looks.
+    #[test]
+    fn the_old_style_never_reaches_the_xp_desktop() {
+        use crate::icon_style::{Live, prepare};
+        let today = soft(32, 0x10C070);
+        let back = prepare(Live::from_windows(today.clone()), || None);
+        assert!(crate::icon_style::shown(&crate::theme::WIN2000, &today).is_some(), "converted for the classic looks");
+        assert!(crate::icon_style::shown(&crate::theme::WINXP, &today).is_none());
+        let mut d = Desktop::new_xp(Rect::new(0, 0, 800, 570));
+        d.set_files(vec![crate::desktop_icons::Item {
+            id: "C:\\Desk\\b.txt".into(),
+            name: "b".into(),
+            picture: Shown::Own(Some(back)),
+            shortcut: false,
+            folder: false,
+            type_name: String::new(),
+            size: 1,
+            modified: 0,
+        }]);
+        let i = d.index_of("C:\\Desk\\b.txt").unwrap();
+        assert_eq!(final_picture(&d, i, Scale::ONE, true).unwrap(), today, "today's picture, unconverted");
+        assert_eq!(final_picture(&d, i, Scale::whole(2), true).unwrap(), crate::xp4::resample(&today, 64, 64));
     }
 
     #[test]

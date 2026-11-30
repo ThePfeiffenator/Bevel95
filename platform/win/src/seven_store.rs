@@ -40,6 +40,8 @@ pub enum Asker {
     BarSized = 1,
     Menu = 2,
     MenuSized = 3,
+    /// The XP desktop's pictures of the person's own items at their final size.
+    Desktop = 4,
 }
 
 /// The 1x pictures' size.
@@ -98,7 +100,7 @@ pub fn menus_told() {
 
 type Key = (String, i32);
 
-static WANTED: Mutex<[Vec<Key>; 4]> = Mutex::new([Vec::new(), Vec::new(), Vec::new(), Vec::new()]);
+static WANTED: Mutex<[Vec<Key>; 5]> = Mutex::new([Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new()]);
 static KNOWN: Mutex<Option<HashMap<Key, Entry>>> = Mutex::new(None);
 static RUNNING: AtomicBool = AtomicBool::new(false);
 /// The event that wakes the thread when the wanted lists changed (auto-reset, made once; 0: not
@@ -427,6 +429,8 @@ fn repaint() {
         // SAFETY: InvalidateRect may be called from any thread; the bar may be gone (then it fails).
         unsafe { InvalidateRect(bar, null(), 0) };
     }
+    // The XP desktop takes up its pictures too (it paints into its own picture of the screen).
+    crate::desktop::live_pictures_arrived();
 }
 
 #[cfg(test)]

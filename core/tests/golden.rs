@@ -2639,6 +2639,44 @@ fn xp_desktop_scene(quarters: i32, upscaled: bool, selected: bool, crop: Option<
     cut
 }
 
+/// The XP desktop at 2, UPSCALED, with two of the person's own items (made-up, a shortcut and a
+/// file): their pictures as Windows gives them at the box's size (here drawn at 64 by the test),
+/// never their 32×32 enlarged; the left column and the items, top left.
+fn xp_desktop_live_scene() -> Framebuffer {
+    use bevel_core::desktop_icons::{Item as FileItem, Picture};
+    use bevel_core::scale::Scale;
+    let scale = Scale::whole(2);
+    let font = load_font(&WIN2000, false);
+    let mut d = bevel_core::desktop_icons::Desktop::new_xp(Rect::new(0, 0, 800, 570));
+    d.show_internet(true);
+    let files = [("C:\\Desk\\Wave Browser.lnk", "Wave Browser", 0, true), ("C:\\Desk\\Player.exe", "Player", 1, false)];
+    d.set_files(
+        files
+            .iter()
+            .map(|&(id, name, kind, shortcut)| FileItem {
+                id: id.into(),
+                name: name.into(),
+                picture: Picture::Own(Some(modern_icon(kind, 32))),
+                shortcut,
+                folder: false,
+                type_name: String::new(),
+                size: 1,
+                modified: 0,
+            })
+            .collect(),
+    );
+    let live = |file: &str, n: i32| files.iter().find(|f| f.0 == file).map(|f| modern_icon(f.2, n));
+    let (w, h) = (scale.len(800), scale.len(600));
+    let ground = bevel_core::xp_desktop::ground(w, h, &[]);
+    let mut out = ground.clone();
+    let part = Rect::new(0, 0, 200, 500);
+    bevel_core::xp_desktop::paint_with(&mut out, &ground, &d, &bevel_core::theme::WINXP, &font, scale, true, Rect::new(0, 0, 800, 600), &live);
+    let s = scale.rect(part);
+    let mut cut = Framebuffer::new(s.w, s.h, 0);
+    cut.blit(&out, -s.x, -s.y);
+    cut
+}
+
 /// The XP Start menu (made-up names, nothing under the pointer) over `two_colours` with a margin
 /// of 6, at `quarters`: at 1x as painted, above it enlarged the EXACT way or UPSCALED (brief 125:
 /// its rounded top corners see-through in both ways).
@@ -2841,6 +2879,7 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
         Scene { section, name: "winxp-desktop".into(), caption: "The XP desktop at 800x600, size 1: Bliss as it is, the four icons of the left column and the Recycle Bin in its corner", image: xp_desktop_scene(4, true, false, None) },
         Scene { section, name: "winxp-desktop-selected".into(), caption: "The XP desktop's left column, My Computer selected after a key (316AC5 box, the picture tinted half, the focus frame)", image: xp_desktop_scene(4, true, true, Some(Rect::new(0, 0, 100, 330))) },
         Scene { section, name: "winxp-desktop-upscaled-200".into(), caption: "The XP desktop at 2, UPSCALED (top left): Bliss stretched smoothly to the screen's pixels, the pictures from XP's 48s, the letters enlarged", image: xp_desktop_scene(8, true, true, Some(Rect::new(0, 0, 100, 170))) },
+        Scene { section, name: "winxp-desktop-live-200".into(), caption: "The XP desktop at 2, UPSCALED, with two of the person's own items (made-up): Windows' own pictures at the box's size, sharp, the shortcut's arrow over one", image: xp_desktop_live_scene() },
         Scene { section, name: "winxp-desktop-exact-200".into(), caption: "The same at 2, the EXACT way: XP's 32x32 pictures enlarged in blocks", image: xp_desktop_scene(8, false, true, Some(Rect::new(0, 0, 100, 170))) },
         Scene {
             section: "Windows 7 (bar style)",

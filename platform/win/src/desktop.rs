@@ -120,6 +120,24 @@ static WM_CHECK: Private = Private::new("Bevel95.Desktop.Check");
 /// Posted to the desktop window by the bar: go (`hide`).
 static WM_GO: Private = Private::new("Bevel95.Desktop.Go");
 
+/// Posted to the desktop window by the bar's store of live pictures: pictures arrived; the XP
+/// desktop paints again with them (`live_pictures_arrived`).
+static WM_LIVE_PICTURES: Private = Private::new("Bevel95.Desktop.LivePictures");
+/// A `WM_LIVE_PICTURES` waits for the desktop (posted once until taken).
+static LIVE_TOLD: AtomicBool = AtomicBool::new(false);
+
+/// The bar's store read pictures (any thread): the XP desktop, if it is shown, takes them up.
+pub fn live_pictures_arrived() {
+    let hwnd = DESKTOP.load(Ordering::SeqCst) as HWND;
+    if hwnd.is_null() || LIVE_TOLD.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    // SAFETY: posting to our own desktop window from any thread; it may be gone (then it fails).
+    if unsafe { PostMessageW(hwnd, WM_LIVE_PICTURES.id(), 0, 0) } == 0 {
+        LIVE_TOLD.store(false, Ordering::SeqCst);
+    }
+}
+
 /// The desktop window (0 while there is none).
 static DESKTOP: AtomicUsize = AtomicUsize::new(0);
 /// The desktop's thread is running (making, keeping or ending the window).
@@ -1022,8 +1040,13 @@ fn repaint(hwnd: HWND, st: &mut State, r: Rect) {
         return;
     }
     let d = if let Some(xp) = st.xp.as_mut() {
-        // The XP desktop: painted straight at the screen's pixels.
-        bevel_core::xp_desktop::paint(&mut xp.out, &xp.ground, &st.view, st.look.theme, &st.look.font, st.look.scale, st.look.xp_upscaled, r)
+        // The XP desktop: painted straight at the screen's pixels. The person's own items above
+        // size 1: Windows' picture at the box's size, read by the bar's store off this thread
+        // (`seven_store`: a stand-in until it arrives, tried again, a repaint when it comes).
+        use bevel_core::xp_desktop;
+        crate::seven_store::want_sized(crate::seven_store::Asker::Desktop, &xp_desktop::live_wants(&st.view, st.look.scale, st.look.xp_upscaled));
+        let live = |file: &str, n: i32| crate::seven_store::picture_at(file, n);
+        xp_desktop::paint_with(&mut xp.out, &xp.ground, &st.view, st.look.theme, &st.look.font, st.look.scale, st.look.xp_upscaled, r, &live)
     } else {
         let fonts = Fonts { regular: &st.look.font, bold: &st.look.font };
         st.view.paint(&mut st.fb, st.look.theme, &fonts, r);
@@ -2366,6 +2389,12 @@ pub unsafe extern "system" fn desktop_proc(hwnd: HWND, msg: u32, wparam: WPARAM,
         }
         m if m == WM_LOOK.id() => {
             rebuild(hwnd, wparam == 1);
+            return 0;
+        }
+        m if m == WM_LIVE_PICTURES.id() => {
+            LIVE_TOLD.store(false, Ordering::SeqCst);
+            // Only the XP desktop draws them; painted again whole (a lookup per item, no file call).
+            with_state(hwnd, |st, _| if st.xp.is_some() { everything(st) } else { Vec::new() });
             return 0;
         }
         m if m == WM_ARRANGE.id() => {
