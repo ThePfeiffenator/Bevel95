@@ -450,6 +450,10 @@ pub struct PopupMetrics {
     pub arrow: Arrow,
     pub sep: Separator,
     pub submenu: SubmenuPlacement,
+    /// Windows XP's flat menus (`WINXP_MENUS`, the programs' menus under the XP style): white with
+    /// a 1-pixel ACA899 border, a 316AC5 selection, a 1-pixel ACA899 separator line, greyed entries
+    /// ACA899 and not etched.
+    pub flat: bool,
 }
 
 /// The submenu arrow: a 4×7 triangle.
@@ -608,6 +612,7 @@ pub const WIN95: Theme = Theme {
         arrow: Arrow { right: 6, box_h: 9 },
         sep: Separator { h: 9, line_y: 3, inset: 0 },
         submenu: SubmenuPlacement { overlap: 6, flip_up: true, margin_bottom: 0 },
+        flat: false,
     },
 };
 
@@ -783,6 +788,17 @@ pub const WINXP: Theme = Theme {
     task: TaskMetrics { gap_after_start: 8, spacing: 0, ..WIN2000.task },
     tray: TrayMetrics { margin_x: 12, icon_step: 18, ..WIN2000.tray },
     ..WIN2000
+};
+
+/// The menus of Bevel95's windows under the XP style (XP folder windows, 2026-11-30): XP's flat
+/// menus (the folder and programs' surveys: white, a 1-pixel ACA899 border, entries 17 rows, the
+/// text 20 from the menu's left, the selection a 316AC5 box 3 in from each side, a separator's
+/// 1-pixel ACA899 line from 4 to w - 5 on the 4th of its 9 rows, greyed entries ACA899, the check
+/// at x + 8). Not the bar's own right-click menus (they keep `WINXP`, the 2000 look's).
+pub const WINXP_MENUS: Theme = Theme {
+    colors: Colors { menu_highlight: rgb(0x316AC5), menu_highlight_text: rgb(0xFFFFFF), ..WINXP.colors },
+    popup: PopupMetrics { flat: true, check_x: 5, etched_disabled: false, dotted_disabled_keys: false, ..WIN2000.popup },
+    ..WINXP
 };
 
 /// Windows 7 Basic's taskbar (brief 114; `seven`, `seven_bar`): the 2000 look for everything else,

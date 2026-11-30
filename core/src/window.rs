@@ -229,6 +229,7 @@ pub fn paint_frame(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, f: &Frame
         active: f.active,
         buttons: f.buttons.to_vec(),
         size: (fb.width, fb.height),
+        menu_bar: None,
     });
 }
 
@@ -297,6 +298,7 @@ pub fn paint_sizable_frame(
             .map(|b| ButtonLook { rect: sizable_button_rect(fb.width, maximized, b.button), ..*b })
             .collect(),
         size: (fb.width, fb.height),
+        menu_bar: None,
     });
     if maximized {
         let r = sizable_button_rect(fb.width, true, TitleButton::Maximize);
@@ -352,6 +354,12 @@ pub fn paint_menu_bar(
     active: bool,
 ) {
     let c = &theme.colors;
+    // Under the XP style the window host draws XP's menu bar in place of this one (`luna`).
+    crate::luna::note_menu_bar(|| crate::luna::MenuBar {
+        titles: titles.iter().zip(rects).zip(looks).map(|((l, &r), &k)| (l.to_string(), r, k)).collect(),
+        show_keys,
+        active,
+    });
     for ((label, &r), &look) in titles.iter().zip(rects).zip(looks) {
         let (mut color, mut shift) = (if active || era == Era::Win95 { c.text } else { c.shadow }, 0);
         match (era, look) {

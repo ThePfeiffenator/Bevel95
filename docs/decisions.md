@@ -9003,3 +9003,41 @@ captures `private/reference/refs/vm/winxp-truecolor-folder-*`. Measured values a
   not identified); the long title's cut; the 5 corner pixels of a hot button; XP's dialogs' title
   without an icon (the Folder Options capture) applied to every Bevel95 dialog; a sizable window
   without an icon (none exists today).
+
+### Step 1, completed by the programs' survey: a program's menu bar
+
+A second survey (`private/probes/xp-programs/notes.md`, section 0; Calculator, Minesweeper and
+Solitaire on the owner's XP) measured a program window's menu bar: 19 rows of ECE9D8 from the
+caption's end, then one white row, the contents after it, so a fixed program window is its
+contents plus 6 x 52 on XP (2000: 6 x 44), a sizable one 8 x 54. The titles stand at their 2000
+places (label + 12, Tahoma 8 black, letters 2 rows below the bar's top), a title under the pointer
+or open is a flat 316AC5 box of the bar's 19 rows with white letters, a window behind shows them
+ACA899. So `window::paint_menu_bar` notes its titles (`luna::note_menu_bar`, attached to the frame
+noted last), and a frame with a menu bar is 8 rows taller than the classic picture
+(`luna::Record::taller`: 7 and 1); the host draws XP's menu bar there (`luna::paint`'s menu font is
+the look's regular letters) and a press on its 20 rows goes to the classic menu bar's row
+(`luna::menu_bar_row`); the menus then open on the white row as on XP (the classic bar's bottom
+plus 8). Solitaire's maximized size on a change of look counts the 8 rows. Proof: golden
+`winxp-frame-program-menu-bar`, `-menu-open`, `-inactive`; against the survey's `mine-new` and
+`mine-menu-game` (a 170x259 window): caption 0 of 3,025 differing (the icon masked: Minesweeper's
+new XP icon is not in Bevel95 yet, PROVISIONAL: the 2000 look's stays), the menu bar's 19 rows 0
+of 3,116 with Game open or not, the left side 0; the title "Minesweep..." 69 of 1,557 by 1 level.
+The white row under an open menu shows the menu's top edge in XP's capture (125 pixels there).
+
+### Step 2, part one: XP's flat menus
+
+- **Every menu of a Bevel95 window under the XP style** is XP's flat menu: the menu bars' menus,
+  the right-click menus inside windows, the text fields' menus (`winkit::menu::menus_look`:
+  `theme::WINXP_MENUS` in place of `WINXP` when a window's look is XP's). The bar's own right-click
+  menus and the desktop's are not drawn there and stay the 2000 look's (the brief).
+- **What XP's are** (the folder survey, section 2; the programs' survey, section 0; `menu-view`):
+  the 2000 popup's own geometry (frame 3, entries 17 rows, the text 20 from the menu's left,
+  separators 9 rows, the same widths: XP's View menu 127 x 237 comes out the same) with
+  `PopupMetrics::flat`: white inside a 1-pixel ACA899 border, the selection a 316AC5 box 3 in from
+  each side with white letters, a separator a 1-pixel ACA899 line from x 4 to w - 5 on its 4th row,
+  greyed entries ACA899 (not etched, no dotted key line), the check and bullet at x + 8.
+- **Not done (PROVISIONAL)**: XP's soft shadow 4 pixels right and below (8E8E8E, ABABAB, D4D4D4,
+  F1F1F1 over white): Bevel95's menu window is opaque, so a shadow needs a see-through window or
+  the screen behind; left for the next builder. A long menu's scroll strips stay the 2000 look's.
+- **Proof**: golden `winxp-flat-menu`, `-hot`; against the survey's View menu (`menu-view`): the
+  same 127 x 237, 2 of 30,099 pixels differing.

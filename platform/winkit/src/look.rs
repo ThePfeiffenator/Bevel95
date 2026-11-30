@@ -101,7 +101,11 @@ fn settings_and_tabs(read: crate::state_file::Read) -> (config::Config, Option<F
     if known {
         bevel_core::icon_style::set_style(settings.icon_style);
     }
-    let tabs = known.then_some((settings.folder_tabs, settings.folder_tabs_close));
+    // No tabs in XP's folder windows for now (the owner, 2026-11-30: "No tabs for now only because
+    // I need to decide the design"): under XP's style they are off, whatever the file says (the
+    // file keeps its value for the other looks).
+    let place = if settings.bar_style == theme::BarStyle::Xp { bevel_core::folder::tabs::Place::Off } else { settings.folder_tabs };
+    let tabs = known.then_some((place, settings.folder_tabs_close));
     (settings, tabs)
 }
 

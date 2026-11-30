@@ -252,7 +252,7 @@ impl<H: Hosted> Host<H> {
 
     /// The rows XP's frame adds above the form (0 without it).
     fn dy(&self) -> i32 {
-        if self.luna { bevel_core::luna::TALLER } else { 0 }
+        self.luna_rec.borrow().as_ref().filter(|_| self.luna).map_or(0, bevel_core::luna::Record::taller)
     }
 
     /// Finds whether XP's frame goes around the window (at the start and after a change of look).
@@ -276,11 +276,12 @@ impl<H: Hosted> Host<H> {
             // XP's frame around the classic picture, `TALLER` rows above it (XP folder windows).
             let rec = bevel_core::luna::window_frame(recs, (w, h));
             if let Some(rec) = &rec {
-                let mut framed = Framebuffer::new(w, h + bevel_core::luna::TALLER, 0);
-                framed.blit(&fb, 0, bevel_core::luna::TALLER);
-                ops = bevel_core::luna::paint(&mut framed, rec, self.luna_hot);
+                let taller = rec.taller();
+                let mut framed = Framebuffer::new(w, h + taller, 0);
+                framed.blit(&fb, 0, taller);
+                ops = bevel_core::luna::paint(&mut framed, rec, self.luna_hot, &self.look.regular);
                 fb = framed;
-                oy -= bevel_core::luna::TALLER;
+                oy -= taller;
             }
             *self.luna_rec.borrow_mut() = rec;
         }
@@ -326,8 +327,8 @@ impl<H: Hosted> Host<H> {
             Some(rec) if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | WM_LBUTTONUP | WM_MOUSEMOVE | WM_RBUTTONDOWN | WM_RBUTTONUP | WM_RBUTTONDBLCLK) => {
                 use bevel_core::luna;
                 let (x, y) = at(lparam);
-                let caption = luna::in_caption(rec.kind, y);
-                let under = if caption { luna::button_at(rec, rec.size.0, x, y + luna::TALLER).filter(|b| b.enabled).map(|b| b.button) } else { None };
+                let caption = luna::in_caption(rec, y);
+                let under = if caption { luna::button_at(rec, rec.size.0, x, y + rec.taller()).filter(|b| b.enabled).map(|b| b.button) } else { None };
                 let hot = if self.luna_held.is_some() { under.filter(|b| Some(*b) == self.luna_held) } else { under };
                 if hot != self.luna_hot {
                     self.luna_hot = hot;
@@ -343,7 +344,8 @@ impl<H: Hosted> Host<H> {
                         if under == Some(b) { classic } else { Some((-100, -100)) }
                     }
                     None if caption => Some(luna::classic_point(rec, x, y)),
-                    None => None,
+                    // XP's taller menu bar: the classic menu bar's row.
+                    None => luna::menu_bar_row(rec, y).map(|row| (x, row)),
                 };
                 if msg == WM_LBUTTONUP {
                     self.luna_held = None;
@@ -798,6 +800,12 @@ pub fn hwnd<H: Hosted>() -> Option<HWND> {
     })
 }
 
+/// Where the form of the open window of kind `H` lies in the window (1x pixels): (0, 0), or
+/// lower under XP's frame (its rows above the form) or past an open list.
+pub fn origin_of<H: Hosted>() -> (i32, i32) {
+    lift::<H, _>(|host| host.origin).unwrap_or((0, 0))
+}
+
 /// What the open window of kind `H` paints with (a copy).
 pub fn look_of<H: Hosted>() -> Option<Look> {
     lift::<H, Look>(|host| host.look.clone())
@@ -888,7 +896,7 @@ pub fn open_another<H: Hosted>(
     hosted.form_mut().layout(&look.fonts());
     // XP's frame (XP folder windows): the window `TALLER` rows taller than the form, above it.
     let luna = luna_of(hosted.form(), &look);
-    let dy = if luna.is_some() { bevel_core::luna::TALLER } else { 0 };
+    let dy = luna.as_ref().map_or(0, bevel_core::luna::Record::taller);
     let (w, h) = hosted.form().size();
     let (w, h) = (scale.len(w), scale.len(h + dy));
     let (x, y) = place(w, h);

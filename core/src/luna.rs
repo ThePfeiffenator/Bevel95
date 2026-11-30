@@ -78,6 +78,36 @@ pub struct Record {
     pub buttons: Vec<ButtonLook>,
     /// The size of the picture the frame was painted over.
     pub size: (i32, i32),
+    /// A program's menu bar painted under the caption (`window::paint_menu_bar`): XP draws its
+    /// own, one row taller with a white row under it (the XP programs' survey, section 0).
+    pub menu_bar: Option<MenuBar>,
+}
+
+/// A program's menu bar as the classic painter drew it.
+#[derive(Clone, Debug)]
+pub struct MenuBar {
+    /// Each title, its classic box and how it shows.
+    pub titles: Vec<(String, Rect, crate::window::TitleLook)>,
+    pub show_keys: bool,
+    pub active: bool,
+}
+
+impl Record {
+    /// The rows XP's frame adds above the classic contents: the caption's 7, and one more with a
+    /// menu bar (XP's is 19 rows and a white row where the classic one is 18 and a face row: a
+    /// fixed program window is its contents plus 6 x 52 on XP, 6 x 44 on 2000).
+    pub fn taller(&self) -> i32 {
+        TALLER + i32::from(self.menu_bar.is_some())
+    }
+}
+
+/// Called by `window::paint_menu_bar`: the menu bar belongs to the frame noted last.
+pub(crate) fn note_menu_bar(make: impl FnOnce() -> MenuBar) {
+    RECORDING.with(|r| {
+        if let Some(last) = r.borrow_mut().as_mut().and_then(|l| l.last_mut()) {
+            last.menu_bar = Some(make());
+        }
+    });
 }
 
 thread_local! {
@@ -136,7 +166,7 @@ pub fn button_at(rec: &Record, width: i32, x: i32, y: i32) -> Option<ButtonLook>
 /// buttons (dragging, the double click that maximizes, the icon's menu).
 pub fn classic_point(rec: &Record, x: i32, y: i32) -> (i32, i32) {
     let width = rec.size.0;
-    if let Some(b) = button_at(rec, width, x, y + TALLER) {
+    if let Some(b) = button_at(rec, width, x, y + rec.taller()) {
         return (b.rect.x + b.rect.w / 2, b.rect.y + b.rect.h / 2);
     }
     let f = rec.kind.frame();
@@ -144,10 +174,26 @@ pub fn classic_point(rec: &Record, x: i32, y: i32) -> (i32, i32) {
     (x.clamp(f, right.max(f)), f + 9)
 }
 
-/// Whether (x, y) of the classic picture is in XP's caption (its rows above the contents).
-pub const fn in_caption(rec_kind: Kind, y: i32) -> bool {
-    y < rec_kind.caption_h() - TALLER
+/// Whether (x, y) of the classic picture's coordinates is in XP's caption.
+pub fn in_caption(rec: &Record, y: i32) -> bool {
+    y < rec.kind.caption_h() - rec.taller()
 }
+
+/// A point on XP's menu bar (its 19 rows and the white row, in the classic picture's
+/// coordinates) as a row of the classic menu bar, for the form: `None` off the menu bar.
+pub fn menu_bar_row(rec: &Record, y: i32) -> Option<i32> {
+    let bar = rec.menu_bar.as_ref()?;
+    let top = rec.kind.caption_h() - rec.taller();
+    let first = bar.titles.first()?.1;
+    (top..top + MENU_BAR_H + 1).contains(&y).then(|| (y - top + first.y).clamp(first.y, first.bottom() - 1))
+}
+
+/// XP's menu bar: 19 rows of ECE9D8 and a white row; a title under the pointer or open is a flat
+/// 316AC5 box with white letters; behind, the titles ACA899 (the XP programs' survey, section 0).
+pub const MENU_BAR_H: i32 = 19;
+const MENU_FACE: u32 = 0xFFEC_E9D8;
+const MENU_HOT: u32 = 0xFF31_6AC5;
+const MENU_BEHIND: u32 = 0xFFAC_A899;
 
 // Luna's pictures, looked up while the program is built (bevel-art `xp/luna-...`).
 const CAPTION_PIC: &[u8] = crate::art::exactly::<{ 66 * 58 * 4 }>("xp/luna-frame-caption", Look::WinXp);
@@ -226,8 +272,29 @@ fn lay(fb: &mut Framebuffer, ops: &mut Vec<Op>, part: Part, states: i32, state: 
 /// A fixed window (the owner's XP, Folder Options): the caption is the picture's own 29 rows,
 /// the bottom 3 rows by the theme's rule (the picture's rows 0, 3 and 4), and each side is the
 /// 4-pixel side with its outer column cut (FrameLeft's and FrameRight's columns 1, 3 and 4).
-pub fn paint(fb: &mut Framebuffer, rec: &Record, hot: Option<TitleButton>) -> Vec<Op> {
-    paint_kind(fb, rec, hot)
+pub fn paint(fb: &mut Framebuffer, rec: &Record, hot: Option<TitleButton>, menu_font: &crate::text::Font) -> Vec<Op> {
+    let ops = paint_kind(fb, rec, hot);
+    if let Some(bar) = &rec.menu_bar {
+        paint_menu_bar(fb, rec.kind, bar, menu_font);
+    }
+    ops
+}
+
+/// XP's menu bar under the caption, the titles at their classic columns.
+fn paint_menu_bar(fb: &mut Framebuffer, kind: Kind, bar: &MenuBar, font: &crate::text::Font) {
+    let (f, top) = (kind.frame(), kind.caption_h());
+    let inner = fb.width - 2 * f;
+    fb.fill(Rect::new(f, top, inner, MENU_BAR_H), MENU_FACE);
+    fb.fill(Rect::new(f, top + MENU_BAR_H, inner, 1), 0xFFFF_FFFF);
+    for (label, r, look) in &bar.titles {
+        let lit = *look != crate::window::TitleLook::Plain;
+        let r = Rect::new(r.x, top, r.w, MENU_BAR_H);
+        if lit {
+            fb.fill(r, MENU_HOT);
+        }
+        let color = if lit { 0xFFFF_FFFF } else if bar.active { 0xFF00_0000 } else { MENU_BEHIND };
+        font.draw_label(fb, (r.x + 6, r.y + 2), label, i32::MAX, color, bar.show_keys);
+    }
 }
 
 fn corners(fb: &mut Framebuffer) {

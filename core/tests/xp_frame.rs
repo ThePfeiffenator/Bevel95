@@ -71,10 +71,71 @@ fn dialog(w: i32, h: i32, title: &str, active: bool, hot: Option<TitleButton>) -
     framed(&classic, &rec, hot)
 }
 
+/// A classic fixed program window `w` x `h` with a menu bar (Minesweeper's: Game, Help; its
+/// Maximize greyed), framed by XP's frame and menu bar (8 rows taller). `open`: the title shown
+/// open.
+fn program(w: i32, h: i32, icon: &Icon, active: bool, open: Option<usize>) -> Framebuffer {
+    let (regular, bold) = fonts();
+    let f = Fonts { regular: &regular, bold: &bold };
+    let mut classic = Framebuffer::new(w, h - TALLER - 1, 0xFFC0_C0C0);
+    let buttons = [TitleButton::Minimize, TitleButton::Maximize, TitleButton::Close].map(|button| ButtonLook {
+        button,
+        rect: window::title_button_rect(w, button),
+        pressed: false,
+        enabled: button != TitleButton::Maximize,
+    });
+    let titles = ["&Game", "&Help"];
+    let rects = window::menu_bar_layout(&f, &titles);
+    let looks: Vec<_> = (0..2).map(|i| if open == Some(i) { window::TitleLook::Chosen } else { window::TitleLook::Plain }).collect();
+    let ((), recs) = luna::record(|| {
+        window::paint_frame(&mut classic, &WINXP, &f, &Frame { era: WINXP.era, title: "Minesweeper", icon: Some(icon), active, buttons: &buttons });
+        window::paint_menu_bar(&mut classic, &WINXP, &f, WINXP.era, &titles, &rects, &looks, false, active);
+    });
+    let rec = luna::window_frame(recs, (classic.width, classic.height)).expect("the frame was recorded");
+    assert_eq!(rec.taller(), TALLER + 1);
+    framed(&classic, &rec, None)
+}
+
+/// XP's folder View menu as a flat menu (`theme::WINXP_MENUS`); `hover`: the entry under the
+/// pointer.
+fn view_menu(hover: Option<usize>) -> Framebuffer {
+    use bevel_core::paint::{self, Mark, Menu, MenuEntry, MenuStyle};
+    let (regular, bold) = fonts();
+    let f = Fonts { regular: &regular, bold: &bold };
+    let mut entries = vec![
+        MenuEntry::submenu("Toolbars", None),
+        MenuEntry::item("Status Bar", None),
+        MenuEntry::submenu("Explorer Bar", None),
+        MenuEntry::separator(),
+    ];
+    for v in ["Thumbnails", "Tiles", "Icons", "List", "Details"] {
+        let mut e = MenuEntry::item(v, None);
+        if v == "Tiles" {
+            e.mark = Some(Mark::Bullet);
+        }
+        entries.push(e);
+    }
+    entries.extend([
+        MenuEntry::separator(),
+        MenuEntry::submenu("Arrange Icons by", None),
+        MenuEntry::separator(),
+        MenuEntry::item("Choose Details...", None),
+        MenuEntry::submenu("Go To", None),
+        MenuEntry::item("Refresh", None),
+    ]);
+    let mut menu = Menu::new(entries);
+    menu.hover = hover;
+    let theme = &bevel_core::theme::WINXP_MENUS;
+    let layout = paint::layout_menu(theme, &f, &menu, MenuStyle::Popup, 600);
+    let mut fb = Framebuffer::new(layout.width, layout.height, 0);
+    paint::paint_menu(&mut fb, theme, &f, &menu, MenuStyle::Popup, &layout);
+    fb
+}
+
 fn framed(classic: &Framebuffer, rec: &Record, hot: Option<TitleButton>) -> Framebuffer {
-    let mut out = Framebuffer::new(classic.width, classic.height + TALLER, 0);
-    out.blit(classic, 0, TALLER);
-    luna::paint(&mut out, rec, hot);
+    let mut out = Framebuffer::new(classic.width, classic.height + rec.taller(), 0);
+    out.blit(classic, 0, rec.taller());
+    luna::paint(&mut out, rec, hot, &fonts().0);
     out
 }
 
@@ -97,6 +158,11 @@ fn goldens() -> Vec<(&'static str, Framebuffer)> {
         ("winxp-frame-inactive-close-hot", s(false, false, Some(TitleButton::Close), None)),
         ("winxp-frame-dialog", dialog(260, 90, "Folder Options", true, None)),
         ("winxp-frame-dialog-inactive", dialog(260, 90, "Folder Options", false, None)),
+        ("winxp-frame-program-menu-bar", program(170, 259, &icon, true, None)),
+        ("winxp-frame-program-menu-open", program(170, 259, &icon, true, Some(0))),
+        ("winxp-frame-program-inactive", program(170, 259, &icon, false, None)),
+        ("winxp-flat-menu", view_menu(None)),
+        ("winxp-flat-menu-hot", view_menu(Some(5))),
         (
             "winxp-frame-long-title",
             sizable(200, 80, "A title much too long for its window's caption", &icon, true, false, None, None),
@@ -155,7 +221,7 @@ fn xp_frame_geometry() {
     let first = rec.buttons.iter().map(|b| b.rect.x).min().unwrap();
     assert_eq!(luna::classic_point(&rec, 100, -5), (100, 13));
     assert_eq!(luna::classic_point(&rec, 748, 2).0, first - 3, "between XP's buttons: the caption");
-    assert!(luna::in_caption(rec.kind, 22) && !luna::in_caption(rec.kind, 23), "the contents start where the classic ones did");
+    assert!(luna::in_caption(&rec, 22) && !luna::in_caption(&rec, 23), "the contents start where the classic ones did");
     // A classic painting outside a recording notes nothing.
     window::paint_sizable_frame(&mut classic, &WINXP, &f, WINXP.era, "x", &icon, true, None, false);
     assert_eq!(luna::record(|| ()).1.len(), 0);
@@ -282,6 +348,26 @@ fn xp_frame_matches_the_owners_xp() {
             }
         }
         worst = worst.max(caption.1 + text.1 + btn.1);
+    }
+    // XP's flat menu: the folder window's View menu (`menu-view`, 127x237 and its shadow).
+    if let Some(xp) = whole("menu-view") {
+        let ours = view_menu(None);
+        let c = count(&ours, &xp, Rect::new(0, 0, 127, 237), &[]);
+        println!("menu-view: size {}x{} (XP 127x237), {}/{} differ (max {})", ours.width, ours.height, c.1, c.0, c.2);
+    }
+    // A fixed program window with a menu bar (the XP programs' survey: Minesweeper, 170x259).
+    let programs = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().map(|a| a.join("private").join("probes").join("xp-programs").join("whole")).find(|d| d.exists());
+    for (scene, open) in [("mine-new", None), ("mine-menu-game", Some(0))] {
+        let Some(xp) = programs.as_ref().map(|d| read_png(&d.join(format!("{scene}.png")))) else { break };
+        let ours = program(170, 259, &icon, true, open);
+        let masks = [corners(170), vec![Rect::new(3, 7, 18, 18)]].concat();
+        let caption = count(&ours, &xp, Rect::new(0, 0, 170, 29), &[masks.clone(), vec![Rect::new(20, 5, 75, 21)]].concat());
+        let title = count(&ours, &xp, Rect::new(20, 5, 75, 21), &masks);
+        let bar = count(&ours, &xp, Rect::new(3, 29, 164, 20), &[]);
+        let bar19 = count(&ours, &xp, Rect::new(3, 29, 164, 19), &[]);
+        println!("{scene}: the menu bar's 19 rows alone {}/{} (max {})", bar19.1, bar19.0, bar19.2);
+        let sides = count(&ours, &xp, Rect::new(0, 49, 3, 207), &[]);
+        println!("{scene}: caption {}/{} (max {}), title {}/{} (max {}), menu bar and white row {}/{} (max {}), left side {}/{}", caption.1, caption.0, caption.2, title.1, title.0, title.2, bar.1, bar.0, bar.2, sides.1, sides.0);
     }
     if let Some(xp) = whole("folder-options-general") {
         let ours = dialog(xp.width, xp.height, "Folder Options", true, None);

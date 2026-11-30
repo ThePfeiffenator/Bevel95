@@ -1302,6 +1302,10 @@ pub fn paint_menu(
     menu_fonts(fonts, menu, |fonts| paint_menu_with(fb, theme, fonts, menu, style, layout));
 }
 
+/// XP's flat menus' white and their border, separator and greyed colour (ACA899).
+const XP_MENU_WHITE: u32 = 0xFFFF_FFFF;
+const XP_MENU_LINE: u32 = 0xFFAC_A899;
+
 fn paint_menu_with(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, menu: &Menu, style: MenuStyle, layout: &MenuLayout) {
     if style == MenuStyle::SevenStart {
         crate::seven_start::paint(fb, fonts, menu, layout);
@@ -1324,7 +1328,14 @@ fn paint_menu_with(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, menu: &Me
         return;
     }
     let (c, m, p) = (&theme.colors, &theme.start_menu, &theme.popup);
-    menu_frame(fb, c);
+    let flat = p.flat && style == MenuStyle::Popup;
+    if flat {
+        // XP's flat menu (`theme::WINXP_MENUS`): white in a 1-pixel ACA899 border.
+        fb.fill(Rect::new(0, 0, fb.width, fb.height), XP_MENU_WHITE);
+        fb.frame(Rect::new(0, 0, fb.width, fb.height), XP_MENU_LINE, XP_MENU_LINE);
+    } else {
+        menu_frame(fb, c);
+    }
     // The etched line between two columns (Windows 95 and 2000), from the inner top to the
     // inner bottom: the shadow color, then the highlight.
     for &x in &layout.lines {
@@ -1340,7 +1351,11 @@ fn paint_menu_with(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, menu: &Me
     let popup_text_x = if style == MenuStyle::Popup { popup_columns(theme, fonts, menu).0 } else { 0 };
     for (i, (e, &r)) in menu.entries.iter().zip(&layout.rects).enumerate() {
         if e.kind == EntryKind::Separator {
-            separator(fb, r, if style == MenuStyle::Popup { &p.sep } else { &m.sep }, c);
+            if flat {
+                fb.hline(r.x + 1, r.y + p.sep.line_y, r.w - 2, XP_MENU_LINE);
+            } else {
+                separator(fb, r, if style == MenuStyle::Popup { &p.sep } else { &m.sep }, c);
+            }
             continue;
         }
         let font = e.font(fonts);
@@ -1348,6 +1363,7 @@ fn paint_menu_with(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, menu: &Me
         let color = if hot { c.menu_highlight_text } else { c.text };
         let etched = style != MenuStyle::Popup || p.etched_disabled;
         let ink = match (e.disabled, hot) {
+            (true, _) if flat => Ink::Normal(XP_MENU_LINE),
             (true, true) => Ink::Gray,
             (true, false) if etched => Ink::Etched,
             (true, false) => Ink::Gray,

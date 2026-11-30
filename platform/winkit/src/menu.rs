@@ -154,6 +154,16 @@ pub struct Ended {
     pub layout: Option<MenuLayout>,
 }
 
+/// Under the XP style a window's menus are XP's flat menus (`theme::WINXP_MENUS`; XP folder
+/// windows, 2026-11-30); the bar's own right-click menus are not drawn here.
+fn menus_look(look: &Look) -> Look {
+    if look.theme.bar_style == bevel_core::theme::BarStyle::Xp && !look.theme.popup.flat {
+        Look { theme: &bevel_core::theme::WINXP_MENUS, ..look.clone() }
+    } else {
+        look.clone()
+    }
+}
+
 /// Shows `request.menu` and runs Windows' messages until it ends.
 pub fn track(look: &Look, request: Request) -> Ended {
     track_with_selection(look, request, |_| {})
@@ -162,6 +172,7 @@ pub fn track(look: &Look, request: Request) -> Ended {
 /// Reports the initial highlighted row and each change while the popup is open, so
 /// the program can describe the current command in its status bar.
 pub fn track_with_selection(look: &Look, request: Request, mut selected: impl FnMut(Option<usize>)) -> Ended {
+    let look = &menus_look(look);
     let nothing = Ended { outcome: Outcome::Cancelled, pending: None, keyboard: false, rect: RECT::default(), layout: None };
     if is_open() {
         return nothing; // one at a time
@@ -554,6 +565,11 @@ pub fn track_bar<H: Hosted>(first: usize, bar: MenuBar<H::F>) -> Option<Selectio
             let rects: Vec<_> = (0..bar.count).filter_map(|i| (bar.title_rect)(form, i).map(|r| (i, r))).collect();
             (era, menu, rects)
         })?;
+        // The titles in the window (XP's frame puts the form lower: XP folder windows); under XP
+        // the classic title's bottom lands on the white row under the taller menu bar, where
+        // XP's menus open.
+        let (ox, oy) = kit::origin_of::<H>();
+        let rects: Vec<_> = rects.into_iter().map(|(i, r)| (i, Rect::new(r.x + ox, r.y + oy, r.w, r.h))).collect();
         kit::update::<H>(|_| {});
         let mut window = RECT::default();
         // SAFETY: our hosted window and a valid out-pointer.
@@ -609,7 +625,7 @@ pub fn track_bar<H: Hosted>(first: usize, bar: MenuBar<H::F>) -> Option<Selectio
                         kit::with::<H, _>(|host| {
                             (0..bar.count).find(|&i| {
                                 (bar.title_rect)(host.form(), i)
-                                    .is_some_and(|r| r.contains(scale.old(x), scale.old(y)))
+                                    .is_some_and(|r| r.contains(scale.old(x) - ox, scale.old(y) - oy))
                             })
                         })
                         .flatten()
@@ -743,6 +759,7 @@ unsafe extern "system" fn still_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpara
 /// Shows `menu` as a picture at `rect` (screen pixels), above `owner`, taking no input. Its
 /// window is destroyed with `drop_still`.
 fn show_still(look: &Look, owner: HWND, menu: &Menu, style: MenuStyle, rect: RECT) -> HWND {
+    let look = &menus_look(look);
     static DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     if !DONE.swap(true, std::sync::atomic::Ordering::SeqCst) {
         let name = wide(STILL_CLASS);
@@ -881,6 +898,7 @@ fn parent_switch(msg: &MSG, menu_hwnd: HWND) -> Option<usize> {
 
 /// Draws a still menu picture again (another entry lit).
 fn restill(look: &Look, hwnd: HWND, menu: &Menu, style: MenuStyle, rect: RECT) {
+    let look = &menus_look(look);
     let layout = paint::layout_menu(look.theme, &look.fonts(), menu, style, look.scale.old_fit(rect_h(&rect)) + 1);
     let mut fb = Framebuffer::new(layout.width, layout.height, 0);
     paint::paint_menu(&mut fb, look.theme, &look.fonts(), menu, style, &layout);
