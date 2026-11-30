@@ -1914,6 +1914,10 @@ fn wait_for_asked() {
     }
 }
 
+/// What XP's Help > Help and Support Center opens: the same page as XP's Start menu's Help and
+/// Support (the bar's `xp_start_place`, Windows' own help on the web).
+const XP_HELP: &str = "https://support.microsoft.com/windows";
+
 /// The program's windows are XP's (the look last read: one look for every window of the program).
 /// The readers ask it for My Computer's items (XP's own: `read_my_computer`).
 static XP_STYLE: AtomicBool = AtomicBool::new(false);
@@ -3962,6 +3966,14 @@ fn run(hwnd: HWND, command: Command, by_keyboard: bool) {
             }
         }
         Command::FolderOptions => folder_options(hwnd, by_keyboard),
+        // XP's Help menu: Windows' own help, as XP's Start menu's Help and Support opens it
+        // (the bar's `xp_start_place`); About Windows is About Bevel95, the bar's (with no bar, nothing).
+        Command::HelpAndSupport => xp_links::open(XP_HELP),
+        Command::AboutWindows => {
+            if !bevel_winkit::on_top::bar_command(bevel_core::bar_menu::BarCommand::About.code()) {
+                log("folders: About Windows: no bar of this copy runs");
+            }
+        }
         Command::Shared(c) => match c {
             D::Open if offered(D::Open) => open_selected(hwnd),
             D::Explore if offered(D::Explore) => {
@@ -5250,14 +5262,14 @@ fn menu_bar(hwnd: HWND, first: usize) {
     loop {
         let Some((rows, rects)) = kit::with::<FolderHost, _>(|h| {
             let state = menu_state(h, file_ops::clipboard_has_files());
-            let rects: Vec<(usize, bevel_core::fb::Rect)> = (0..menus::titles(h.form.era).len()).filter_map(|i| h.form.title_rect(i).map(|r| (i, r))).collect();
+            let rects: Vec<(usize, bevel_core::fb::Rect)> = (0..h.form.titles().len()).filter_map(|i| h.form.title_rect(i).map(|r| (i, r))).collect();
             (menus::bar_rows(&state, title), rects)
         }) else {
             return;
         };
         kit::update::<FolderHost>(|h| {
             h.form.chosen = Some(title);
-            h.form.help = Some(menus::title_help(h.form.era, title).to_string());
+            h.form.help = Some(menus::title_help_in(h.form.era, h.form.is_xp(), title).to_string());
         });
         let screen = |r: bevel_core::fb::Rect| {
             let (x, y) = to_screen(hwnd, (r.x, r.y), scale);
@@ -5268,7 +5280,7 @@ fn menu_bar(hwnd: HWND, first: usize) {
         let others: Vec<(usize, RECT)> = rects.iter().filter(|(i, _)| *i != title).map(|&(i, r)| (i, screen(r))).collect();
         let a = screen(anchor);
         let ended = track_rows(hwnd, rows, (a.left, a.bottom), Some(a.top), &others, by_key);
-        let n = kit::with::<FolderHost, _>(|h| menus::titles(h.form.era).len()).unwrap_or(1);
+        let n = kit::with::<FolderHost, _>(|h| h.form.titles().len()).unwrap_or(1);
         match ended.outcome {
             Outcome::Title(other) => {
                 title = other;

@@ -62,6 +62,11 @@ pub enum Command {
     /// Edit > Undo (the empty area's Undo, Ctrl+Z): the last move, copy, rename or delete taken
     /// back.
     Undo,
+    /// Windows XP's Help > Help and Support Center: Windows' own help, as XP's Start menu's Help
+    /// and Support opens it.
+    HelpAndSupport,
+    /// Windows XP's Help > About Windows: About Bevel95 (the bar's).
+    AboutWindows,
 }
 
 impl Command {
@@ -187,6 +192,21 @@ pub fn titles(era: Era) -> &'static [&'static str] {
     }
 }
 
+/// Windows XP's folder window's titles, all six as XP had them (the survey, section 2): Tools holds
+/// 2000's Folder Options only, Favorites and Help their own rows (`bar_rows`).
+pub const XP_TITLES: &[&str] = &["&File", "&Edit", "&View", "F&avorites", "&Tools", "&Help"];
+
+/// The titles of `era`'s window, or of XP's (`xp`).
+pub fn titles_in(era: Era, xp: bool) -> &'static [&'static str] {
+    if xp { XP_TITLES } else { titles(era) }
+}
+
+/// `title_help` of `era`'s window or XP's: XP's words for Favorites, Tools and Help were not
+/// captured (none shown, PROVISIONAL; XP's status bar is off by default).
+pub fn title_help_in(era: Era, xp: bool, title: usize) -> &'static str {
+    if xp && title >= 3 { "" } else { title_help(era, title) }
+}
+
 /// The status bar's text while a menu bar title is selected (95: explorer.exe's strings 800 to
 /// 928; 98 and 2000: their status bars).
 pub fn title_help(era: Era, title: usize) -> &'static str {
@@ -220,6 +240,16 @@ fn offered(s: &State, c: DesktopCommand) -> bool {
 
 /// The rows of menu bar title `title` (`titles`).
 pub fn bar_rows(s: &State, title: usize) -> Vec<Row> {
+    if s.xp {
+        return match title {
+            0 => file_rows(s),
+            1 => edit_rows(s),
+            2 => view_rows(s),
+            3 => favorites_rows(),
+            4 => vec![Row::item("Folder &Options...", Command::FolderOptions, "")],
+            _ => help_rows(),
+        };
+    }
     match title {
         0 => file_rows(s),
         1 => edit_rows(s),
@@ -227,6 +257,30 @@ pub fn bar_rows(s: &State, title: usize) -> Vec<Row> {
         _ if s.era == Era::Win2000 => vec![Row::item("Folder &Options...", Command::FolderOptions, "")],
         _ => go_rows(s),
     }
+}
+
+/// A greyed row that does nothing.
+fn inert(label: &str) -> Row {
+    let mut entry = MenuEntry::item(label, None);
+    entry.disabled = true;
+    Row { entry, command: None, sub: None, help: String::new() }
+}
+
+/// XP's Favorites menu: Add to Favorites... and Organize Favorites... greyed (PROVISIONAL: Bevel95
+/// keeps no favorites yet), then the favorites, which no Bevel95 folder window reads (2000's had no
+/// Favorites menu): XP's "(Empty)" row, greyed, as XP showed an empty folder of them.
+fn favorites_rows() -> Vec<Row> {
+    vec![inert("&Add to Favorites..."), inert("&Organize Favorites..."), Row::separator(), inert("(Empty)")]
+}
+
+/// XP's Help menu: Help and Support Center and About Windows ("Is this copy of Windows legal?" is
+/// left out). The status bar's words are the usual ones (XP's not captured, PROVISIONAL).
+fn help_rows() -> Vec<Row> {
+    vec![
+        Row::item("&Help and Support Center", Command::HelpAndSupport, "Opens Help."),
+        Row::separator(),
+        Row::item("&About Windows", Command::AboutWindows, "Displays program information, version number, and copyright."),
+    ]
 }
 
 fn file_rows(s: &State) -> Vec<Row> {
@@ -755,6 +809,24 @@ mod tests {
             labels(&background_rows(&s)),
             ["&View", "-", "Arrange &Icons", "Line &Up Icons", "-", "R&efresh", "-", "&Paste", "Paste &Shortcut", "-", "Ne&w", "-", "P&roperties"]
         );
+    }
+
+    /// XP's menu band: XP's six titles; Favorites greyed with its "(Empty)" row, Tools 2000's Folder
+    /// Options, Help its two commands; the classic looks' titles unchanged.
+    #[test]
+    fn windows_xp_has_favorites_and_help() {
+        let s = State { era: Era::Win2000, xp: true, ..state(&[], false) };
+        assert_eq!(titles_in(Era::Win2000, true), ["&File", "&Edit", "&View", "F&avorites", "&Tools", "&Help"]);
+        assert_eq!(titles_in(Era::Win2000, false), titles(Era::Win2000));
+        let fav = bar_rows(&s, 3);
+        assert_eq!(labels(&fav), ["&Add to Favorites...", "&Organize Favorites...", "-", "(Empty)"]);
+        assert!(fav.iter().all(|r| r.command.is_none() && (r.entry.disabled || r.entry.kind == EntryKind::Separator)));
+        assert_eq!(bar_rows(&s, 4)[0].command, Some(Command::FolderOptions));
+        let help = bar_rows(&s, 5);
+        assert_eq!(labels(&help), ["&Help and Support Center", "-", "&About Windows"]);
+        assert_eq!((help[0].command, help[2].command), (Some(Command::HelpAndSupport), Some(Command::AboutWindows)));
+        assert_eq!(labels(&bar_rows(&s, 0)), labels(&file_rows(&s)));
+        assert_eq!((title_help_in(Era::Win2000, true, 2), title_help_in(Era::Win2000, true, 5)), (title_help(Era::Win2000, 2), ""));
     }
 
     #[test]

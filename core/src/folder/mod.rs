@@ -775,7 +775,7 @@ impl FolderWindow {
 
     /// The menu bar's titles.
     pub fn titles(&self) -> &'static [&'static str] {
-        menus::titles(self.era)
+        menus::titles_in(self.era, self.xp)
     }
 
     /// The look changed: the window's frame, menus and pictures are the new look's.
@@ -1727,7 +1727,7 @@ impl FolderWindow {
             && let Some(font) = &self.font
         {
             self.chrome = if self.xp {
-                xp_bar::layout(self.size.0, self.frame(), font, menus::titles(self.era), above, after_menu)
+                xp_bar::layout(self.size.0, self.frame(), font, menus::XP_TITLES, above, after_menu)
             } else {
                 explorer::layout_shifted(self.era, self.size.0, self.frame(), font, menus::titles(self.era), above, after_menu)
             };

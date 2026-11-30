@@ -9651,6 +9651,26 @@ the picker, the mail program and printing (not tried live: they are the person's
   folders, then 900 x 600: at least 4 columns; it fails without the repair with 2). Tried live
   (`live.ps1 -Scale 2 -ExploreFirst`, `live/shots/s2-16-explorer-first.png`: at its own size Explorer
   fills its width).
+- **The menu band as XP had it** (`menus::XP_TITLES`, `titles_in`, `title_help_in`; `FolderWindow::titles`):
+  File, Edit, View, Favorites, Tools, Help (access keys F, E, V, A, T, H). File, Edit and View are the
+  2000 window's; Tools holds 2000's Folder Options only (XP's Map Network Drive, Disconnect and
+  Synchronize left out, as in the 2000 look). **Favorites**: "Add to Favorites..." and "Organize
+  Favorites..." greyed (PROVISIONAL: Bevel95 keeps no favorites), a line, then the favorites: no
+  Bevel95 folder window reads Windows' Favorites folder (2000's had no Favorites menu), so XP's greyed
+  "(Empty)" row (XP's own words for an empty menu; the brief wrote "(empty)"). **Help**: "Help and
+  Support Center" opens the page XP's Start menu's Help and Support opens (`XP_HELP` in the folder
+  program, the bar's `xp_start_place`: Windows' own help on the web, through `xp_links::open`); "Is
+  this copy of Windows legal?" left out; a line; "About Windows" opens About Bevel95, asked of the bar of
+  the same copy as Search is (`on_top::bar_command`, `BarCommand::About`; with no bar nothing opens,
+  logged). The status bar's words for the two Help rows are the usual ones ("Opens Help.", "Displays
+  program information, version number, and copyright."), for the three new titles none (XP's not
+  captured: PROVISIONAL). The classic looks' titles and menus are unchanged.
+  Proof: `menus::tests::windows_xp_has_favorites_and_help`; against the owner's XP
+  (`xp_folder_matches_the_owners_xp`): the menu band **0 of 17,424** pixels differ (was 237, all the
+  titles); with File under the pointer 10 of 17,256 (XP's pointer). Every XP folder golden picture
+  redrawn deliberately (47 files `winxp-folder-*`: the band's titles); every classic golden picture
+  unchanged. Tried live (`live.ps1`, `live/shots/01-root.png`, `s2-01-root.png`). By tests only: the
+  menus opened and their commands (menus opened by a test close at once).
 ## The icon pack (2026-11-30; the owner is having hand-made Windows 98 style icons drawn for popular programs and delivered the first, Google Chrome)
 
 - **What**: in the 95, 98 and 2000 looks at True Color with `icon_style = classic` (the default), a live
