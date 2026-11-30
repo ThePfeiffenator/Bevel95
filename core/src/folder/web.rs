@@ -194,6 +194,9 @@ impl Info {
             Picture::Art(Art::ControlPanel) => What::ControlPanel,
             Picture::Art(Art::Printers) => What::Printers,
             Picture::Art(_) => What::Own,
+            // The Desktop place's own icons (My Computer, the Recycle Bin, ...): never a file
+            // (the review of 2026-11-30, finding 1).
+            Picture::System(_) => What::Own,
             _ if item.folder => What::Folder,
             _ => What::File,
         };

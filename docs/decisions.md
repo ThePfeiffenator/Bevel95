@@ -9373,3 +9373,58 @@ The white row under an open menu shows the menu's top edge in XP's capture (125 
   and the XP comparison unchanged). Tried live (`live.ps1 -Scale 2` and `-Scale 1`, photographs
   `live/shots/s2-*.png`, `*.png`): the real window at 2 crisp, at 1 unchanged. PrintWindow does not
   show the window's shape, so the cut corners on screen are by tests only.
+### Repairs after the review of 2026-11-30 (`private/review/xp-task-pane-review.md`)
+
+1. **The Desktop place's own icons are never files** (`web::Info::of`: `Picture::System` is `What::Own`,
+   so My Computer selected shows the folder's tasks, as XP did for such items), and every link that acts
+   on files acts only when every item it was pressed for is a real file or folder
+   (`xp_tasks::offered`, the one rule; `xp_task` checks the kinds again before Move, Copy, E-mail and
+   Print): an id such as My Computer's never reaches the file machinery. A mixed selection (files and an
+   own icon): the links are not offered (drawn greyed), as the menus offer a command only when every
+   selected icon has it.
+2. **The picked place** (`xp_links::picked_destination`, right before the job): an existing folder
+   (`metadata(..).is_dir()`: a .zip, a file, a place gone meanwhile or a relative name are refused with
+   "Error Moving/Copying File or Folder" and nothing is done), and the drop's own rule
+   (`drag::drop_acts`, now also used by `dragdrop` itself): into an item itself or a folder inside it,
+   or a move into the folder the items already lie in, does nothing and says nothing, as a drop; a copy
+   into the same folder copies, as a drop. The picked path is read as Windows gave it
+   (`OsString::from_wide`).
+3. **A link acts only for what it was pressed for** (`xp_tasks::Pane::pressed_for`, `place`;
+   `FolderWindow::task_released`): the press keeps the place's count and the selected ids; the release
+   acts only if the same place is shown and exactly those items are selected (taken once), and
+   `xp_task` works on those ids; otherwise nothing (logged without names).
+4. **E-mail attaches only what was selected** (`xp_links::attachments`): selected files as they are; for
+   a folder its plain files directly in it that a folder window shows (`shell::list_folder`: Windows'
+   hidden-files switches), never a link or junction (reparse points), never a subfolder's files; at
+   most 100 files and 25 MB together, more: Windows' message box with fixed words, nothing attached.
+   `MAPI_DIALOG` is always set (`SEND_FLAGS`, test `the_message_is_always_shown_first`): nothing is
+   sent without the compose window.
+5. **The e-mail is a counted job with COM** (`file_ops::on_thread`, now public): the program does not
+   end under an open compose window.
+6. **Only "no mail program" opens Default apps** (`mail_answer`: mapi32 or MAPISendMailW missing, 2, 3,
+   26); any other answer a plain message with fixed words, the code logged.
+7. **Switching between 2000's look and XP's style** (`look_changed`): `set_xp` first, then the place
+   shown again in the new style's words and pictures (`show_what_is_known`: caption, task button's
+   picture, address) at once; a change of era as before.
+8. **Print** runs on a thread of its own with COM (a counted job), never on the window's thread.
+9. **A link the menus do not offer is greyed** (`FolderWindow::task_grayed`: ACA899 words, no hand, a
+   press does nothing).
+10. **`xp_folders` reads nothing on the bar's thread**: the Start menu's My Documents, My Pictures and My
+    Music hand the path to the folder program unchecked (it reads places off its windows' threads and
+    shows a place it cannot read as any other). The desktop's `open_item` still checks `is_dir` on its
+    own thread as before this job (known). The line is read at the bar's start only (known; nobody
+    writes it).
+11. Minor: the picker's window closed underneath: nothing is done (`kit::windows` checked, the reads in
+    `kit::scope`). The drop's `WAY`: checked, it is already taken whatever it is after every drop
+    (nothing to repair). Left as known: the fold state not shared live between open windows; Share's
+    page named in English ("Sharing"); the frame's rows changing at paint without the window's sizes
+    following (a menu bar coming or going after opening); the Bliss master decoded at each rebuild.
+
+Proof: `folder::tests::task_links_act_only_for_what_they_were_pressed_for` (whole presses and releases
+through the form: the same selection acts once; a selection changed or another place shown between
+press and release does nothing; My Computer's icon shows no file links; a mixed selection greys Move,
+Copy, E-mail and Delete and a press does nothing); `xp_links` tests `the_picked_place_follows_the_drops_rules`
+(a .zip, a place gone, a relative name, into itself, into its subfolder, a move into its own folder,
+a copy there), `e_mail_attaches_only_what_the_window_shows` (links and subfolders left out, both
+limits), `only_no_mail_program_opens_default_apps`, `the_message_is_always_shown_first`. By tests only:
+the picker, the mail program and printing (not tried live: they are the person's files and mail).

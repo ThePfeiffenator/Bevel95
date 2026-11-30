@@ -197,6 +197,11 @@ pub struct Pane {
     pub drive: Option<DriveKind>,
     /// Whether a file of this name has Windows' Print command ("Print this file" shows only then).
     pub printable: Option<fn(&str) -> bool>,
+    /// The place shown, counted (a new one at every place shown), and the place and the selected
+    /// items' ids when a link was pressed: the link acts at its release only for exactly these
+    /// (the review of 2026-11-30, finding 3).
+    pub place: u64,
+    pub pressed_for: Option<(u64, Vec<String>)>,
 }
 
 impl Pane {
@@ -291,6 +296,24 @@ fn place_link(other: Other, pane: &Pane) -> Option<Link> {
 /// place once).
 fn same_place(parent: Option<Parent>, other: Other) -> bool {
     matches!((parent, other), (Some(Parent::MyDocuments), Other::MyDocuments) | (Some(Parent::MyComputer), Other::MyComputer) | (Some(Parent::Desktop), Other::Desktop))
+}
+
+/// Whether a link acts for a selection of these kinds (the review of 2026-11-30, findings 1 and 9):
+/// what acts on files acts only when every selected item is a real file or folder (never the
+/// Desktop place's own icons, drives, Control Panel), as the menus offer a command only when every
+/// selected icon has it; Rename and Delete only when the menus offer them; Share on the folder
+/// shown or one selected folder (always). A link that does not act is drawn greyed and does nothing.
+pub fn offered(task: Task, kinds: &[crate::desktop::ItemKind]) -> bool {
+    use crate::desktop::{DesktopCommand as D, ItemKind as K, item_entries};
+    let files = !kinds.is_empty() && kinds.iter().all(|k| matches!(k, K::Folder | K::File));
+    match task {
+        Task::Move | Task::Copy | Task::Email => files,
+        Task::Print => files && kinds.len() == 1 && kinds[0] == K::File,
+        Task::Rename => files && item_entries(kinds).contains(&Some(D::Rename)),
+        Task::Delete => files && item_entries(kinds).contains(&Some(D::Delete)),
+        // (Share: one selected folder, else the folder shown)
+        _ => true,
+    }
 }
 
 /// The survey's table: which boxes and links show for the place and the selection.

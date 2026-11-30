@@ -2142,7 +2142,10 @@ pub fn xp_own_folder(item: bevel_core::xp_start::Item) -> Option<String> {
     if !start_menu::xp_own_folders() {
         return None;
     }
-    let dir = |p: Option<std::path::PathBuf>| p.filter(|p| p.is_dir()).map(|p| p.display().to_string());
+    // Never read on the bar's thread (an offline network folder would hold the bar: the review of
+    // 2026-11-30, finding 10): the folder program reads the place off its windows' threads and
+    // shows a place it cannot read as it shows any other.
+    let dir = |p: Option<std::path::PathBuf>| p.map(|p| p.display().to_string());
     match item {
         Item::Right(Right::MyComputer) => Some("::my-computer".into()),
         Item::Right(Right::MyDocuments) => dir(start_menu::documents_folder()),

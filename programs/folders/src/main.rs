@@ -1401,12 +1401,22 @@ fn web_link(hwnd: HWND, link: Link) {
 /// A link of XP's task pane was clicked (`xp_tasks`; decisions.md, "XP folder windows", the task
 /// pane: the table of what each opens). What acts on files goes through the menus' own commands
 /// (`run`), or for Move and Copy through the drops' own move and copy (`file_ops::drop_files`).
-fn xp_task(hwnd: HWND, task: bevel_core::folder::xp_tasks::Task) {
+fn xp_task(hwnd: HWND, task: bevel_core::folder::xp_tasks::Task, ids: Vec<String>) {
     use bevel_core::folder::xp_tasks::{Other, Task};
     if let Some(c) = task_command(task) {
+        // (the selection is exactly `ids`: `FolderWindow::task_released`)
         run(hwnd, c, false);
         return;
     }
+    // The items the link was pressed for, as the window has them now.
+    let pressed: Vec<Target> = kit::with::<FolderHost, _>(|h| {
+        let v = &h.form.view;
+        ids.iter().filter_map(|id| v.index_of(id)).map(|i| Target { id: v.items[i].id.clone(), name: v.items[i].name.clone(), kind: kind_of(&v.items[i]) }).collect()
+    })
+    .unwrap_or_default();
+    // What acts on files acts only on real files and folders, all of them (as the menus offer a
+    // command only when every selected icon has it): never an id such as My Computer's.
+    let files = || -> Option<Vec<Target>> { (!pressed.is_empty() && pressed.len() == ids.len() && pressed.iter().all(|t| matches!(t.kind, ItemKind::Folder | ItemKind::File))).then(|| pressed.clone()) };
     match task {
         Task::SystemInformation => xp_links::open("ms-settings:about"),
         Task::AddRemove => xp_links::open("ms-settings:appsfeatures"),
@@ -1414,31 +1424,42 @@ fn xp_task(hwnd: HWND, task: bevel_core::folder::xp_tasks::Task) {
         Task::NewFolder | Task::Rename | Task::Delete | Task::Go(Other::Parent) => {}
         Task::Move | Task::Copy => {
             let moving = task == Task::Move;
-            let picked = targets();
+            let Some(picked) = files() else { return log("folders: Move or Copy: not only files and folders selected: nothing done") };
             let Some(dir) = folder() else { return };
             let what = match picked.as_slice() {
                 [one] => one.name.clone(),
                 _ => "the selected items".to_string(),
             };
-            if picked.is_empty() {
-                return;
-            }
             let Some(dest) = xp_links::pick_folder(hwnd, moving, &what) else { return };
+            // The window may have closed while the picker was up: then nothing is done (and never
+            // another window's items).
+            if !kit::windows::<FolderHost>().contains(&hwnd) {
+                return log("folders: Move or Copy: the window closed while the folder picker was up");
+            }
             // Remembered by what it is: only the items still in this window, in this folder.
-            let still: Vec<String> = kit::with::<FolderHost, _>(|h| {
-                picked.iter().filter(|t| h.form.view.index_of(&t.id).is_some()).map(|t| t.id.clone()).collect()
-            })
-            .unwrap_or_default();
-            if still.is_empty() || folder().as_ref() != Some(&dir) {
+            let still: Vec<String> = kit::scope::<FolderHost, _>(hwnd, || {
+                kit::with::<FolderHost, _>(|h| picked.iter().filter(|t| h.form.view.index_of(&t.id).is_some()).map(|t| t.id.clone()).collect()).unwrap_or_default()
+            });
+            if still.is_empty() || kit::scope::<FolderHost, _>(hwnd, folder).as_ref() != Some(&dir) {
                 log("folders: Move or Copy: the items are gone from the window");
                 return;
             }
             let effect = if moving { bevel_core::drag::Effect::Move } else { bevel_core::drag::Effect::Copy };
-            file_ops::drop_files(still, dest, effect, |_| {});
+            // The picked place: a real folder that exists now, and one a drop there would accept.
+            match xp_links::picked_destination(&still, &dest, effect) {
+                Ok(()) => file_ops::drop_files(still, dest, effect, |_| {}),
+                Err(refusal) => {
+                    log(&format!("folders: Move or Copy refused: {}", refusal.log()));
+                    if let Some((title, text)) = refusal.words(moving)
+                        && let Some(place) = confirm_place(hwnd)
+                    {
+                        confirm::show_message(place, title, &text);
+                    }
+                }
+            }
         }
         Task::Share => {
-            let picked = targets();
-            let one_folder = match picked.as_slice() {
+            let one_folder = match pressed.as_slice() {
                 [one] if one.kind == ItemKind::Folder => Some(PathBuf::from(&one.id)),
                 _ => None,
             };
@@ -1447,13 +1468,21 @@ fn xp_task(hwnd: HWND, task: bevel_core::folder::xp_tasks::Task) {
             }
         }
         Task::Email => {
-            // A folder: "E-mail this folder's files" (read off the window's thread).
-            let items = targets().into_iter().filter(|t| matches!(t.kind, ItemKind::Folder | ItemKind::File)).map(|t| PathBuf::from(&t.id)).collect();
+            // A folder: "E-mail this folder's files" (read off the window's thread). Nothing
+            // selected: the folder shown.
+            let items: Vec<PathBuf> = if ids.is_empty() {
+                folder().into_iter().collect()
+            } else {
+                let Some(picked) = files() else { return log("folders: E-mail: not only files and folders selected: nothing done") };
+                picked.into_iter().map(|t| PathBuf::from(&t.id)).collect()
+            };
             xp_links::email(items);
         }
         Task::Print => {
-            if let [one] = targets().as_slice() {
-                xp_links::print(hwnd, Path::new(&one.id));
+            if let Some([one]) = files().as_deref()
+                && one.kind == ItemKind::File
+            {
+                xp_links::print(hwnd, PathBuf::from(&one.id));
             }
         }
         // Greyed: nothing in today's Windows to open (never reached: a greyed link does nothing).
@@ -3495,7 +3524,13 @@ impl Hosted for FolderHost {
                     save();
                 }
             }
-            Part::XpTask(bevel_core::folder::xp_tasks::Hit::Task(t)) => xp_task(hwnd, t),
+            Part::XpTask(bevel_core::folder::xp_tasks::Hit::Task(t)) => {
+                // Only for what the link was pressed for (same place, same selection).
+                match kit::with::<FolderHost, _>(|h| h.form.task_released(t)).flatten() {
+                    Some(ids) => xp_task(hwnd, t, ids),
+                    None => log("folders: a task link was released after its place or selection changed: nothing done"),
+                }
+            }
             Part::XpTask(_) => {}
             Part::DragOut => drag_out(hwnd),
         }
@@ -3576,9 +3611,21 @@ impl Hosted for FolderHost {
         for hwnd in kit::windows::<FolderHost>() {
             kit::scope::<FolderHost, _>(hwnd, || {
                 let mut icon = None;
+                let mut relooked = false;
                 kit::update::<FolderHost>(|h| {
+                    // XP's style or not first: the place is then shown in the new style's words
+                    // and pictures (the review of 2026-11-30, finding 7).
+                    let xp_changed = h.form.is_xp() != xp;
+                    h.form.set_xp(xp);
+                    if h.form.era == era && xp_changed {
+                        // The same era (2000's look and XP's style): the caption, the task
+                        // button's picture and the address follow at once.
+                        show_what_is_known(h, era);
+                        icon = Some(h.form.icon.clone());
+                    }
                     if h.form.era != era {
                         relook(h, era);
+                        relooked = true;
                         icon = Some(h.form.icon.clone());
                         // Each look knew its own kinds of file (their pictures and Type names:
                         // `file_kinds`): a new reader reads the place again in the new look, as
@@ -3616,7 +3663,7 @@ impl Hosted for FolderHost {
                     h.form.set_xp(xp);
                     h.form.status_bar = SAVED.with(|s| if h.form.is_xp() { s.borrow().status_bar_xp } else { s.borrow().status_bar });
                     show_row(h);
-                    if icon.is_some() {
+                    if relooked {
                         dropped_record |= load_places(h, Relaid::Reopened);
                     }
                 });

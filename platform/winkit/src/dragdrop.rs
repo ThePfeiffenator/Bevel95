@@ -297,6 +297,8 @@ unsafe extern "system" fn target_drop(this: *mut Target, data: *mut c_void, stat
         // How a copy or move started by this drop tells when it is done (`drop_job`).
         WAY.with(|w| *w.borrow_mut() = Some(way_of(data, over.own.is_some())));
         let done = allowed((t.handler)(t.hwnd, Phase::Drop, &over), *effect);
+        // Taken whatever it is, so no way is left for a later copy outside a drop (XP's task
+        // pane's Move and Copy; checked for the review of 2026-11-30, 11).
         if let Some(Way::Later(cap)) = WAY.with(|w| w.borrow_mut().take()) {
             release(cap); // nothing was copied or moved: the source is not asked to wait
         }
@@ -648,16 +650,11 @@ pub fn effect_for(era: Era, dest: &Dest, files: &[String], keys: Keys) -> Option
         Dest::RecycleBin => Some(Effect::Move),
         Dest::Folder(dir) => {
             let dir = dir.to_string_lossy();
-            if drag::into_itself(files, &dir) {
-                return None;
-            }
             let same_drive = files.iter().all(|f| drag::drive_of(f) == drag::drive_of(&dir));
             let programs = files.iter().all(|f| drag::is_program(f));
             let e = drag::effect(era, keys, same_drive, programs);
-            if e == Effect::Move && drag::all_in(files, &dir) {
-                return None;
-            }
-            Some(e)
+            // (the one rule, also for XP's task pane's Move and Copy)
+            drag::drop_acts(e, files, &dir).then_some(e)
         }
     }
 }

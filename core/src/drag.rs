@@ -139,6 +139,13 @@ pub fn all_in(sources: &[String], dest: &str) -> bool {
         })
 }
 
+/// Whether a drop of `sources` on the folder `dest` with `effect` does anything: never into one of
+/// them or a folder inside one of them, and a move never into the folder they all already lie in.
+/// The one rule for a drop and for XP's task pane's Move and Copy (the review of 2026-11-30, 2).
+pub fn drop_acts(effect: Effect, sources: &[String], dest: &str) -> bool {
+    !into_itself(sources, dest) && !(effect == Effect::Move && all_in(sources, dest))
+}
+
 /// The right-button drag's menu: (the menu, what each row does; `None` for the separator and
 /// Cancel). `default` is drawn bold. 95 and 98: Move Here, Copy Here, Create Shortcut(s) Here,
 /// a line, Cancel; 2000 the same with Copy Here first. Only the entries in `offered` show (a drop

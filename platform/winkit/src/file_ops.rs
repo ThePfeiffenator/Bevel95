@@ -122,7 +122,7 @@ pub fn open_name(target: &Target) -> String {
 /// Runs `job` on a thread of its own with COM (the shell's windows need it). False when the
 /// thread could not be started (logged). The job is counted (`jobs`) from now until its thread is
 /// done, so the program does not end in the middle of it.
-pub(crate) fn on_thread(name: &str, job: impl FnOnce() + Send + 'static) -> bool {
+pub fn on_thread(name: &str, job: impl FnOnce() + Send + 'static) -> bool {
     let running = crate::jobs::Running::start();
     let spawned = std::thread::Builder::new().name(name.into()).spawn(move || {
         let _running = running;

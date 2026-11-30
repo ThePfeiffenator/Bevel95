@@ -799,12 +799,35 @@ impl FolderWindow {
     /// The window shows another place (98 and 2000, in the same window): its title and picture,
     /// whether it is a folder of files, and the address; the icons go until the new ones are
     /// read, nothing is selected, the list is scrolled to its top.
+    /// The selected items' ids, the one with the focus first as the view gives them.
+    pub fn selected_ids(&self) -> Vec<String> {
+        self.view.selection().into_iter().map(|i| self.view.items[i].id.clone()).collect()
+    }
+
+    /// Whether XP's task pane draws link `t` greyed (and it does nothing): XP's own greyed links
+    /// (Publish), and what does not act for the selection's kinds (`xp_tasks::offered`).
+    pub fn task_grayed(&self, t: xp_tasks::Task) -> bool {
+        let kinds: Vec<crate::desktop::ItemKind> = self.view.selection().into_iter().map(|i| crate::desktop::ItemKind::of(&self.view.items[i])).collect();
+        t.grayed() || !xp_tasks::offered(t, &kinds)
+    }
+
+    /// At a link's release: the ids it was pressed for, if the window still shows the same place
+    /// and exactly those items are still selected (and the link still acts for them); else `None`
+    /// and the link does nothing (the review of 2026-11-30, finding 3). Taken once.
+    pub fn task_released(&mut self, t: xp_tasks::Task) -> Option<Vec<String>> {
+        let (place, ids) = self.tasks.pressed_for.take()?;
+        (place == self.tasks.place && ids == self.selected_ids() && !self.task_grayed(t)).then_some(ids)
+    }
+
     pub fn show_place(&mut self, title: &str, icon: Icon, files: bool, address: &str, place_icon: Icon) {
         self.title = title.to_string();
         self.place_name = title.to_string();
         self.disk_free = None;
         self.icon = icon;
         self.files = files;
+        // A new place: a link pressed in the one before acts on nothing.
+        self.tasks.place += 1;
+        self.tasks.pressed_for = None;
         let active = self.view.active;
         self.view = Desktop::in_window(self.era, Rect::new(0, 0, 0, 0));
         self.view.active = active;
@@ -1120,7 +1143,7 @@ impl FolderWindow {
             Some(Part::XpTask(xp_tasks::Hit::Scroll(s))) => Some(s),
             _ => None,
         };
-        xp_tasks::paint(fb, r, &laid, &fonts.body, &fonts.bold, self.tasks.scroll, self.tasks.hot, xp_tasks::Task::grayed, bar.map(|b| (b, held)));
+        xp_tasks::paint(fb, r, &laid, &fonts.body, &fonts.bold, self.tasks.scroll, self.tasks.hot, |t| self.task_grayed(t), bar.map(|b| (b, held)));
     }
 
     /// Folds or unfolds a box of the task pane (the platform remembers it).
@@ -2534,7 +2557,7 @@ impl Form for FolderWindow {
             Some(Part::Address) => Pointer::Text,
             Some(Part::WebLink(_)) => Pointer::Hand,
             Some(Part::XpTask(xp_tasks::Hit::Header(_))) => Pointer::Hand,
-            Some(Part::XpTask(xp_tasks::Hit::Task(t))) if !t.grayed() => Pointer::Hand,
+            Some(Part::XpTask(xp_tasks::Hit::Task(t))) if !self.task_grayed(t) => Pointer::Hand,
             _ => Pointer::Arrow,
         }
     }
@@ -2888,8 +2911,12 @@ impl Form for FolderWindow {
                 self.tasks_scroll(s);
                 Press::Done
             }
-            Some(Part::XpTask(xp_tasks::Hit::Task(t))) if t.grayed() => Press::Done,
-            Some(Part::XpTask(h)) => Press::Hold(Part::XpTask(h)),
+            Some(Part::XpTask(xp_tasks::Hit::Task(t))) if self.task_grayed(t) => Press::Done,
+            Some(Part::XpTask(h)) => {
+                // What the link was pressed for: it acts at its release only for exactly these.
+                self.tasks.pressed_for = Some((self.tasks.place, self.selected_ids()));
+                Press::Hold(Part::XpTask(h))
+            }
             Some(Part::Header(k)) => Press::Hold(Part::Header(k)),
             Some(Part::Divider(k)) => {
                 self.divider_drag = Some((k, x, x));
@@ -3364,7 +3391,7 @@ impl Form for FolderWindow {
         };
         let task = match part {
             Some(Part::XpTask(h @ xp_tasks::Hit::Header(_))) => Some(h),
-            Some(Part::XpTask(h @ xp_tasks::Hit::Task(t))) if !t.grayed() => Some(h),
+            Some(Part::XpTask(h @ xp_tasks::Hit::Task(t))) if !self.task_grayed(t) => Some(h),
             _ => None,
         };
         let changed = (std::mem::replace(&mut self.close_look, close) != close)
@@ -3414,6 +3441,82 @@ mod tests {
         w.layout(&Fonts { regular: &r, bold: &b });
         w.set_items(items(n));
         w
+    }
+
+    /// XP's task pane (the review of 2026-11-30, findings 1, 3 and 9), by whole clicks: a link acts
+    /// at its release only for the items it was pressed for, in the same place; the Desktop place's
+    /// own icons are never "this file", and what acts on files is greyed and does nothing for them.
+    #[test]
+    fn task_links_act_only_for_what_they_were_pressed_for() {
+        use xp_tasks::{Hit, Task};
+        let (r, b) = fonts();
+        let f = Fonts { regular: &r, bold: &b };
+        let icon = || Icon { width: 16, height: 16, pixels: vec![0; 256] };
+        let file = |id: &str, picture: Picture| Item { id: id.into(), name: id.rsplit('\\').next().unwrap().into(), picture, shortcut: false, folder: false, type_name: "Text Document".into(), size: 1, modified: 0 };
+        let mut w = FolderWindow::new(Era::Win2000, "T", icon(), true, (640, 480));
+        w.set_xp(true);
+        w.layout(&f);
+        w.show_place("T", icon(), true, "C:\\T", icon());
+        // The task pane on (the web view on, its fonts given), a plain folder.
+        w.web.fonts = Some(std::sync::Arc::new(web::WebFonts { body: r.clone(), bold: b.clone(), title: b.clone() }));
+        w.web.kind = web::Kind::Folder;
+        w.set_web(true);
+        w.set_items(vec![file("C:\\T\\a.txt", Picture::Kind(crate::file_kinds::Kind::Ending)), file("C:\\T\\b.txt", Picture::Kind(crate::file_kinds::Kind::Ending)), file("::my-computer", Picture::System(crate::desktop_icons::System::MyComputer))]);
+        w.layout(&f);
+        let find = |w: &FolderWindow, task: Task| {
+            let r = w.tasks_rect()?;
+            // (every 4th pixel: a link's words are taller and wider than that)
+            (r.x..r.right()).step_by(4).flat_map(|x| (r.y..r.bottom()).step_by(2).map(move |y| (x, y))).find(|&(x, y)| w.tasks_hit(x, y) == Some(Some(Part::XpTask(Hit::Task(task)))))
+        };
+        // The mouse down on the part under it, and up on it (as the kit's controller does).
+        let down = |w: &mut FolderWindow, (x, y): (i32, i32)| {
+            let part = w.tasks_hit(x, y).flatten();
+            w.press(part, x, y);
+            part
+        };
+        let up = |w: &mut FolderWindow, part: Option<Part>| {
+            if let Some(p) = part {
+                w.release(p);
+            }
+        };
+        let click = |w: &mut FolderWindow, at: (i32, i32)| {
+            let p = down(w, at);
+            up(w, p);
+        };
+        // One file selected: "Move this file" acts for exactly it.
+        w.view.select_only(w.view.index_of("C:\\T\\a.txt"));
+        let at = find(&w, Task::Move).expect("Move this file is shown");
+        assert!(!w.task_grayed(Task::Move));
+        click(&mut w, at);
+        assert_eq!(w.task_released(Task::Move), Some(vec!["C:\\T\\a.txt".to_string()]));
+        assert_eq!(w.task_released(Task::Move), None, "taken once");
+        // The selection changed between the press and the release: nothing.
+        let p = down(&mut w, at);
+        w.view.select_only(w.view.index_of("C:\\T\\b.txt"));
+        up(&mut w, p);
+        assert_eq!(w.task_released(Task::Move), None);
+        // Another place shown between the press and the release: nothing.
+        w.view.select_only(w.view.index_of("C:\\T\\a.txt"));
+        let p = down(&mut w, at);
+        w.show_place("T", icon(), true, "C:\\T", icon());
+        w.set_items(vec![file("C:\\T\\a.txt", Picture::Kind(crate::file_kinds::Kind::Ending))]);
+        w.view.select_only(w.view.index_of("C:\\T\\a.txt"));
+        up(&mut w, p);
+        assert_eq!(w.task_released(Task::Move), None);
+        // My Computer's icon in the Desktop place: never "this file"; with a file beside it, Move,
+        // Copy, E-mail and Delete are greyed and a press on them does nothing.
+        w.set_items(vec![file("C:\\T\\a.txt", Picture::Kind(crate::file_kinds::Kind::Ending)), file("::my-computer", Picture::System(crate::desktop_icons::System::MyComputer))]);
+        w.view.select_only(w.view.index_of("::my-computer"));
+        w.layout(&f);
+        assert!(find(&w, Task::Move).is_none() && find(&w, Task::Rename).is_none(), "an own icon is not a file");
+        w.view.key(crate::desktop_icons::Key::SelectAll);
+        w.layout(&f);
+        for t in [Task::Move, Task::Copy, Task::Email, Task::Delete] {
+            assert!(w.task_grayed(t), "{t:?}");
+        }
+        let at = find(&w, Task::Move).expect("Move the selected items is shown, greyed");
+        click(&mut w, at);
+        assert_eq!(w.task_released(Task::Move), None);
     }
 
     /// A place's late reading (its title, pictures, address, web facts) changes only what it read:
