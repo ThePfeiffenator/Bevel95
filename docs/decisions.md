@@ -9638,6 +9638,19 @@ the picker, the mail program and printing (not tried live: they are the person's
     so), and the scratch folder carries the run's process id (the shell keeps what it learnt about a
     path in its icon cache).
   - Proof: the whole workspace's tests five times in a row afterwards, all passed (1,051 each).
+- **Large Icons in one column after widening** (seen by the last builder under `--explore` at size 2:
+  Windows Explorer opened at a size remembered at size 1, half as wide, and was then made wider by the
+  live try). The cause: a window whose first rows needed a scroll bar (or that showed the tree after its
+  items) was packed again for the narrower list (`Desktop::repack`), and that packing kept every icon's
+  cell as its place, as if the person had moved each one; a later width (the person's resize) then kept
+  the one column. Every look's folder window had it (95, 98, 2000 and XP's, with and without the tree).
+  The repair: when nothing was moved by the person, `repack` lays the icons in plain rows with no places
+  kept (as a window that never needed a new width), so the next width puts them in rows again; icons the
+  person moved keep their places as before (brief 103, 105). Classic golden pictures byte-identical.
+  Proof: `folder::tests::a_window_first_packed_narrow_fills_its_real_width` (a 200 x 220 window of 12
+  folders, then 900 x 600: at least 4 columns; it fails without the repair with 2). Tried live
+  (`live.ps1 -Scale 2 -ExploreFirst`, `live/shots/s2-16-explorer-first.png`: at its own size Explorer
+  fills its width).
 ## The icon pack (2026-11-30; the owner is having hand-made Windows 98 style icons drawn for popular programs and delivered the first, Google Chrome)
 
 - **What**: in the 95, 98 and 2000 looks at True Color with `icon_style = classic` (the default), a live

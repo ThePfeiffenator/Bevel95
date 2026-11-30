@@ -1351,6 +1351,17 @@ impl Desktop {
             return;
         }
         let keep: Places = self.moved_places().into_iter().map(|(x, y, id)| (id, (x, y))).collect();
+        if keep.is_empty() && self.moved.is_empty() {
+            // Nothing moved by the person: plain rows, as a window whose icons never needed a new
+            // width, so that the next width (the person's resize, the window's real size after a
+            // first small one) puts them in rows again. Kept as places, a window first packed narrow
+            // (a scroll bar's width taken off, the tree shown) stayed in one column when widened.
+            self.places = None;
+            self.own_slots = false;
+            self.relayout();
+            self.changed = true;
+            return;
+        }
         self.places = Some(keep);
         self.own_slots = true;
         self.relayout();

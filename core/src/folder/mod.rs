@@ -3453,6 +3453,33 @@ mod tests {
         w
     }
 
+    /// A window whose icons were first put in rows while it was narrow (a first size smaller than
+    /// its real one: Large Icons needed a scroll bar and were packed again for it) puts them in rows
+    /// again when it is widened, in 2000's window, XP's and with the tree (Explorer): nothing was
+    /// moved by the person. Before, every icon kept the one column it had (the 2026-11-30 fault).
+    #[test]
+    fn a_window_first_packed_narrow_fills_its_real_width() {
+        let (r, b) = fonts();
+        let f = Fonts { regular: &r, bold: &b };
+        let icon = || Icon { width: 16, height: 16, pixels: vec![0; 256] };
+        for (era, xp, tree) in [(Era::Win2000, false, false), (Era::Win2000, false, true), (Era::Win2000, true, false), (Era::Win2000, true, true), (Era::Win98, false, true), (Era::Win95, false, false)] {
+            let mut w = FolderWindow::new(era, "t", icon(), true, (200, 220));
+            w.set_xp(xp);
+            if tree {
+                w.show_tree(true);
+            }
+            w.layout(&f);
+            w.set_view_mode(ViewMode::Large);
+            w.set_items(items(12));
+            let columns = |w: &FolderWindow| (0..12).map(|i| w.view.cell(i).x).collect::<std::collections::BTreeSet<_>>().len();
+            assert!(columns(&w) <= 2, "{era:?} xp {xp} tree {tree}: narrow first ({} columns: {:?}, {:?}, {:?})", columns(&w), (0..12).map(|i| w.view.cell(i)).collect::<Vec<_>>(), w.inside(), w.size_now());
+            w.resize((900, 600), false);
+            assert!(columns(&w) >= 4, "{era:?} xp {xp} tree {tree}: {} columns after widening", columns(&w));
+            // Nothing counts as moved (moved icons keep their places as before: `arrange_tests`).
+            assert!(w.view.moved_places().is_empty());
+        }
+    }
+
     /// XP's task pane (the review of 2026-11-30, findings 1, 3 and 9), by whole clicks: a link acts
     /// at its release only for the items it was pressed for, in the same place; the Desktop place's
     /// own icons are never "this file", and what acts on files is greyed and does nothing for them.
