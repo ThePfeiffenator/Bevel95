@@ -31,9 +31,9 @@ pub const DESKTOP: u32 = 0xFF00_4E98;
 /// The disc's bliss.jpg (`art` key `xp/bliss`).
 const BLISS_FILE: &[u8] = crate::art::bytes("xp/bliss", crate::art::Look::WinXp);
 
-/// The picture the XP desktop's wallpaper is drawn from for a screen of `w` x `h` pixels: today
-/// always Bliss's 800x600 (the only one there is). The seam for a larger master (the owner's to
-/// make): the best source for the wanted size will be chosen here, and nothing else changes.
+/// XP's own picture the XP desktop's wallpaper is drawn from for a screen of `w` x `h` pixels:
+/// Bliss's 800x600, kept decoded (1.9 MB). The owner's larger master (`bliss_master`) is chosen in
+/// `ground` (`uses_master`) and decoded only while a ground is made, not kept here (33 MB).
 pub fn wallpaper_source(_w: i32, _h: i32) -> Option<std::sync::Arc<Picture>> {
     thread_local! {
         static BLISS: std::cell::RefCell<Option<std::sync::Arc<Picture>>> = const { std::cell::RefCell::new(None) };
@@ -110,15 +110,111 @@ pub fn stretch(src: &Picture, w: i32, h: i32) -> Framebuffer {
     out
 }
 
+/// The owner's larger Bliss (`art` `xp/bliss-4k`: the owner's own enlargement and crop, 3840x2160).
+const BLISS_MASTER_FILE: &[u8] = crate::art::bytes("xp/bliss-4k", crate::art::Look::WinXp);
+
+/// The owner's larger Bliss decoded (33 MB: decoded only while a ground is made, then let go).
+pub fn bliss_master() -> Option<Picture> {
+    crate::jpeg::decode(BLISS_MASTER_FILE)
+}
+
+/// Whether a screen of `w` x `h` real pixels shows the owner's larger master (the coordinator's
+/// rule, PROVISIONAL): with `xp_drawn = upscaled` whenever the screen is larger than 800x600; on a
+/// screen of exactly 800x600, and always with `xp_drawn = exact`, XP's own picture by XP's stretch.
+pub fn uses_master(w: i32, h: i32, upscaled: bool) -> bool {
+    upscaled && (w > 800 || h > 600)
+}
+
+/// `src` scaled to FILL `w` x `h` keeping its shape (centred, what overflows cut): averaged by area
+/// where it shrinks, bilinear where it grows (pixel centres), each way by itself across and down.
+pub fn fill(src: &Picture, w: i32, h: i32) -> Framebuffer {
+    let mut out = Framebuffer::new(w.max(0), h.max(0), DESKTOP);
+    let (sw, sh) = (f64::from(src.width), f64::from(src.height));
+    if src.width <= 0 || src.height <= 0 || w <= 0 || h <= 0 {
+        return out;
+    }
+    let k = (f64::from(w) / sw).max(f64::from(h) / sh);
+    // The part of the source shown: centred.
+    let (cw, ch) = (f64::from(w) / k, f64::from(h) / k);
+    let (cx, cy) = ((sw - cw) / 2.0, (sh - ch) / 2.0);
+    // Each output index's source indices and weights (n outputs over [start, start + len) of a
+    // source `s` long).
+    let weights = |n: i32, start: f64, len: f64, s: i32| -> Vec<Vec<(usize, f32)>> {
+        let step = len / f64::from(n);
+        (0..n)
+            .map(|i| {
+                let mut v = Vec::new();
+                if step > 1.0 {
+                    // Shrinking: the area the output pixel covers.
+                    let (a, b) = (start + f64::from(i) * step, start + f64::from(i + 1) * step);
+                    let mut j = a.floor();
+                    while j < b {
+                        let cover = (j + 1.0).min(b) - j.max(a);
+                        if cover > 0.0 {
+                            v.push(((j as i32).clamp(0, s - 1) as usize, (cover / step) as f32));
+                        }
+                        j += 1.0;
+                    }
+                } else {
+                    // Growing: bilinear between the two nearest source centres.
+                    let c = start + (f64::from(i) + 0.5) * step - 0.5;
+                    let j = c.floor();
+                    let t = (c - j) as f32;
+                    let clamp = |x: f64| (x as i32).clamp(0, s - 1) as usize;
+                    v.push((clamp(j), 1.0 - t));
+                    v.push((clamp(j + 1.0), t));
+                }
+                v
+            })
+            .collect()
+    };
+    let across = weights(w, cx, cw, src.width);
+    let down = weights(h, cy, ch, src.height);
+    let swu = src.width as usize;
+    let mut row = vec![[0f32; 3]; swu];
+    for (y, ws) in down.iter().enumerate() {
+        row.iter_mut().for_each(|p| *p = [0.0; 3]);
+        for &(j, wt) in ws {
+            for (p, &s) in row.iter_mut().zip(&src.pixels[j * swu..(j + 1) * swu]) {
+                for (c, k) in [16, 8, 0].into_iter().enumerate() {
+                    p[c] += wt * ((s >> k) & 0xFF) as f32;
+                }
+            }
+        }
+        let line = &mut out.pixels[y * w as usize..(y + 1) * w as usize];
+        for (o, ws) in line.iter_mut().zip(&across) {
+            let mut acc = [0f32; 3];
+            for &(i, wt) in ws {
+                for c in 0..3 {
+                    acc[c] += wt * row[i][c];
+                }
+            }
+            let v = |c: usize| (acc[c].round().clamp(0.0, 255.0)) as u32;
+            *o = 0xFF00_0000 | v(0) << 16 | v(1) << 8 | v(2);
+        }
+    }
+    out
+}
+
 /// The XP desktop's ground over its whole area (`w` x `h` screen pixels holding `screens`, the
-/// main one first; none: the whole area is one): the desktop colour, and Bliss stretched over each
-/// screen by itself, its bar's rows included, as XP stretched it over its one screen.
-pub fn ground(w: i32, h: i32, screens: &[Rect]) -> Framebuffer {
+/// main one first; none: the whole area is one): the desktop colour, and Bliss over each screen by
+/// itself, its bar's rows included: XP's own picture stretched as XP stretched it, or (`upscaled`,
+/// a screen larger than 800x600: `uses_master`) the owner's larger master filling the screen. The
+/// master is decoded once for the whole ground and let go when it is made: what stays is the ground
+/// itself (the screens' pixels, as before).
+pub fn ground(w: i32, h: i32, screens: &[Rect], upscaled: bool) -> Framebuffer {
     let mut fb = Framebuffer::new(w.max(0), h.max(0), DESKTOP);
     let whole = [Rect::new(0, 0, w.max(0), h.max(0))];
-    for s in if screens.is_empty() { &whole[..] } else { screens } {
-        if let Some(src) = wallpaper_source(s.w, s.h) {
-            fb.blit(&stretch(&src, s.w, s.h), s.x, s.y);
+    let screens = if screens.is_empty() { &whole[..] } else { screens };
+    let master = screens.iter().any(|s| uses_master(s.w, s.h, upscaled)).then(bliss_master).flatten();
+    for s in screens {
+        match &master {
+            Some(m) if uses_master(s.w, s.h, upscaled) => fb.blit(&fill(m, s.w, s.h), s.x, s.y),
+            _ => {
+                if let Some(src) = wallpaper_source(s.w, s.h) {
+                    fb.blit(&stretch(&src, s.w, s.h), s.x, s.y);
+                }
+            }
         }
     }
     fb

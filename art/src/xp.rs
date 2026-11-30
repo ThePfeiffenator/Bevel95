@@ -281,4 +281,8 @@ pub(crate) const ENTRIES: &[Entry] = &[
     // 800x600 baseline JPEG). Decoded by `core::jpeg` it equals the installed Bliss.bmp in every
     // pixel (Setup converted this file to that BMP), so the program carries 51 KB, not 1.44 MB.
     xp("xp/bliss", include_bytes!("../assets/xp/bliss.jpg")),
+    // ---- BEVEL95'S OWN (the owner's), not Microsoft's file: the owner's own enlargement and crop of
+    // Bliss (2026-11-30), 3840x2160 baseline JPEG, the XP desktop's larger master (`xp_desktop::ground`:
+    // used above 800x600 with `xp_drawn = upscaled`).
+    xp("xp/bliss-4k", include_bytes!("../assets/xp/bliss-4k.jpg")),
 ];

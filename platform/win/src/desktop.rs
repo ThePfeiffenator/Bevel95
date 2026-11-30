@@ -1230,7 +1230,7 @@ fn rebuild(hwnd: HWND, force: bool) {
             (true, ..) => {
                 let started = Instant::now();
                 let rects: Vec<Rect> = screen_rects.iter().map(|r| Rect::new(r.left, r.top, rect_w(r), rect_h(r))).collect();
-                let ground = bevel_core::xp_desktop::ground(rect_w(&screen), rect_h(&screen), &rects);
+                let ground = bevel_core::xp_desktop::ground(rect_w(&screen), rect_h(&screen), &rects, look.xp_upscaled);
                 log(&format!("desktop: Bliss stretched over {}x{} ({} screens) in {} ms", ground.width, ground.height, rects.len().max(1), started.elapsed().as_millis()));
                 Some(XpPixels { out: ground.clone(), ground })
             }

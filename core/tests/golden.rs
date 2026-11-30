@@ -2629,7 +2629,7 @@ fn xp_desktop_scene(quarters: i32, upscaled: bool, selected: bool, crop: Option<
         d.select_only(Some(1));
     }
     let (w, h) = (scale.len(800), scale.len(600));
-    let ground = bevel_core::xp_desktop::ground(w, h, &[]);
+    let ground = bevel_core::xp_desktop::ground(w, h, &[], false);
     let mut out = ground.clone();
     let part = crop.unwrap_or(Rect::new(0, 0, 800, 600));
     bevel_core::xp_desktop::paint(&mut out, &ground, &d, &bevel_core::theme::WINXP, &font, scale, upscaled, part);
@@ -2667,7 +2667,7 @@ fn xp_desktop_live_scene() -> Framebuffer {
     );
     let live = |file: &str, n: i32| files.iter().find(|f| f.0 == file).map(|f| modern_icon(f.2, n));
     let (w, h) = (scale.len(800), scale.len(600));
-    let ground = bevel_core::xp_desktop::ground(w, h, &[]);
+    let ground = bevel_core::xp_desktop::ground(w, h, &[], false);
     let mut out = ground.clone();
     let part = Rect::new(0, 0, 200, 500);
     bevel_core::xp_desktop::paint_with(&mut out, &ground, &d, &bevel_core::theme::WINXP, &font, scale, true, Rect::new(0, 0, 800, 600), &live);

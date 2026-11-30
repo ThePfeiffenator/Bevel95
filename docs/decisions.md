@@ -8649,6 +8649,25 @@ Start menu" (under 7 the desktop still shows nothing). Measurements: the owner's
   beside the owner's, and their screen was not photographed; whether their desktop now shows
   under XP depends on their `desktop` setting, which was not read.
 
+### The owner's larger Bliss (2026-11-30; the owner: "The stretched bliss looks awful.")
+
+- **The master**: the owner's own enlargement and crop of Bliss (`art` `xp/bliss-4k`, 3840x2160,
+  baseline JPEG with 2x2 chroma, 606 KB). `core::jpeg` decodes it exactly as Windows' own decoder
+  (GDI+): all 8,294,400 pixels equal (the ignored `the_master_decodes_as_windows_decodes_it` in
+  `core/tests/xp_bliss.rs`; nothing added to the decoder).
+- **The rule** (the coordinator's decision, PROVISIONAL): with `xp_drawn = upscaled` (the default)
+  the master is used whenever a screen is larger than 800x600 in real pixels (`xp_desktop::uses_master`),
+  scaled to FILL the screen keeping its shape, centred, the overflow cut (`xp_desktop::fill`: averaged
+  by area where it shrinks, bilinear where it grows, each direction by itself); on a screen of exactly
+  800x600, and always with `xp_drawn = exact`, XP's own 800x600 picture by XP's own stretch as before.
+- **Where**: `xp_desktop::ground(w, h, screens, upscaled)` (the desktop makes it once for a new size,
+  look or screens, off the paint path) decodes the master once for the whole ground and lets it go when
+  the ground is made: what stays is the ground itself (the screens' pixels, as before; a 4K screen 33
+  MB). `wallpaper_source` keeps returning XP's own 800x600 (kept decoded, 1.9 MB): the master is not
+  kept there, so that 33 MB do not stay for the program's life.
+- **Proof**: golden picture (new) `winxp-desktop-bliss-master-480x270` (16:9); `the_master_is_used_above_800x600_when_upscaled`;
+  the existing XP desktop golden pictures and the comparison with XP are drawn the exact way and unchanged.
+
 ## The support note (2026-11-28, brief 125; the owner: "make the support part more prominent ... a note during each install at some point or after they install and can see it")
 
 - **One address in one place**: `about::SUPPORT_URL` = Bevel95's Patreon page, the one in the

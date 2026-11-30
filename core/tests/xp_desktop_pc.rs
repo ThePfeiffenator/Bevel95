@@ -38,7 +38,7 @@ fn capture(scene: &str) -> Framebuffer {
 /// The XP desktop at size 1 over a screen of `w` x `h` with XP's 30-row bar, drawn whole.
 fn drawn(d: &Desktop, w: i32, h: i32) -> Framebuffer {
     let font = bevel_core::text::stored("Tahoma", 11, false).expect("Tahoma 8");
-    let ground = xp_desktop::ground(w, h, &[]);
+    let ground = xp_desktop::ground(w, h, &[], false);
     let mut out = ground.clone();
     xp_desktop::paint(&mut out, &ground, d, &bevel_core::theme::WINXP, &font, Scale::ONE, true, Rect::new(0, 0, w, h));
     out
@@ -107,7 +107,7 @@ fn xp_desktop_matches_the_owners_pc() {
     // Bliss at the other captured screens (the bin, which XP left near its old place, masked).
     for (scene, w, h, binat) in [("1024-desktop", 1024, 768, (725, 494)), ("1280-desktop", 1280, 1024, (771, 458)), ("wide-1280x800-desktop", 1280, 800, (771, 464))] {
         let theirs = capture(scene);
-        let ours = xp_desktop::ground(w, h, &[]);
+        let ours = xp_desktop::ground(w, h, &[], false);
         let mask = Rect::new(binat.0 - 24, binat.1 - 2, 81, 72);
         add(&format!("{scene}: wallpaper above the bar"), count(&ours, &theirs, Rect::new(0, 0, w, h - 30), &[mask]), 0);
     }
