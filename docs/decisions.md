@@ -9453,4 +9453,9 @@ the picker, the mail program and printing (not tried live: they are the person's
   looks.
 - **Proof**: `quick::tests::the_folder_windows_rows_are_found_by_their_words` (the five words, XP's
   pictures), `find::tests` (the list now 40 commands), `xp_icons` (the new icon at 16, 32, 48). By tests
-  only: the clicks in Quick Search and the Start menu (the owner's bar, never driven by a test).
+  only: the clicks in Quick Search and the Start menu (the owner's bar, never driven by a test).- **The flag's master replaced** (2026-11-30): the owner rejected the earlier stand-in as "smudgy";
+  `throbber-4x.png` is now made from a large logo the owner supplied (fitted to XP's 22 and reduced
+  by a worker; the kit's manifest has the source and numbers). Brought in by `xp-window-kit.ps1`
+  (only `throbber.rgba` changed). Golden pictures redrawn: `winxp-folder-masters-150`, `-200`, `-300`
+  (the flag only). Size 1 and the exact way unchanged (XP's own pixels). Looked at in the size-2
+  scratch photograph (`live/shots/s2-01-root.png`): crisp.
