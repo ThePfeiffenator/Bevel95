@@ -484,6 +484,8 @@ pub struct Desktop {
     /// places, folders, drives and the kinds XP's survey proved (`xp_icons`), selected as XP
     /// tinted them (half the selection colour).
     pub xp_window: bool,
+    /// XP's Tiles in groups (My Computer): each group's title's pen row (from the area's top).
+    tile_heads: Vec<(i32, tiles::Group)>,
     /// The lines of desktop.txt that belong to the other arrangement (the classic looks' while
     /// this is the XP desktop, XP's while it is a classic one), written back as they were read.
     other_lines: Vec<String>,
@@ -520,9 +522,12 @@ pub enum ViewMode {
     Small,
     List,
     Details,
+    /// Windows XP's Tiles (XP's folder window only, `tiles`).
+    Tiles,
 }
 
 impl ViewMode {
+    /// The classic looks' four views.
     pub const ALL: [ViewMode; 4] = [ViewMode::Large, ViewMode::Small, ViewMode::List, ViewMode::Details];
 
     /// Its word in folders.txt.
@@ -532,19 +537,22 @@ impl ViewMode {
             ViewMode::Small => "small",
             ViewMode::List => "list",
             ViewMode::Details => "details",
+            ViewMode::Tiles => "tiles",
         }
     }
 
     pub fn from_word(word: &str) -> Option<ViewMode> {
-        ViewMode::ALL.into_iter().find(|m| m.word() == word)
+        ViewMode::ALL.into_iter().chain([ViewMode::Tiles]).find(|m| m.word() == word)
     }
 
     /// Small Icons, List and Details show 16×16 pictures beside one-line labels.
     pub fn small(self) -> bool {
-        self != ViewMode::Large
+        matches!(self, ViewMode::Small | ViewMode::List | ViewMode::Details)
     }
 }
 
+mod tiles;
+pub use tiles::{Group, TILE_H, TILE_W};
 mod views;
 pub use views::{Columns, DIVIDER_LEFT, DIVIDER_RIGHT, HEADER_H, HeaderPart, ROW_H, SMALL_PICTURE, date_text, header_hit, kb_text, local_filetime, paint_header};
 
@@ -690,6 +698,7 @@ impl Desktop {
             newcomer_shown: [false; NEWCOMERS.len()],
             xp: false,
             xp_window: false,
+            tile_heads: Vec::new(),
             other_lines: Vec::new(),
         };
         d.items = d.with_own(Vec::new());
@@ -1540,6 +1549,13 @@ impl Desktop {
     fn relayout(&mut self) {
         let n = self.items.len();
         self.selected.resize(n, false);
+        self.tile_heads.clear();
+        if self.mode == ViewMode::Tiles {
+            let (cells, heads) = self.tile_layout();
+            self.cells = cells;
+            self.tile_heads = heads;
+            return;
+        }
         if !self.mode.arranged_freely() {
             // List and Details: in item order, column after column or row after row.
             self.cells = (0..n).map(|i| self.list_cell(i)).collect();
@@ -1852,13 +1868,21 @@ impl Desktop {
             ViewMode::Small => (self.small_w, ROW_H),
             ViewMode::List => (self.list_w, ROW_H),
             ViewMode::Details => (self.columns.first().copied().unwrap_or(0), ROW_H),
+            ViewMode::Tiles => (TILE_W, TILE_H),
         };
+        // XP's Icons: every cell's picture and label one pixel further right and three further
+        // down than 2000's (`folder-test-icons-selected`: Notes' picture at 461,122, 2000's place
+        // 460,119).
+        let (x, y) = if self.xp_window && self.mode == ViewMode::Large { (x + 1, y + 3) } else { (x, y) };
         Rect::new(self.area.x + x, self.area.y + y, w, h)
     }
 
     /// Where icon `i`'s picture goes.
     pub fn icon_rect(&self, i: usize) -> Rect {
         let c = self.cell(i);
+        if self.mode == ViewMode::Tiles {
+            return Self::tile_icon_rect(c);
+        }
         if self.mode.small() {
             return self.small_icon_rect(c);
         }
@@ -1878,6 +1902,9 @@ impl Desktop {
     }
 
     fn label_at(&self, font: &Font, i: usize, cell: Rect, expanded: bool) -> (Vec<String>, Rect) {
+        if self.mode == ViewMode::Tiles {
+            return self.tile_label(font, i, cell);
+        }
         if self.mode.small() {
             return self.small_label(font, i, cell);
         }
@@ -1889,6 +1916,9 @@ impl Desktop {
 
     /// Icon `i`'s label box (without its lines), measured once.
     fn label_box(&self, font: &Font, i: usize, cell: Rect, expanded: bool) -> Rect {
+        if self.mode == ViewMode::Tiles {
+            return self.tile_label(font, i, cell).1;
+        }
         if self.mode.small() {
             return self.small_label_box(font, i, cell);
         }
@@ -1914,7 +1944,13 @@ impl Desktop {
 
     fn bounds_at(&self, font: &Font, i: usize, cell: Rect, expanded: bool) -> Rect {
         let (ix, iy) = self.icon_xy();
-        let icon = if self.mode.small() { self.small_icon_rect(cell) } else { Rect::new(cell.x + ix, cell.y + iy, ICON, ICON) };
+        let icon = if self.mode == ViewMode::Tiles {
+            Self::tile_icon_rect(cell)
+        } else if self.mode.small() {
+            self.small_icon_rect(cell)
+        } else {
+            Rect::new(cell.x + ix, cell.y + iy, ICON, ICON)
+        };
         let label = self.label_box(font, i, cell, expanded);
         // XP's label shadow reaches a pixel above and below its box (notes.md: each letter's pixel
         // darkens one row above it and three below).
@@ -2529,7 +2565,7 @@ impl Desktop {
             && !item.shortcut
             && let Some(icon) = self.xp_picture(i, ICON)
         {
-            return Some(if selected { desktop_art::selected(&icon, highlight) } else { icon });
+            return Some(if selected { tiles::tinted(&icon, highlight) } else { icon });
         }
         let art = |a: Art| desktop_art::picture(self.era, a, selected, highlight);
         let mut icon = match &item.picture {
@@ -2585,7 +2621,12 @@ impl Desktop {
             return None;
         }
         let icon = self.xp_picture(i, n)?;
-        let icon = if selected { desktop_art::selected(&icon, theme.colors.menu_highlight) } else { icon };
+        let icon = match (selected, self.mode.small()) {
+            (false, _) => icon,
+            // XP's small views tint as its desktop; its Icons and Tiles leave the see-through edges.
+            (true, true) => desktop_art::selected(&icon, theme.colors.menu_highlight),
+            (true, false) => tiles::tinted(&icon, theme.colors.menu_highlight),
+        };
         Some(if faded { cut_picture(self.era, &icon, ground) } else { icon })
     }
 
@@ -2658,7 +2699,10 @@ impl Desktop {
         if self.mode.small() {
             self.paint_small(&mut tmp, theme, font, region, origin, active);
         }
-        for i in self.paint_order().into_iter().filter(|_| !self.mode.small()) {
+        if self.mode == ViewMode::Tiles {
+            self.paint_tiles(&mut tmp, theme, fonts, region, origin, active);
+        }
+        for i in self.paint_order().into_iter().filter(|_| self.mode == ViewMode::Large) {
             let expanded = self.era == Era::Win95 || (active && self.focus == Some(i));
             let cell = self.cell(i);
             // A quick look first: a label lies within its cell's width, below its picture.

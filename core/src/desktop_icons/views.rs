@@ -71,6 +71,23 @@ impl Columns {
         }
     }
 
+    /// XP's titles (its folder's last column is "Date Modified").
+    pub fn xp_titles(self) -> [&'static str; 4] {
+        match self {
+            Columns::Folder => ["Name", "Size", "Type", "Date Modified"],
+            Columns::MyComputer => self.titles(),
+        }
+    }
+
+    /// XP's widths (the survey, section 6: Name 180, Size 96, Type 120, Date Modified 120; My
+    /// Computer's not measured: 2000's, PROVISIONAL).
+    pub fn xp_widths(self) -> Vec<i32> {
+        match self {
+            Columns::Folder => vec![180, 96, 120, 120],
+            Columns::MyComputer => self.default_widths(Era::Win2000),
+        }
+    }
+
     /// Whether column `k`'s text stands at its right edge (sizes).
     pub fn right_aligned(self, k: usize) -> bool {
         match self {
@@ -176,7 +193,7 @@ impl Desktop {
         self.gesture = None;
         self.label_sizes.borrow_mut().clear();
         if self.columns.is_empty() {
-            self.columns = self.details.default_widths(self.era);
+            self.columns = self.widths_of(self.details);
         }
         // A folder window going to List or Details keeps the icons' places for the way back, and
         // coming back puts them there: no original moved a dragged icon at that step (the
@@ -281,13 +298,18 @@ impl Desktop {
         }
     }
 
+    /// Details' first widths of `columns` in this window (XP's own in XP's window).
+    pub fn widths_of(&self, columns: Columns) -> Vec<i32> {
+        if self.xp_window { columns.xp_widths() } else { columns.default_widths(self.era) }
+    }
+
     pub fn list_width(&self) -> i32 {
         self.list_w
     }
 
     /// Details' columns' widths (Name first); fewer or none given: the defaults.
     pub fn set_columns(&mut self, widths: &[i32]) {
-        let mut w = self.details.default_widths(self.era);
+        let mut w = self.widths_of(self.details);
         for (k, &v) in widths.iter().enumerate().take(w.len()) {
             w[k] = v.max(0);
         }
@@ -299,7 +321,7 @@ impl Desktop {
     pub fn set_details(&mut self, columns: crate::desktop_icons::Columns) {
         if self.details != columns || self.columns.is_empty() {
             self.details = columns;
-            self.columns = columns.default_widths(self.era);
+            self.columns = self.widths_of(columns);
         }
     }
 
@@ -334,11 +356,37 @@ impl Desktop {
         }
     }
 
+    /// XP's Details: the picture and the name two pixels further right than 2000's
+    /// (`folder-test-details-selected`: the folder's picture at the file area's 4, the name at 22).
+    fn xp_inset(&self) -> i32 {
+        if self.xp_window { 2 } else { 0 }
+    }
+
+    /// XP's Details: the sorted column's ground (F7F7F7, the survey's section 6), else the window's.
+    fn column_ground(&self, k: usize) -> u32 {
+        if self.xp_window && self.mode == ViewMode::Details && self.details.column_of(self.arrange) == k {
+            0xFFF7_F7F7
+        } else {
+            crate::desktop_icons::WINDOW
+        }
+    }
+
+    /// XP's Details: the sorted column tinted down the whole list (under the rows).
+    pub(super) fn paint_sorted_column(&self, tmp: &mut Framebuffer, region: Rect) {
+        if !self.xp_window || self.mode != ViewMode::Details {
+            return;
+        }
+        let k = self.details.column_of(self.arrange);
+        let x: i32 = self.area.x + self.columns[..k.min(self.columns.len())].iter().sum::<i32>();
+        let w = self.columns.get(k).copied().unwrap_or(0);
+        tmp.fill(Rect::new(x - region.x, 0, w, region.h), self.column_ground(k));
+    }
+
     /// The small picture's place in a cell.
     pub(super) fn small_icon_rect(&self, cell: Rect) -> Rect {
-        let x = if self.mode == ViewMode::Details { cell.x + DETAILS_PICTURE_X } else { cell.x };
+        let x = if self.mode == ViewMode::Details { cell.x + DETAILS_PICTURE_X + self.xp_inset() } else { cell.x };
         // Windows 2000's Details drew its pictures a row lower.
-        let y = if self.mode == ViewMode::Details && self.era == Era::Win2000 { cell.y + 1 } else { cell.y };
+        let y = if self.mode == ViewMode::Details && self.era == Era::Win2000 && !self.xp_window { cell.y + 1 } else { cell.y };
         Rect::new(x, y, SMALL_PICTURE, SMALL_PICTURE)
     }
 
@@ -346,7 +394,7 @@ impl Desktop {
     fn small_text(&self, font: &Font, i: usize) -> String {
         let name = &self.items[i].name;
         if self.mode == ViewMode::Details {
-            let room = self.columns.first().copied().unwrap_or(0) - DETAILS_LABEL_X - DETAILS_LABEL_ROOM;
+            let room = self.columns.first().copied().unwrap_or(0) - DETAILS_LABEL_X - self.xp_inset() - DETAILS_LABEL_ROOM;
             return font.elide(name, room.max(0));
         }
         name.clone()
@@ -363,7 +411,7 @@ impl Desktop {
             sizes[i][0] = Some((w, 1));
             w
         });
-        let (x, pad) = if self.mode == ViewMode::Details { (cell.x + DETAILS_LABEL_X, DETAILS_LABEL_PAD) } else { (cell.x + SMALL_PICTURE, 4) };
+        let (x, pad) = if self.mode == ViewMode::Details { (cell.x + DETAILS_LABEL_X + self.xp_inset(), DETAILS_LABEL_PAD) } else { (cell.x + SMALL_PICTURE, 4) };
         Rect::new(x, cell.y, w + pad, ROW_H)
     }
 
@@ -390,7 +438,7 @@ impl Desktop {
     /// List and Details: the item under (x, y) found by arithmetic (`None`: another view). Only its
     /// picture and label take the mouse.
     pub(super) fn list_hit(&self, font: &Font, x: i32, y: i32) -> Option<Option<usize>> {
-        if self.mode.arranged_freely() {
+        if self.mode.arranged_freely() || self.mode == ViewMode::Tiles {
             return None;
         }
         let (cx, cy) = (x - self.area.x, y - self.area.y);
@@ -416,7 +464,7 @@ impl Desktop {
         }
         let page_rows = ((self.viewport.h / ROW_H).max(1)) as usize;
         match self.mode {
-            ViewMode::Large => None,
+            ViewMode::Large | ViewMode::Tiles => None,
             ViewMode::Small => match (key, from) {
                 (Key::PageDown | Key::PageUp, Some(f)) => {
                     // The furthest item down (up) the same column within a page, else the next one.
@@ -675,6 +723,7 @@ impl Desktop {
         }
         // Windows 2000 kept the selection of a window without the keyboard, in the face color.
         let gray = !active && self.era == Era::Win2000 && self.host == Host::Window;
+        self.paint_sorted_column(tmp, region);
         for i in order {
             let cell = self.cell(i);
             let hover = self.drop_hover == Some(i);
@@ -705,7 +754,7 @@ impl Desktop {
                 tmp.fill(at, c.face);
                 c.text
             } else {
-                tmp.fill(at, crate::desktop_icons::WINDOW);
+                tmp.fill(at, if self.mode == ViewMode::Details { self.column_ground(0) } else { crate::desktop_icons::WINDOW });
                 crate::desktop_icons::WINDOW_TEXT
             };
             // Small Icons' text sits 2 pixels higher in its row than List's and Details' (the Reference PCs).
@@ -729,7 +778,7 @@ impl Desktop {
                 let tw = font.measure(&shown);
                 let tx = if self.details.right_aligned(k) { x + w - CELL_INSET - tw } else { x + CELL_INSET };
                 // Clipped to its column.
-                let mut part = Framebuffer::new(w, ROW_H, crate::desktop_icons::WINDOW);
+                let mut part = Framebuffer::new(w, ROW_H, self.column_ground(k));
                 font.draw(&mut part, tx - x, self.text_y(), &shown, crate::desktop_icons::WINDOW_TEXT);
                 tmp.blit(&part, x - region.x, cell.y - region.y);
             }

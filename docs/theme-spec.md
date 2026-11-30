@@ -1993,6 +1993,10 @@ Drawn by `core::folder::xp_bar`; window rows (XP's, the frame's 30 included), 80
 | Details header | 20 rows; ListViewHeader item 18x18 (normal, hot, pressed), margins 8, 8, 3, 4; face EBEADB, bottom rows E2DECD, D6D2C2, CBC7B8; divider C7C5B2 + FFFFFF (rows 3..15); title pen 11 in, cell top 3; sort triangle ACA899 9x5, 10 after the title, 7 down |
 | scroll bar | 17 wide on XP (Bevel95's folder window: 16); arrows ScrollArrows 17x17 + 9x9 glyph centred; thumb 15x22 / 22x15 margins 5, gripper 8x8 centred; track 17x17 |
 | icons | folder shell32 4, floppy 7, hard disk 9, CD 12, My Computer 16, My Documents 235, Control Panel 330, My Network Places 18, Recycle Bin 32/33, text 152, unknown 1, program user32 100 |
+| Tiles | tiles 218 x 56 row by row; picture 48 at 5, 6 in its tile (a plain folder's first at the area's 5, 6); label 53 right of the picture, lines 13 apart, block (13n + 2) centred on the picture, pen at the box's top-left; name black wrapped within 160 (two lines), type and size 808080; selection box exactly the widest line, 13n high, 316AC5 white letters, picture tinted on opaque pixels only; behind ECE9D8, all lines black |
+| groups (My Computer) | title Tahoma 8 bold black, pen 14 in, 3 down; line 1 px 15 below the pen, 3D95FF to FFFFFF over 300 px from the area's left; pictures 32 below the pen at the area's 16; next title 11 after the last row of tiles (99 rows between titles over one row) |
+| Icons | 2000's 75x75 cells, picture and label 1 right and 3 down (Notes' picture at 461,122 of the 800x600 window) |
+| Details rows | 17; picture 4 in (2000: 2), name 22 in; picture on the row's top (2000: 1 down); sorted column F7F7F7; columns Name 180, Size 96, Type 120, Date Modified 120 |
 
 ## XP folder window: the task pane (measured 2026-11-29, `private/probes/xp-folders/notes.md` section 5, shellstyle.dll's style sheet)
 

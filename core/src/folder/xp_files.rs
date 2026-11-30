@@ -43,7 +43,7 @@ fn paint_bar(fb: &mut Framebuffer, font: &Font, columns: Columns, widths: &[i32]
     let mut bar = Framebuffer::new(r.w.max(0), HEADER_H, 0xFFFF_FFFF);
     crate::luna::lay_part(&mut bar, Part::HeaderBack, &picture(Part::HeaderBack), 1, 0, (0, 0, 0, 3), Rect::new(0, 0, r.w, HEADER_H));
     let item = picture(Part::HeaderItem);
-    let titles = columns.titles();
+    let titles = columns.xp_titles();
     let mut x = x0 - r.x;
     for (k, &w) in widths.iter().enumerate() {
         let b = Rect::new(x, 0, w, HEADER_H);

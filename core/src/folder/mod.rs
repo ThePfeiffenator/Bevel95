@@ -927,8 +927,13 @@ impl FolderWindow {
     pub fn set_xp(&mut self, xp: bool) {
         let xp = xp && self.era == Era::Win2000;
         if self.xp != xp {
+            // Details' columns as the window's look first had them follow the look (XP's own widths).
+            let first = self.view.columns == self.view.widths_of(self.view.details);
             self.xp = xp;
             self.view.xp_window = xp;
+            if first {
+                self.view.columns = self.view.widths_of(self.view.details);
+            }
             self.list = None;
             self.bar = explorer::State::default();
             if self.tree_shown {
@@ -1683,7 +1688,7 @@ impl FolderWindow {
     /// How the folder is shown now, to remember (the look's own column widths as none).
     pub fn view_state(&self) -> saved::ViewState {
         let (arrange, reversed) = self.view.sorted();
-        let defaults = self.view.details.default_widths(self.era);
+        let defaults = self.view.widths_of(self.view.details);
         let columns = if self.view.columns.is_empty() || self.view.columns == defaults { Vec::new() } else { self.view.columns.clone() };
         saved::ViewState { mode: self.view.mode(), arrange, reversed, columns }
     }
@@ -1885,6 +1890,7 @@ impl FolderWindow {
             mode: self.view.mode(),
             web: (self.era == Era::Win98).then_some(self.web.on),
             undo: self.undo.as_ref().map(|s| (s.label(self.era), s.help())),
+            xp: self.xp,
         }
     }
 

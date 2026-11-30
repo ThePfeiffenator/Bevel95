@@ -556,6 +556,10 @@ fn read_my_computer(era: Era, ask_lock: bool) -> Snapshot {
             modified: 0,
         });
     }
+    if era == Era::Win2000 && XP_STYLE.load(Ordering::SeqCst) {
+        items.extend(xp_computer_folders());
+        return Snapshot { items, hidden: 0, total_size: 0, spaces, free: None, attributes: HashMap::new() };
+    }
     let control_panel = (file_ops::CONTROL_PANEL, "Control Panel", Art::ControlPanel);
     let printers = (file_ops::PRINTERS, "Printers", Art::Printers);
     let places = match era {
@@ -576,6 +580,35 @@ fn read_my_computer(era: Era, ask_lock: bool) -> Snapshot {
         });
     }
     Snapshot { items, hidden: 0, total_size: 0, spaces, free: None, attributes: HashMap::new() }
+}
+
+/// XP's My Computer's "Files Stored on This Computer" (the survey, section 6): Shared Documents
+/// (today's Public Documents, as the task pane's link) and the person's documents named as XP named
+/// them ("<account>'s Documents"), XP's plain folder for both; Control Panel is not in XP's My
+/// Computer (its task pane links to it).
+fn xp_computer_folders() -> Vec<Item> {
+    let user = std::env::var("USERNAME").ok().filter(|u| !u.is_empty());
+    let places = [
+        (shell::known_folder(&windows_sys::Win32::UI::Shell::FOLDERID_PublicDocuments), "Shared Documents".to_string()),
+        (shell::documents_folder(), user.map_or_else(|| "My Documents".to_string(), |u| format!("{u}'s Documents"))),
+    ];
+    places
+        .into_iter()
+        .filter_map(|(path, name)| {
+            Some(Item {
+                id: path?.to_string_lossy().into_owned(),
+                name,
+                // A place of My Computer (Open, Explore, Create Shortcut: never deleted or renamed
+                // from here, as XP's), shown with XP's folder.
+                picture: Picture::Art(Art::Folder),
+                shortcut: false,
+                folder: true,
+                type_name: "File Folder".into(),
+                size: 0,
+                modified: 0,
+            })
+        })
+        .collect()
 }
 
 /// Reads a folder (or My Computer, or the Desktop) again and again on a thread of its own until
@@ -1881,10 +1914,15 @@ fn wait_for_asked() {
     }
 }
 
+/// The program's windows are XP's (the look last read: one look for every window of the program).
+/// The readers ask it for My Computer's items (XP's own: `read_my_computer`).
+static XP_STYLE: AtomicBool = AtomicBool::new(false);
+
 /// Windows XP's folder window: the 2000 look's window under XP's bar style, whatever look is set
 /// (XP folder windows). The look's era to use, and whether it is XP's.
 fn xp_look(era: Era, look: &kit::Look) -> (Era, bool) {
     let xp = look.theme.bar_style == bevel_core::theme::BarStyle::Xp;
+    XP_STYLE.store(xp, Ordering::SeqCst);
     (if xp { Era::Win2000 } else { era }, xp)
 }
 
@@ -3710,6 +3748,8 @@ fn place_of(t: &Target) -> Option<Shows> {
         // Not a folder that can be read now, but the place it is: going there starts Windows'
         // unlock window (`unlock_instead`), or the reading finds it locked (`locked_found`).
         ItemKind::LockedDrive => named_place(&t.id),
+        // XP's My Computer's Shared Documents and the person's documents (xp_computer_folders).
+        ItemKind::Place if !t.id.starts_with("::") => shows_of(&t.id),
         ItemKind::System(bevel_core::desktop_icons::System::MyComputer) => Some(Shows::MyComputer),
         ItemKind::System(bevel_core::desktop_icons::System::MyDocuments) => shell::documents_folder().map(Shows::Folder),
         _ => None,
@@ -4595,6 +4635,11 @@ fn remember_view(h: &FolderHost) {
     let key = h.shows.key();
     SAVED.with(|s| {
         let mut s = s.borrow_mut();
+        // XP's window keeps its own (XP's views are not the classic looks').
+        if h.form.is_xp() {
+            s.remember_xp_view(&key, state);
+            return;
+        }
         if h.form.exploring && era != Era::Win2000 {
             s.explorer_view = Some(state.mode);
             // Its order and columns still belong to the folder.
@@ -4611,8 +4656,18 @@ fn remember_view(h: &FolderHost) {
 
 /// How a window shows `shows` when it opens or goes there (`count` items; `new_window`).
 fn opening_state(era: Era, shows: &Shows, exploring: bool, count: usize, new_window: bool) -> ViewState {
+    let xp = era == Era::Win2000 && xp_now(era);
     SAVED.with(|s| {
         let s = s.borrow();
+        if xp {
+            // XP's window: its own remembered view, else XP's Tiles (`opening_view_xp`).
+            let own = s.xp_views.get(&shows.key()).cloned();
+            let mode = bevel_core::folder::saved::opening_view_xp(own.as_ref().map(|v| v.mode));
+            return match own {
+                Some(v) => ViewState { mode, ..v },
+                None => ViewState { mode, arrange: Default::default(), reversed: false, columns: Vec::new() },
+            };
+        }
         let own = s.views.get(&shows.key()).cloned();
         let mode = if exploring && era != Era::Win2000 {
             s.explorer_view.unwrap_or(bevel_core::desktop_icons::ViewMode::List)
@@ -5701,6 +5756,8 @@ fn test_command(window: HWND, l: u64) {
             c if (TEST_VIEW..TEST_VIEW + 4).contains(&c) => {
                 run(window, Command::View(bevel_core::desktop_icons::ViewMode::ALL[c - TEST_VIEW]), true);
             }
+            // XP's Tiles (234).
+            c if c == TEST_VIEW + 4 => run(window, Command::View(bevel_core::desktop_icons::ViewMode::Tiles), true),
             c if (TEST_HEADER..TEST_HEADER + 4).contains(&c) => FolderHost::activate(Part::Header(c - TEST_HEADER)),
             TEST_SELECT => {}
             TEST_WEB_TOGGLE => run(window, Command::WebView, true),

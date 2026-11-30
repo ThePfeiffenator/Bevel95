@@ -72,6 +72,7 @@ fn window(w: i32, h: i32, change: impl FnOnce(&mut FolderWindow)) -> Framebuffer
     form.set_nav(Nav { up: true, at_my_computer: true, ..Nav::default() });
     change(&mut form);
     form.layout(&f);
+    LAID.with(|l| *l.borrow_mut() = [4, 6].iter().map(|&i| (form.view.cell(i), form.view.icon_rect(i))).filter(|_| form.view.items.len() > 6).collect());
     let (cw, chh) = form.size_now();
     let mut classic = Framebuffer::new(cw, chh, 0);
     let ((), recs) = luna::record(|| form.paint(&mut classic, &WINXP, &f));
@@ -80,6 +81,12 @@ fn window(w: i32, h: i32, change: impl FnOnce(&mut FolderWindow)) -> Framebuffer
     out.blit(&classic, 0, rec.taller());
     luna::paint(&mut out, &rec, None, &regular);
     out
+}
+
+thread_local! {
+    /// The last window's items 4 and 6 (the survey's bitmap and unknown file): their cells and
+    /// pictures as laid out, for the comparison's masks.
+    static LAID: std::cell::RefCell<Vec<(Rect, Rect)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 fn file(id: &str, folder: bool) -> Item {
@@ -111,6 +118,74 @@ fn files(mode: ViewMode, active: bool) -> Framebuffer {
         w.set_view_mode(mode);
         w.view.select_only(Some(3));
         w.set_active(active);
+    })
+}
+
+/// The survey's "Test Folder" (notes.md, opening lines): two folders, four text files' kinds, a
+/// bitmap, a file of no known kind; names as XP showed them.
+fn survey_items() -> Vec<Item> {
+    let f = |name: &str, ext: &str, type_name: &str, size: u64| Item {
+        id: format!("E:\\Test Folder\\{name}{ext}"),
+        name: name.into(),
+        picture: if ext.is_empty() { Picture::Folder } else { Picture::Kind(Kind::Ending) },
+        shortcut: false,
+        folder: ext.is_empty(),
+        type_name: type_name.into(),
+        size,
+        modified: bevel_core::desktop_icons::local_filetime(2026, 11, 29, 19, 53),
+    };
+    vec![
+        f("Another Folder", "", "File Folder", 0),
+        f("Sub Folder", "", "File Folder", 0),
+        f("A file with a rather long name for wrapping", ".txt", "Text Document", 60),
+        f("Notes", ".txt", "Text Document", 3000),
+        f("Picture", ".bmp", "Bitmap Image", 6966),
+        f("Readme", ".txt", "Text Document", 200),
+        f("Report", ".dat", "DAT File", 100),
+    ]
+}
+
+/// The survey's My Computer: Shared Documents and the user's documents, two hard disks, a floppy
+/// and a CD drive, in the order the folder program gives them (drives by letter, then the folders).
+fn survey_computer() -> Vec<Item> {
+    let drive = |id: &str, name: &str, kind: DriveKind| Item {
+        id: id.into(),
+        name: name.into(),
+        picture: Picture::Art(bevel_core::desktop_art::Art::Drive(kind)),
+        shortcut: false,
+        folder: false,
+        type_name: String::new(),
+        size: 0,
+        modified: 0,
+    };
+    let folder = |id: &str, name: &str| Item { picture: Picture::Folder, folder: true, ..drive(id, name, DriveKind::Fixed) };
+    vec![
+        drive("A:\\", "3\u{bd} Floppy (A:)", DriveKind::Floppy),
+        drive("C:\\", "Local Disk (C:)", DriveKind::Fixed),
+        drive("D:\\", "CD Drive (D:)", DriveKind::CdRom),
+        drive("E:\\", "QEMU VVFAT (E:)", DriveKind::Fixed),
+        folder("C:\\Users\\Public\\Documents", "Shared Documents"),
+        folder("C:\\Users\\User\\Documents", "User's Documents"),
+    ]
+}
+
+/// XP's My Computer `w` x `h` in Tiles, grouped, with the task pane.
+fn computer_tiles(w: i32, h: i32, change: impl FnOnce(&mut FolderWindow)) -> Framebuffer {
+    window(w, h, |f| {
+        with_pane(f, WebKind::MyComputer);
+        f.set_items(survey_computer());
+        f.view.set_details(bevel_core::desktop_icons::Columns::MyComputer);
+        f.set_view_mode(ViewMode::Tiles);
+        change(f);
+    })
+}
+
+/// The survey's Test Folder in `mode` with the task pane, after `change`.
+fn survey_folder(w: i32, h: i32, mode: ViewMode, change: impl FnOnce(&mut FolderWindow)) -> Framebuffer {
+    test_folder(w, h, |f| {
+        f.set_items(survey_items());
+        f.set_view_mode(mode);
+        change(f);
     })
 }
 
@@ -227,7 +302,7 @@ fn write_xp_masters_goldens() {
 fn xp_folders_are_xps_own() {
     let (regular, bold) = fonts();
     let f = Fonts { regular: &regular, bold: &bold };
-    for mode in [ViewMode::Large, ViewMode::Small, ViewMode::List, ViewMode::Details] {
+    for mode in [ViewMode::Large, ViewMode::Small, ViewMode::List, ViewMode::Details, ViewMode::Tiles] {
         let mut form = FolderWindow::new(Era::Win2000, "Windows", my_computer(), true, (360, 220));
         form.set_xp(true);
         form.layout(&f);
@@ -241,7 +316,8 @@ fn xp_folders_are_xps_own() {
         let r = form.view.icon_rect(0);
         let n = r.w;
         let xp = bevel_core::xp_icons::icon(bevel_core::xp_icons::XpIcon::Folder, n);
-        let mut want = Framebuffer::new(n, n, 0xFFFF_FFFF);
+        // Details' sorted column (Name) is tinted, as XP's.
+        let mut want = Framebuffer::new(n, n, if mode == ViewMode::Details { 0xFFF7_F7F7 } else { 0xFFFF_FFFF });
         want.draw_icon(&xp, 0, 0);
         let mut got = Framebuffer::new(n, n, 0);
         got.blit_part(&fb, r, 0, 0);
@@ -307,6 +383,16 @@ fn goldens() -> Vec<(&'static str, Framebuffer)> {
             w.set_items((0..30).map(|k| file(&format!("C:\\T\\File {k}.txt"), false)).collect());
             w.set_view_mode(ViewMode::Details);
         })),
+        ("winxp-folder-tiles-mycomputer", computer_tiles(620, 420, |_| {})),
+        ("winxp-folder-tiles-mycomputer-selected", computer_tiles(620, 420, |w| w.view.select_only(Some(1)))),
+        ("winxp-folder-tiles", survey_folder(620, 420, ViewMode::Tiles, |w| w.view.select_only(Some(3)))),
+        ("winxp-folder-tiles-behind", survey_folder(620, 420, ViewMode::Tiles, |w| {
+            w.view.select_only(Some(3));
+            w.set_active(false);
+        })),
+        ("winxp-folder-icons", survey_folder(620, 420, ViewMode::Large, |w| w.view.select_only(Some(3)))),
+        ("winxp-folder-list", survey_folder(620, 420, ViewMode::List, |w| w.view.select_only(Some(3)))),
+        ("winxp-folder-details", survey_folder(620, 420, ViewMode::Details, |w| w.view.select_only(Some(3)))),
         ("winxp-folder-masters-150", masters_at(6)),
         ("winxp-folder-masters-200", masters_at(8)),
         ("winxp-folder-masters-300", masters_at(12)),
@@ -470,6 +556,63 @@ fn xp_task_pane_matches_the_owners_xp() {
         out.pop();
         let (n, d, m) = count(&ours, &xp, pane, &masks);
         println!("{scene}: task pane: {d} of {n} differ, at most {m}");
+    }
+}
+
+/// The file area against the owner's XP (x 214..795, rows 116..595): My Computer in Tiles with its
+/// groups, the survey's Test Folder in each view. The bitmap's and the unknown file's pictures are
+/// left out (XP's own for those kinds are not in Bevel95 yet), and in Tiles the bitmap's whole tile
+/// (XP wrote its dimensions, "48 x 48", where Bevel95 writes its size).
+#[test]
+#[ignore = "needs the private captures of the owner's XP"]
+fn xp_views_match_the_owners_xp() {
+    let area = Rect::new(214, 116, 582, 480);
+    type Change = fn(&mut FolderWindow);
+    let scenes: [(&str, Option<ViewMode>, Change); 8] = [
+        ("folder-mycomputer", None, |_| {}),
+        ("folder-mycomputer-drive-selected", None, |w| w.view.select_only(Some(1))),
+        ("folder-test-tiles", Some(ViewMode::Tiles), |_| {}),
+        ("folder-test-tiles-file-selected", Some(ViewMode::Tiles), |w| w.view.select_only(Some(3))),
+        ("folder-test-tiles-selected-inactive", Some(ViewMode::Tiles), |w| {
+            w.view.select_only(Some(3));
+            w.set_active(false);
+        }),
+        ("folder-test-icons-selected", Some(ViewMode::Large), |w| w.view.select_only(Some(3))),
+        ("folder-test-list-selected", Some(ViewMode::List), |w| w.view.select_only(Some(3))),
+        ("folder-test-details-selected", Some(ViewMode::Details), |w| w.view.select_only(Some(3))),
+    ];
+    let mut out = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("private").join("probes").join("xp-folders").join("ours");
+    let _ = std::fs::create_dir_all(&out);
+    for (scene, mode, change) in scenes {
+        let Some(xp) = whole(scene) else {
+            println!("{scene}: no capture");
+            continue;
+        };
+        let ours = match mode {
+            None => computer_tiles(800, 600, change),
+            Some(m) => survey_folder(800, 600, m, change),
+        };
+        let masks: Vec<Rect> = LAID.with(|l| {
+            l.borrow()
+                .iter()
+                .enumerate()
+                .map(|(k, &(cell, icon))| {
+                    // The bitmap's tile whole in Tiles, else only the pictures (and in Details the
+                    // bitmap's row: its date is the file's own on the survey's PC).
+                    let r = match mode {
+                        Some(ViewMode::Tiles) if k == 0 => cell,
+                        Some(ViewMode::Details) if k == 0 => Rect::new(cell.x, cell.y, 600, cell.h),
+                        _ => icon,
+                    };
+                    Rect::new(r.x, r.y + luna::TALLER, r.w, r.h)
+                })
+                .collect()
+        });
+        out.push(format!("views-{scene}.png"));
+        write_png(&out, &ours);
+        out.pop();
+        let (n, d, m) = count(&ours, &xp, area, &masks);
+        println!("{scene}: file area: {d} of {n} differ, at most {m}");
     }
 }
 

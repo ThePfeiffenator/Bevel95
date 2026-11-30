@@ -9459,3 +9459,71 @@ the picker, the mail program and printing (not tried live: they are the person's
   (only `throbber.rgba` changed). Golden pictures redrawn: `winxp-folder-masters-150`, `-200`, `-300`
   (the flag only). Size 1 and the exact way unchanged (XP's own pixels). Looked at in the size-2
   scratch photograph (`live/shots/s2-01-root.png`): crisp.
+### Third round, step 1: XP's views (2026-11-30)
+
+- **The views** (`ViewMode::Tiles` beside the classic four; `ViewMode::XP` the menu's order): XP's
+  folder window offers Tiles, Icons, List and Details (the View menu and the Views button's list,
+  `menus::State::xp`, `view_choices`: "Tile&s", "Ico&ns", "&List", "&Details", the bullet on the one
+  shown); Small Icons is not offered there. **Thumbnails is left out of the menus**: it needs each
+  picture file's own small picture read off the window's thread, more than this step. XP's Icons
+  is the classic Large Icons on its 75x75 grid, each cell's picture and label one pixel further right
+  and three further down (`Desktop::cell`; `folder-test-icons-selected`). List is 2000's (rows 17).
+  Details: rows 17, XP's column titles and widths (`Columns::xp_titles`, `xp_widths`: Name 180, Size
+  96, Type 120, Date Modified 120; My Computer's 2000's, PROVISIONAL), the picture and name 2 pixels
+  further right (`xp_inset`), the picture on the row's top, the sorted column tinted F7F7F7 down the
+  whole list (`paint_sorted_column`, `column_ground`; it was step 3d's).
+- **Tiles** (`desktop_icons::tiles`, the survey's section 6 and `m-layout.txt`): tiles 218 x 56 row by
+  row, XP's 48-pixel picture 5 in and 6 down, the label 53 right of it: the name black (wrapped within
+  160, two lines at most), then for a file its type and size in 808080 (three lines in all; a long
+  name leaves out the size, as XP's), the block centred on the picture; folders, drives and My
+  Computer's places the name alone. Selected: a 316AC5 box exactly as wide as the widest line, every
+  line white, the picture tinted on its opaque pixels only (`tiles::tinted`: XP left the see-through
+  edges and the shadow plain; used for XP's Icons and Tiles, the small views keep the desktop's rule,
+  which matched there); behind (no keyboard): an ECE9D8 box, every line black, the picture plain.
+  Tiles stand in order (not dragged to places of their own: PROVISIONAL, as List and Details).
+  The bitmap's "48 x 48" dimensions line is not written (its size instead, PROVISIONAL).
+- **My Computer in groups** (Tiles only; XP's Show in Groups in Icons and Details not built,
+  PROVISIONAL): Files Stored on This Computer, Hard Disk Drives, Devices with Removable Storage,
+  Network Drives (XP's group name; not on the survey's PC, PROVISIONAL), Other (`tiles::Group::of`:
+  fixed and RAM disks; floppies, removable and CD drives; network drives). The title Tahoma 8 bold 14
+  in, its pen 3 rows down, a one-pixel line 15 below the pen fading from 3D95FF to white over 300
+  pixels, the pictures 32 below the pen (11 further in than a plain folder's), the next title 11 rows
+  after the last row of tiles. The folder program puts XP's first group in (`xp_computer_folders`,
+  only under XP's style: `XP_STYLE`, set where the look is read): Shared Documents (today's Public
+  Documents) and "<account>'s Documents" (the Documents folder), as places (Open, Explore, Create
+  Shortcut: never deleted or renamed from here; `place_of` opens them in the window); Control Panel
+  is not in XP's My Computer (the task pane links to it). The classic looks' My Computer is unchanged.
+- **Which view a folder opens in** (`saved::opening_view_xp`): its remembered XP view, else Tiles, for
+  My Computer and plain folders alike (the survey's section 10: XP opened plain folders and My
+  Documents in Tiles too; the brief said Icons for a folder: the survey wins, one constant to change).
+- **Remembered** per folder in XP's own list, apart from the classic looks' (`Saved::xp_views`,
+  folders.txt `xp_view <view> <order> <forward|reversed> <columns> <folder>`; `remember_xp_view`):
+  the same folder keeps its classic view and its XP view; nothing of an existing folders.txt is
+  read differently, and an older Bevel95 skips the new lines (a "view tiles" line is never read
+  into the classic list).
+- **The person's own pictures in Tiles**: the 32-pixel picture made 48 smoothly (`xp4::resample`;
+  a stand-in, PROVISIONAL: today's 48-pixel picture, and above size 1 a large one averaged to the
+  box as the XP desktop's live pictures, are not read yet); 2000's pictures for kinds XP's own are not
+  in Bevel95 yet the same way (step 3b's).
+- **Above size 1** (upscaled): Tiles' XP pictures are laid smooth at the box's size as the other
+  views' (`draw_xp_icon`, `xp_big`).
+- **Proof**: `core/tests/xp_folder.rs`: golden pictures (new) `winxp-folder-tiles-mycomputer`,
+  `-tiles-mycomputer-selected`, `-tiles`, `-tiles-behind`, `-icons`, `-list`, `-details` (the
+  survey's Test Folder and My Computer); redrawn deliberately: `winxp-folder-files-icons`,
+  `-folders-icons`, `-folders-icons-200`, `-tasks-file`, `-tasks-scrolled`,
+  `-tasks-several-hot-header` (XP's Icons' place and tint), `-files-details`, `-files-details-behind`,
+  `-files-scrolled`, `-masters-150`, `-200`, `-300` (XP's Details); every classic golden picture
+  unchanged. `xp_folders_are_xps_own` also in Tiles; `saved` round trip with XP's views;
+  `tiles::tests` (the line's fade, the long name's wrap). Against the owner's XP
+  (`xp_views_match_the_owners_xp`, the file area x 214..795, rows 116..595, the bitmap's and the
+  unknown file's pictures masked): My Computer 4,056 of 279,360 pixels differ, all by 1 or 2 levels
+  but XP's pointer (2 pixels); a drive selected 4,549; Test Folder in Tiles 2,492 (all by 1 level);
+  a file selected 3,245 (about 50 at the picture's half see-through edge by up to 99, the rest by 1);
+  behind 2,492 by 1; Icons 1,793 (the long name's second line: XP cut "rather lo...", Bevel95 "rather
+  long ...", PROVISIONAL); List 678 (the selected picture's tint at its edge, up to 47); Details 1,148
+  (the header's titles 1 to 2 pixels off, PROVISIONAL). Tried live (`live.ps1`, which now writes
+  `scale_xp` too: before, its "size 1" photographs were the owner's automatic size 2): a test folder
+  opening in Tiles, the five views, My Computer in groups with the PC's own drives
+  (`live/shots/13-mycomputer.png`, `s2-13-mycomputer.png`), at sizes 1 and 2. By tests only: the
+  menus' new entries (not opened live: menus opened by a test close at once), the remembered XP views
+  across a restart.

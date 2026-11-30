@@ -172,6 +172,8 @@ pub struct State {
     pub web: Option<bool>,
     /// What Undo would take back: its entry and the status bar's words (None: no Undo entry).
     pub undo: Option<(String, String)>,
+    /// Windows XP's folder window: XP's views (Tiles, Icons, List, Details).
+    pub xp: bool,
 }
 
 /// The menu bar's titles (Windows 95's Help, 98's Favorites and Help, 2000's Favorites, Tools and
@@ -341,12 +343,21 @@ fn line_up_row(s: &State) -> Row {
 /// The four views with the dot on the one shown (the View menu, the empty area's View, the Views
 /// button's menu; their help texts read off each Reference PC's status bar: `seq/<era>/*-view-menu`).
 pub fn view_choices(s: &State) -> Vec<Row> {
-    [
+    // XP's (the survey, section 2: Thumbnails, Tiles, Icons, List, Details; Thumbnails is not built
+    // and left out; the status bar's words XP's own, PROVISIONAL: not captured).
+    let xp: [(&str, ViewMode, &str); 4] = [
+        ("Tile&s", ViewMode::Tiles, "Displays items by using tiles."),
+        ("Ico&ns", ViewMode::Large, "Displays items by using icons."),
+        ("&List", ViewMode::List, "Displays items in a list."),
+        ("&Details", ViewMode::Details, "Displays information about each item in the window."),
+    ];
+    let classic: [(&str, ViewMode, &str); 4] = [
         ("Lar&ge Icons", ViewMode::Large, "Displays items by using large icons."),
         ("S&mall Icons", ViewMode::Small, "Displays items by using small icons."),
         ("&List", ViewMode::List, "Displays items in a list."),
         ("&Details", ViewMode::Details, "Displays information about each item in the window."),
-    ]
+    ];
+    if s.xp { xp } else { classic }
     .into_iter()
     .map(|(label, mode, help)| {
         let mut r = Row::item(label, Command::View(mode), help);
@@ -590,7 +601,7 @@ mod tests {
     }
 
     fn state(kinds: &[ItemKind], files: bool) -> State {
-        State { era: Era::Win95, kinds: kinds.to_vec(), files, can_paste: false, status_bar: true, auto_arrange: false, nav: Nav::default(), tree: None, mode: ViewMode::Large, web: None, undo: None }
+        State { era: Era::Win95, kinds: kinds.to_vec(), files, can_paste: false, status_bar: true, auto_arrange: false, nav: Nav::default(), tree: None, mode: ViewMode::Large, web: None, undo: None, xp: false }
     }
 
     #[test]

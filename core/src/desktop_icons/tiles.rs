@@ -1,0 +1,318 @@
+//! Windows XP's Tiles view (XP folder windows, step 1 of the third round), measured on the owner's
+//! XP (`private/probes/xp-folders/notes.md`, section 6; `m-layout.txt`; `whole/folder-mycomputer`,
+//! `folder-test-tiles*`):
+//!
+//! - Tiles 218 pixels apart across and 56 down, row by row; the 48-pixel picture 5 in and 6 down
+//!   from its tile's corner (a plain folder's first at the file area's 5, 6).
+//! - The label 53 right of the picture's left edge: the name in black (wrapped within 160 pixels,
+//!   at most two lines), then for a file its type and its size in 808080, three lines at most;
+//!   folders, drives and My Computer's places show the name alone. The lines are 13 rows apart, the
+//!   block centred on the picture.
+//! - Selected: a 316AC5 box behind the whole block, every line white, the picture tinted as XP's
+//!   desktop tinted it (its see-through edges plain); a window without the keyboard: an ECE9D8 box,
+//!   every line black, the picture plain.
+//! - My Computer is shown in groups ("Show in Groups", on there by default): each group's title in
+//!   Tahoma 8 bold black 14 in, a one-pixel line 13 rows under the title's letters fading from
+//!   3D95FF to white over 300 pixels, the tiles 17 rows under it (11 further in than a plain folder's),
+//!   the next title 13 rows after the last row of tiles. Groups: Files Stored on This Computer (the
+//!   shared and the person's documents), Hard Disk Drives, Devices with Removable Storage, Network
+//!   Drives (PROVISIONAL: XP's own group for them, not on the survey's PC), Other.
+
+use super::{Desktop, Item, Picture, ViewMode, focus_frame, intersects, shift};
+use crate::desktop_art::Art;
+use crate::fb::{Framebuffer, Icon, Rect};
+use crate::folder::art::DriveKind;
+use crate::text::{Font, Fonts};
+use crate::theme::Theme;
+
+/// A tile's size.
+pub const TILE_W: i32 = 218;
+pub const TILE_H: i32 = 56;
+/// The tile's picture.
+pub const TILE_ICON: i32 = 48;
+/// The picture's place in its tile.
+const ICON_X: i32 = 5;
+const ICON_Y: i32 = 6;
+/// The label's left edge from the picture's.
+const LABEL_X: i32 = 53;
+/// A name wraps within this width.
+const WRAP: i32 = 160;
+const LINE: i32 = 13;
+/// The type's and size's lines.
+const GREY: u32 = 0xFF80_8080;
+/// A group's tiles stand this much further in than a plain folder's (the picture at 16).
+const GROUP_INSET: i32 = 11;
+/// A group's title: its pen 14 in; its line 15 rows below the pen (13 below the letters); the
+/// pictures 32 below the pen (17 under the line); the next title's pen 11 rows after the last row
+/// of tiles; the first title's pen 3 rows down (`m-layout.txt`: the titles' letters 99 rows apart
+/// over one row of tiles).
+const HEAD_X: i32 = 14;
+const HEAD_TOP: i32 = 3;
+const HEAD_LINE: i32 = 15;
+const HEAD_TILES: i32 = 32;
+const HEAD_AFTER: i32 = 11;
+/// The line's length and its first colour (it fades to white).
+const LINE_W: i32 = 300;
+const LINE_FROM: u32 = 0x3D95FF;
+
+/// My Computer's groups in XP's order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Group {
+    Files,
+    HardDisks,
+    Removable,
+    Network,
+    Other,
+}
+
+impl Group {
+    pub fn title(self) -> &'static str {
+        match self {
+            Group::Files => "Files Stored on This Computer",
+            Group::HardDisks => "Hard Disk Drives",
+            Group::Removable => "Devices with Removable Storage",
+            Group::Network => "Network Drives",
+            Group::Other => "Other",
+        }
+    }
+
+    /// The group an item of My Computer goes in.
+    pub fn of(item: &Item) -> Group {
+        match &item.picture {
+            Picture::Art(Art::Drive(DriveKind::Fixed | DriveKind::RamDisk)) => Group::HardDisks,
+            Picture::Art(Art::Drive(DriveKind::Network)) => Group::Network,
+            Picture::Art(Art::Drive(_)) => Group::Removable,
+            Picture::Folder
+            | Picture::Art(Art::Folder | Art::MyDocuments)
+            | Picture::System(super::System::MyDocuments) => Group::Files,
+            _ => Group::Other,
+        }
+    }
+}
+
+/// A name's lines within `width`: words as they fit, a word too long for a line cut with "...".
+fn wrap_within(font: &Font, text: &str, width: i32) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    for word in text.split(' ') {
+        let candidate = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
+        if font.measure(&candidate) <= width {
+            line = candidate;
+            continue;
+        }
+        if !line.is_empty() {
+            lines.push(std::mem::take(&mut line));
+        }
+        line = if font.measure(word) > width { font.elide(word, width) } else { word.to_string() };
+    }
+    lines.push(line);
+    lines
+}
+
+impl Desktop {
+    /// My Computer in XP's window, shown in groups.
+    pub(super) fn grouped(&self) -> bool {
+        self.xp_window && self.details == super::Columns::MyComputer
+    }
+
+    /// Every item's tile (from the area's corner) and the groups' titles' pens (rows from the area's
+    /// top), in item order.
+    pub(super) fn tile_layout(&self) -> (Vec<(i32, i32)>, Vec<(i32, Group)>) {
+        let n = self.items.len();
+        if !self.grouped() {
+            let cols = (self.area.w / TILE_W).max(1) as usize;
+            return ((0..n).map(|i| ((i % cols) as i32 * TILE_W, (i / cols) as i32 * TILE_H)).collect(), Vec::new());
+        }
+        let cols = ((self.area.w - GROUP_INSET) / TILE_W).max(1) as usize;
+        let mut cells = vec![(0, 0); n];
+        let mut heads = Vec::new();
+        let mut order: Vec<usize> = (0..n).collect();
+        order.sort_by_key(|&i| Group::of(&self.items[i]));
+        let mut y = HEAD_TOP;
+        let mut k = 0;
+        while k < order.len() {
+            let group = Group::of(&self.items[order[k]]);
+            let members: Vec<usize> =
+                order[k..].iter().copied().take_while(|&i| Group::of(&self.items[i]) == group).collect();
+            heads.push((y, group));
+            let top = y + HEAD_TILES - ICON_Y;
+            for (m, &i) in members.iter().enumerate() {
+                cells[i] = (GROUP_INSET + (m % cols) as i32 * TILE_W, top + (m / cols) as i32 * TILE_H);
+            }
+            let rows = members.len().div_ceil(cols) as i32;
+            y += HEAD_TILES + rows * TILE_H + HEAD_AFTER;
+            k += members.len();
+        }
+        (cells, heads)
+    }
+
+    /// The picture's place in a tile.
+    pub(super) fn tile_icon_rect(cell: Rect) -> Rect {
+        Rect::new(cell.x + ICON_X, cell.y + ICON_Y, TILE_ICON, TILE_ICON)
+    }
+
+    /// Item `i`'s lines in its tile and how many of them are its name.
+    pub(super) fn tile_lines(&self, font: &Font, i: usize) -> (Vec<String>, usize) {
+        let item = &self.items[i];
+        let mut lines = wrap_within(font, &item.name, WRAP);
+        if lines.len() > 2 {
+            let rest = lines[1..].join(" ");
+            lines = vec![lines[0].clone(), font.elide(&rest, WRAP)];
+        }
+        let names = lines.len();
+        if item.folder || self.details == super::Columns::MyComputer {
+            return (lines, names);
+        }
+        for extra in [item.type_name.clone(), super::views::kb_text(crate::theme::Era::Win2000, item.size)] {
+            if lines.len() < 3 && !extra.is_empty() {
+                lines.push(font.elide(&extra, WRAP));
+            }
+        }
+        (lines, names)
+    }
+
+    /// Item `i`'s label box in its tile: as wide as its widest line, as high as its lines,
+    /// centred on the picture.
+    pub(super) fn tile_label(&self, font: &Font, i: usize, cell: Rect) -> (Vec<String>, Rect) {
+        let (lines, _) = self.tile_lines(font, i);
+        let w = lines.iter().map(|l| font.measure(l)).max().unwrap_or(0);
+        let n = lines.len() as i32;
+        let icon = Self::tile_icon_rect(cell);
+        let y = icon.y + (TILE_ICON - (n * LINE + 2)) / 2;
+        (lines, Rect::new(icon.x + LABEL_X, y, w, n * LINE))
+    }
+
+    /// The tile's picture at 48: XP's own where it has one, else the 32-pixel picture made larger
+    /// smoothly (a stand-in: PROVISIONAL, today's 48-pixel picture is not read yet).
+    fn tile_picture(&self, theme: &Theme, i: usize, selected: bool) -> Option<Icon> {
+        if self.xp_window
+            && !self.items[i].shortcut
+            && let Some(icon) = self.xp_picture(i, TILE_ICON)
+        {
+            return Some(if selected { tinted(&icon, theme.colors.menu_highlight) } else { icon });
+        }
+        let icon = self.picture(theme, i, selected)?;
+        Some(if icon.width == TILE_ICON { icon } else { crate::xp4::resample(&icon, TILE_ICON, TILE_ICON) })
+    }
+
+    /// Paints the groups' titles and the tiles that reach into `region` (its pixels are `tmp`'s).
+    pub(super) fn paint_tiles(
+        &self,
+        tmp: &mut Framebuffer,
+        theme: &Theme,
+        fonts: &Fonts,
+        region: Rect,
+        origin: (i32, i32),
+        active: bool,
+    ) {
+        let c = &theme.colors;
+        let font = fonts.regular;
+        for &(y, group) in &self.tile_heads {
+            let top = self.area.y + y;
+            let head = Rect::new(self.area.x, top, self.area.w.max(LINE_W), HEAD_LINE + 1);
+            if !intersects(head, region) {
+                continue;
+            }
+            fonts.bold.draw(tmp, self.area.x + HEAD_X - region.x, top - region.y, group.title(), 0xFF00_0000);
+            for x in 0..LINE_W {
+                tmp.set(self.area.x + x - region.x, top + HEAD_LINE - region.y, fade(x));
+            }
+        }
+        let renaming = self.renaming();
+        for i in self.paint_order() {
+            let cell = self.cell(i);
+            if !intersects(cell, region) {
+                continue;
+            }
+            let hover = self.drop_hover == Some(i);
+            let selected = (self.is_selected(i) || hover) && renaming != Some(i);
+            let lit = active || hover;
+            let r = Self::tile_icon_rect(cell);
+            let faded = self.is_faded(i);
+            if let Some(icon) = self.tile_picture(theme, i, selected && lit) {
+                let icon = if faded { super::cut_picture(self.era, &icon, super::WINDOW) } else { icon };
+                crate::luna::draw_xp_icon(tmp, (region.x, region.y), &icon, r.x - region.x, r.y - region.y, |n| {
+                    let big = self.xp_big(theme, i, n, false, faded, super::WINDOW)?;
+                    Some(if selected && lit { tinted(&big, theme.colors.menu_highlight) } else { big })
+                });
+            }
+            if renaming == Some(i) {
+                continue;
+            }
+            let (lines, label) = self.tile_label(font, i, cell);
+            let (_, names) = self.tile_lines(font, i);
+            let at = shift(label, (-region.x, -region.y));
+            if selected {
+                tmp.fill(at, if lit { c.menu_highlight } else { c.face });
+            }
+            for (k, line) in lines.iter().enumerate() {
+                let ink = if selected && lit {
+                    c.menu_highlight_text
+                } else if k < names || selected {
+                    super::WINDOW_TEXT
+                } else {
+                    GREY
+                };
+                font.draw(tmp, at.x, at.y + k as i32 * LINE, line, ink);
+            }
+            if active && self.focus == Some(i) && self.keys_used {
+                focus_frame(tmp, at, origin, theme);
+            }
+        }
+    }
+}
+
+/// A selected tile's picture as XP's folder window drew it: each wholly opaque pixel the average
+/// of its colour and the selection colour, the see-through edges and shadow as they are
+/// (`folder-test-tiles-file-selected`: the shadow stays grey; the desktop's rule tints every pixel).
+pub(crate) fn tinted(icon: &Icon, highlight: u32) -> Icon {
+    let half = |a: u32, b: u32, shift: u32| ((((a >> shift) & 0xFF) + ((b >> shift) & 0xFF)) / 2) << shift;
+    let pixels = icon
+        .pixels
+        .iter()
+        .map(|&p| {
+            if p >> 24 != 0xFF {
+                p
+            } else {
+                0xFF00_0000 | half(p, highlight, 16) | half(p, highlight, 8) | half(p, highlight, 0)
+            }
+        })
+        .collect();
+    Icon { width: icon.width, height: icon.height, pixels }
+}
+
+/// The group line's colour `x` pixels from its start: 3D95FF fading to white over 300 pixels.
+fn fade(x: i32) -> u32 {
+    let ch = |s: u32| {
+        let a = (LINE_FROM >> s) & 0xFF;
+        let v = a as i32 + ((255 - a as i32) * x + LINE_W / 2) / LINE_W;
+        (v.clamp(0, 255) as u32) << s
+    };
+    0xFF00_0000 | ch(16) | ch(8) | ch(0)
+}
+
+impl ViewMode {
+    /// XP's views in its View menu's order (Thumbnails left out: not built).
+    pub const XP: [ViewMode; 4] = [ViewMode::Tiles, ViewMode::Large, ViewMode::List, ViewMode::Details];
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_group_line_fades_as_xps() {
+        assert_eq!(fade(0) & 0xFF_FFFF, 0x3D95FF);
+        assert_eq!(fade(300) & 0xFF_FFFF, 0xFFFFFF);
+        // m-layout.txt: 9DC9FF at 150 (within a level).
+        let mid = fade(150);
+        assert!((((mid >> 16) & 0xFF) as i32 - 0x9D).abs() <= 1 && (((mid >> 8) & 0xFF) as i32 - 0xC9).abs() <= 1);
+    }
+
+    #[test]
+    fn names_wrap_within_the_tile() {
+        let font = crate::text::stored("Tahoma", 11, false).unwrap();
+        let lines = wrap_within(&font, "A file with a rather long name for wrapping", WRAP);
+        assert_eq!(lines, ["A file with a rather long name for", "wrapping"]);
+    }
+}

@@ -36,6 +36,17 @@ pub fn opening_view(era: Era, remembered: Option<ViewMode>, count: usize, new_wi
     }
 }
 
+/// The view Windows XP's folder window opens a folder in: the folder's own remembered XP view; else
+/// Tiles, My Computer's and a plain folder's alike (the survey, section 10: My Computer Tiles in
+/// groups, plain folders and My Documents Tiles; folders of pictures' Thumbnails not built).
+pub fn opening_view_xp(remembered: Option<ViewMode>) -> ViewMode {
+    match remembered {
+        Some(ViewMode::Small) => ViewMode::Large,
+        Some(m) => m,
+        None => ViewMode::Tiles,
+    }
+}
+
 /// One folder's window as it was last closed (screen pixels; the whole-number size it was drawn
 /// at is part of it: a place saved at one size is used as it is at another).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,6 +80,10 @@ pub struct Saved {
     pub tree_folders: std::collections::BTreeSet<String>,
     /// How each folder was last shown (keys as `windows`).
     pub views: BTreeMap<String, ViewState>,
+    /// How each folder was last shown in Windows XP's folder window (keys as `windows`), apart from
+    /// the classic looks' (XP's views have other names: Tiles, Icons; folders.txt `xp_view` lines,
+    /// which an older Bevel95 skips).
+    pub xp_views: BTreeMap<String, ViewState>,
     /// Windows 95's and 98's Explorer had one view of its own, the one it was last closed in
     /// (`None`: List, as both started).
     pub explorer_view: Option<ViewMode>,
@@ -221,6 +236,7 @@ impl Default for Saved {
             tree_width: None,
             tree_folders: Default::default(),
             views: BTreeMap::new(),
+            xp_views: BTreeMap::new(),
             explorer_view: None,
             web_off: Default::default(),
             classic_folders: false,
@@ -269,15 +285,21 @@ impl Saved {
                 saved.explorer_view = ViewMode::from_word(v.trim());
                 continue;
             }
-            if let Some(rest) = line.strip_prefix("view ") {
+            let (xp, view_line) = match (line.strip_prefix("xp_view "), line.strip_prefix("view ")) {
+                (Some(rest), _) => (true, Some(rest)),
+                (_, rest) => (false, rest),
+            };
+            if let Some(rest) = view_line {
                 let mut parts = rest.splitn(5, ' ');
                 let (Some(mode), Some(arrange), Some(order), Some(columns), Some(key)) = (parts.next(), parts.next(), parts.next(), parts.next(), parts.next()) else { continue };
                 let (Some(mode), Some(arrange)) = (ViewMode::from_word(mode), Arrange::from_word(arrange)) else { continue };
-                if key.is_empty() {
+                // Tiles is XP's alone.
+                if key.is_empty() || (!xp && mode == ViewMode::Tiles) {
                     continue;
                 }
                 let columns = if columns == "-" { Vec::new() } else { columns.split(',').filter_map(|c| c.parse().ok()).collect() };
-                saved.views.insert(key.to_string(), ViewState { mode, arrange, reversed: order == "reversed", columns });
+                let state = ViewState { mode, arrange, reversed: order == "reversed", columns };
+                if xp { saved.xp_views.insert(key.to_string(), state) } else { saved.views.insert(key.to_string(), state) };
                 continue;
             }
             if let Some(v) = line.strip_prefix("classic_folders = ") {
@@ -434,9 +456,11 @@ impl Saved {
                 out.push('\n');
             }
         }
-        for (key, v) in &self.views {
-            let columns = if v.columns.is_empty() { "-".to_string() } else { v.columns.iter().map(|c| c.to_string()).collect::<Vec<_>>().join(",") };
-            out += &format!("view {} {} {} {columns} {key}\n", v.mode.word(), v.arrange.word(), if v.reversed { "reversed" } else { "forward" });
+        for (prefix, views) in [("view", &self.views), ("xp_view", &self.xp_views)] {
+            for (key, v) in views {
+                let columns = if v.columns.is_empty() { "-".to_string() } else { v.columns.iter().map(|c| c.to_string()).collect::<Vec<_>>().join(",") };
+                out += &format!("{prefix} {} {} {} {columns} {key}\n", v.mode.word(), v.arrange.word(), if v.reversed { "reversed" } else { "forward" });
+            }
         }
         for (key, w) in &self.windows {
             out += &format!(
@@ -455,11 +479,21 @@ impl Saved {
 
     /// Remembers how a folder was shown (at most `MOST` folders).
     pub fn remember_view(&mut self, key: &str, view: ViewState) {
-        self.views.insert(key.to_string(), view);
-        while self.views.len() > MOST {
-            let first = self.views.keys().next().cloned();
+        Self::remember_in(&mut self.views, key, view);
+    }
+
+    /// Remembers how a folder was shown in XP's window (at most `MOST` folders, apart from the
+    /// classic looks').
+    pub fn remember_xp_view(&mut self, key: &str, view: ViewState) {
+        Self::remember_in(&mut self.xp_views, key, view);
+    }
+
+    fn remember_in(views: &mut BTreeMap<String, ViewState>, key: &str, view: ViewState) {
+        views.insert(key.to_string(), view);
+        while views.len() > MOST {
+            let first = views.keys().next().cloned();
             if let Some(k) = first {
-                self.views.remove(&k);
+                views.remove(&k);
             }
         }
     }
@@ -577,8 +611,17 @@ mod tests {
         s.own_window = true;
         s.remember_view("c:\\a b", ViewState { mode: ViewMode::List, arrange: Arrange::Size, reversed: true, columns: vec![209, 60, 120, 120] });
         s.remember_view("::my-computer", ViewState { mode: ViewMode::Small, arrange: Arrange::Name, reversed: false, columns: Vec::new() });
+        // XP's views apart: the same folder keeps its classic view.
+        s.remember_xp_view("::my-computer", ViewState { mode: ViewMode::Tiles, arrange: Arrange::Name, reversed: false, columns: Vec::new() });
+        s.remember_xp_view("c:\\a b", ViewState { mode: ViewMode::Details, arrange: Arrange::Name, reversed: false, columns: vec![200, 96, 120, 120] });
         let back = Saved::parse(&s.text());
         assert_eq!(back, s);
+        assert_eq!(back.views["::my-computer"].mode, ViewMode::Small);
+        assert_eq!(back.xp_views["::my-computer"].mode, ViewMode::Tiles);
+        // A classic line never holds XP's Tiles (hand-made: skipped).
+        assert!(Saved::parse("view tiles name forward - c:\\x\n").views.is_empty());
+        assert_eq!(opening_view_xp(None), ViewMode::Tiles);
+        assert_eq!(opening_view_xp(Some(ViewMode::List)), ViewMode::List);
         assert_eq!(back.windows["c:\\users\\x\\letters with spaces"], w);
         assert_eq!(Saved::parse("rubbish\nwindow 1 2 x\n"), Saved::default());
     }
