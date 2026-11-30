@@ -362,6 +362,13 @@ impl Hosted for PatternHost {
 /// Properties on the desktop's menu (or Alt+Enter on it): Display Properties, or Windows' own
 /// display settings when Bevel95 Settings says so (`windows_display_settings`).
 pub fn open_from_desktop() {
+    // The XP desktop draws Bliss itself; Display Properties with XP's own list ((None), Bliss) is
+    // not built yet, so Properties there opens Windows' display settings (PROVISIONAL).
+    if with_app(|app| app.bar_style == bevel_core::theme::BarStyle::Xp).unwrap_or(false) {
+        log("desktop: Properties on the XP desktop opens Windows' display settings");
+        crate::window_list::launch(bar::WINDOWS_DISPLAY_SETTINGS);
+        return;
+    }
     if with_app(|app| app.windows_display_settings).unwrap_or(false) {
         log("desktop: Properties opens Windows' display settings (Bevel95 Settings says so)");
         crate::window_list::launch(bar::WINDOWS_DISPLAY_SETTINGS);

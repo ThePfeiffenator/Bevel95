@@ -292,7 +292,7 @@ fn scenes() -> Vec<(&'static str, Framebuffer)> {
         ("seven-menu-bevel95-150", {
             let dpi = seven::Dpi::P150;
             let own = bevel_core::bar_menu::Own { desktop: true, desktop_key: true };
-            let mut menu = bevel_core::bar_menu::own_menu_in(own, true);
+            let mut menu = bevel_core::bar_menu::own_menu_in(own, bevel_core::theme::BarStyle::Seven);
             menu.seven_dpi = Some(dpi);
             menu.hover = Some(1);
             let l = seven::popup::layout(&menu, dpi);

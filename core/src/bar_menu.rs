@@ -96,12 +96,16 @@ impl BarCommand {
         BarCommand::ALL.get(code).copied()
     }
 
-    /// What the command switches, when it switches something that shows nothing under the XP
-    /// and 7 styles but would change what a classic look gets (the bar then refuses it, whichever
-    /// menu or Quick Search entry asked: the review of brief 114, finding 5).
-    pub fn shows_nothing_under_later(self) -> Option<&'static str> {
+    /// What the command switches, when it switches something that shows nothing under `style`
+    /// (XP's or 7's) but would change what a classic look gets (the bar then refuses it, whichever
+    /// menu or Quick Search entry asked: the review of brief 114, finding 5). The desktop shows
+    /// under XP since the XP desktop (2026-11-29); under 7 it still shows nothing.
+    pub fn shows_nothing_under(self, style: crate::theme::BarStyle) -> Option<&'static str> {
+        if !style.is_later() {
+            return None;
+        }
         match self {
-            BarCommand::DesktopOn | BarCommand::DesktopOff => Some("the classic desktop"),
+            BarCommand::DesktopOn | BarCommand::DesktopOff if style == crate::theme::BarStyle::Seven => Some("the classic desktop"),
             BarCommand::QuickLaunch => Some("Toolbars > Quick Launch"),
             BarCommand::QuickLaunchClose => Some("Quick Launch's Close"),
             _ => None,
@@ -206,16 +210,17 @@ pub fn own_menu(own: Own) -> Menu {
     menu_of(own_entries(own).iter())
 }
 
-/// The Bevel95 submenu under a bar style (`later`: XP or 7): there the classic desktop's entry
-/// and Colors are greyed, as they show nothing (the review of brief 112, finding 4, which asked
-/// for them greyed; the review of brief 114). The entries stay where they are.
-pub fn own_menu_in(own: Own, later: bool) -> Menu {
+/// The Bevel95 submenu under a bar style: under XP and 7 Colors is greyed, under 7 the desktop's
+/// entry too, as they show nothing there (the review of brief 112, finding 4, which asked for
+/// them greyed; the review of brief 114; XP has its desktop since 2026-11-29). The entries stay
+/// where they are.
+pub fn own_menu_in(own: Own, style: crate::theme::BarStyle) -> Menu {
     let mut m = own_menu(own);
-    if later {
+    if style.is_later() {
         for (entry, e) in own_entries(own).iter().zip(m.entries.iter_mut()) {
             let greyed = match entry {
                 Some((_, BarEntry::Colors)) => true,
-                Some((_, BarEntry::Command(c))) => c.shows_nothing_under_later().is_some(),
+                Some((_, BarEntry::Command(c))) => c.shows_nothing_under(style).is_some(),
                 _ => false,
             };
             e.disabled |= greyed;
@@ -761,30 +766,35 @@ mod tests {
     }
 
     /// The review of brief 114, finding 5: every route to the classic desktop and to Quick
-    /// Launch's switches is refused under XP and 7, Quick Search's entries among them.
+    /// Launch's switches is refused under 7 (and Quick Launch's under XP too), Quick Search's
+    /// entries among them; the desktop's are live under XP since its desktop (2026-11-29).
     #[test]
     fn switches_that_show_nothing_under_xp_and_7() {
-        let refused: Vec<BarCommand> = BarCommand::ALL.iter().copied().filter(|c| c.shows_nothing_under_later().is_some()).collect();
-        assert_eq!(refused, [BarCommand::DesktopOn, BarCommand::DesktopOff, BarCommand::QuickLaunch, BarCommand::QuickLaunchClose]);
+        use crate::theme::BarStyle;
+        let refused = |style| -> Vec<BarCommand> { BarCommand::ALL.iter().copied().filter(|c| c.shows_nothing_under(style).is_some()).collect() };
+        assert_eq!(refused(BarStyle::Seven), [BarCommand::DesktopOn, BarCommand::DesktopOff, BarCommand::QuickLaunch, BarCommand::QuickLaunchClose]);
+        assert_eq!(refused(BarStyle::Xp), [BarCommand::QuickLaunch, BarCommand::QuickLaunchClose]);
+        assert!(refused(BarStyle::Classic).is_empty());
         let quick_desktop: Vec<BarCommand> = crate::quick::commands()
             .iter()
             .filter_map(|e| match e.action {
-                crate::quick::Action::Bar(c) if c.shows_nothing_under_later().is_some() => Some(c),
+                crate::quick::Action::Bar(c) if c.shows_nothing_under(BarStyle::Seven).is_some() && c.shows_nothing_under(BarStyle::Xp).is_none() => Some(c),
                 _ => None,
             })
             .collect();
         assert_eq!(quick_desktop, [BarCommand::DesktopOn, BarCommand::DesktopOff], "Quick Search's two desktop entries");
-        // And greyed in the menus under XP and 7 (only there).
+        // And greyed in the menus: Colors under XP and 7, the desktop's entry under 7 only.
         for desktop in [false, true] {
             let own = Own { desktop, desktop_key: true };
-            let greyed = |later: bool| -> Vec<String> {
-                own_menu_in(own, later).entries.iter().filter(|e| e.disabled).map(|e| e.label.clone()).collect()
+            let greyed = |style: BarStyle| -> Vec<String> {
+                own_menu_in(own, style).entries.iter().filter(|e| e.disabled).map(|e| e.label.clone()).collect()
             };
-            assert!(greyed(false).is_empty());
-            let under = greyed(true);
+            assert!(greyed(BarStyle::Classic).is_empty());
+            let under = greyed(BarStyle::Seven);
             assert_eq!(under.len(), 2, "{under:?}");
             assert_eq!(under[0], "Colors");
             assert!(under[1].contains("desktop"));
+            assert_eq!(greyed(BarStyle::Xp), ["Colors"]);
         }
         assert!(!toolbars_menu_in(true, false).entries[TOOLBARS_QUICK_LAUNCH].disabled);
         assert!(toolbars_menu_in(true, true).entries[TOOLBARS_QUICK_LAUNCH].disabled);

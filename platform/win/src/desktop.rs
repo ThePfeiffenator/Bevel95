@@ -180,7 +180,8 @@ static WM_ITEMS: Private = Private::new("Bevel95.Desktop.Items");
 /// Shows the desktop in `look`; if it is showing already, it takes the look (a new look, size
 /// or screen). The window is made on the desktop's own thread (`run`); nothing here waits.
 pub fn show(look: Look) {
-    COLOR.store(colorref(look.theme.colors.desktop), Ordering::SeqCst);
+    let color = if look.xp { bevel_core::xp_desktop::DESKTOP } else { look.theme.colors.desktop };
+    COLOR.store(colorref(color), Ordering::SeqCst);
     let era = look.theme.era;
     if let Ok(mut l) = LOOK.lock() {
         *l = Some(look);
@@ -937,6 +938,15 @@ struct State {
     timer: Option<(Instant, u32)>,
     /// The rename box's caret is shown (it blinks).
     blink_on: bool,
+    /// The XP desktop's pixels at the screen's own size (`bevel_core::xp_desktop`): its ground
+    /// (Bliss stretched over each screen) and the picture shown. `fb` then holds no pixels, only
+    /// the 1x size.
+    xp: Option<XpPixels>,
+}
+
+struct XpPixels {
+    ground: Framebuffer,
+    out: Framebuffer,
 }
 
 impl State {
@@ -1011,9 +1021,14 @@ fn repaint(hwnd: HWND, st: &mut State, r: Rect) {
     if r.w <= 0 || r.h <= 0 {
         return;
     }
-    let fonts = Fonts { regular: &st.look.font, bold: &st.look.font };
-    st.view.paint(&mut st.fb, st.look.theme, &fonts, r);
-    let d = st.look.scale.dirty(r);
+    let d = if let Some(xp) = st.xp.as_mut() {
+        // The XP desktop: painted straight at the screen's pixels.
+        bevel_core::xp_desktop::paint(&mut xp.out, &xp.ground, &st.view, st.look.theme, &st.look.font, st.look.scale, st.look.xp_upscaled, r)
+    } else {
+        let fonts = Fonts { regular: &st.look.font, bold: &st.look.font };
+        st.view.paint(&mut st.fb, st.look.theme, &fonts, r);
+        st.look.scale.dirty(r)
+    };
     let rc = RECT { left: d.x, top: d.y, right: d.right(), bottom: d.bottom() };
     // SAFETY: our own window (InvalidateRect sends nothing).
     unsafe { InvalidateRect(hwnd, &rc, 0) };
@@ -1103,15 +1118,28 @@ fn rebuild(hwnd: HWND, force: bool) {
     let area = Rect::new(s.old(work.left), s.old(work.top), s.old_fit(rect_w(&work)), s.old_fit(rect_h(&work)));
     let size = (s.old_cover(rect_w(&screen)), s.old_cover(rect_h(&screen)));
     // Each screen in the look's 1x pixels, the main one first (several screens: `display::draw_on`).
+    let screen_rects = screens(&screen);
     let screens: Vec<Rect> =
-        screens(&screen).iter().map(|r| Rect::new(s.old(r.left), s.old(r.top), s.old_cover(rect_w(r)), s.old_cover(rect_h(r)))).collect();
+        screen_rects.iter().map(|r| Rect::new(s.old(r.left), s.old(r.top), s.old_cover(rect_w(r)), s.old_cover(rect_h(r)))).collect();
     STATE.with(|c| {
         let mut borrow = c.borrow_mut();
+        // From a classic look to XP's or back: another desktop with its own icons and places
+        // (desktop.txt is read again for it; the old one saved every change already).
+        if borrow.as_ref().is_some_and(|st| st.look.xp != look.xp) {
+            if let Some(old) = borrow.take()
+                && old.timer.is_some()
+            {
+                // SAFETY: our own window's timer.
+                unsafe { KillTimer(hwnd, DRAG_TIMER) };
+            }
+            log(if look.xp { "desktop: the XP desktop" } else { "desktop: the classic desktop" });
+        }
         // The picture is made again only for a new choice, look, colors, size or screens; a new
         // work area alone (the bar moved, resized or hid) keeps it.
         let mut keep_picture = false;
         if let Some(st) = borrow.as_ref() {
             let same_picture = st.look.era == look.era
+                && st.look.xp_upscaled == look.xp_upscaled
                 && st.look.scale == s
                 && (st.fb.width, st.fb.height) == size
                 && st.screens == screens
@@ -1129,6 +1157,7 @@ fn rebuild(hwnd: HWND, force: bool) {
         // The first press of a double-click is kept (it is remembered by the icon's id), and a
         // drag timer that runs is stopped: the new state knows of none (brief 90).
         let mut last_press = None;
+        let mut old_xp = None;
         let (mut view, old_fb) = match borrow.take() {
             Some(old) => {
                 last_press = old.last_press;
@@ -1136,10 +1165,12 @@ fn rebuild(hwnd: HWND, force: bool) {
                     // SAFETY: our own window's timer.
                     unsafe { KillTimer(hwnd, DRAG_TIMER) };
                 }
+                old_xp = old.xp;
                 (old.view, Some(old.fb))
             }
             None => {
-                let mut view = Desktop::new(look.era, area);
+                // The XP desktop (2026-11-29) or the look's classic one.
+                let mut view = if look.xp { Desktop::new_xp(area) } else { Desktop::new(look.era, area) };
                 // The look's Internet icon (brief 125), while Bevel95's browser is there.
                 view.show_internet(crate::start_menu::own_program_target("explorer-web.exe").is_some());
                 // Windows Explorer (2026-11-29), while Bevel95's folder program is there.
@@ -1168,7 +1199,22 @@ fn rebuild(hwnd: HWND, force: bool) {
         // The wallpaper and pattern over the whole desktop, made now (a new choice, look, colors,
         // size or screens), not at every paint and not for a new work area; the plain desktop has
         // none. The old picture is let go first, so that two are never held at once.
-        if !keep_picture {
+        // The XP desktop's ground at the screen's own pixels (Bliss stretched over each screen),
+        // made for a new size or screens; kept for a new work area.
+        let xp = match (look.xp, keep_picture, old_xp) {
+            (false, ..) => None,
+            (true, true, Some(old)) => Some(old),
+            (true, ..) => {
+                let started = Instant::now();
+                let rects: Vec<Rect> = screen_rects.iter().map(|r| Rect::new(r.left, r.top, rect_w(r), rect_h(r))).collect();
+                let ground = bevel_core::xp_desktop::ground(rect_w(&screen), rect_h(&screen), &rects);
+                log(&format!("desktop: Bliss stretched over {}x{} ({} screens) in {} ms", ground.width, ground.height, rects.len().max(1), started.elapsed().as_millis()));
+                Some(XpPixels { out: ground.clone(), ground })
+            }
+        };
+        if look.xp {
+            view.set_background(None);
+        } else if !keep_picture {
             view.set_background(None);
             let started = Instant::now();
             // A large picture let go after the last time: the bar reads it again, and until it
@@ -1190,11 +1236,13 @@ fn rebuild(hwnd: HWND, force: bool) {
             view.set_background(background.map(std::sync::Arc::new));
         }
         // The 1x picture of the whole desktop: the old one again when its size stayed.
+        // (The XP desktop keeps only the 1x size here: its pixels are `xp`'s.)
         let fb = match old_fb {
-            Some(fb) if (fb.width, fb.height) == size => fb,
+            _ if look.xp => Framebuffer { width: size.0, height: size.1, pixels: Vec::new() },
+            Some(fb) if (fb.width, fb.height) == size && fb.pixels.len() == (size.0 * size.1) as usize => fb,
             _ => Framebuffer::new(size.0, size.1, look.theme.colors.desktop),
         };
-        let mut st = State { look, view, fb, screens, last_press, right_hit: None, pointer: None, timer: None, blink_on: true };
+        let mut st = State { look, view, fb, screens, last_press, right_hit: None, pointer: None, timer: None, blink_on: true, xp };
         st.look.scale = s;
         // What is made from a large picture has been made: it goes.
         let_go_large(&mut st.look);
@@ -1206,8 +1254,22 @@ fn rebuild(hwnd: HWND, force: bool) {
 /// Shows the part `rc` (window pixels) of the desktop: the 1× pixels under it, enlarged (at a
 /// whole size scaled by whole numbers), copied 1:1.
 fn present(hdc: windows_sys::Win32::Graphics::Gdi::HDC, st: &State, rc: &RECT) {
-    let (up, x0, y0) = match st.look.scale.whole_number() {
-        Some(s) => {
+    let picked = st.xp.as_ref().map(|xp| {
+        // The XP desktop is at the screen's pixels already: the part asked for, as it is.
+        let (x0, y0) = (rc.left.max(0), rc.top.max(0));
+        let (x1, y1) = (rc.right.min(xp.out.width), rc.bottom.min(xp.out.height));
+        let mut part = Framebuffer::new((x1 - x0).max(0), (y1 - y0).max(0), 0);
+        part.blit(&xp.out, -x0, -y0);
+        (part, x0, y0)
+    });
+    let (up, x0, y0) = match (picked, st.look.scale.whole_number()) {
+        (Some(p), _) => {
+            if p.0.width <= 0 || p.0.height <= 0 {
+                return;
+            }
+            p
+        }
+        (None, Some(s)) => {
             let (x0, y0) = (rc.left.max(0) / s, rc.top.max(0) / s);
             let (x1, y1) = (((rc.right + s - 1) / s).min(st.fb.width), ((rc.bottom + s - 1) / s).min(st.fb.height));
             if x1 <= x0 || y1 <= y0 {
@@ -1217,7 +1279,7 @@ fn present(hdc: windows_sys::Win32::Graphics::Gdi::HDC, st: &State, rc: &RECT) {
             part.blit(&st.fb, -x0, -y0);
             (bevel_core::scale::upscale(&part, s), x0 * s, y0 * s)
         }
-        None => {
+        (None, None) => {
             // Only the screen pixels asked for, each exactly what the whole picture has there.
             let s = st.look.scale;
             let (x0, y0) = (rc.left.max(0), rc.top.max(0));

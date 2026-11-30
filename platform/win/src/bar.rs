@@ -1131,22 +1131,24 @@ fn show_ours(bar: HWND) {
 /// Whether the classic desktop shows (switched on, and the bar is Bevel95's): `sync_desktop`'s
 /// test.
 pub fn classic_desktop_shows() -> bool {
-    with_app(|app| app.ours && app.desktop && !app.xp()).unwrap_or(false)
+    with_app(|app| app.ours && app.desktop && app.bar_style != theme::BarStyle::Seven).unwrap_or(false)
 }
 
 /// Bevel95's own desktop shows while it is switched on and our bar is showing, in the color of
-/// the look in use; otherwise it is taken away (Windows' own desktop shows). Never under XP's bar
-/// style (brief 112: "no apps etc"; the `desktop` setting keeps its value for a classic look).
+/// the look in use; otherwise it is taken away (Windows' own desktop shows). Under XP's bar style
+/// it is the XP desktop (2026-11-29: Bliss and XP's icons; the same `desktop` setting, so a person
+/// whose setting says yes sees it at once); never under 7's (brief 114: "no apps etc").
 pub fn sync_desktop() {
     let Some(look) = with_app(|app| {
-        (app.ours && app.desktop && !app.xp()).then(|| desktop::Look {
+        (app.ours && app.desktop && app.bar_style != theme::BarStyle::Seven).then(|| desktop::Look {
             era: app.era,
             theme: app.theme,
             font: app.regular.clone(),
             scale: app.scale,
-            xp: false,
+            xp: app.bar_style == theme::BarStyle::Xp,
             xp_upscaled: app.xp_upscaled,
-            background: crate::display_window::choice(app.era),
+            // The XP desktop draws Bliss itself (`xp_desktop`): no classic wallpaper is read.
+            background: if app.bar_style == theme::BarStyle::Xp { bevel_core::display::Choice::plain() } else { crate::display_window::choice(app.era) },
             picture: None,
         })
     }) else {
@@ -1198,7 +1200,8 @@ fn toggle_desktop() {
         log(&format!("{}: ignored while the Windows taskbar is shown", bar_menu::DESKTOP_KEY));
         return;
     }
-    if xp_refuses("the classic desktop") {
+    // Under 7 it shows nothing; under XP it is XP's desktop (2026-11-29).
+    if with_app(|app| app.bar_style) == Some(theme::BarStyle::Seven) && xp_refuses("the classic desktop") {
         return;
     }
     popup::close(false);
@@ -3281,7 +3284,7 @@ fn run_command(bar: HWND, code: usize, shift: bool) {
     // Under XP and 7 a switch nobody sees there would only surprise at the way back (the review
     // of brief 112, finding 4: it put back deleted icons); every route to it, the menus' and
     // Quick Search's (the review of brief 114, finding 5).
-    if let Some(what) = command.shows_nothing_under_later()
+    if let Some(what) = command.shows_nothing_under(with_app(|app| app.bar_style).unwrap_or_default())
         && xp_refuses(what)
     {
         return;
