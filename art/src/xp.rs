@@ -85,6 +85,28 @@ pub(crate) const ENTRIES: &[Entry] = &[
     xp("xp/luna-glyph-restore", include_bytes!("../assets/xp/luna-glyph-restore.rgba")),
     xp("xp/luna-glyph-close", include_bytes!("../assets/xp/luna-glyph-close.rgba")),
     xp("xp/luna-glyph-help", include_bytes!("../assets/xp/luna-glyph-help.rgba")),
+    // XP's folder window: the rebar (`core::folder::xp_bar`), brought in by
+    // `private/probes/xp-folders/to-art-folder.ps1` (each file the part's states stacked).
+    // 320x13: Rebar's ToolbarBackground (margins 0, 0, 0, 4, stretched over the whole rebar).
+    xp("xp/folder-rebar", include_bytes!("../assets/xp/folder-rebar.rgba")),
+    // Toolbar.Button 20x138, ToolbarButtonsSplit 24x138, ToolbarButtonsSplitDropdown 11x138: 6
+    // states of 23 (normal, hot, pressed, disabled, checked, hot and checked; magenta see-through).
+    xp("xp/folder-button", include_bytes!("../assets/xp/folder-button.rgba")),
+    xp("xp/folder-split", include_bytes!("../assets/xp/folder-split.rgba")),
+    xp("xp/folder-split-dropdown", include_bytes!("../assets/xp/folder-split-dropdown.rgba")),
+    // 5x18: the split button's arrow, 6 states of 3.
+    xp("xp/folder-split-glyph", include_bytes!("../assets/xp/folder-split-glyph.rgba")),
+    // 24x288: shell32's Standard Buttons pictures at 24 (bitmap 214, then 215 under the pointer):
+    // Back, Forward, Up, Search, Folders, Views, normal then hot.
+    xp("xp/folder-tools", include_bytes!("../assets/xp/folder-tools.rgba")),
+    // 20x40: Go's arrow (shell32 230, then 231 under the pointer).
+    xp("xp/folder-go", include_bytes!("../assets/xp/folder-go.rgba")),
+    // 22x22: the flag at the menu band's end (shell32 240, its first frame).
+    xp("xp/folder-throbber", include_bytes!("../assets/xp/folder-throbber.rgba")),
+    // ComboButton 15x64 (4 states of 16: normal, hot, pressed, disabled; margins 3) and its glyph
+    // 10x28 (4 of 7).
+    xp("xp/folder-combo-button", include_bytes!("../assets/xp/folder-combo-button.rgba")),
+    xp("xp/folder-combo-glyph", include_bytes!("../assets/xp/folder-combo-glyph.rgba")),
     // ---- XP upscaled above size 1 (brief 121): 4x masters, BEVEL95'S OWN ENLARGEMENTS of XP's
     // pictures, not Microsoft's. Each exactly 4 times its 1x Luna part, straight alpha, brought in
     // from the owner's kit by `tools/dev/xp-kit.ps1` (the private inventory names each one's

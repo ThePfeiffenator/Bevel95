@@ -46,6 +46,8 @@ pub enum Tool {
     Stop,
     Refresh,
     Home,
+    /// Windows XP's Search (`xp_bar`): what XP's Start menu's Search opens.
+    Search,
 }
 
 impl Tool {
@@ -66,6 +68,7 @@ impl Tool {
             Tool::Stop => "Stop",
             Tool::Refresh => "Refresh",
             Tool::Home => "Home",
+            Tool::Search => "Search",
         }
     }
 
@@ -85,6 +88,7 @@ impl Tool {
             Tool::Stop => "stop",
             Tool::Refresh => "refresh",
             Tool::Home => "home",
+            Tool::Search => "search",
         }
     }
 
@@ -154,26 +158,34 @@ pub struct Chrome {
     /// collapsed at the address row's right end (from its etched line to the band's end).
     pub browser: bool,
     pub links: Option<Rect>,
+    /// Windows XP's rebar (`xp_bar`): its own places and drawing.
+    pub xp: bool,
 }
 
 impl Chrome {
-    /// The list's top edge.
+    /// The list's top edge (XP's file area begins right under the rebar).
     pub fn list_top(&self) -> i32 {
-        self.rebar.bottom() + 3
+        if self.xp { self.rebar.bottom() } else { self.rebar.bottom() + 3 }
     }
 
     /// The combo box's inside (white).
     pub fn combo_inside(&self) -> Rect {
-        self.combo.inset(2, 2, 2, 2)
+        if self.xp { self.combo.inset(1, 1, 1, 1) } else { self.combo.inset(2, 2, 2, 2) }
     }
 
-    /// Where the address bar's picture and its text go.
+    /// Where the address bar's picture and its text go (XP: 3 in and 23 in, the owner's XP).
     pub fn address_icon_at(&self) -> (i32, i32) {
+        if self.xp {
+            return (self.combo.x + 3, self.combo.y + 3);
+        }
         let i = self.combo_inside();
         (i.x + 1, i.y + 1)
     }
 
     pub fn address_text_at(&self) -> (i32, i32) {
+        if self.xp {
+            return (self.combo.x + 23, self.combo.y + 5);
+        }
         let i = self.combo_inside();
         (i.x + 21, i.y + 3)
     }
@@ -306,6 +318,7 @@ fn layout_with(era: Era, width: i32, frame: i32, font: &Font, titles: &[&str], (
         go,
         browser,
         links,
+        xp: false,
     }
 }
 
@@ -371,6 +384,9 @@ pub struct State {
 
 /// Paints the rebar and its bands (the address bar's own contents come after, `paint_address`).
 pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, era: Era, ch: &Chrome, titles: &[&str], s: &State) {
+    if ch.xp {
+        return super::xp_bar::paint(fb, fonts, ch, titles, s);
+    }
     let c = &theme.colors;
     let r = ch.rebar;
     fb.fill(r, c.face);
@@ -567,6 +583,9 @@ fn prefix_width(font: &Font, text: &str, chars: usize) -> i32 {
 }
 
 pub fn paint_address(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, ch: &Chrome, a: &AddressLook) {
+    if ch.xp {
+        return super::xp_bar::paint_address(fb, theme, fonts, ch, a);
+    }
     let c = &theme.colors;
     let combo = ch.combo;
     fb.frame(combo, c.shadow, c.highlight);

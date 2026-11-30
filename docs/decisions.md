@@ -9041,3 +9041,63 @@ The white row under an open menu shows the menu's top edge in XP's capture (125 
   the screen behind; left for the next builder. A long menu's scroll strips stay the 2000 look's.
 - **Proof**: golden `winxp-flat-menu`, `-hot`; against the survey's View menu (`menu-view`): the
   same 127 x 237, 2 of 30,099 pixels differing.
+
+### Step 2, part two: the rebar (XP's menu band, Standard Buttons and Address bar)
+
+- **Where**: `core::folder::xp_bar` (layout, painting, the parts), chosen by `FolderWindow::set_xp`:
+  the folder program sets it from the look (`xp_look` in `programs/folders`: under XP's bar style
+  the window is the 2000 look's whatever look is set, and XP's). `explorer::Chrome` carries `xp`;
+  `explorer::paint` and `paint_address` hand an XP chrome to `xp_bar`, so the 2000 drawing is
+  untouched (every classic golden picture is unchanged). Behaviour is the 2000 window's: the same
+  `Part`s, hit tests, menus, history lists, Up, the Views menu, Folders, the address field.
+- **The rebar** (the survey, sections 2 to 4): 86 rows from the classic caption's end (XP's row
+  30): the menu band 22 rows, a D8D2BD and a white line, the Standard Buttons 38 rows, the two
+  lines, the Address band 22 rows; luna's ToolbarBackground (320x13) stretched over all of it
+  (margins 0, 0, 0, 4). The file area starts right under it, white, without an edge
+  (`Chrome::list_top`), and XP's task pane is not drawn (the web view panel is off under XP; its
+  210 pixels go to the file area until the task pane is built).
+- **The menu band**: titles from x 6, each its name plus 8 on either side, 19 rows from the
+  band's second row, letters 4 rows down; under the pointer or open a flat 316AC5 box with white
+  letters. At the end a D8D2BD line and a white box 39 wide with XP's flag (shell32 240's first
+  frame) 9 into it. The titles are the 2000 window's: File, Edit, View, Tools (XP's Favorites and
+  Help are not there, as in Bevel95's 2000 window: PROVISIONAL).
+- **Standard Buttons** (XP's defaults: text on Back, Search, Folders): Back (61: picture 4 in,
+  name 32 in) and its arrow (11), Forward (38: picture 8 in) and its arrow (11), 2 pixels after
+  each arrow; Up (32); a separator (6, its CAC6AF line 2 in, rows 2 to h - 2); Search (72) and
+  Folders (74) (picture 3 in, name 31 in, 8 after the name); a separator; Views (39, its black
+  arrow 30 in, 18 down). Pictures shell32 214 at 24 (normal) and 215 (hot, pressed, checked,
+  open: moved one pixel down and right when pressed or pushed in); frames luna's Toolbar.Button
+  (4, 4, 4, 4), ToolbarButtonsSplit (4, 2, 4, 4), ToolbarButtonsSplitDropdown (2, 4, 4, 4): hot,
+  pressed, checked, hot and checked; a split button under the pointer lights both parts, its
+  open list presses the arrow. Held down, a button's name turns white
+  (`folder-toolbar-pressed-folders`). Grayed: the picture's luminance at 55 % of its alpha (fitted
+  on the grayed Back and Forward: comctl32 makes it, it is not a bitmap; within 16 levels), the
+  name etched (white at +1, +1, then ACA899), the arrow the glyph's grey state. PROVISIONAL: Back's
+  and Forward's boxes (grayed in every capture: their frames were never seen; the boxes put the
+  pictures and arrows where XP drew them).
+- **Search** (new `Tool::Search`, XP only): what XP's Start menu's Search opens, Bevel95's Quick
+  Search, asked of the bar of the same copy (`winkit::on_top::bar_command`, the registered
+  `Bevel95.Bar.Command` with `BarCommand::Find`); with no bar running nothing opens (logged).
+- **Address band**: "Address" in 7F7C73 at x 10, 4 rows down; the combo box from 4 after the
+  name to 2 before Go, a 1-pixel 7F9DB9 border, white; the place's picture 3 in and 3 down, its
+  text 23 in and 5 down (selection 316AC5); luna's ComboButton (15 wide, 2 inside the border,
+  margins 3) and its glyph 2 in, 5 down (pressed while the list is open). Go 51 wide, 4 before the
+  frame: shell32 230 (231 under the pointer) 3 in, 1 down; "Go" 27 in, 4 down; the hot and pressed
+  frames Toolbar.Button's. The list that opens and the typing are the 2000 window's (its look too:
+  PROVISIONAL).
+- **Above size 1**: the rebar's parts are XP's 1x pictures enlarged with the window as the frame
+  is; a larger master would be found through the one lookup `luna::master` (its `Part::Folder`,
+  asked by `xp_bar::master`); laying one over the enlarged picture is not wired yet for the rebar
+  (none exists). The parts are listed in private/todo.md's masters table.
+- **Proof**: `core/tests/xp_folder.rs`: golden pictures (new) `winxp-folder-rebar`, `-menu-hot`,
+  `-up-hot`, `-search-hot`, `-folders-checked`, `-views-open`, `-back-hot`, `-go-hot`;
+  `xp_folder_geometry` (the measured places at 800 wide); the ignored `xp_folder_matches_the_owners_xp`
+  against the survey's whole windows, band by band (800x600, My Computer): the menu band 237 of
+  17,424 pixels differ, all of them the titles Favorites, Tools and Help (Bevel95 shows Tools where
+  XP had Favorites); the two lines 1 of 3,168; the toolbar 1,488 of 30,096, by at most 16 levels,
+  all in the grayed Back and Forward pictures (the fitted gray); the address band 599 of 17,424
+  (the combo's arrow button, about 160: its stretch from 16 to 18 rows not matched; the place's
+  picture by 1 level; XP's own My Computer icon in the list's place, PROVISIONAL). Under the
+  pointer: Search's and Folders' hot frames match to 22 and 2 levels outside XP's pointer; Folders
+  held down matches with its white name. The rest of each capture (the task pane, Tiles) is not
+  compared: later steps.

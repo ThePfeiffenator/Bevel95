@@ -58,6 +58,27 @@ pub fn pos_changed(lparam: isize) {
     }
 }
 
+/// The bar's commands by number (`bevel_core::bar_menu::BarCommand::code`), as its menus give them.
+static WM_BAR_COMMAND: Private = Private::new("Bevel95.Bar.Command");
+
+/// Asks the bar of this program's own copy to carry out its command `code` (XP folder windows'
+/// Search: Quick Search, what XP's Start menu's Search opens). False when no bar of this copy runs.
+/// The bar may bring a window of its own forward: it is allowed to.
+pub fn bar_command(code: usize) -> bool {
+    let bar_class = wide(BAR_CLASS);
+    // SAFETY: a plain query with a null-terminated class name; the post carries no pointer.
+    unsafe {
+        let bar = FindWindowW(bar_class.as_ptr(), std::ptr::null());
+        if bar.is_null() || !same_copy(bar) {
+            return false;
+        }
+        let mut pid = 0;
+        GetWindowThreadProcessId(bar, &mut pid);
+        windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(pid);
+        PostMessageW(bar, WM_BAR_COMMAND.id(), code, 0) != 0
+    }
+}
+
 /// The bar found last time and proven to be this program's own copy's (0: none yet).
 static OUR_BAR: AtomicUsize = AtomicUsize::new(0);
 

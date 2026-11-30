@@ -1,0 +1,218 @@
+//! Windows XP's folder window (XP folder windows: `bevel_core::folder::xp_bar`, the 2000 folder
+//! window under XP's bar style, framed by `luna`): its golden pictures (`tests/golden/winxp-folder-*.png`,
+//! written only by the ignored `write_xp_folder_goldens`), and the comparison with the owner's XP
+//! Reference PC (ignored: it needs the private captures `private/probes/xp-folders/whole/*.png`):
+//!
+//!     cargo test -p bevel-core --test xp_folder -- --ignored --nocapture xp_folder_matches
+
+use std::fs::File;
+use std::io::BufReader;
+use std::path::{Path, PathBuf};
+
+use bevel_core::fb::{Framebuffer, Icon, Rect};
+use bevel_core::folder::FolderWindow;
+use bevel_core::folder::explorer::Tool;
+use bevel_core::folder::menus::Nav;
+use bevel_core::kit::Form;
+use bevel_core::luna;
+use bevel_core::text::Fonts;
+use bevel_core::theme::{Era, WINXP};
+
+fn read_png(path: &Path) -> Framebuffer {
+    let file = BufReader::new(File::open(path).unwrap_or_else(|e| panic!("{}: {e}", path.display())));
+    let mut decoder = png::Decoder::new(file);
+    decoder.set_transformations(png::Transformations::EXPAND);
+    let mut reader = decoder.read_info().unwrap();
+    let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut buf).unwrap();
+    let step = if info.color_type == png::ColorType::Rgba { 4 } else { 3 };
+    let pixels = buf[..info.line_size * info.height as usize]
+        .chunks(step)
+        .map(|c| 0xFF00_0000 | (u32::from(c[0]) << 16) | (u32::from(c[1]) << 8) | u32::from(c[2]))
+        .collect();
+    Framebuffer { width: info.width as i32, height: info.height as i32, pixels }
+}
+
+fn write_png(path: &Path, fb: &Framebuffer) {
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, fb.width as u32, fb.height as u32);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().unwrap();
+    let data: Vec<u8> = fb.pixels.iter().flat_map(|&p| [(p >> 16) as u8, (p >> 8) as u8, p as u8]).collect();
+    writer.write_image_data(&data).unwrap();
+    writer.finish().unwrap();
+    std::fs::write(path, bytes).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+}
+
+fn fonts() -> (bevel_core::text::Font, bevel_core::text::Font) {
+    (bevel_core::text::stored("Tahoma", 11, false).unwrap(), bevel_core::text::stored("Tahoma", 11, true).unwrap())
+}
+
+fn my_computer() -> Icon {
+    bevel_core::xp4::menu_icon(4, 16)
+}
+
+/// XP's My Computer window `w` x `h` (XP's window: the classic picture is `TALLER` rows shorter),
+/// empty, Back and Forward grayed, after `change`; framed by XP's frame.
+fn window(w: i32, h: i32, change: impl FnOnce(&mut FolderWindow)) -> Framebuffer {
+    let (regular, bold) = fonts();
+    let f = Fonts { regular: &regular, bold: &bold };
+    let icon = my_computer();
+    let mut form = FolderWindow::new(Era::Win2000, "My Computer", icon.clone(), false, (w, h - luna::TALLER));
+    form.set_xp(true);
+    form.layout(&f);
+    form.show_place("My Computer", icon.clone(), false, "My Computer", icon.clone());
+    form.set_nav(Nav { up: true, at_my_computer: true, ..Nav::default() });
+    change(&mut form);
+    form.layout(&f);
+    let (cw, chh) = form.size_now();
+    let mut classic = Framebuffer::new(cw, chh, 0);
+    let ((), recs) = luna::record(|| form.paint(&mut classic, &WINXP, &f));
+    let rec = luna::window_frame(recs, (cw, chh)).expect("the frame was recorded");
+    let mut out = Framebuffer::new(cw, chh + rec.taller(), 0);
+    out.blit(&classic, 0, rec.taller());
+    luna::paint(&mut out, &rec, None, &regular);
+    out
+}
+
+fn goldens() -> Vec<(&'static str, Framebuffer)> {
+    let s = |change: fn(&mut FolderWindow)| window(520, 200, change);
+    vec![
+        ("winxp-folder-rebar", s(|_| {})),
+        ("winxp-folder-menu-hot", s(|w| w.bar.hot_title = Some(0))),
+        ("winxp-folder-up-hot", s(|w| w.bar.hot_tool = Some((Tool::Up, false)))),
+        ("winxp-folder-search-hot", s(|w| w.bar.hot_tool = Some((Tool::Search, false)))),
+        ("winxp-folder-folders-checked", s(|w| w.bar.checked = vec![Tool::Folders])),
+        ("winxp-folder-views-open", s(|w| w.bar.open_list = Some(Tool::Views))),
+        (
+            "winxp-folder-back-hot",
+            s(|w| {
+                w.set_nav(Nav { back: true, forward: true, up: true, ..Nav::default() });
+                w.bar.hot_tool = Some((Tool::Back, false));
+            }),
+        ),
+        ("winxp-folder-go-hot", s(|w| w.bar.hot_go = true)),
+    ]
+}
+
+fn golden_path(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests").join("golden").join(format!("{name}.png"))
+}
+
+#[test]
+fn xp_folder_golden_images_match() {
+    for (name, image) in goldens() {
+        let path = golden_path(name);
+        assert!(path.exists(), "{name} missing; `cargo test -p bevel-core --test xp_folder -- --ignored write_xp_folder_goldens` writes it");
+        let expected = read_png(&path);
+        let differ = expected.pixels.iter().zip(&image.pixels).filter(|(a, b)| (*a ^ *b) & 0xFF_FFFF != 0).count();
+        if (expected.width, expected.height) != (image.width, image.height) || differ > 0 {
+            write_png(&path.with_extension("actual.png"), &image);
+            panic!("{name}: {differ} pixels differ");
+        }
+    }
+}
+
+#[test]
+#[ignore = "writes tests/golden/winxp-folder-*.png (only these); run it on request"]
+fn write_xp_folder_goldens() {
+    for (name, image) in goldens() {
+        write_png(&golden_path(name), &image);
+        println!("wrote {}", golden_path(name).display());
+    }
+}
+
+/// XP's measured places in an 800-wide window (the owner's XP): the bands' rows, the buttons, the
+/// address box and Go, the file area's top.
+#[test]
+fn xp_folder_geometry() {
+    let (regular, bold) = fonts();
+    let f = Fonts { regular: &regular, bold: &bold };
+    let mut form = FolderWindow::new(Era::Win2000, "My Computer", my_computer(), false, (800, 593));
+    form.set_xp(true);
+    form.layout(&f);
+    let t = luna::TALLER;
+    let ch = form.chrome();
+    assert_eq!((ch.rebar.y + t, ch.rebar.bottom() + t), (30, 116));
+    assert_eq!((ch.tool_band.y + t, ch.tool_band.h, ch.address_band.y + t), (54, 38, 94));
+    let at = |tool: Tool| ch.buttons.iter().find(|b| b.tool == tool).unwrap().main;
+    assert_eq!((at(Tool::Up).x, at(Tool::Up).w), (134, 32));
+    assert_eq!((at(Tool::Search).x, at(Tool::Search).w), (172, 72));
+    assert_eq!((at(Tool::Folders).x, at(Tool::Folders).w), (244, 74));
+    assert_eq!((at(Tool::Views).x, at(Tool::Views).w), (324, 39));
+    assert_eq!(ch.combo, Rect::new(53, 94 - t, 686, 22));
+    assert_eq!(ch.go, Some(Rect::new(741, 94 - t, 51, 22)));
+    assert_eq!(ch.titles[0], Rect::new(6, 31 - t, 32, 19));
+    assert_eq!(ch.list_top() + t, 116);
+}
+
+fn whole(scene: &str) -> Option<Framebuffer> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().map(|a| a.join("private").join("probes").join("xp-folders").join("whole")).find(|d| d.exists())?;
+    Some(read_png(&dir.join(format!("{scene}.png"))))
+}
+
+/// (compared, differing, largest difference) inside `r`, leaving out `masks`.
+fn count(a: &Framebuffer, b: &Framebuffer, r: Rect, masks: &[Rect]) -> (u32, u32, u32) {
+    let mut c = (0, 0, 0);
+    for y in r.y..r.bottom() {
+        for x in r.x..r.right() {
+            if masks.iter().any(|m| m.contains(x, y)) || x >= a.width.min(b.width) || y >= a.height.min(b.height) {
+                continue;
+            }
+            let (p, q) = (a.get(x, y), b.get(x, y));
+            let d = [16, 8, 0].iter().map(|&k| (((p >> k) & 0xFF) as i32 - ((q >> k) & 0xFF) as i32).unsigned_abs()).max().unwrap();
+            c.0 += 1;
+            if d > 0 {
+                c.1 += 1;
+                c.2 = c.2.max(d);
+            }
+        }
+    }
+    c
+}
+
+/// Against the owner's XP, band by band (the captures' file area shows XP's task pane and Tiles,
+/// not compared here). A hot capture has XP's pointer drawn in: reported apart.
+#[test]
+#[ignore = "needs the private captures of the owner's XP"]
+fn xp_folder_matches_the_owners_xp() {
+    let scenes: [(&str, fn(&mut FolderWindow), Option<Rect>); 8] = [
+        ("folder-mycomputer", |_| {}, None),
+        ("folder-menubar-hot-file", |w| w.bar.hot_title = Some(0), Some(Rect::new(20, 40, 14, 24))),
+        ("folder-toolbar-hot-up", |w| w.bar.hot_tool = Some((Tool::Up, false)), Some(Rect::new(150, 70, 30, 46))),
+        ("folder-toolbar-hot-search", |w| w.bar.hot_tool = Some((Tool::Search, false)), Some(Rect::new(180, 70, 40, 46))),
+        ("folder-toolbar-hot-folders", |w| w.bar.hot_tool = Some((Tool::Folders, false)), Some(Rect::new(250, 70, 40, 46))),
+        ("folder-toolbar-hot-views", |w| w.bar.hot_tool = Some((Tool::Views, false)), Some(Rect::new(330, 70, 60, 46))),
+        ("folder-toolbar-pressed-folders", |w| w.bar.pressed_tool = Some(Tool::Folders), Some(Rect::new(250, 70, 40, 46))),
+        ("folder-toolbar-hot-go", |w| w.bar.hot_go = true, Some(Rect::new(745, 98, 50, 18))),
+    ];
+    let mut out = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("private").join("probes").join("xp-folders").join("ours");
+    let _ = std::fs::create_dir_all(&out);
+    for (scene, change, pointer) in scenes {
+        let Some(xp) = whole(scene) else {
+            println!("{scene}: no capture");
+            continue;
+        };
+        let ours = window(800, 600, change);
+        out.push(format!("{scene}.png"));
+        write_png(&out, &ours);
+        out.pop();
+        let masks: Vec<Rect> = pointer.into_iter().collect();
+        let bands = [
+            ("menu band", Rect::new(4, 30, 792, 22)),
+            ("lines", Rect::new(4, 52, 792, 2)),
+            ("toolbar", Rect::new(4, 54, 792, 38)),
+            ("lines", Rect::new(4, 92, 792, 2)),
+            ("address band", Rect::new(4, 94, 792, 22)),
+        ];
+        for (name, r) in bands {
+            let (n, d, m) = count(&ours, &xp, r, &masks);
+            println!("{scene}: {name}: {d} of {n} differ, at most {m}");
+        }
+        if let Some(p) = pointer {
+            let (n, d, m) = count(&ours, &xp, p, &[]);
+            println!("{scene}: under the pointer: {d} of {n} differ, at most {m}");
+        }
+    }
+}

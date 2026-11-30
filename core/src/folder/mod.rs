@@ -32,6 +32,7 @@ pub mod status;
 pub mod tabs;
 pub mod tree_art;
 pub mod web;
+pub mod xp_bar;
 #[cfg(test)]
 mod arrange_tests;
 
@@ -310,6 +311,9 @@ pub struct FolderWindow {
     /// What the middle button's press was on (a tab, a folder, a tree row): its release acts
     /// only on the same.
     middle_press: Option<Part>,
+    /// Windows XP's folder window (the 2000 look under XP's bar style; `set_xp`): XP's rebar
+    /// (`xp_bar`), no web view panel, the file area without a sunken edge.
+    xp: bool,
 }
 
 /// Where the web view puts its panel: beside the icons, 98's band above them, or nowhere.
@@ -387,6 +391,7 @@ impl FolderWindow {
             tab_row: tabs::Row::default(),
             menu_base: Vec::new(),
             middle_press: None,
+            xp: false,
         };
         w.view.active = true;
         w.view.keep_order(!files);
@@ -766,6 +771,7 @@ impl FolderWindow {
             self.tree_width = pane::default_width(era);
         }
         self.era = era;
+        self.xp &= era == Era::Win2000;
         self.view.set_era(era);
         self.list = None;
         self.bar = explorer::State::default();
@@ -870,7 +876,33 @@ impl FolderWindow {
 
     /// The web view shows here now (on, 98 or 2000, its fonts given).
     fn web_active(&self) -> bool {
-        self.explorer() && self.web.on && self.web.fonts.is_some()
+        // XP's task pane takes the panel's place (a later step): until then nothing shows there.
+        self.explorer() && !self.xp && self.web.on && self.web.fonts.is_some()
+    }
+
+    /// Windows XP's folder window (2000's under XP's bar style): XP's rebar, the file area without
+    /// an edge and the whole width (XP folder windows, step 2).
+    pub fn set_xp(&mut self, xp: bool) {
+        let xp = xp && self.era == Era::Win2000;
+        if self.xp != xp {
+            self.xp = xp;
+            self.list = None;
+            self.bar = explorer::State::default();
+            if self.tree_shown {
+                self.bar.checked = vec![Tool::Folders];
+            }
+            self.update_grayed();
+            self.fit();
+        }
+    }
+
+    pub fn is_xp(&self) -> bool {
+        self.xp
+    }
+
+    /// The rebar's places (98, 2000, XP).
+    pub fn chrome(&self) -> &Chrome {
+        &self.chrome
     }
 
     /// The files are hidden behind the system folder's warning page.
@@ -1369,6 +1401,9 @@ impl FolderWindow {
     /// The whole inside of the list's sunken edge (the web view's panel and the icons share it).
     fn whole_inside(&self) -> Rect {
         let l = self.list();
+        if self.xp {
+            return l;
+        }
         Rect::new(l.x + 2, l.y + 2, (l.w - 4).max(0), (l.h - 4).max(0))
     }
 
@@ -1534,7 +1569,11 @@ impl FolderWindow {
         if self.explorer()
             && let Some(font) = &self.font
         {
-            self.chrome = explorer::layout_shifted(self.era, self.size.0, self.frame(), font, menus::titles(self.era), above, after_menu);
+            self.chrome = if self.xp {
+                xp_bar::layout(self.size.0, self.frame(), font, menus::titles(self.era), above, after_menu)
+            } else {
+                explorer::layout_shifted(self.era, self.size.0, self.frame(), font, menus::titles(self.era), above, after_menu)
+            };
         }
         // 95's menu bar under a row above it (brief 110).
         self.menu_rects = self.menu_base.iter().map(|r| Rect::new(r.x, r.y + above, r.w, r.h)).collect();
@@ -2158,8 +2197,13 @@ impl Form for FolderWindow {
         }
         let list = self.list();
         if list.w > 4 && list.h > 4 {
-            fb.frame(list, c.shadow, c.highlight);
-            fb.frame(Rect::new(list.x + 1, list.y + 1, list.w - 2, list.h - 2), c.dark_shadow, c.light);
+            if self.xp {
+                // XP's file area: white, no edge.
+                fb.fill(list, crate::desktop_icons::WINDOW);
+            } else {
+                fb.frame(list, c.shadow, c.highlight);
+                fb.frame(Rect::new(list.x + 1, list.y + 1, list.w - 2, list.h - 2), c.dark_shadow, c.light);
+            }
             let shown = self.shown();
             let rows = self.rows_area();
             self.paint_web(fb, theme);

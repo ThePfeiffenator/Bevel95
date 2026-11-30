@@ -42,7 +42,7 @@ here is promised, and an issue is the place to say what matters to you.
   own Display Properties, XP's own shortcut arrow and menus, and XP folder windows for the icons
   to open.
 - XP folder windows (in progress since 2026-11-30): XP's blue frame around every Bevel95 window
-  under the XP style is in (its contents still the 2000 look); next XP's toolbar and menus, the
+  under the XP style, XP's menus and the folder window's toolbar and Address bar are in; next the
   file area with XP's pictures, then the blue task pane, Tiles, grouped My Computer, the Folders
   tree and Windows Explorer in XP's dress. No tabs in XP windows for now (the owner's choice).
 - XP: All Programs in XP's own white list (today the 2000 look's cascade), grouped buttons with

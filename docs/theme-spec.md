@@ -1960,3 +1960,21 @@ Windows XP Professional SP3, Luna blue, 96 DPI, on the owner's XP Reference PC. 
 | smoothing | white over the blue: the share of ink as GDI draws white on black (16 levels: 0, 104, 124, 140, 154, 167, 178, 189, 199, 208, 217, 225, 233, 240, 248, 255), blended `(b·(255 − a) + f·(a + 1)) >> 8` (25..59 of 1,500 pixels 1 level off); the darker shadow by `text::DARKER` (104 → 14, 124 → 20, 140 → 30, 154 → 37, 167 → 45, 178 → 56, 189 → 65, 199 → 76, 208 → 87, 217 → 99, 225 → 113, 233 → 131, 240 → 150, 248 → 177) |
 | program menu bar (fixed and sizable windows with a menu) | 19 rows ECE9D8 from the caption's end, then 1 white row; window = contents + 6 x 52 (fixed), 8 x 54 (sizable); titles as 2000's, hot/open a flat 316AC5 box, white text; behind ACA899 (`private/probes/xp-programs/notes.md` section 0) |
 | flat menus | white, 1 px ACA899 border, frame 3, entries 17, text at x + 20, selection 316AC5 3 in from each side, separator line ACA899 x 4..w-5 on row 3 of 9, greyed ACA899, check/bullet at x + 8, shadow 4 px (not drawn) |
+
+## XP folder window: the rebar (measured 2026-11-29, `private/probes/xp-folders/notes.md` sections 2 to 4)
+
+Drawn by `core::folder::xp_bar`; window rows (XP's, the frame's 30 included), 800-wide window.
+
+| what | value |
+|---|---|
+| rebar | rows 30..115 (86), x 4..795; ToolbarBackground 320x13 stretched, margins 0, 0, 0, 4 |
+| bands | menu 30..51 (22), lines D8D2BD 52 and FFFFFF 53, toolbar 54..91 (38), lines 92/93, address 94..115 (22); file area from 116 |
+| menu titles | from x 6, name + 8 each side (File 6..37), rows 31..49; letters (cell top) 4 rows into the band; hot/open 316AC5, white letters |
+| flag | D8D2BD line at x 756, white box 757..795 (39 x 22), shell32 240 frame 0 (22 x 22) at 766, 30 |
+| toolbar buttons | Back 9 (61; picture +4, name +32) + arrow 70 (11); Forward 83 (38; picture +8) + arrow 121 (11); Up 134 (32); separator 166 (6, CAC6AF line at 168, rows 56..90); Search 172 (72), Folders 244 (74) (picture +3, name +31); separator 318 (line 320); Views 324 (39, black 5x3 arrow at 354, 72) |
+| toolbar rows | pictures 61 (band + 7), names' cells 66 (band + 12), split arrows' glyph 71 (band + 17) |
+| toolbar pictures | shell32 214 (24 px) normal, 215 hot/pressed/checked; pressed or checked +1, +1; pressed name white |
+| grayed | picture: luminance (0.299, 0.587, 0.114) at 55 % of its alpha (fitted, within 16 levels); name etched FFFFFF +1, +1 under ACA899; split glyph C9C9C2 |
+| frames | Toolbar.Button 20x138 (margins 4, 4, 4, 4), ToolbarButtonsSplit 24x138 (4, 2, 4, 4), ToolbarButtonsSplitDropdown 11x138 (2, 4, 4, 4); states normal, hot, pressed, disabled, checked, hot+checked |
+| address | "Address" 7F7C73 at x 10, cell top 98; combo 53..738 (686 x 22), border 7F9DB9; picture at 56, 97; text pen 76, cell top 99; ComboButton 15 x 18 at 722, 96 (margins 3), glyph 10x7 at +2, +5 |
+| Go | 741..791 (51 x 22); shell32 230/231 (20 x 20) at 744, 95; "Go" pen 768, cell top 98 |

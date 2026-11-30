@@ -220,6 +220,9 @@ pub enum Part {
     Button,
     Close,
     Glyph(TitleButton, bool),
+    /// A part of XP's folder window (`folder::xp_bar`, `xp_folder`): looked up here too, so that
+    /// one lookup holds every larger master.
+    Folder(crate::folder::xp_bar::Part),
 }
 
 /// One part as it was laid at 1x.
@@ -235,6 +238,7 @@ pub struct Op {
 /// The 1x picture of a part.
 fn picture(part: Part) -> Icon {
     let (bytes, w): (&[u8], i32) = match part {
+        Part::Folder(p) => return crate::folder::xp_bar::picture(p),
         Part::Caption => (CAPTION_PIC, 66),
         Part::Maximized => (MAXIMIZED_PIC, 66),
         Part::Left => (LEFT_PIC, 5),
@@ -248,6 +252,11 @@ fn picture(part: Part) -> Icon {
         Part::Glyph(TitleButton::Close, _) => (CLOSE_GLYPH, 13),
         Part::Glyph(TitleButton::Help, _) => (HELP_GLYPH, 13),
     };
+    icon_of(bytes, w)
+}
+
+/// A picture stored as straight RGBA bytes, `w` wide, as an `Icon` (straight alpha).
+pub fn icon_of(bytes: &[u8], w: i32) -> Icon {
     let pixels = bytes.chunks(4).map(|p| u32::from(p[3]) << 24 | u32::from(p[0]) << 16 | u32::from(p[1]) << 8 | u32::from(p[2])).collect();
     Icon { width: w, height: bytes.len() as i32 / 4 / w, pixels }
 }

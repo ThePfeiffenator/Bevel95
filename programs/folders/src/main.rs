@@ -1724,6 +1724,13 @@ fn wait_for_asked() {
     }
 }
 
+/// Windows XP's folder window: the 2000 look's window under XP's bar style, whatever look is set
+/// (XP folder windows). The look's era to use, and whether it is XP's.
+fn xp_look(era: Era, look: &kit::Look) -> (Era, bool) {
+    let xp = look.theme.bar_style == bevel_core::theme::BarStyle::Xp;
+    (if xp { Era::Win2000 } else { era }, xp)
+}
+
 /// Makes the window of `shows` with what is known of its place.
 fn create_window(shows: Shows, exploring: bool, facts: Facts) -> Option<HWND> {
     let key = window_key(&shows, exploring);
@@ -1744,6 +1751,7 @@ fn create_window(shows: Shows, exploring: bool, facts: Facts) -> Option<HWND> {
     };
     let files = matches!(shows, Shows::Folder(_)) || shows == Shows::Desktop;
     let mut form = FolderWindow::new(era, &title, art::small(era, small), files, size);
+    form.set_xp(look.theme.bar_style == bevel_core::theme::BarStyle::Xp);
     form.status_bar = SAVED.with(|s| s.borrow().status_bar);
     // The tree: in an Explorer window; in 98's and 2000's own windows of folders closed with it.
     let with_tree = exploring || (era != Era::Win95 && SAVED.with(|s| s.borrow().tree_folders.contains(&key)));
@@ -3400,6 +3408,7 @@ impl Hosted for FolderHost {
         // now says nothing of the tabs, and they stay as they are (the second review's N1:
         // taken for "off", every tab behind in every window went).
         let (era, look, tabs_now) = look::load_with_tabs();
+        let (era, xp) = xp_look(era, &look);
         ERA_LOOK.with(|l| *l.borrow_mut() = Some((era, look.clone())));
         if let Some(tabs_now) = tabs_now {
             TAB_SETTINGS.with(|t| t.set(tabs_now));
@@ -3444,7 +3453,9 @@ impl Hosted for FolderHost {
                             s.owes_look = true;
                         }
                         s.form.set_font(&look.regular);
+                        s.form.set_xp(xp);
                     }
+                    h.form.set_xp(xp);
                     show_row(h);
                     if icon.is_some() {
                         dropped_record |= load_places(h, Relaid::Reopened);
@@ -4431,6 +4442,13 @@ fn tool(hwnd: HWND, t: Tool) {
         }
         // The browser's own buttons (`core::web`); never on a folder window's toolbar.
         Tool::Stop | Tool::Refresh | Tool::Home => return,
+        // XP's Search: what XP's Start menu's Search opens, Bevel95's Quick Search (the bar's).
+        Tool::Search => {
+            if !bevel_winkit::on_top::bar_command(bevel_core::bar_menu::BarCommand::Find.code()) {
+                log("folders: Search: no bar of this copy runs");
+            }
+            return;
+        }
     };
     run(hwnd, command, false);
 }
@@ -5767,6 +5785,7 @@ fn main() {
     let holder = take_hub_place();
     HUB_HOLDER.store(holder, Ordering::SeqCst);
     let (era, look, tabs_now) = look::load_with_tabs();
+    let (era, _) = xp_look(era, &look);
     bevel_winkit::com::init();
     // Windows' drag and drop for files between the windows and other programs.
     bevel_winkit::dragdrop::init();
