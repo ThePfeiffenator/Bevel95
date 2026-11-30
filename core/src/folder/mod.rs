@@ -34,6 +34,7 @@ pub mod tree_art;
 pub mod web;
 pub mod xp_bar;
 pub mod xp_files;
+pub mod xp_tasks;
 #[cfg(test)]
 mod arrange_tests;
 
@@ -53,7 +54,9 @@ pub use explorer::{ListRow, Tool};
 /// Delete and Properties): never carried on after it ended a rename (`carry_on_after_rename`;
 /// the review before 0.1.6, R1).
 pub fn acts_on_files(part: Part) -> bool {
+    use xp_tasks::{Hit, Task};
     matches!(part, Part::Tool(Tool::Undo | Tool::Cut | Tool::Copy | Tool::Paste | Tool::Delete | Tool::Properties))
+        || matches!(part, Part::XpTask(Hit::Task(Task::NewFolder | Task::Rename | Task::Move | Task::Copy | Task::Delete | Task::Email | Task::Print | Task::Share)))
 }
 pub use history::{History, Place, Step};
 pub use menus::Command;
@@ -148,6 +151,8 @@ pub enum Part {
     /// The web view panel (98, 2000): a link, its scroll bar's arrows and pages.
     WebLink(web::Link),
     WebScroll(Scroll),
+    /// XP's task pane (`xp_tasks`): a box's header, a link, its own scroll bar.
+    XpTask(xp_tasks::Hit),
     /// A drag of icons has begun: the platform hands it to Windows' drag and drop.
     DragOut,
     /// Tabs (brief 110): a tab pressed (its id: never its place in the row), the small X
@@ -316,6 +321,9 @@ pub struct FolderWindow {
     /// Windows XP's folder window (the 2000 look under XP's bar style; `set_xp`): XP's rebar
     /// (`xp_bar`), no web view panel, the file area without a sunken edge.
     xp: bool,
+    /// XP's task pane (`xp_tasks`): shown where the web view's panel would be, while the web view
+    /// is on (Folder Options' "Show common tasks in folders"), the tree is off and it fits.
+    pub tasks: xp_tasks::Pane,
 }
 
 /// Where the web view puts its panel: beside the icons, 98's band above them, or nowhere.
@@ -394,6 +402,7 @@ impl FolderWindow {
             menu_base: Vec::new(),
             middle_press: None,
             xp: false,
+            tasks: xp_tasks::Pane::default(),
         };
         w.view.active = true;
         w.view.keep_order(!files);
@@ -819,6 +828,8 @@ impl FolderWindow {
         self.web.kind = web::Kind::Folder;
         self.web.attributes.clear();
         self.link_hot = None;
+        self.tasks.scroll = 0;
+        self.tasks.hot = None;
         self.fit();
     }
 
@@ -1021,6 +1032,104 @@ impl FolderWindow {
             _ => 0,
         };
         self.web.scroll = (self.web.scroll + step).clamp(0, (total - bar.h).max(0));
+    }
+
+    /// Where XP's task pane is, while it shows: XP's window with the web view on (2000's Folder
+    /// Options, XP's "Show common tasks in folders"), the tree off (XP showed one or the other),
+    /// and a window wide enough (`xp_tasks::MIN_INSIDE_W`, PROVISIONAL).
+    fn tasks_rect(&self) -> Option<Rect> {
+        if !self.xp || !self.web.on || self.web.fonts.is_none() || self.tree_shown {
+            return None;
+        }
+        let whole = self.whole_inside();
+        (whole.w >= xp_tasks::MIN_INSIDE_W && whole.h > 0).then(|| Rect::new(whole.x, whole.y, xp_tasks::PANE_W, whole.h))
+    }
+
+    /// The task pane's boxes for the place and the selection now.
+    pub fn task_boxes(&self) -> Vec<xp_tasks::TaskBox> {
+        let (infos, count) = self.web_selection();
+        let facts = xp_tasks::Facts { kind: self.web.kind, place_name: &self.place_name, selection: &infos, count, space: self.web.space, pane: &self.tasks };
+        xp_tasks::boxes(&facts)
+    }
+
+    /// The task pane laid out, and its scroll bar's (thumb top, length) when its boxes are taller.
+    fn tasks_laid(&self) -> Option<(Rect, xp_tasks::Laid, Option<(i32, i32)>)> {
+        let r = self.tasks_rect()?;
+        let fonts = self.web.fonts.as_ref()?;
+        let boxes = self.task_boxes();
+        let kind = self.web.kind;
+        let open = |s| self.tasks.is_open(s, kind);
+        let laid = xp_tasks::lay_out(&fonts.body, &fonts.bold, &boxes, open, r.w, false);
+        if laid.height <= r.h {
+            return Some((r, laid, None));
+        }
+        let laid = xp_tasks::lay_out(&fonts.body, &fonts.bold, &boxes, open, r.w, true);
+        // Luna's arrows are 17 rows: the track between them (the bar stops above the pane's
+        // bottom line).
+        let track = (r.h - 1 - 2 * xp_tasks::SCROLL_W).max(0);
+        let total = laid.height.max(1);
+        let size = ((track * r.h + total / 2) / total).clamp(8.min(track), track);
+        let range = (total - r.h).max(1);
+        let at = ((track - size) * self.tasks.scroll.clamp(0, range) + range / 2) / range;
+        Some((r, laid, Some((xp_tasks::SCROLL_W + at, size))))
+    }
+
+    /// What of the task pane is at (x, y); `None` where the pane is not.
+    fn tasks_hit(&self, x: i32, y: i32) -> Option<Option<Part>> {
+        let (r, laid, bar) = self.tasks_laid()?;
+        if !r.contains(x, y) {
+            return None;
+        }
+        let (px, py) = (x - r.x, y - r.y);
+        if let Some((at, len)) = bar
+            && px >= r.w - xp_tasks::SCROLL_W
+        {
+            let s = if py < xp_tasks::SCROLL_W {
+                Scroll::Up
+            } else if py >= r.h - 1 - xp_tasks::SCROLL_W {
+                Scroll::Down
+            } else if py < at {
+                Scroll::PageUp
+            } else if py >= at + len {
+                Scroll::PageDown
+            } else {
+                return Some(None);
+            };
+            return Some(Some(Part::XpTask(xp_tasks::Hit::Scroll(s))));
+        }
+        Some(xp_tasks::hit(&laid, px, py + self.tasks.scroll).map(Part::XpTask))
+    }
+
+    /// Scrolls the task pane by an arrow (a line) or a page.
+    fn tasks_scroll(&mut self, s: Scroll) {
+        let Some((r, laid, Some(_))) = self.tasks_laid() else { return };
+        let step = match s {
+            Scroll::Up => -LINE,
+            Scroll::Down => LINE,
+            Scroll::PageUp => -r.h,
+            Scroll::PageDown => r.h,
+            _ => 0,
+        };
+        self.tasks.scroll = (self.tasks.scroll + step).clamp(0, (laid.height - r.h).max(0));
+    }
+
+    fn paint_tasks(&self, fb: &mut Framebuffer) {
+        let Some((r, laid, bar)) = self.tasks_laid() else { return };
+        let Some(fonts) = self.web.fonts.as_ref() else { return };
+        let held = match self.pressed {
+            Some(Part::XpTask(xp_tasks::Hit::Scroll(s))) => Some(s),
+            _ => None,
+        };
+        xp_tasks::paint(fb, r, &laid, &fonts.body, &fonts.bold, self.tasks.scroll, self.tasks.hot, xp_tasks::Task::grayed, bar.map(|b| (b, held)));
+    }
+
+    /// Folds or unfolds a box of the task pane (the platform remembers it).
+    pub fn toggle_task_box(&mut self, section: xp_tasks::Section) -> bool {
+        let open = self.tasks.toggle(section, self.web.kind);
+        if let Some((r, laid, _)) = self.tasks_laid() {
+            self.tasks.scroll = self.tasks.scroll.clamp(0, (laid.height - r.h).max(0));
+        }
+        open
     }
 
     /// Where the window can go now (grays Back, Forward and Up).
@@ -1419,6 +1528,9 @@ impl FolderWindow {
     /// Where the icons are: the list's inside without the web view's panel or band.
     fn inside(&self) -> Rect {
         let whole = self.whole_inside();
+        if let Some(p) = self.tasks_rect() {
+            return Rect::new(p.right(), whole.y, (whole.w - p.w).max(0), whole.h);
+        }
         match self.web_area() {
             WebArea::Panel(p) => Rect::new(p.right(), whole.y, (whole.w - p.w).max(0), whole.h),
             WebArea::Banner(b) => Rect::new(whole.x, b.bottom(), whole.w, (whole.h - b.h).max(0)),
@@ -2261,6 +2373,7 @@ impl Form for FolderWindow {
             let shown = self.shown();
             let rows = self.rows_area();
             self.paint_web(fb, theme);
+            self.paint_tasks(fb);
             if self.barricaded() {
                 // The warning page: no icons.
             } else if rows.w > 0 && rows.h > 0 {
@@ -2390,6 +2503,9 @@ impl Form for FolderWindow {
         if let Some(p) = self.web_hit(x, y) {
             return p;
         }
+        if let Some(p) = self.tasks_hit(x, y) {
+            return p;
+        }
         if let Some(p) = self.scroll_hit(x, y) {
             return Some(p);
         }
@@ -2417,6 +2533,8 @@ impl Form for FolderWindow {
             Some(Part::Split) => Pointer::SizeWE,
             Some(Part::Address) => Pointer::Text,
             Some(Part::WebLink(_)) => Pointer::Hand,
+            Some(Part::XpTask(xp_tasks::Hit::Header(_))) => Pointer::Hand,
+            Some(Part::XpTask(xp_tasks::Hit::Task(t))) if !t.grayed() => Pointer::Hand,
             _ => Pointer::Arrow,
         }
     }
@@ -2445,6 +2563,16 @@ impl Form for FolderWindow {
             // unit tests had stopped at the press).
             Part::TabClose => self.tab_layout().and_then(|l| l.close),
             Part::Split => self.pane_layout().map(|l| l.split),
+            // XP's task pane: a header or a link acts when let go on it.
+            Part::XpTask(h) => {
+                let (r, laid, _) = self.tasks_laid()?;
+                let at = laid.boxes.iter().find_map(|b| match h {
+                    xp_tasks::Hit::Header(s) if b.section == s => Some(b.header),
+                    xp_tasks::Hit::Task(t) => b.links.iter().find(|l| l.task == t).map(|l| l.hit),
+                    _ => None,
+                })?;
+                Some(Rect::new(r.x + at.x, r.y + at.y - self.tasks.scroll, at.w, at.h))
+            }
             // Details' header buttons: held by the mouse, they act only when let go on them (the
             // kit asks for the rectangle; without it a real click never sorted).
             Part::Header(k) if self.view.mode() == ViewMode::Details && k < self.view.columns.len() => {
@@ -2754,6 +2882,14 @@ impl Form for FolderWindow {
                 self.web_scroll(s);
                 Press::Done
             }
+            // XP's task pane: a header folds its box (the platform remembers it); a link acts on
+            // its release over it, as a button; a greyed link does nothing.
+            Some(Part::XpTask(xp_tasks::Hit::Scroll(s))) => {
+                self.tasks_scroll(s);
+                Press::Done
+            }
+            Some(Part::XpTask(xp_tasks::Hit::Task(t))) if t.grayed() => Press::Done,
+            Some(Part::XpTask(h)) => Press::Hold(Part::XpTask(h)),
             Some(Part::Header(k)) => Press::Hold(Part::Header(k)),
             Some(Part::Divider(k)) => {
                 self.divider_drag = Some((k, x, x));
@@ -3226,7 +3362,14 @@ impl Form for FolderWindow {
             Some(Part::WebLink(l)) => Some(l),
             _ => None,
         };
-        let changed = (std::mem::replace(&mut self.close_look, close) != close) | (std::mem::replace(&mut self.link_hot, link) != link);
+        let task = match part {
+            Some(Part::XpTask(h @ xp_tasks::Hit::Header(_))) => Some(h),
+            Some(Part::XpTask(h @ xp_tasks::Hit::Task(t))) if !t.grayed() => Some(h),
+            _ => None,
+        };
+        let changed = (std::mem::replace(&mut self.close_look, close) != close)
+            | (std::mem::replace(&mut self.link_hot, link) != link)
+            | (std::mem::replace(&mut self.tasks.hot, task) != task);
         if !self.explorer() {
             return changed;
         }
@@ -3234,7 +3377,7 @@ impl Form for FolderWindow {
     }
 
     fn pointer_left(&mut self) -> bool {
-        let changed = (std::mem::replace(&mut self.close_look, 0) != 0) | self.link_hot.take().is_some();
+        let changed = (std::mem::replace(&mut self.close_look, 0) != 0) | self.link_hot.take().is_some() | self.tasks.hot.take().is_some();
         (self.explorer() && self.set_hot(None)) || changed
     }
 }

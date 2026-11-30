@@ -9242,3 +9242,84 @@ The white row under an open menu shows the menu's top edge in XP's capture (125 
   `-details-behind`, `-scrolled` redrawn: they had recorded the wrong 2000 folders and text-file
   pictures. Tried live at size 2 (`live.ps1 -Scale 2`, `live/shots/s2-*.png`): a real folder of
   folders shows XP's folders smooth, XP's folder in the caption and the address bar.
+
+### Second round, step 1: the task pane (2026-11-30; the owner: "I would keep the links and yes link to what you can.")
+
+- **Where**: `core::folder::xp_tasks` (the table, layout, painting, hits), in the place the 2000 look's
+  web view panel had (`FolderWindow::tasks_rect`): XP's window, the web view on, the Folders tree off,
+  a window whose inside is at least 420 wide (PROVISIONAL: XP's own rule not measured). The
+  switch is the 2000 look's own Tools > Folder Options > "Use Windows classic folders" (folders.txt
+  `classic_folders`), which is XP's "Show common tasks in folders / Use Windows classic folders"; its
+  words are still 2000's ("Enable Web content in folders", PROVISIONAL). So no new settings key
+  (`xp_task_pane` was not needed): on by default as XP had it.
+- **The drawing** (shellstyle.dll's style sheet and the cuts; theme-spec.md "XP folder window: the
+  task pane"): the pane 210 wide, a white line at its left and bottom, the gradient 7BA2E7 to
+  6375D6 over its height (over the boxes' whole height while they are taller), boxes 15 rows
+  apart, 185 wide (168 beside the pane's own Luna scroll bar, 17 wide at its right: arrows and
+  pages scroll, the thumb is not dragged, PROVISIONAL), the header shellstyle 112 stretched by the
+  theme rule (margins 3, 1, 2, 0) over 25 rows, its title Tahoma 8 bold 215DC6 at 13 and 7 down,
+  428EFF under the pointer (the whole header is the button: the hand), the round button (100 to
+  103) 24 from the header's right, 2 down; the body D6DFF7 with a white line left, right and
+  bottom, padding 10 above and below; a link's picture 13 in, its words 215DC6 36 in, wrapped 17
+  before the body's right, 13-row lines, 4 rows between links, under the pointer 428EFF and
+  underlined (11 rows below the line's top) with the hand. The Details box: the name bold, the type
+  right under it, every other line 5 rows on, 14 in. Collapsing has no animation (XP's short
+  slide: PROVISIONAL). XP's infotips under a link are not shown (PROVISIONAL).
+- **Which boxes and links** (`xp_tasks::boxes`, the survey's table): My Computer: System Tasks (View
+  system information, Add or remove programs, Change a setting), Other Places (My Network Places, My
+  Documents, Shared Documents, Control Panel), Details (open). A folder: File and Folder Tasks by the
+  selection (nothing: Make a new folder, Publish this folder to the Web, Share this folder; a file:
+  Rename / Move / Copy this file, Publish this file to the Web, E-mail this file, Print this file
+  (only when the file's kind has Windows' Print command), Delete this file; a folder: Rename / Move /
+  Copy this folder, Publish this folder to the Web, Share this folder, E-mail this folder's files,
+  Delete this folder; several: Move / Copy / Publish / E-mail / Delete the selected items), Other
+  Places (the parent by its name and picture, My Documents, Shared Documents, My Computer, My
+  Network Places; a parent that is My Documents stands for it), Details (closed until opened). My
+  Documents: Other Places Desktop, Shared Documents, My Computer, My Network Places. A drive's root:
+  My Computer, My Documents, Shared Documents, My Network Places. Details: nothing selected the place
+  (My Computer and My Documents "System Folder", a folder "File Folder", a drive its kind, Free
+  Space and Total Size); one item its name, type, "Date Modified: Sunday, November 29, 2026, 7:53
+  PM" (`xp_tasks::long_date`), a file's Size (`status::size_in`), a drive's spaces; several "N items
+  selected." (PROVISIONAL). Not done: a drive's File System line, a folder's own date with nothing
+  selected, C:\WINDOWS's "These files are hidden" page, Control Panel's own boxes.
+- **What each link opens** (`programs/folders`, `xp_task`, `xp_links`):
+
+  | link | opens |
+  |---|---|
+  | View system information | Settings > System > About (`ms-settings:about`) |
+  | Add or remove programs | Settings > Apps > Installed apps (`ms-settings:appsfeatures`) |
+  | Change a setting | Windows' Control Panel (`control.exe` by its whole path) |
+  | Make a new folder, Rename, Delete | the File menu's own New Folder, Rename and Delete (`run`: the same confirm windows, Undo, id rules) |
+  | Move / Copy (this file, folder, the selected items) | Windows' folder picker (`SHBrowseForFolderW`, the window XP's Move Items was) with XP's words, then the drops' own move or copy (`file_ops::drop_files`: Windows' file machinery, its questions, Undo) on the items picked before the picker opened that are still in the window |
+  | Publish ... to the Web | greyed (XP's Web Publishing Wizard and its services are gone): ACA899 words, the picture half see-through, no hand, a click does nothing |
+  | Share this folder | the folder's Properties at its Sharing page (`SHObjectProperties`); with a folder selected that folder |
+  | E-mail this file / the selected items / this folder's files | the default mail program's new message with the files attached (Simple MAPI `MAPISendMailW`, mapi32.dll by its whole path; a folder gives the files directly in it); when no mail program takes it, Settings' Default apps (`ms-settings:defaultapps`), logged |
+  | Print this file | the file's own Print command (`ShellExecuteExW`, verb "print") |
+  | the parent | Up (this window) |
+  | My Computer, Desktop | this window |
+  | My Documents | this window (as the 2000 panel's link) |
+  | Shared Documents | this window, today's Public Documents (`FOLDERID_PublicDocuments`) |
+  | My Network Places | Windows' own network folder (`shell:NetworkPlacesFolder`) |
+  | Control Panel | Windows' own Control Panel (`control.exe`) |
+
+- **Remembered**: a box folded or opened is remembered per kind of box for every XP window
+  (folders.txt `xp_task_box <system|files|places|details> = open|closed`, written only once changed;
+  `Saved::xp_task_boxes`; nothing else in folders.txt changes).
+- **Above size 1**: the pane is drawn at 1x and enlarged with the window (its pictures and the
+  header in blocks; the masters table in private/todo.md gains the header, the round buttons and the
+  twelve link pictures).
+- **Proof**: `core/tests/xp_folder.rs` golden pictures (new) `winxp-folder-tasks-mycomputer`,
+  `-folder`, `-file` (Copy under the pointer, Details open), `-several-hot-header` (Other Places'
+  header lit, File and Folder Tasks folded), `-scrolled` (the pane's own scroll bar); every older
+  golden picture unchanged. Unit tests `xp_tasks::tests` (the survey's table for each place and
+  selection, folding and its defaults, the long date, folders.txt's lines, every file link counted
+  as acting on files), `programs/folders` `task_links_use_the_existing_commands`. Against the
+  owner's XP (`xp_task_pane_matches_the_owners_xp`, the pane x 4..213 from row 116): My Computer
+  7,266 of 100,800 pixels differ, 10 of them by more than 2 levels (the stretched header and the
+  pictures by 1); Test Folder with nothing selected 7,551 (the greyed Publish link, deliberately);
+  System Tasks folded 7,695; a link and a header under the pointer the same apart from XP's
+  pointer and infotip; a file selected (the pane scrolls) 19,014: the boxes and links at XP's places
+  by 1 level, the thumb's length and the Details lines (XP's date and size) differ. Tried live
+  (`live.ps1 -Scale 2`, `live/shots/s2-*.png`): the pane beside a real test folder with its links,
+  Other Places' parent ("scratch"), Details folded. By tests only: every click on a link and a
+  header (the real mouse was not used), the e-mail, print and share windows.

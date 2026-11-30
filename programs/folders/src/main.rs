@@ -15,6 +15,7 @@
 #![windows_subsystem = "windows"]
 
 mod tab_tip;
+mod xp_links;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -1250,6 +1251,7 @@ fn place_known(h: &mut FolderHost, era: Era, title: &str) {
         chain: if place == Place::Desktop { vec!["Desktop".into()] } else { chain },
         at_my_computer: place == Place::MyComputer,
     });
+    apply_tasks(h, era);
     // Explorer: 95 and 98 titled the window "Exploring - <place>"; the Explorer's picture in 95's
     // and 98's Explorer windows, in 2000's while the tree shows.
     if h.form.exploring && era != Era::Win2000 {
@@ -1394,6 +1396,122 @@ fn web_link(hwnd: HWND, link: Link) {
         // Windows' own, by its whole path (the third safety review of 2026-11-18, C1).
         Link::AddRemove => shell_open(shell::system_program("appwiz.cpl")),
     }
+}
+
+/// A link of XP's task pane was clicked (`xp_tasks`; decisions.md, "XP folder windows", the task
+/// pane: the table of what each opens). What acts on files goes through the menus' own commands
+/// (`run`), or for Move and Copy through the drops' own move and copy (`file_ops::drop_files`).
+fn xp_task(hwnd: HWND, task: bevel_core::folder::xp_tasks::Task) {
+    use bevel_core::folder::xp_tasks::{Other, Task};
+    if let Some(c) = task_command(task) {
+        run(hwnd, c, false);
+        return;
+    }
+    match task {
+        Task::SystemInformation => xp_links::open("ms-settings:about"),
+        Task::AddRemove => xp_links::open("ms-settings:appsfeatures"),
+        Task::ChangeSetting | Task::Go(Other::ControlPanel) => shell_open(shell::system_program("control.exe")),
+        Task::NewFolder | Task::Rename | Task::Delete | Task::Go(Other::Parent) => {}
+        Task::Move | Task::Copy => {
+            let moving = task == Task::Move;
+            let picked = targets();
+            let Some(dir) = folder() else { return };
+            let what = match picked.as_slice() {
+                [one] => one.name.clone(),
+                _ => "the selected items".to_string(),
+            };
+            if picked.is_empty() {
+                return;
+            }
+            let Some(dest) = xp_links::pick_folder(hwnd, moving, &what) else { return };
+            // Remembered by what it is: only the items still in this window, in this folder.
+            let still: Vec<String> = kit::with::<FolderHost, _>(|h| {
+                picked.iter().filter(|t| h.form.view.index_of(&t.id).is_some()).map(|t| t.id.clone()).collect()
+            })
+            .unwrap_or_default();
+            if still.is_empty() || folder().as_ref() != Some(&dir) {
+                log("folders: Move or Copy: the items are gone from the window");
+                return;
+            }
+            let effect = if moving { bevel_core::drag::Effect::Move } else { bevel_core::drag::Effect::Copy };
+            file_ops::drop_files(still, dest, effect, |_| {});
+        }
+        Task::Share => {
+            let picked = targets();
+            let one_folder = match picked.as_slice() {
+                [one] if one.kind == ItemKind::Folder => Some(PathBuf::from(&one.id)),
+                _ => None,
+            };
+            if let Some(f) = one_folder.or_else(folder) {
+                xp_links::share(hwnd, &f);
+            }
+        }
+        Task::Email => {
+            // A folder: "E-mail this folder's files" (read off the window's thread).
+            let items = targets().into_iter().filter(|t| matches!(t.kind, ItemKind::Folder | ItemKind::File)).map(|t| PathBuf::from(&t.id)).collect();
+            xp_links::email(items);
+        }
+        Task::Print => {
+            if let [one] = targets().as_slice() {
+                xp_links::print(hwnd, Path::new(&one.id));
+            }
+        }
+        // Greyed: nothing in today's Windows to open (never reached: a greyed link does nothing).
+        Task::Publish => {}
+        Task::Go(Other::MyComputer) => navigate(hwnd, Some(Shows::MyComputer), Go::New),
+        Task::Go(Other::MyDocuments) => web_link(hwnd, Link::MyDocuments),
+        Task::Go(Other::Desktop) => navigate(hwnd, Some(Shows::Desktop), Go::New),
+        Task::Go(Other::SharedDocuments) => {
+            if let Some(p) = shell::known_folder(&windows_sys::Win32::UI::Shell::FOLDERID_PublicDocuments) {
+                navigate(hwnd, Some(Shows::Folder(p)), Go::New);
+            }
+        }
+        Task::Go(Other::NetworkPlaces) => web_link(hwnd, Link::NetworkPlaces),
+    }
+}
+
+/// The menus' own command a link of XP's task pane carries out, where the menus have one (Make a
+/// new folder, Rename, Delete: the same confirm windows, Undo and id rules as File's).
+fn task_command(task: bevel_core::folder::xp_tasks::Task) -> Option<Command> {
+    use bevel_core::folder::xp_tasks::{Other, Task};
+    match task {
+        Task::NewFolder => Some(Command::Shared(D::NewFolder)),
+        Task::Rename => Some(Command::Shared(D::Rename)),
+        Task::Delete => Some(Command::Shared(D::Delete)),
+        Task::Go(Other::Parent) => Some(Command::Up),
+        _ => None,
+    }
+}
+
+/// XP's task pane's facts of the window's place: the folder it is in (its name and kind), a drive's
+/// kind, the remembered boxes, Windows' Print command.
+fn apply_tasks(h: &mut FolderHost, era: Era) {
+    use bevel_core::folder::xp_tasks::{Parent, Section};
+    let place = h.shows.place();
+    h.form.tasks.parent = place.parent(era).map(|p| match &p {
+        Place::MyComputer => ("My Computer".to_string(), Parent::MyComputer),
+        Place::Desktop => ("Desktop".to_string(), Parent::Desktop),
+        Place::Folder(_) => {
+            let (name, small) = title_from(era, &Shows::of_place(&p), &h.facts);
+            let kind = match small {
+                Small::Drive(k) => Parent::Drive(k),
+                Small::MyDocuments => Parent::MyDocuments,
+                _ => Parent::Folder,
+            };
+            (name.trim().to_string(), kind)
+        }
+    });
+    h.form.tasks.drive = match title_from(era, &h.shows, &h.facts).1 {
+        Small::Drive(k) => Some(k),
+        _ => None,
+    };
+    h.form.tasks.printable = Some(xp_links::printable);
+    SAVED.with(|s| {
+        let s = s.borrow();
+        for section in Section::ALL {
+            h.form.tasks.open[section as usize] = s.xp_task_boxes.get(section.key()).copied();
+        }
+    });
 }
 
 /// Opens the window of `shows`, or brings its window forward if it is open (Windows 95: a
@@ -3366,6 +3484,19 @@ impl Hosted for FolderHost {
             }
             Part::WebLink(l) => web_link(hwnd, l),
             Part::WebScroll(_) => {}
+            Part::XpTask(bevel_core::folder::xp_tasks::Hit::Header(s)) => {
+                // A box folded or unfolded: remembered for every XP window (XP kept it so).
+                let open = kit::with::<FolderHost, _>(|h| h.form.toggle_task_box(s));
+                kit::update::<FolderHost>(|_| {});
+                if let Some(open) = open {
+                    SAVED.with(|saved| {
+                        saved.borrow_mut().xp_task_boxes.insert(s.key().to_string(), open);
+                    });
+                    save();
+                }
+            }
+            Part::XpTask(bevel_core::folder::xp_tasks::Hit::Task(t)) => xp_task(hwnd, t),
+            Part::XpTask(_) => {}
             Part::DragOut => drag_out(hwnd),
         }
     }
@@ -5880,6 +6011,21 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    /// XP's task pane's file links go through the menus' own commands (Make a new folder, Rename,
+    /// Delete as File's; the parent as Up); Move and Copy through the drops' move and copy.
+    #[test]
+    fn task_links_use_the_existing_commands() {
+        use super::{Command, D, task_command};
+        use bevel_core::folder::xp_tasks::{Other, Task};
+        assert_eq!(task_command(Task::NewFolder), Some(Command::Shared(D::NewFolder)));
+        assert_eq!(task_command(Task::Rename), Some(Command::Shared(D::Rename)));
+        assert_eq!(task_command(Task::Delete), Some(Command::Shared(D::Delete)));
+        assert_eq!(task_command(Task::Go(Other::Parent)), Some(Command::Up));
+        for t in [Task::Move, Task::Copy, Task::Email, Task::Print, Task::Share, Task::Go(Other::MyComputer)] {
+            assert_eq!(task_command(t), None, "{t:?}: its own documented way (xp_links)");
+        }
+    }
+
     /// `TEST_MOVE` changes the remembered layout: it is refused in My Computer, in the Desktop
     /// place and in an ordinary folder, on any item, and taken only on a test item in a test
     /// folder (brief 105, 5). Menus on My Computer's drives stay possible.

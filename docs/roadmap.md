@@ -44,8 +44,8 @@ here is promised, and an issue is the place to say what matters to you.
 - XP folder windows (in progress since 2026-11-30): XP's blue frame around every Bevel95 window
   under the XP style, XP's menus, the folder window's toolbar and Address bar, XP's icons, Luna
   scroll bars and Details header, and Bevel95's tabs drawn as XP's tab control are in; My Computer and
-  the folders open it under the XP style. Next the blue task pane, Tiles, grouped My Computer, the
-  Folders tree and Windows Explorer in XP's dress.
+  the folders open it under the XP style, with XP's own folder pictures and the blue task pane and its links.
+  Next Tiles, grouped My Computer, the Folders tree and Windows Explorer in XP's dress.
 - XP: All Programs in XP's own white list (today the 2000 look's cascade), grouped buttons with
   their count (today the 2000 look's scroll arrows on a full bar), the arrow hiding notification
   icons, XP's own speaker, network and battery pictures, the user's name in Franklin Gothic, sharp

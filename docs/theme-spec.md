@@ -1987,3 +1987,15 @@ Drawn by `core::folder::xp_bar`; window rows (XP's, the frame's 30 included), 80
 | Details header | 20 rows; ListViewHeader item 18x18 (normal, hot, pressed), margins 8, 8, 3, 4; face EBEADB, bottom rows E2DECD, D6D2C2, CBC7B8; divider C7C5B2 + FFFFFF (rows 3..15); title pen 11 in, cell top 3; sort triangle ACA899 9x5, 10 after the title, 7 down |
 | scroll bar | 17 wide on XP (Bevel95's folder window: 16); arrows ScrollArrows 17x17 + 9x9 glyph centred; thumb 15x22 / 22x15 margins 5, gripper 8x8 centred; track 17x17 |
 | icons | folder shell32 4, floppy 7, hard disk 9, CD 12, My Computer 16, My Documents 235, Control Panel 330, My Network Places 18, Recycle Bin 32/33, text 152, unknown 1, program user32 100 |
+
+## XP folder window: the task pane (measured 2026-11-29, `private/probes/xp-folders/notes.md` section 5, shellstyle.dll's style sheet)
+
+| what | value |
+|---|---|
+| pane | 210 wide from the frame (window x 4..213), from the rebar's bottom; white line left and bottom; gradient 7BA2E7 to 6375D6 over its height (rows 116..594 at 800x600), each row floor of the mix |
+| boxes | from 12 in and 12 down, 185 wide (168 beside the pane's 17-wide scroll bar), 15 apart |
+| header | 25 rows, shellstyle 112 (186x21) by the theme rule, margins 3, 1, 2, 0; title Tahoma 8 bold 215DC6 at 13, cell 7 down; hot 428EFF |
+| round button | 21x23 (shellstyle 100..103), 24 from the header's right, 2 down |
+| body | D6DFF7, white line left, right, bottom; padding 10 above and below |
+| link | picture 16 at 13, words at 36, cell top = picture top, 13-row lines, wrap 17 before the right, 4 rows between; hot 428EFF underlined 11 rows below the cell top |
+| Details | text at 14; name bold, type right under it, then 5 rows between lines |

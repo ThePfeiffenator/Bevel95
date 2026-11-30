@@ -125,6 +125,26 @@ pub(crate) const ENTRIES: &[Entry] = &[
     // 18x90: Tab.TopTabItem (TABITEMTOP), 5 states of 18 (normal, hot, selected, disabled, focused;
     // margins 6, 6, 6, 6): the XP folder window's tabs (`core::folder::tabs`).
     xp("xp/tab-item", include_bytes!("../assets/xp/tab-item.rgba")),
+    // The XP folder window's task pane (`core::folder::xp_tasks`; not luna's: XP SP3 draws it with
+    // shellstyle.dll). 186x21: bitmap 112, a box's header (white to C6D3F7, the rounded top corners
+    // see-through). 21x92: bitmaps 100 to 103, the round button, 4 states of 23 (collapse, its hot,
+    // expand, its hot).
+    xp("xp/taskpane-header", include_bytes!("../assets/xp/taskpane-header.rgba")),
+    xp("xp/taskpane-button", include_bytes!("../assets/xp/taskpane-button.rgba")),
+    // The task pane's 16-pixel link pictures (shell32 1007, 271, 319, 244, 267, 242, 241, 243, 265,
+    // 17, 240, 35: the survey's `m-icons.txt`).
+    xp("xp4/icon/task-system-information-16", include_bytes!("../assets/xp4/icons/task-system-information-16.rgba")),
+    xp("xp4/icon/task-add-remove-16", include_bytes!("../assets/xp4/icons/task-add-remove-16.rgba")),
+    xp("xp4/icon/task-new-folder-16", include_bytes!("../assets/xp4/icons/task-new-folder-16.rgba")),
+    xp("xp4/icon/task-publish-16", include_bytes!("../assets/xp4/icons/task-publish-16.rgba")),
+    xp("xp4/icon/task-share-16", include_bytes!("../assets/xp4/icons/task-share-16.rgba")),
+    xp("xp4/icon/task-rename-16", include_bytes!("../assets/xp4/icons/task-rename-16.rgba")),
+    xp("xp4/icon/task-move-16", include_bytes!("../assets/xp4/icons/task-move-16.rgba")),
+    xp("xp4/icon/task-copy-16", include_bytes!("../assets/xp4/icons/task-copy-16.rgba")),
+    xp("xp4/icon/task-e-mail-16", include_bytes!("../assets/xp4/icons/task-e-mail-16.rgba")),
+    xp("xp4/icon/task-print-16", include_bytes!("../assets/xp4/icons/task-print-16.rgba")),
+    xp("xp4/icon/task-delete-16", include_bytes!("../assets/xp4/icons/task-delete-16.rgba")),
+    xp("xp4/icon/task-desktop-16", include_bytes!("../assets/xp4/icons/task-desktop-16.rgba")),
     // ---- XP upscaled above size 1 (brief 121): 4x masters, BEVEL95'S OWN ENLARGEMENTS of XP's
     // pictures, not Microsoft's. Each exactly 4 times its 1x Luna part, straight alpha, brought in
     // from the owner's kit by `tools/dev/xp-kit.ps1` (the private inventory names each one's

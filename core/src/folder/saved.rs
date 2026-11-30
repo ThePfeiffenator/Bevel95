@@ -54,6 +54,9 @@ pub struct Saved {
     pub status_bar: bool,
     /// XP's folder window's own (XP folder windows: off by default, as XP had it).
     pub status_bar_xp: bool,
+    /// XP's task pane: each kind of box folded (false) or open (true) once the person changed it
+    /// (`xp_tasks::Section::key`); a box not here is XP's own default.
+    pub xp_task_boxes: BTreeMap<String, bool>,
     /// By folder: its path in lower case, or "::my-computer".
     pub windows: BTreeMap<String, Window>,
     /// The Explorer window (the one with the tree) as it was last closed: one place for all of
@@ -212,6 +215,7 @@ impl Default for Saved {
         Saved {
             status_bar: true,
             status_bar_xp: false,
+            xp_task_boxes: BTreeMap::new(),
             windows: BTreeMap::new(),
             explorer: None,
             tree_width: None,
@@ -243,6 +247,14 @@ impl Saved {
             }
             if let Some(v) = line.strip_prefix("status_bar_xp = ") {
                 saved.status_bar_xp = v.trim() == "yes";
+                continue;
+            }
+            if let Some(v) = line.strip_prefix("xp_task_box ") {
+                if let Some((name, state)) = v.split_once(" = ")
+                    && super::xp_tasks::Section::from_key(name.trim()).is_some()
+                {
+                    saved.xp_task_boxes.insert(name.trim().to_string(), state.trim() == "open");
+                }
                 continue;
             }
             if let Some(v) = line.strip_prefix("status_bar = ") {
@@ -369,6 +381,9 @@ impl Saved {
         out += &format!("status_bar = {}\n", if self.status_bar { "yes" } else { "no" });
         if self.status_bar_xp {
             out += "status_bar_xp = yes\n";
+        }
+        for (name, open) in &self.xp_task_boxes {
+            out += &format!("xp_task_box {name} = {}\n", if *open { "open" } else { "closed" });
         }
         if let Some(w) = self.tree_width {
             out += &format!("tree_width = {w}\n");

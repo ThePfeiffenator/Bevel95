@@ -14,7 +14,10 @@ use bevel_core::folder::FolderWindow;
 use bevel_core::folder::explorer::Tool;
 use bevel_core::desktop_icons::{Item, Picture, ViewMode};
 use bevel_core::file_kinds::Kind;
+use bevel_core::folder::art::DriveKind;
 use bevel_core::folder::menus::Nav;
+use bevel_core::folder::web::{Kind as WebKind, WebFonts};
+use bevel_core::folder::xp_tasks::{Hit, Parent, Section, Task};
 use bevel_core::folder::tabs::{CloseAt, Place, Row, Tab};
 use bevel_core::kit::Form;
 use bevel_core::luna;
@@ -209,6 +212,28 @@ fn goldens() -> Vec<(&'static str, Framebuffer)> {
         ("winxp-folder-files-list", files(ViewMode::List, true)),
         ("winxp-folder-files-details", files(ViewMode::Details, true)),
         ("winxp-folder-files-details-behind", files(ViewMode::Details, false)),
+        ("winxp-folder-tasks-mycomputer", window(520, 480, |w| with_pane(w, WebKind::MyComputer))),
+        ("winxp-folder-tasks-folder", test_folder(520, 480, |_| {})),
+        ("winxp-folder-tasks-file", test_folder(520, 480, |w| {
+            let mut notes = file("E:\\Test Folder\\Notes.txt", false);
+            notes.modified = bevel_core::desktop_icons::local_filetime(2026, 11, 29, 19, 53);
+            w.set_items(vec![file("E:\\Test Folder\\Sub Folder", true), notes]);
+            w.view.select_only(Some(1));
+            w.toggle_task_box(Section::Details);
+            w.tasks.hot = Some(Hit::Task(Task::Copy));
+        })),
+        ("winxp-folder-tasks-several-hot-header", test_folder(520, 480, |w| {
+            w.set_items(vec![file("E:\\Test Folder\\Sub Folder", true), file("E:\\Test Folder\\Notes.txt", false)]);
+            w.view.select_only(Some(0));
+            w.view.key(bevel_core::desktop_icons::Key::SelectAll);
+            w.tasks.hot = Some(Hit::Header(Section::Places));
+            w.toggle_task_box(Section::Files);
+        })),
+        ("winxp-folder-tasks-scrolled", test_folder(520, 300, |w| {
+            w.set_items(vec![file("E:\\Test Folder\\Notes.txt", false)]);
+            w.view.select_only(Some(0));
+            w.toggle_task_box(Section::Details);
+        })),
         ("winxp-folder-folders-icons", folders_at(ViewMode::Large, 1)),
         ("winxp-folder-folders-icons-200", folders_at(ViewMode::Large, 2)),
         ("winxp-folder-folders-list-200", folders_at(ViewMode::List, 2)),
@@ -293,6 +318,90 @@ fn count(a: &Framebuffer, b: &Framebuffer, r: Rect, masks: &[Rect]) -> (u32, u32
         }
     }
     c
+}
+
+/// The task pane switched on (the web view on, its fonts given) for a place of `kind`.
+fn with_pane(w: &mut FolderWindow, kind: WebKind) {
+    let (regular, bold) = fonts();
+    w.web.fonts = Some(std::sync::Arc::new(WebFonts { body: regular, bold: bold.clone(), title: bold }));
+    w.web.kind = kind;
+    // XP's status bar is off by default (the survey, section 7).
+    w.status_bar = false;
+    w.set_web(true);
+}
+
+/// A plain folder ("Test Folder" on the drive E:, as the survey's) with the task pane, after `change`.
+fn test_folder(w: i32, h: i32, change: impl FnOnce(&mut FolderWindow)) -> Framebuffer {
+    window(w, h, |f| {
+        f.show_place("Test Folder", my_computer(), true, "E:\\Test Folder", my_computer());
+        f.tasks.parent = Some(("QEMU VVFAT (E:)".into(), Parent::Drive(DriveKind::Fixed)));
+        f.tasks.printable = Some(|n| n.to_lowercase().ends_with(".txt"));
+        with_pane(f, WebKind::Folder);
+        change(f);
+    })
+}
+
+/// The task pane against the owner's XP: My Computer's, a plain folder's (nothing selected; a
+/// box folded; a header and a link under the pointer). Each scene's pane, x 4..213 from row 116.
+#[test]
+#[ignore = "needs the private captures of the owner's XP"]
+fn xp_task_pane_matches_the_owners_xp() {
+    let pane = Rect::new(4, 116, 210, 480);
+    let scenes: Vec<(&str, Framebuffer, Vec<Rect>)> = vec![
+        ("folder-mycomputer", window(800, 600, |w| with_pane(w, WebKind::MyComputer)), vec![]),
+        ("folder-test-tiles", test_folder(800, 600, |_| {}), vec![]),
+        (
+            "folder-test-tiles-file-selected",
+            test_folder(800, 600, |w| {
+                let mut notes = file("E:\\Test Folder\\Notes.txt", false);
+                notes.name = "Notes".into();
+                notes.size = 3113;
+                notes.modified = bevel_core::desktop_icons::local_filetime(2026, 11, 29, 19, 53);
+                w.set_items(vec![notes]);
+                w.view.select_only(Some(0));
+                w.toggle_task_box(Section::Details);
+            }),
+            // Publish is greyed in Bevel95 (blue in XP): left out.
+            vec![Rect::new(26, 222, 160, 30)],
+        ),
+        (
+            "folder-taskpane-link-hot",
+            window(800, 600, |w| {
+                with_pane(w, WebKind::MyComputer);
+                w.tasks.hot = Some(Hit::Task(Task::SystemInformation));
+            }),
+            vec![Rect::new(124, 168, 90, 50)],
+        ),
+        (
+            "folder-taskpane-header-hot",
+            window(800, 600, |w| {
+                with_pane(w, WebKind::MyComputer);
+                w.tasks.hot = Some(Hit::Header(Section::System));
+            }),
+            vec![],
+        ),
+        (
+            "folder-taskpane-collapsed",
+            window(800, 600, |w| {
+                with_pane(w, WebKind::MyComputer);
+                w.toggle_task_box(Section::System);
+            }),
+            vec![],
+        ),
+    ];
+    let mut out = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("private").join("probes").join("xp-folders").join("ours");
+    let _ = std::fs::create_dir_all(&out);
+    for (scene, ours, masks) in scenes {
+        let Some(xp) = whole(scene) else {
+            println!("{scene}: no capture");
+            continue;
+        };
+        out.push(format!("pane-{scene}.png"));
+        write_png(&out, &ours);
+        out.pop();
+        let (n, d, m) = count(&ours, &xp, pane, &masks);
+        println!("{scene}: task pane: {d} of {n} differ, at most {m}");
+    }
 }
 
 /// Against the owner's XP, band by band (the captures' file area shows XP's task pane and Tiles,
