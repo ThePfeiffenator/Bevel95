@@ -15,6 +15,7 @@ use bevel_core::folder::explorer::Tool;
 use bevel_core::desktop_icons::{Item, Picture, ViewMode};
 use bevel_core::file_kinds::Kind;
 use bevel_core::folder::menus::Nav;
+use bevel_core::folder::tabs::{CloseAt, Place, Row, Tab};
 use bevel_core::kit::Form;
 use bevel_core::luna;
 use bevel_core::text::Fonts;
@@ -110,6 +111,15 @@ fn files(mode: ViewMode, active: bool) -> Framebuffer {
     })
 }
 
+/// Three tabs (My Computer, a drive, a folder) in `place`, the second in front; the X on the tab or
+/// at the row's end; `close_look`: the X plain, under the pointer or held.
+fn tabbed(place: Place, close_at: CloseAt, close_look: u8) -> Framebuffer {
+    window(520, 240, |w| {
+        let tab = |id: u64, title: &str, tip: &str| Tab { id, title: title.into(), tip: tip.into() };
+        let tabs = vec![tab(1, "My Computer", "My Computer"), tab(2, "Local Disk (C:)", "C:\\"), tab(3, "Projects", "C:\\Projects")];
+        w.set_tabs(place, Row { tabs, front: 1, close_at, close_look, xp: false });
+    })
+}
 fn goldens() -> Vec<(&'static str, Framebuffer)> {
     let s = |change: fn(&mut FolderWindow)| window(520, 200, change);
     vec![
@@ -127,7 +137,10 @@ fn goldens() -> Vec<(&'static str, Framebuffer)> {
             }),
         ),
         ("winxp-folder-go-hot", s(|w| w.bar.hot_go = true)),
-        ("winxp-folder-files-icons", files(ViewMode::Large, true)),
+        ("winxp-folder-tabs-over-files", tabbed(Place::OverFiles, CloseAt::Tab, 0)),
+        ("winxp-folder-tabs-under-address", tabbed(Place::UnderAddress, CloseAt::Tab, 1)),
+        ("winxp-folder-tabs-under-menu", tabbed(Place::UnderMenu, CloseAt::End, 0)),
+        ("winxp-folder-tabs-above-menu", tabbed(Place::AboveMenu, CloseAt::End, 2)),        ("winxp-folder-files-icons", files(ViewMode::Large, true)),
         ("winxp-folder-files-list", files(ViewMode::List, true)),
         ("winxp-folder-files-details", files(ViewMode::Details, true)),
         ("winxp-folder-files-details-behind", files(ViewMode::Details, false)),

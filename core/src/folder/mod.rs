@@ -604,7 +604,9 @@ impl FolderWindow {
     pub fn tab_layout(&self) -> Option<tabs::Layout> {
         let strip = self.tab_strip()?;
         let font = self.font.as_ref()?;
-        Some(tabs::layout(self.era, font, &self.tab_row, strip))
+        let mut row = self.tab_row.clone();
+        row.xp = self.xp;
+        Some(tabs::layout(self.era, font, &row, strip))
     }
 
     /// The tooltip of the tab at (x, y) when its name is cut (brief 110): the tab's id, its whole
@@ -2204,6 +2206,7 @@ impl Form for FolderWindow {
         }
         if let Some(l) = self.tab_layout() {
             let mut row = self.tab_row.clone();
+            row.xp = self.xp;
             if self.pressed == Some(Part::TabClose) {
                 row.close_look = 2;
             }

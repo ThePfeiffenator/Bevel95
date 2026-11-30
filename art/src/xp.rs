@@ -122,6 +122,9 @@ pub(crate) const ENTRIES: &[Entry] = &[
     xp("xp/scroll-gripper-h", include_bytes!("../assets/xp/scroll-gripper-h.rgba")),
     xp("xp/scroll-track-v", include_bytes!("../assets/xp/scroll-track-v.rgba")),
     xp("xp/scroll-track-h", include_bytes!("../assets/xp/scroll-track-h.rgba")),
+    // 18x90: Tab.TopTabItem (TABITEMTOP), 5 states of 18 (normal, hot, selected, disabled, focused;
+    // margins 6, 6, 6, 6): the XP folder window's tabs (`core::folder::tabs`).
+    xp("xp/tab-item", include_bytes!("../assets/xp/tab-item.rgba")),
     // ---- XP upscaled above size 1 (brief 121): 4x masters, BEVEL95'S OWN ENLARGEMENTS of XP's
     // pictures, not Microsoft's. Each exactly 4 times its 1x Luna part, straight alpha, brought in
     // from the owner's kit by `tools/dev/xp-kit.ps1` (the private inventory names each one's

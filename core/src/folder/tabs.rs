@@ -124,6 +124,17 @@ fn glyph_size(era: Era) -> (i32, i32) {
     (g.iter().map(|r| r.len() as i32).max().unwrap_or(0), g.len() as i32)
 }
 
+/// The X on a tab: its box (XP: a 14x13 flat toolbar button around XP's 8x7 X).
+fn x_box(xp: bool, gw: i32) -> (i32, i32) {
+    if xp { (14, 13) } else { (TAB_X.0.max(gw + 4), TAB_X.1) }
+}
+
+/// XP: the room a tab's 16-pixel icon takes before its name.
+const XP_ICON_ROOM: i32 = 19;
+
+/// XP's small X (the Folders pane's close glyph, `private/probes/xp-folders/parts/cap-folders-pane-header.png`).
+const XP_X: [&str; 7] = ["##....##", ".##..##.", "..####..", "...##...", "..####..", ".##..##.", "##....##"];
+
 /// One tab: an id that never changes (what every command finds it by, never its place in the
 /// row), its name, and its whole path (the tooltip of a cut name).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -142,6 +153,9 @@ pub struct Row {
     pub close_at: CloseAt,
     /// The X: 0 plain, 1 under the pointer, 2 pressed (as the tree pane's).
     pub close_look: u8,
+    /// Windows XP's folder window (`FolderWindow::set_xp`): drawn as XP's Luna tab control, each
+    /// tab with its place's 16-pixel XP icon (`paint_xp`).
+    pub xp: bool,
 }
 
 /// Where the row's parts are (window pixels).
@@ -172,12 +186,15 @@ pub enum Hit {
 pub fn layout(era: Era, font: &Font, row: &Row, strip: Rect) -> Layout {
     let top = strip.y + GAP + 2;
     let n = row.tabs.len();
-    let (gw, _) = glyph_size(era);
+    let (gw, _) = if row.xp { (XP_X[0].len() as i32, XP_X.len() as i32) } else { glyph_size(era) };
     let x0 = strip.x + 2;
     let end_close = (row.close_at == CloseAt::End).then(|| Rect::new(strip.right() - 2 - END_X.0, top + (TAB_H - END_X.1) / 2, END_X.0, END_X.1));
     let limit = end_close.map_or(strip.right() - 2, |c| c.x - 4);
     let avail = (limit - x0).max(0);
-    let x_room = |i: usize| if row.close_at == CloseAt::Tab && i == row.front { TAB_X.0.max(gw + 4) + TAB_X_GAP } else { 0 };
+    let x_room = |i: usize| {
+        let close = if row.close_at == CloseAt::Tab && i == row.front { x_box(row.xp, gw).0 + TAB_X_GAP } else { 0 };
+        close + if row.xp { XP_ICON_ROOM } else { 0 }
+    };
     // As wide as the name needs, up to the longest width; then all shrink alike, not below the
     // smallest width.
     let natural: Vec<i32> = row.tabs.iter().enumerate().map(|(i, t)| (font.measure(&t.title) + 2 * PAD + x_room(i)).clamp(SMALLEST, LONGEST)).collect();
@@ -209,8 +226,8 @@ pub fn layout(era: Era, font: &Font, row: &Row, strip: Rect) -> Layout {
     let close = match row.close_at {
         CloseAt::End => end_close,
         CloseAt::Tab => tabs.get(row.front).copied().flatten().map(|t| {
-            let w = TAB_X.0.max(gw + 4);
-            Rect::new(t.right() - PAD + 2 - w, top - 2 + (TAB_H + 2 - TAB_X.1) / 2, w, TAB_X.1)
+            let (w, h) = x_box(row.xp, gw);
+            Rect::new(t.right() - PAD + 2 - w, top - 2 + (TAB_H + 2 - h) / 2, w, h)
         }),
     };
     Layout { strip, tabs, labels, close, line: (strip.x, strip.right()) }
@@ -274,6 +291,9 @@ fn paint_x(fb: &mut Framebuffer, theme: &Theme, era: Era, b: Rect, look: u8) {
 /// Paints the row: its strip in the look's face, the tabs not in front, the line running on to
 /// the row's end, the tab in front over it (opening into what is below), the X.
 pub fn paint(fb: &mut Framebuffer, theme: &Theme, font: &Font, era: Era, row: &Row, l: &Layout) {
+    if row.xp {
+        return paint_xp(fb, font, row, l);
+    }
     let c = &theme.colors;
     fb.fill(l.strip, c.face);
     let text = |fb: &mut Framebuffer, i: usize, top: i32| {
@@ -302,6 +322,70 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, font: &Font, era: Era, row: &R
     }
 }
 
+const XP_TAB: &[u8] = crate::art::exactly::<{ 18 * 90 * 4 }>("xp/tab-item", crate::art::Look::WinXp);
+const XP_FACE: u32 = 0xFFEC_E9D8;
+const XP_PANE_EDGE: u32 = 0xFF91_9B9C;
+
+/// The place's 16-pixel XP icon for a tab (by its whole path: My Computer, a drive's root, else a
+/// folder; PROVISIONAL: My Documents and the other special folders show the plain folder).
+fn xp_tab_icon(tip: &str) -> crate::fb::Icon {
+    use crate::xp_icons::{XpIcon, icon};
+    let what = if tip == "My Computer" || tip.starts_with("::") {
+        XpIcon::MyComputer
+    } else if tip.len() <= 3 && tip.ends_with(":\\") {
+        XpIcon::DriveFixed
+    } else {
+        XpIcon::Folder
+    };
+    icon(what, 16)
+}
+
+/// Windows XP's tab control (the owner, 2026-11-30: "the normal shell tabs will work fine"): luna's
+/// Tab.TopTabItem (18x90: normal, hot, selected, disabled, focused; margins 6, 6, 6, 6) for each tab,
+/// the tab in front its selected state 2 rows taller and 2 wider each side over its neighbours (the
+/// three-row orange top line E68B2C, FFC83C, FFC73C), the pane's 919B9C edge under the row; each tab
+/// with its place's XP icon and its name in Tahoma 8 black. The X: XP's small black X, under the
+/// pointer a Luna toolbar button's hot frame, held its pressed one (the owner's rule: tabs only,
+/// never a window's close button; XP had no original, PROVISIONAL).
+fn paint_xp(fb: &mut Framebuffer, font: &Font, row: &Row, l: &Layout) {
+    let part = crate::luna::icon_of(XP_TAB, 18);
+    fb.fill(l.strip, XP_FACE);
+    let ly = l.strip.y + GAP + 2 + TAB_H;
+    let draw = |fb: &mut Framebuffer, i: usize, r: Rect, state: i32| {
+        crate::xp::paint_part(fb, &part, 5, state, (6, 6, 6, 6), r, false);
+        let t = l.tabs[i].unwrap_or(r);
+        let top = r.y + (r.h - 16) / 2 + i32::from(state == 2);
+        crate::xp::paint_part(fb, &xp_tab_icon(&row.tabs[i].tip), 1, 0, (0, 0, 0, 0), Rect::new(t.x + PAD, top, 16, 16), false);
+        font.draw(fb, t.x + PAD + XP_ICON_ROOM, r.y + 3 + i32::from(state == 2), &l.labels[i], 0xFF00_0000);
+    };
+    for (i, t) in l.tabs.iter().enumerate() {
+        if let Some(t) = t
+            && i != row.front
+        {
+            draw(fb, i, Rect::new(t.x, t.y, t.w, t.h + 1), 0);
+        }
+    }
+    fb.hline(l.line.0, ly, l.line.1 - l.line.0, XP_PANE_EDGE);
+    if let Some(Some(t)) = l.tabs.get(row.front) {
+        draw(fb, row.front, Rect::new(t.x - 2, t.y - 2, t.w + 4, t.h + 3), 2);
+    }
+    if let Some(b) = l.close {
+        let buttons = crate::folder::xp_bar::picture(crate::folder::xp_bar::Part::Button);
+        if row.close_look > 0 {
+            crate::xp::paint_part(fb, &buttons, 6, i32::from(row.close_look), (4, 4, 4, 4), b, false);
+        }
+        let s = i32::from(row.close_look == 2);
+        let (ox, oy) = (b.x + (b.w - 8) / 2 + s, b.y + (b.h - 7) / 2 + s);
+        for (y, line) in XP_X.iter().enumerate() {
+            for (x, ch) in line.bytes().enumerate() {
+                if ch == b'#' {
+                    fb.set(ox + x as i32, oy + y as i32, 0xFF00_0000);
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -316,6 +400,7 @@ mod tests {
             front,
             close_at,
             close_look: 0,
+            xp: false,
         }
     }
 
@@ -406,14 +491,14 @@ mod tests {
                     };
                     let without = plain();
                     let mut one = plain();
-                    one.set_tabs(place, Row { tabs: vec![tab(1)], front: 0, close_at: CloseAt::Tab, close_look: 0 });
+                    one.set_tabs(place, Row { tabs: vec![tab(1)], front: 0, close_at: CloseAt::Tab, close_look: 0, xp: false });
                     assert!(one.tab_layout().is_none(), "{era:?} {place:?}: no row with one tab");
                     assert!(draw(&one) == draw(&without), "{era:?} {place:?} tree {tree}: one tab is the window without tabs");
                     assert_eq!(one.key(Key::Other(0x54), ctrl), Some(vec![Effect::Activate(Part::TabNew)]), "Ctrl+T without a row");
                     assert_eq!(one.key(Key::Other(0x57), ctrl), Some(vec![Effect::Activate(Part::TabClose)]));
-                    one.set_tabs(place, Row { tabs: vec![tab(1), tab(2)], front: 1, close_at: CloseAt::Tab, close_look: 0 });
+                    one.set_tabs(place, Row { tabs: vec![tab(1), tab(2)], front: 1, close_at: CloseAt::Tab, close_look: 0, xp: false });
                     assert!(one.tab_layout().is_some(), "{era:?} {place:?}: the second tab brings the row");
-                    one.set_tabs(place, Row { tabs: vec![tab(2)], front: 0, close_at: CloseAt::Tab, close_look: 0 });
+                    one.set_tabs(place, Row { tabs: vec![tab(2)], front: 0, close_at: CloseAt::Tab, close_look: 0, xp: false });
                     assert!(draw(&one) == draw(&without), "{era:?} {place:?}: back to one tab, as before");
                     one.set_tabs(Place::Off, Row::default());
                     assert_ne!(one.key(Key::Other(0x54), ctrl), Some(vec![Effect::Activate(Part::TabNew)]), "Off: no keys");
@@ -426,11 +511,11 @@ mod tests {
         let mut w = FolderWindow::new(Era::Win98, "Work", icon.clone(), true, (560, 380));
         w.layout(&fonts);
         w.set_items((0..60).map(|i| Item { id: format!("C:\\W\\f{i}"), name: format!("f{i}"), picture: Picture::Own(None), shortcut: false, folder: false, type_name: String::new(), size: 1, modified: 0 }).collect());
-        w.set_tabs(Place::OverFiles, Row { tabs: vec![tab(1)], front: 0, close_at: CloseAt::Tab, close_look: 0 });
+        w.set_tabs(Place::OverFiles, Row { tabs: vec![tab(1)], front: 0, close_at: CloseAt::Tab, close_look: 0, xp: false });
         w.view.select_only(Some(7));
         w.scroll = (0, 40);
         let before = (w.view.items.len(), w.view.selection(), w.scroll);
-        w.set_tabs(Place::OverFiles, Row { tabs: vec![tab(1), tab(2)], front: 0, close_at: CloseAt::Tab, close_look: 0 });
+        w.set_tabs(Place::OverFiles, Row { tabs: vec![tab(1), tab(2)], front: 0, close_at: CloseAt::Tab, close_look: 0, xp: false });
         assert!(w.tab_layout().is_some());
         assert_eq!((w.view.items.len(), w.view.selection(), w.scroll), before);
     }
@@ -460,7 +545,7 @@ mod tests {
                             w.exploring = true;
                             w.show_tree(true);
                         }
-                        w.set_tabs(place, Row { tabs: vec![tab(3, "New folder"), tab(5, "hidden folder")], front: 1, close_at, close_look: 0 });
+                        w.set_tabs(place, Row { tabs: vec![tab(3, "New folder"), tab(5, "hidden folder")], front: 1, close_at, close_look: 0, xp: false });
                         let l = w.tab_layout().expect("a row");
                         let x = l.close.expect("an X");
                         // The X is painted where it is found: its glyph's dark pixels in its box.
@@ -503,7 +588,7 @@ mod tests {
             for place in [Place::UnderAddress, Place::OverFiles, Place::UnderMenu, Place::AboveMenu] {
                 let mut w = FolderWindow::new(era, "Work", icon.clone(), true, (560, 380));
                 w.layout(&fonts);
-                let row = Row { tabs: vec![Tab { id: 7, title: "Work".into(), tip: "C:\\Work".into() }, Tab { id: 9, title: "Maps".into(), tip: "C:\\Maps".into() }], front: 0, close_at: CloseAt::End, close_look: 0 };
+                let row = Row { tabs: vec![Tab { id: 7, title: "Work".into(), tip: "C:\\Work".into() }, Tab { id: 9, title: "Maps".into(), tip: "C:\\Maps".into() }], front: 0, close_at: CloseAt::End, close_look: 0, xp: false };
                 w.set_tabs(place, row);
                 let l = w.tab_layout().expect("a row");
                 let maps = l.tabs[1].unwrap();
@@ -556,7 +641,7 @@ mod tests {
             let mut w = FolderWindow::new(Era::Win98, "W", icon.clone(), true, (560, 380));
             w.layout(&fonts);
             w.set_items(vec![item("Report.doc"), item("b.txt")]);
-            w.set_tabs(Place::UnderAddress, Row { tabs: vec![Tab { id: 1, title: "W".into(), tip: "C:\\W".into() }], front: 0, close_at: CloseAt::End, close_look: 0 });
+            w.set_tabs(Place::UnderAddress, Row { tabs: vec![Tab { id: 1, title: "W".into(), tip: "C:\\W".into() }], front: 0, close_at: CloseAt::End, close_look: 0, xp: false });
             w.view.select_only(Some(0));
             w.slow_rename = Some(("C:\\W\\Report.doc".into(), 10, 10));
             w.first_press = Some("C:\\W\\Report.doc".into());
@@ -618,7 +703,7 @@ mod tests {
         let mut w = FolderWindow::new(Era::Win98, "W", icon, true, (560, 380));
         w.layout(&fonts);
         w.set_items(vec![item("Maps", true), item("b.txt", false)]);
-        let row = Row { tabs: vec![Tab { id: 1, title: "W".into(), tip: "C:\\W".into() }], front: 0, close_at: CloseAt::End, close_look: 0 };
+        let row = Row { tabs: vec![Tab { id: 1, title: "W".into(), tip: "C:\\W".into() }], front: 0, close_at: CloseAt::End, close_look: 0, xp: false };
         w.set_tabs(Place::UnderAddress, row.clone());
         let f = w.font().unwrap();
         let at = |w: &FolderWindow, i: usize| {
@@ -661,6 +746,7 @@ mod tests {
             front: 0,
             close_at: CloseAt::End,
             close_look: 0,
+            xp: false,
         };
         w.set_tabs(Place::UnderAddress, row);
         let l = w.tab_layout().unwrap();

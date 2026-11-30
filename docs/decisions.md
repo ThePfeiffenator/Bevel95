@@ -9170,3 +9170,27 @@ The white row under an open menu shows the menu's top edge in XP's capture (125 
   rewritten.
 - **Proof**: `config` unit test (the key's words and default). The switch's clicks were not tried
   live (they are the owner's desktop and Start menu): the owner's checklist.
+
+### Step 5: tabs in XP's folder window
+
+- The owner, 2026-11-30: "Ok I think the normal shell tabs will work fine actually. They look very XP.
+  Let's do them that way." The override that switched tabs off under XP's style is gone
+  (`winkit::look::settings_and_tabs`): Bevel95's folder tabs work exactly as in the classic looks (the
+  same `folder_tabs` and `folder_tabs_close` settings and defaults, the row only with two tabs or more,
+  Open in New Tab, Ctrl+T/W/Tab, the middle click, hover-to-front while dragging, the four places).
+- **Drawn as XP's tab control** (`folder::tabs::paint_xp`, `Row::xp` set by the folder window under
+  XP): the strip Luna's face ECE9D8, each tab luna's Tab.TopTabItem (`xp/tab-item`, 18x90: normal,
+  hot, selected, disabled, focused; margins 6, 6, 6, 6), the tab in front its selected state 2 rows
+  taller and 2 wider each side over its neighbours (the three-row orange top line E68B2C, FFC83C,
+  FFC73C), the pane's 919B9C edge under the row; each tab the place's 16-pixel XP icon (My Computer, a
+  drive's root, else a folder; PROVISIONAL: My Documents and the other special folders show the plain
+  folder) 6 in, its name in Tahoma 8 black 19 after the icon's place. The tabs' widths and places are
+  the classic row's, each tab 19 wider for its icon.
+- **The X** (the owner's standing rule: tabs only, never a window-style close button): XP's small
+  black X (8x7, the Folders pane's close glyph), plain; under the pointer a Luna toolbar button's hot
+  frame, held its pressed frame with the X one pixel down and right; on the tab in front (a 14x13
+  box) or at the row's end (20x17) by the existing setting. PROVISIONAL: XP had no original.
+- PROVISIONAL: the hot state of a tab under the pointer is not tracked (the classic row has none).
+- **Proof**: golden pictures (new) `winxp-folder-tabs-over-files`, `-under-address` (X hot),
+  `-under-menu`, `-above-menu` (X pressed): three tabs each; the classic tabs' golden pictures
+  unchanged; `core::folder::tabs` unit tests unchanged and passing.

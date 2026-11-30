@@ -4778,7 +4778,7 @@ fn tabs_scene(theme: &Theme, era: Era, fonts: &Fonts, place: bevel_core::folder:
         }
         front = tabs.len() - 1;
     }
-    w.set_tabs(place, Row { tabs, front, close_at, close_look: 0 });
+    w.set_tabs(place, Row { tabs, front, close_at, close_look: 0, xp: false });
     w.set_screen(20, 20);
     w.layout(fonts);
     w.tree_selection_shown();
