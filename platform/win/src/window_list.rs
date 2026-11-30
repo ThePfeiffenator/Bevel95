@@ -361,6 +361,8 @@ pub fn icon(hwnd: HWND, program_path: &str) -> Option<Icon> {
         });
         big.map(Live::from_windows)
     }))
+    // A program of the icon pack (`bevel_core::icon_pack`): its windows show the pack's picture.
+    .map(|icon| bevel_core::icon_pack::mark(icon, program_path))
 }
 
 fn icon_read(hwnd: HWND, program_path: &str) -> Option<Icon> {

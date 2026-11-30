@@ -26,6 +26,10 @@ here is promised, and an issue is the place to say what matters to you.
   they are; Chinese, Japanese, Korean, Hebrew, Arabic, Thai and right-to-left text still show
   as "?".
 
+## The icon pack
+- Hand-made Windows 98 style icons for popular programs in the classic looks (Google Chrome so far);
+  more as they are drawn; Store-style apps by their package name.
+
 ## Folder windows and Explorer
 - Thumbnails, Choose Columns, Customize this Folder, the other Explorer bars (Search, Favorites,
   History), Find, Send To, Format, Rename in the tree, dragging folders in the tree.

@@ -338,7 +338,8 @@ pub fn read_item(s: &Seen, era: Era) -> Item {
         None => Picture::Folder,
         Some(Choice::Look(kind)) => Picture::Kind(kind),
         Some(Choice::OwnOrProgram) => match own_icon_of_program(&path, &extension) {
-            Some(own) => Picture::Own(Some(own)),
+            // A program of the icon pack (`bevel_core::icon_pack`).
+            Some(own) => Picture::Own(Some(crate::shortcut::pack_marked(own, &path))),
             None => Picture::Kind(file_kinds::Kind::Program),
         },
         // A file that names a picture of its own keeps it (an Internet Shortcut of a Steam game:
@@ -347,7 +348,8 @@ pub fn read_item(s: &Seen, era: Era) -> Item {
             Some(own) => Picture::Own(Some(own)),
             None => Picture::Kind(file_kinds::Kind::Ending),
         },
-        Some(Choice::Today) => Picture::Own(large_file_icon(&path)),
+        // A shortcut to a program of the icon pack (`bevel_core::icon_pack`).
+        Some(Choice::Today) => Picture::Own(large_file_icon(&path).map(|own| crate::shortcut::pack_marked(own, &path))),
     };
     let type_name = decision.and_then(|d| d.type_name).map_or(today_type, str::to_string);
     Item { id: path, name, picture, shortcut, folder: s.folder, type_name, size: s.size, modified: s.modified }
@@ -605,7 +607,18 @@ fn names_own_picture(path: &Path) -> bool {
 /// program picture stays).
 pub fn own_picture(path: &str, kind_index: Option<i32>) -> Option<Arc<ShellPicture>> {
     let index = icon_index(path)?;
-    (Some(index) != kind_index).then(|| pictures_at(index))
+    let picture = (Some(index) != kind_index).then(|| pictures_at(index))?;
+    // A program of the icon pack, or a shortcut to one (`bevel_core::icon_pack`): its own marked
+    // copy (the shared one stays the same picture read for anything else).
+    Some(match crate::shortcut::pack_program(path) {
+        Some(program) => Arc::new(ShellPicture {
+            large: picture.large.clone().map(|i| bevel_core::icon_pack::mark(i, &program)),
+            small: picture.small.clone().map(|i| bevel_core::icon_pack::mark(i, &program)),
+            tile: picture.tile.clone(),
+            tile_big: picture.tile_big.clone(),
+        }),
+        None => picture,
+    })
 }
 
 /// The place in the shell's list of icons a kind of file has (for `own_picture`).

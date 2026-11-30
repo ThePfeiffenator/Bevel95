@@ -1853,6 +1853,13 @@ fn scenes() -> Vec<Scene> {
             "The same with icon_style = modern: the pictures as Windows gives them today",
             modern_icons_scene(theme, era, &fonts, true),
         );
+        if era == Era::Win98 {
+            add(
+                "icon-pack",
+                "The icon pack: Google Chrome's hand-made Windows 98 style picture on its task button, in the Programs menu and in a folder (the others in the old style)",
+                modern_icons_scene_with(theme, era, &fonts, false, true),
+            );
+        }
         add("three-groups", "Three groups: normal, active, flashing", bar_image(theme, &fonts, false, three_groups()));
         add("start-pressed", "Start pressed", bar_image(theme, &fonts, true, vec![]));
         add(
@@ -4559,13 +4566,23 @@ fn modern_icon(kind: usize, size: i32) -> Icon {
 /// `icon_style = modern` (the pictures as Windows gives them). The test plays the reader: each
 /// picture is handed over as live, its larger drawing as the largest picture.
 fn modern_icons_scene(theme: &Theme, era: Era, fonts: &Fonts, today: bool) -> Framebuffer {
+    modern_icons_scene_with(theme, era, fonts, today, false)
+}
+
+/// `modern_icons_scene`, the first program (`pack`) Google Chrome of the icon pack: its pictures read
+/// for chrome.exe (`icon_pack::mark`), so its task button, Programs menu row and folder icon show the
+/// pack's hand-made pictures.
+fn modern_icons_scene_with(theme: &Theme, era: Era, fonts: &Fonts, today: bool, pack: bool) -> Framebuffer {
     use bevel_core::desktop_icons::{Item as FileItem, Picture};
     use bevel_core::folder::FolderWindow;
     use bevel_core::folder::art::{self, Small};
     use bevel_core::icon_style::{IconStyle, Live, prepare, with_style};
     use bevel_core::kit::Form;
-    let live = |kind: usize, size: i32| prepare(Live::from_windows(modern_icon(kind, size)), || Some(Live::from_windows(modern_icon(kind, 128))));
-    let names = ["Wave Browser", "Player", "Notes", "Leaf Sync"];
+    let live = |kind: usize, size: i32| {
+        let icon = prepare(Live::from_windows(modern_icon(kind, size)), || Some(Live::from_windows(modern_icon(kind, 128))));
+        if pack && kind == 0 { bevel_core::icon_pack::mark(icon, "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe") } else { icon }
+    };
+    let names = if pack { ["Google Chrome", "Player", "Notes", "Leaf Sync"] } else { ["Wave Browser", "Player", "Notes", "Leaf Sync"] };
     with_style(if today { IconStyle::Modern } else { IconStyle::Classic }, || {
         let small: Vec<Icon> = (0..4).map(|k| live(k, 16)).collect();
         let large: Vec<Icon> = (0..4).map(|k| live(k, 32)).collect();

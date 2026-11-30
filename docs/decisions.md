@@ -9620,3 +9620,49 @@ the picker, the mail program and printing (not tried live: they are the person's
   files, sizes 1 and 2: `s2-02-view-1.png` List smooth XP pictures, `s2-02-view-4.png` Tiles with the
   unknown kind's own large picture sharp). By tests only: the caption and tabs at size 2 in a real window,
   removable and network drives (none on the scratch try), shortcuts' arrows.
+## The icon pack (2026-11-30; the owner is having hand-made Windows 98 style icons drawn for popular programs and delivered the first, Google Chrome)
+
+- **What**: in the 95, 98 and 2000 looks at True Color with `icon_style = classic` (the default), a live
+  picture that belongs to a program of the pack shows the pack's hand-made 16x16 or 32x32 picture in place of
+  the automatic old-style conversion: task buttons and the window list, the Start and Programs menus, Quick
+  Launch's shortcuts, Quick Search's rows, desktop items and folder-window items that are the program file
+  or a shortcut to it. Not under the XP and 7 styles, not with `icon_style = modern`, not at 16 or 256
+  colors (PROVISIONAL: the same rule as today's icons in the old style, `icon_style::applies`).
+- **Decided by what the item IS** (`core::icon_pack`): the readers that read a live picture know the
+  program's file: a window's program (`window_list::icon`), a Start menu, Quick Launch or Quick Search
+  file (`start_menu::file_icon`), a desktop or folder item (`winkit::shell::read_item`, `own_picture`).
+  `winkit::shortcut::pack_program` gives the program file: the item itself when it is an .exe, a
+  shortcut's target as the shortcut names it (`read_shortcut_program`, moved from the bar's Quick
+  Search to `winkit::shortcut`; a shortcut that cannot be read, is advertised or points at a folder:
+  none), never a document (an .html file showing Chrome's picture stays as it is), never by the
+  display name. `icon_pack::for_program` compares the file name whole, lower case, without its folder.
+  The reader hands the picture over **marked** (`icon_pack::mark`: one fully see-through pixel's colour
+  set to the entry's mark, so the picture draws the same everywhere but is a picture of its own, told
+  apart from the same picture read for anything else) and the pack keeps marked pictures by content
+  (at most 512). The painters already ask `icon_style::shown` / `shown_small` for every live picture;
+  those ask the pack first. No painter changed. A picture without a see-through pixel, or not 16 or 32
+  square, is not marked (stays converted).
+- **Store-style apps**: `icon_pack::for_store_in` matches a manifest's `store_name`; no reader passes
+  a package name yet and the one entry has none (not wired, PROVISIONAL).
+- **The pack's files** (no code change for more icons): the delivered folders
+  `private/probes/icon-pack/<delivery>/manifest.json` (a list: id, name, exe [file names], store_name,
+  sure) and `icons/<id>/16.png`, `32.png`. `tools/dev/icon-pack.ps1` (it runs
+  `core/tests/icon_pack.rs` `write_icon_pack`; `BEVEL95_ICON_PACK` names another folder) checks each entry
+  with `icon_pack::check` (both pictures, exactly 16x16 and 32x32, alpha only 0 or 255, not empty; the id
+  lower-case letters, digits and hyphens; each program file a lower-case name ending .exe without a
+  folder; an id or a program file delivered twice), refuses a bad entry with a plain message (the others
+  still go in), and writes `art/assets/icon-pack/<id>-16.rgba`, `-32.rgba`, `art/src/icon_pack.rs` and
+  `core/src/icon_pack_table.rs`. The delivered folders' own scripts are never run. **The switch** to keep
+  the pack out of a build: an empty table (run the tool on an empty folder: `BEVEL95_ICON_PACK`), nothing
+  else changes.
+- **Proof**: unit tests `icon_pack::tests` (the matching rule on a made-up entry: whole file name, any
+  folder, case, never a shortcut's own name or the display name; a marked picture shows the pack's only
+  where the old style applies, never the same picture unmarked; the checker's refusals); `core/tests/icon_pack.rs`
+  `the_tool_refuses_bad_deliveries` (made-up delivery folders: a good one and one refused for each reason),
+  `the_built_pack_is_whole`; golden picture (new) `win98-icon-pack` (Chrome on its task button, in the
+  Programs menu and in a folder; looked at), every existing golden picture byte-identical. Tried live
+  (`private/probes/icon-pack/live.ps1`, a scratch folder window in the 98 look at sizes 1 and 2,
+  `live/shots/win98-s1.png`, `-s2.png`): a shortcut to Chrome shows the pack's picture with the 98 arrow,
+  Notepad's shortcut the automatic conversion, an .html file the 98 look's own. By tests only: the task
+  button, menus, Quick Launch and Quick Search on the owner's own bar (never driven by a test).
+- **Size**: the pack's two pictures, 5 KB.

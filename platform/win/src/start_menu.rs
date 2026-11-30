@@ -742,7 +742,9 @@ pub fn file_icon(era: Era, path: &str) -> Option<Icon> {
     let icon = match (icon, index) {
         (Some(icon), Some(index)) => {
             use bevel_core::icon_style::{Live, prepare};
-            Some(prepare(Live::from_windows(icon), || bevel_winkit::shell::biggest_at(index).map(Live::from_windows)))
+            let icon = prepare(Live::from_windows(icon), || bevel_winkit::shell::biggest_at(index).map(Live::from_windows));
+            // A program of the icon pack, or a shortcut to one (`bevel_core::icon_pack`).
+            Some(bevel_winkit::shortcut::pack_marked(icon, path))
         }
         (icon, _) => icon,
     };

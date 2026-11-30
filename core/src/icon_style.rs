@@ -559,6 +559,10 @@ pub fn shown(theme: &Theme, icon: &Icon) -> Option<Arc<Icon>> {
     if !applies(theme) {
         return None;
     }
+    // A program of the icon pack: its hand-made picture (`icon_pack`).
+    if let Some(packed) = crate::icon_pack::shown_any(icon, icon.width) {
+        return Some(packed);
+    }
     lookup(icon)
 }
 
@@ -569,6 +573,9 @@ pub fn shown(theme: &Theme, icon: &Icon) -> Option<Arc<Icon>> {
 pub fn shown_small(theme: &Theme, large: &Icon, small: &Icon) -> Option<Arc<Icon>> {
     if !applies(theme) {
         return None;
+    }
+    if let Some(packed) = crate::icon_pack::shown_any(large, small.width) {
+        return Some(packed);
     }
     if let Some(done) = lookup(small) {
         return Some(done);

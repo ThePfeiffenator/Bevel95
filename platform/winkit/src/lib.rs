@@ -47,6 +47,7 @@ pub mod pointer;
 pub mod quiet;
 pub mod undo;
 pub mod shell;
+pub mod shortcut;
 pub mod shortcut_wizard;
 pub mod state_file;
 pub mod util;

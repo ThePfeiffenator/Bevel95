@@ -37,6 +37,8 @@ pub mod gui_watch;
 pub mod help;
 pub mod hidden;
 pub mod html_help;
+pub mod icon_pack;
+pub mod icon_pack_table;
 pub mod icon_style;
 pub mod icons;
 pub mod kit;
