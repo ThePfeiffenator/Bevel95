@@ -9459,6 +9459,9 @@ the picker, the mail program and printing (not tried live: they are the person's
   (only `throbber.rgba` changed). Golden pictures redrawn: `winxp-folder-masters-150`, `-200`, `-300`
   (the flag only). Size 1 and the exact way unchanged (XP's own pixels). Looked at in the size-2
   scratch photograph (`live/shots/s2-01-root.png`): crisp.
+  Replaced once more the same day: the master is now made from the owner's own uncropped picture (the
+  earlier one had cut off the green pane's top-right corner); only `throbber.rgba` changed; the same three
+  golden pictures redrawn; the corner looked at whole in `live/shots/s2-13-mycomputer.png`.
 ### Third round, step 1: XP's views (2026-11-30)
 
 - **The views** (`ViewMode::Tiles` beside the classic four; `ViewMode::XP` the menu's order): XP's
