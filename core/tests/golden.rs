@@ -1313,7 +1313,7 @@ fn bar_submenu_scene(theme: &Theme, era: Era, fonts: &Fonts, which: Option<BarEn
     screen.blit(&fb, x, y);
 
     // The classic desktop on (as it starts) and its key registered.
-    let on = bar_menu::Own { desktop: true, desktop_key: true };
+    let on = bar_menu::Own { desktop: true, desktop_key: true, find_key: false };
     let own_index = which.and_then(|e| bar_menu::own_index_of(on, e));
     let own = Menu { hover: own_index, ..bar_menu::own_menu(on) };
     let (own_fb, own_layout) = menu_image(theme, fonts, &own, MenuStyle::Popup);

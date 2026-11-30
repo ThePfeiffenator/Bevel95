@@ -742,7 +742,7 @@ fn submenu_of(level: usize, index: usize) -> Option<(Kind, Menu, MenuStyle)> {
         }
         let want = match &parent.kind {
             Kind::BarMenu(clock, newer) if bar_menu::entry_for(app.era, *clock, *newer, index) == Some(BarEntry::Bevel95) => {
-                let own = bar_menu::Own { desktop: app.desktop, desktop_key: crate::bar::desktop_key() };
+                let own = bar_menu::Own { desktop: app.desktop, desktop_key: crate::bar::desktop_key(), find_key: app.windows_key == bevel_core::config::WindowsKey::Find };
                 Want::Ready(Kind::BarOwn(own), bar_menu::own_menu_in(own, app.bar_style), MenuStyle::Popup)
             }
             Kind::BarMenu(clock, newer) if bar_menu::entry_for(app.era, *clock, *newer, index) == Some(BarEntry::Toolbars) => {
@@ -774,7 +774,7 @@ fn submenu_of(level: usize, index: usize) -> Option<(Kind, Menu, MenuStyle)> {
                 bevel_core::desktop::Entry::Bevel95 => {
                     {
                     let newer = crate::update_check::newer().is_some();
-                    Want::Ready(Kind::DesktopOwn(newer), bevel_core::desktop::own_menu_for(crate::bar::desktop_key(), newer), MenuStyle::Popup)
+                    Want::Ready(Kind::DesktopOwn(newer), bevel_core::desktop::own_menu_with(crate::bar::desktop_key(), app.windows_key == bevel_core::config::WindowsKey::Find, newer), MenuStyle::Popup)
                 }
                 },
                 bevel_core::desktop::Entry::Command(_) => return None,

@@ -198,9 +198,18 @@ pub fn own_menu(desktop_key: bool) -> Menu {
 
 /// The same with `newer`: a newer version is known (its entry first, bold).
 pub fn own_menu_for(desktop_key: bool, newer: bool) -> Menu {
+    own_menu_with(desktop_key, false, newer)
+}
+
+/// The same with `find_key`: the Windows key opens Quick Search (`windows_key = find`), which then
+/// shows beside its entry (GitHub issue 12), as the bar's Bevel95 submenu shows it.
+pub fn own_menu_with(desktop_key: bool, find_key: bool, newer: bool) -> Menu {
     Menu::new(
         own_list(newer)
             .map(|e| match e {
+                Some((label, OwnEntry::Command(DesktopCommand::QuickSearch))) if find_key => {
+                    MenuEntry::item(&format!("{label}\t{}", crate::bar_menu::FIND_KEY), None)
+                }
                 Some((label, OwnEntry::Command(DesktopCommand::SwitchToWindowsDesktop))) if desktop_key => {
                     MenuEntry::item(&format!("{label}\t{}", crate::bar_menu::DESKTOP_KEY), None)
                 }

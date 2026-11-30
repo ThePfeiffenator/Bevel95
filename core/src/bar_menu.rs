@@ -143,13 +143,19 @@ const ENTRIES: [Entry; 2] = [Some(("Bevel95", BarEntry::Bevel95)), Some(("Proper
 pub const DESKTOP_KEY: &str = "Ctrl+Win+W";
 pub const DESKTOP_KEY_LETTER: u8 = b'W';
 
+/// The key that opens Quick Search while `windows_key = find` (the keyboard hook's lone press of
+/// the Windows key), as it shows beside Quick Search's entry (GitHub issue 12).
+pub const FIND_KEY: &str = "Win";
+
 /// What the Bevel95 submenu shows that changes: whether the classic desktop is on (its entry
-/// then switches it off) and whether `DESKTOP_KEY` could be registered (then it shows beside
-/// the entry, as Ctrl+Win+T does).
+/// then switches it off), whether `DESKTOP_KEY` could be registered (then it shows beside
+/// the entry, as Ctrl+Win+T does), and whether the Windows key opens Quick Search (`find_key`:
+/// then `FIND_KEY` shows beside its entry; never a key that does not open it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct Own {
     pub desktop: bool,
     pub desktop_key: bool,
+    pub find_key: bool,
 }
 
 /// The desktop's entry, right under Switch back to Windows: what it switches to.
@@ -174,7 +180,7 @@ fn own_entries(own: Own) -> [Entry; 15] {
         Some(("Size", BarEntry::Size)),
         // Brief 102 (PROVISIONAL: the name).
         Some(("Monitor Lines", BarEntry::MonitorLines)),
-        Some(("Quick Search", BarEntry::Command(BarCommand::Find))),
+        Some((if own.find_key { "Quick Search\tWin" } else { "Quick Search" }, BarEntry::Command(BarCommand::Find))),
         None,
         Some(("Switch back to Windows\tCtrl+Win+T", BarEntry::Command(BarCommand::SwitchToWindowsTaskbar))),
         desktop_entry(own),
@@ -553,7 +559,7 @@ mod tests {
 
     #[test]
     fn the_bevel95_submenu_holds_everything_of_ours() {
-        let on = Own { desktop: true, desktop_key: true };
+        let on = Own { desktop: true, desktop_key: true, find_key: false };
         let m = own_menu(on);
         assert_eq!(
             labels(&m),
@@ -600,10 +606,10 @@ mod tests {
         // could register it.
         let taskbar = own_index_of(Own::default(), BarEntry::Command(BarCommand::SwitchToWindowsTaskbar)).unwrap();
         for (own, label, command) in [
-            (Own { desktop: true, desktop_key: true }, "Switch to Windows desktop\tCtrl+Win+W", BarCommand::DesktopOff),
-            (Own { desktop: true, desktop_key: false }, "Switch to Windows desktop", BarCommand::DesktopOff),
-            (Own { desktop: false, desktop_key: true }, "Switch to classic desktop\tCtrl+Win+W", BarCommand::DesktopOn),
-            (Own { desktop: false, desktop_key: false }, "Switch to classic desktop", BarCommand::DesktopOn),
+            (Own { desktop: true, desktop_key: true, find_key: false }, "Switch to Windows desktop\tCtrl+Win+W", BarCommand::DesktopOff),
+            (Own { desktop: true, desktop_key: false, find_key: false }, "Switch to Windows desktop", BarCommand::DesktopOff),
+            (Own { desktop: false, desktop_key: true, find_key: false }, "Switch to classic desktop\tCtrl+Win+W", BarCommand::DesktopOn),
+            (Own { desktop: false, desktop_key: false, find_key: false }, "Switch to classic desktop", BarCommand::DesktopOn),
         ] {
             let m = own_menu(own);
             assert_eq!(m.entries[taskbar + 1].label, label);
@@ -612,7 +618,28 @@ mod tests {
             assert_eq!(m.entries.len(), own_menu(Own::default()).entries.len(), "the entries stay where they are");
         }
         assert!(format!("\t{DESKTOP_KEY}").ends_with(&format!("+{}", DESKTOP_KEY_LETTER as char)));
-        assert!(own_menu(Own { desktop: true, desktop_key: true }).entries.iter().any(|e| e.label.ends_with(DESKTOP_KEY)));
+        assert!(own_menu(Own { desktop: true, desktop_key: true, find_key: false }).entries.iter().any(|e| e.label.ends_with(DESKTOP_KEY)));
+    }
+
+    /// GitHub issue 12: Quick Search's entry shows the Windows key beside it, but only while the
+    /// key opens Quick Search (`windows_key = find`), in the bar's and the desktop's submenus and
+    /// under every bar style; the entry stays where it is and does the same.
+    #[test]
+    fn quick_search_shows_its_key_only_while_the_key_opens_it() {
+        let find = own_index_of(Own::default(), BarEntry::Command(BarCommand::Find)).expect("there");
+        for style in [crate::theme::BarStyle::Classic, crate::theme::BarStyle::Xp, crate::theme::BarStyle::Seven] {
+            let on = own_menu_in(Own { find_key: true, ..Own::default() }, style);
+            let off = own_menu_in(Own::default(), style);
+            assert_eq!(on.entries[find].label, format!("Quick Search\t{FIND_KEY}"));
+            assert_eq!(off.entries[find].label, "Quick Search");
+            assert_eq!(on.entries.len(), off.entries.len());
+            assert_eq!(own_entry(Own { find_key: true, ..Own::default() }, find), Some(BarEntry::Command(BarCommand::Find)));
+        }
+        let label = |find_key: bool| -> Vec<String> {
+            crate::desktop::own_menu_with(false, find_key, false).entries.iter().filter(|e| e.label.starts_with("Quick Search")).map(|e| e.label.clone()).collect()
+        };
+        assert_eq!(label(true), [format!("Quick Search\t{FIND_KEY}")]);
+        assert_eq!(label(false), ["Quick Search"]);
     }
 
     #[test]
@@ -785,7 +812,7 @@ mod tests {
         assert_eq!(quick_desktop, [BarCommand::DesktopOn, BarCommand::DesktopOff], "Quick Search's two desktop entries");
         // And greyed in the menus: Colors under XP and 7, the desktop's entry under 7 only.
         for desktop in [false, true] {
-            let own = Own { desktop, desktop_key: true };
+            let own = Own { desktop, desktop_key: true, find_key: false };
             let greyed = |style: BarStyle| -> Vec<String> {
                 own_menu_in(own, style).entries.iter().filter(|e| e.disabled).map(|e| e.label.clone()).collect()
             };

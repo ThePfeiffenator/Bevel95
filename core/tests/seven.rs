@@ -291,7 +291,7 @@ fn scenes() -> Vec<(&'static str, Framebuffer)> {
         // The fault of 2026-11-26: the bar's Bevel95 submenu at 1.5, laid out as its parent.
         ("seven-menu-bevel95-150", {
             let dpi = seven::Dpi::P150;
-            let own = bevel_core::bar_menu::Own { desktop: true, desktop_key: true };
+            let own = bevel_core::bar_menu::Own { desktop: true, desktop_key: true, find_key: false };
             let mut menu = bevel_core::bar_menu::own_menu_in(own, bevel_core::theme::BarStyle::Seven);
             menu.seven_dpi = Some(dpi);
             menu.hover = Some(1);
