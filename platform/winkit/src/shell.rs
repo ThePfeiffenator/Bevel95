@@ -736,17 +736,36 @@ mod kind_tests {
     fn a_file_that_cannot_be_read_gets_the_looks_picture() {
         use std::os::windows::fs::OpenOptionsExt;
         crate::com::init();
-        let dir = scratch("file-kinds-locked");
+        // A name of this run's own: the shell keeps what it learnt about a path (its icon cache),
+        // so a path an earlier run read while it was not held could answer from there.
+        let dir = scratch(&format!("file-kinds-locked-{}", std::process::id()));
         let path = dir.join("locked.exe");
         std::fs::copy(system_program("cmd.exe"), &path).unwrap();
         let s = seen(&path);
-        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
+        // A program just copied is opened for a moment by Windows' own readers (the virus check,
+        // the indexer), more often on a loaded PC: holding it with no sharing waits for them, and
+        // so does taking it away (the "gone" half needs it really gone).
+        let patiently = |what: &mut dyn FnMut() -> bool| {
+            let started = std::time::Instant::now();
+            while !what() {
+                assert!(started.elapsed() < std::time::Duration::from_secs(20), "the file stayed in use");
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+        };
+        let mut held = None;
+        patiently(&mut || {
+            held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&path).ok();
+            held.is_some()
+        });
         let item = read_item(&s, Era::Win98);
         assert!(matches!(item.picture, Picture::Kind(LookKind::Program)), "{:?}", item.picture);
         let mut kinds = HashMap::new();
         assert!(own_picture(&path.to_string_lossy(), kind_index(&path, &mut kinds)).is_none());
         drop(held);
-        let _ = std::fs::remove_dir_all(&dir);
+        patiently(&mut || {
+            let _ = std::fs::remove_dir_all(&dir);
+            !path.exists()
+        });
         let gone = read_item(&s, Era::Win2000);
         assert!(matches!(gone.picture, Picture::Kind(LookKind::Program)), "{:?}", gone.picture);
     }

@@ -742,15 +742,37 @@ pub(crate) mod tests {
             // SAFETY: a plain query about this process.
             unsafe { windows_sys::Win32::System::Threading::GetGuiResources(windows_sys::Win32::System::Threading::GetCurrentProcess(), 0) }
         };
-        let (h0, g0) = (handles(), gdi());
-        for _ in 0..20 {
-            assert!(read_bytes(&bytes).is_ok());
-            assert!(read_file(&path).is_ok());
+        // GDI+'s own background thread (started by the first reading above) makes or lets go of a
+        // few objects of its own when it gets to run: under a loaded PC that was after the first
+        // count (seen: 5 against 3 in full runs). So the count is taken once it has stood still,
+        // and the readings go in three rounds: a leak of one object a reading grows every round by
+        // 40; Windows' own once-only objects can move one round by a few.
+        let settled = || {
+            let started = std::time::Instant::now();
+            let mut last = gdi();
+            let mut still = 0;
+            while still < 5 && started.elapsed() < std::time::Duration::from_secs(5) {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                let now = gdi();
+                still = if now == last { still + 1 } else { 0 };
+                last = now;
+            }
+            last
+        };
+        let (h0, g0) = (handles(), settled());
+        let mut counts = vec![g0];
+        for _ in 0..3 {
+            for _ in 0..20 {
+                assert!(read_bytes(&bytes).is_ok());
+                assert!(read_file(&path).is_ok());
+            }
+            counts.push(gdi());
         }
-        let (h1, g1) = (handles(), gdi());
+        let h1 = handles();
         // A little room for Windows' own (a thread pool's), far less than one a reading.
         assert!(h1 <= h0 + 4, "handles {h0} -> {h1}");
-        assert_eq!(g0, g1, "GDI objects");
-        println!("handles {h0} -> {h1}, GDI objects {g0} -> {g1}");
+        let moved: u32 = counts.windows(2).map(|w| w[0].abs_diff(w[1])).sum();
+        assert!(moved <= 4 && counts.windows(2).filter(|w| w[0] != w[1]).count() <= 1, "GDI objects round by round: {counts:?}");
+        println!("handles {h0} -> {h1}, GDI objects round by round {counts:?}");
     }
 }

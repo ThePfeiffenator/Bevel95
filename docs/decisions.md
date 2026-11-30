@@ -9620,6 +9620,24 @@ the picker, the mail program and printing (not tried live: they are the person's
   files, sizes 1 and 2: `s2-02-view-1.png` List smooth XP pictures, `s2-02-view-4.png` Tiles with the
   unknown kind's own large picture sharp). By tests only: the caption and tabs at size 2 in a real window,
   removable and network drives (none on the scratch try), shortcuts' arrows.
+### Fourth round: the smaller things (2026-11-30)
+
+- **Two tests that failed now and then in full runs** (under load), made sure without proving less:
+  - `picture_file::reading_leaves_nothing_behind` (already alone in a process of its own) counted the
+    process's GDI objects before and after 20 readings and once saw 5 against 3: GDI+'s own background
+    thread, started by the first reading, makes or lets go of a few objects of its own when it gets to
+    run, and on a loaded PC that was after the first count. Now the count is taken once it has stood
+    still (five equal counts 50 ms apart, at most 5 seconds), and the readings go in three rounds of 20:
+    a leak of one object a reading grows every round by 40; Windows' own once-only objects may move
+    one round by at most 4.
+  - `shell`'s `a_file_that_cannot_be_read_gets_the_looks_picture` copies cmd.exe, holds the copy with no
+    sharing and then takes it away: a program just copied is opened for a moment by Windows' own
+    readers (the virus check, the indexer), more often on a loaded PC, so the open with no sharing could
+    fail and the taking away could leave the file there for the "gone" half (whose answer then was the
+    program's own picture). Both now wait for the file (at most 20 seconds, then the test fails saying
+    so), and the scratch folder carries the run's process id (the shell keeps what it learnt about a
+    path in its icon cache).
+  - Proof: the whole workspace's tests five times in a row afterwards, all passed (1,051 each).
 ## The icon pack (2026-11-30; the owner is having hand-made Windows 98 style icons drawn for popular programs and delivered the first, Google Chrome)
 
 - **What**: in the 95, 98 and 2000 looks at True Color with `icon_style = classic` (the default), a live
