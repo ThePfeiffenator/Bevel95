@@ -9530,3 +9530,45 @@ the picker, the mail program and printing (not tried live: they are the person's
   (`live/shots/13-mycomputer.png`, `s2-13-mycomputer.png`), at sizes 1 and 2. By tests only: the
   menus' new entries (not opened live: menus opened by a test close at once), the remembered XP views
   across a restart.
+### Third round, step 2: the Folders tree in XP's dress (2026-11-30)
+
+- **Where**: `folder::pane` (`layout_xp`, `paint_chrome_xp`, `paint_rows_xp`, `row_h`, `XP_ROW_H`), chosen by the
+  folder window's `xp` (`pane_layout`, the paint, the hits); the classic looks' drawing untouched (every
+  classic golden picture byte-identical). Measured on the survey's `folder-test-folders-pane` (theme-spec.md,
+  "XP folder window: the Folders pane").
+- **The pane**: no frame; the header 22 rows: the rebar's picture's first row stretched across (each column
+  the source column under its middle: 0 of 4,692 header pixels differ), "Folders" in Tahoma 8 black, the
+  8 x 7 X 20 x 17 box one pixel in from the right, under the pointer luna's toolbar button hot frame, held
+  its pressed frame (the X one pixel down and right); a 1-pixel ACA899 line, one white row, the rows. The
+  bar between the panes 4 wide, ECE9D8; the file area without an edge. While the tree shows, the task pane
+  is hidden (as XP: the Folders button swaps them; it already was) and Folders is checked.
+- **The rows**: 17 high, everything 3 pixels right of 2000's; no lines (XP's default "Display simple folder
+  view in Explorer's Folders list": the brief's "dotted lines as measured" are none); luna's TreeView glyph
+  (9 x 9, plus and minus, `xp/tree-glyph`) at the level's middle; XP's own 16-pixel pictures
+  (`pane::xp_kind`), a selected folder XP's open folder (shell32 5, proved: 262 against 7,839 for the
+  closed one); the selection 316AC5 with white letters while the tree has the keyboard, ECE9D8 with black
+  ones when not (or the window is behind), 7 pixels wider than the name, no focus rectangle; letters 2 rows
+  down. Above size 1 (upscaled) every row's picture is laid smooth from XP's 32/48 (`luna::draw_xp_icon`
+  inside the tree's area), so the tree is already step 2a's.
+- **XP's rows** (the folder program's `tree_rows` under XP's style): the Desktop's My Documents, My Computer,
+  My Network Places (new `NodeKind::NetworkPlaces`: Windows' own window, as the task pane's link), Recycle
+  Bin; My Computer's drives, Control Panel, then Shared Documents and "<account>'s Documents" (new
+  `NodeKind::PlaceFolder`: opened and explored as folders, its menu a drive's: never cut, deleted or
+  renamed from the tree). Control Panel and My Network Places have their plus as on XP; opened, they have no
+  rows here and the box goes (PROVISIONAL).
+- **Windows Explorer** (Quick Search, All Programs > Accessories) already opened My Documents with the tree
+  (`--explore`); it now looks as the survey's `explorer-start`.
+- **PROVISIONAL**: the tree's hot tracking (XP underlined the name under the pointer in navy) is not drawn;
+  the tree's scroll bars start one row lower than XP's (below the white row); My Music's and My Pictures'
+  own pictures (shell32 237, 236) not in Bevel95 (plain folders); the caption's icon in Folders mode (XP
+  showed an open folder, not proved); pictures blended by 1 or 2 levels off XP's.
+- **Proof**: `core/tests/xp_folder.rs` golden pictures (new) `winxp-folder-tree`, `-tree-behind`,
+  `-tree-close-hot`, `-tree-scrolled`, `-tree-explorer`, `-tree-200` (looked at: smooth pictures at 2);
+  every older golden picture unchanged. Against the owner's XP (`xp_tree_matches_the_owners_xp`, the pane
+  and the bar, x 4..207, rows 116..595, 97,920 pixels): `folder-test-folders-pane` 2,005 differ (the
+  header 0), `folder-tree-selection-unfocused` 2,005 (header 0), `folder-tree-close-hot` 2,481 (header 68:
+  the pointer's edge outside its mask), `explorer-start` 671; nearly all are the pictures' blending by at
+  most 2 levels, a few letter pixels; side-by-side pictures in `private/probes/xp-folders/ours/tree-side-*.png`.
+  Tried live (`live.ps1`, new shots `14-explorer`, `15-explorer-tree-behind`, and `s2-` at size 2): the tree
+  beside a test folder, blue selection, grey after Tab, smooth pictures at size 2. By tests only: clicks on
+  the X, plus boxes and rows (the real mouse was not used), My Network Places' and Control Panel's rows.

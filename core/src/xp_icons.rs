@@ -28,6 +28,10 @@ pub enum XpIcon {
     Program,
     /// Windows Explorer (explorer.exe's icon 101).
     WindowsExplorer,
+    /// The open folder (shell32 5): a selected folder in the Folders tree.
+    FolderOpen,
+    /// The Desktop (shell32 35).
+    Desktop,
 }
 
 macro_rules! sizes {
@@ -57,6 +61,8 @@ const UNKNOWN: &[(i32, &[u8])] = sizes![16 => "xp4/icon/file-unknown-16", 32 => 
 const PROGRAM: &[(i32, &[u8])] = sizes![16 => "xp4/icon/file-program-16", 32 => "xp4/icon/file-program-32", 48 => "xp4/icon/file-program-48"];
 const EXPLORER: &[(i32, &[u8])] =
     sizes![16 => "xp4/icon/windows-explorer-16", 32 => "xp4/icon/windows-explorer-32", 48 => "xp4/icon/windows-explorer-48"];
+const FOLDER_OPEN: &[(i32, &[u8])] = sizes![16 => "xp4/icon/folder-open-16", 32 => "xp4/icon/folder-open-32", 48 => "xp4/icon/folder-open-48"];
+const DESKTOP: &[(i32, &[u8])] = sizes![16 => "xp4/icon/task-desktop-16", 32 => "xp4/icon/desktop-32", 48 => "xp4/icon/desktop-48"];
 
 /// `what` at `n` square: a native size as it is, else the next larger shrunk by area (above 48
 /// the 48 enlarged smoothly).
@@ -76,6 +82,8 @@ pub fn icon(what: XpIcon, n: i32) -> Icon {
         XpIcon::Unknown => UNKNOWN,
         XpIcon::Program => PROGRAM,
         XpIcon::WindowsExplorer => EXPLORER,
+        XpIcon::FolderOpen => FOLDER_OPEN,
+        XpIcon::Desktop => DESKTOP,
     };
     let (size, bytes) = all.iter().copied().find(|&(s, _)| s >= n).unwrap_or(all[all.len() - 1]);
     let native = crate::luna::icon_of(bytes, size);
@@ -98,7 +106,7 @@ mod tests {
 
     #[test]
     fn every_icon_has_its_native_sizes() {
-        for what in [XpIcon::Folder, XpIcon::DriveFixed, XpIcon::Text, XpIcon::Unknown, XpIcon::Program, XpIcon::MyComputer, XpIcon::WindowsExplorer, XpIcon::MyDocuments] {
+        for what in [XpIcon::Folder, XpIcon::DriveFixed, XpIcon::Text, XpIcon::Unknown, XpIcon::Program, XpIcon::MyComputer, XpIcon::WindowsExplorer, XpIcon::MyDocuments, XpIcon::FolderOpen, XpIcon::Desktop] {
             for n in [16, 32, 48] {
                 let i = icon(what, n);
                 assert_eq!((i.width, i.height), (n, n), "{what:?} {n}");

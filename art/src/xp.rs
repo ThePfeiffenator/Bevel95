@@ -145,6 +145,15 @@ pub(crate) const ENTRIES: &[Entry] = &[
     xp("xp4/icon/task-print-16", include_bytes!("../assets/xp4/icons/task-print-16.rgba")),
     xp("xp4/icon/task-delete-16", include_bytes!("../assets/xp4/icons/task-delete-16.rgba")),
     xp("xp4/icon/task-desktop-16", include_bytes!("../assets/xp4/icons/task-desktop-16.rgba")),
+    // The XP folder window's Folders tree (third round, step 2): luna's TreeView glyph (9x18: plus,
+    // then minus, 9x9 each; luna.msstyles' 96-DPI bitmap); XP's open folder (shell32 5, a selected
+    // folder in the tree) and the Desktop (shell32 35; its 16 is `task-desktop-16`).
+    xp("xp/tree-glyph", include_bytes!("../assets/xp/tree-glyph.rgba")),
+    xp("xp4/icon/folder-open-16", include_bytes!("../assets/xp4/icons/folder-open-16.rgba")),
+    xp("xp4/icon/folder-open-32", include_bytes!("../assets/xp4/icons/folder-open-32.rgba")),
+    xp("xp4/icon/folder-open-48", include_bytes!("../assets/xp4/icons/folder-open-48.rgba")),
+    xp("xp4/icon/desktop-32", include_bytes!("../assets/xp4/icons/desktop-32.rgba")),
+    xp("xp4/icon/desktop-48", include_bytes!("../assets/xp4/icons/desktop-48.rgba")),
     // ---- XP upscaled above size 1 (brief 121): 4x masters, BEVEL95'S OWN ENLARGEMENTS of XP's
     // pictures, not Microsoft's. Each exactly 4 times its 1x Luna part, straight alpha, brought in
     // from the owner's kit by `tools/dev/xp-kit.ps1` (the private inventory names each one's

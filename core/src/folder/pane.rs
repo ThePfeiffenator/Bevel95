@@ -38,17 +38,22 @@ pub enum NodeKind {
     ControlPanel,
     Printers,
     RecycleBin,
+    /// XP only: My Network Places (the Desktop's row after My Computer; Windows' own window).
+    NetworkPlaces,
+    /// XP only: a folder that is a place of My Computer (Shared Documents, "<account>'s Documents"):
+    /// its id is its path; opened and explored as a folder, never deleted, cut or renamed from here.
+    PlaceFolder,
 }
 
 impl NodeKind {
     /// Opens a window of Windows' own: nothing here shows its contents.
     pub fn opens_windows_own(self) -> bool {
-        matches!(self, NodeKind::ControlPanel | NodeKind::Printers | NodeKind::RecycleBin)
+        matches!(self, NodeKind::ControlPanel | NodeKind::Printers | NodeKind::RecycleBin | NodeKind::NetworkPlaces)
     }
 
     /// A folder of files that file commands work on (a folder, a drive, My Documents).
     pub fn is_folder(self) -> bool {
-        matches!(self, NodeKind::Folder | NodeKind::Drive(_) | NodeKind::MyDocuments)
+        matches!(self, NodeKind::Folder | NodeKind::Drive(_) | NodeKind::MyDocuments | NodeKind::PlaceFolder)
     }
 }
 
@@ -622,6 +627,40 @@ pub fn layout(era: Era, area: Rect, width: i32) -> Layout {
     }
 }
 
+/// XP's Folders pane (the survey, section 8, `folder-test-folders-pane`): no frame; the header
+/// 22 rows from the panes' top, a 1-pixel ACA899 line under it, one white row, then the rows; the
+/// close button a flat toolbar button 20 x 17 one pixel in from the pane's right at the header's
+/// top; the bar between the panes 4 wide (ECE9D8); the file area from its right, without an edge.
+pub fn layout_xp(area: Rect, width: i32) -> Layout {
+    let split = 4;
+    let w = width.clamp(MIN_WIDTH.min(area.w), (area.w - split - MIN_RIGHT).max(MIN_WIDTH.min(area.w)));
+    let right_x = area.x + w + split;
+    let right_w = (area.right() - right_x).max(0);
+    let tree_box = Rect::new(area.x, area.y + XP_HEADER_H + 1, w, (area.h - XP_HEADER_H - 1).max(0));
+    Layout {
+        header: Rect::new(area.x, area.y, w, XP_HEADER_H),
+        frame: None,
+        close: Some(Rect::new(area.x + w - 21, area.y, 20, 17)),
+        tree_box,
+        tree: Rect::new(tree_box.x, tree_box.y + 1, tree_box.w, (tree_box.h - 1).max(0)),
+        split: Rect::new(area.x + w, area.y, split, area.h),
+        contents: None,
+        list: Rect::new(right_x, area.y, right_w, area.h),
+    }
+}
+
+/// XP's pane header's height.
+pub const XP_HEADER_H: i32 = 22;
+/// XP's tree rows: 17 high (2000's 16), everything 3 pixels further right than 2000's (the box's
+/// middle at 11 + 19 per level, the picture at 3 + 19 per level, the label 19 after it).
+pub const XP_ROW_H: i32 = 17;
+const XP_IN: i32 = 3;
+
+/// A tree row's height in XP's window (`xp`) or a classic look's.
+pub fn row_h(xp: bool) -> i32 {
+    if xp { XP_ROW_H } else { tree::ROW_H }
+}
+
 /// The pane's caption: 95 "All Folders", 98 "All Folders", 2000 "Folders".
 pub fn caption(era: Era) -> &'static str {
     if era == Era::Win2000 { "Folders" } else { "All Folders" }
@@ -638,9 +677,10 @@ pub fn contents_caption(title: &str) -> String {
 /// A scroll bar's width.
 pub const BAR: i32 = 16;
 
-/// Which scroll bars the rows need in `tree` (down, across), and the rows' area without them.
-pub fn bars(tree: Rect, rows: usize, content_w: i32) -> (bool, bool, Rect) {
-    let fits = |h: i32| (h / tree::ROW_H).max(0) as usize >= rows;
+/// Which scroll bars the rows need in `tree` (down, across), and the rows' area without them
+/// (`xp`: XP's rows of 17).
+pub fn bars(tree: Rect, rows: usize, content_w: i32, xp: bool) -> (bool, bool, Rect) {
+    let fits = |h: i32| (h / row_h(xp)).max(0) as usize >= rows;
     let mut v = !fits(tree.h);
     let mut h = content_w > tree.w - if v { BAR } else { 0 };
     v = !fits(tree.h - if h { BAR } else { 0 });
@@ -649,9 +689,9 @@ pub fn bars(tree: Rect, rows: usize, content_w: i32) -> (bool, bool, Rect) {
     (v, h, shown)
 }
 
-/// How many whole rows show in `h` pixels.
-pub fn page(h: i32) -> usize {
-    (h / tree::ROW_H).max(1) as usize
+/// How many whole rows show in `h` pixels (`xp`: XP's rows of 17).
+pub fn page(h: i32, xp: bool) -> usize {
+    (h / row_h(xp)).max(1) as usize
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -659,8 +699,12 @@ pub fn page(h: i32) -> usize {
 
 /// A row's picture in XP's folder window (`xp`: XP's own, `art::xp_small`) or in `era`.
 pub fn picture_in(era: Era, xp: bool, kind: NodeKind, open: bool) -> Icon {
+    // XP's tree: a selected folder shows the open folder (shell32 5, `folder-test-folders-pane`).
+    if xp && let Some(k) = xp_kind(kind, open) {
+        return crate::xp_icons::icon(k, 16);
+    }
     let small = match kind {
-        NodeKind::Folder => Small::Folder,
+        NodeKind::Folder | NodeKind::PlaceFolder | NodeKind::NetworkPlaces => Small::Folder,
         NodeKind::Desktop => Small::Desktop,
         NodeKind::MyDocuments => Small::MyDocuments,
         NodeKind::MyComputer => Small::MyComputer,
@@ -678,7 +722,8 @@ pub fn picture(era: Era, kind: NodeKind, open: bool) -> Icon {
         (Era::Win95, NodeKind::Folder) => tree_art::w95(if open { tree_art::W95::OpenFolder } else { tree_art::W95::ClosedFolder }),
         (Era::Win95, NodeKind::Desktop) => tree_art::w95(tree_art::W95::Desktop),
         (Era::Win95, NodeKind::Printers) => tree_art::w95(tree_art::W95::Printers),
-        (_, NodeKind::Folder) => art::small(era, if open { Small::Folder } else { Small::ClosedFolder }),
+        // XP's own kinds never show in the classic looks; a folder's picture if they did.
+        (_, NodeKind::Folder | NodeKind::PlaceFolder | NodeKind::NetworkPlaces) => art::small(era, if open { Small::Folder } else { Small::ClosedFolder }),
         (_, NodeKind::Desktop) => art::small(era, Small::Desktop),
         (_, NodeKind::MyDocuments) => art::small(era, Small::MyDocuments),
         (_, NodeKind::MyComputer) => art::small(era, Small::MyComputer),
@@ -690,18 +735,138 @@ pub fn picture(era: Era, kind: NodeKind, open: bool) -> Icon {
 }
 
 /// How wide the rows reach (the scroll bar across follows it): the widest row's label box.
-pub fn content_width(t: &Tree, font: &Font) -> i32 {
+pub fn content_width(t: &Tree, font: &Font, xp: bool) -> i32 {
     let style = TreeStyle::of(Era::Win95);
+    let inset = if xp { XP_IN } else { 0 };
     t.visible()
         .iter()
         .map(|&i| {
             let n = &t.nodes[i];
             let (x, _) = tree::label_room(style, n.depth, false, 0);
-            x + font.measure(&n.name) + 2
+            inset + x + font.measure(&n.name) + 2
         })
         .max()
         .unwrap_or(0)
 }
+
+/// Luna's TreeView glyph (9 x 9: the plus, then the minus).
+const XP_GLYPH: &[u8] = crate::art::exactly::<{ 9 * 18 * 4 }>("xp/tree-glyph", crate::art::Look::WinXp);
+
+/// XP's selection: 316AC5 with white letters while the tree has the keyboard, else Luna's face
+/// ECE9D8 with black letters (`folder-tree-selection-unfocused`).
+const XP_SELECTED: u32 = rgb(0x316AC5);
+const XP_FACE: u32 = rgb(0xECE9D8);
+const XP_LINE: u32 = rgb(0xACA899);
+
+/// XP's rows (the survey, section 8; Folder Options' "Display simple folder view in Explorer's
+/// Folders list" on, XP's default: no lines): luna's plus/minus box, XP's 16-pixel pictures, the
+/// selection as `XP_SELECTED` / `XP_FACE`, no focus rectangle.
+fn paint_rows_xp(fb: &mut Framebuffer, theme: &Theme, font: &Font, era: Era, t: &Tree, area: Rect, focused: bool) {
+    let white = rgb(0xFFFFFF);
+    let content_w = content_width(t, font, true).max(area.w + t.scroll_x);
+    let mut rows = Framebuffer::new(content_w, area.h, white);
+    let glyphs = crate::luna::icon_of(XP_GLYPH, 9);
+    let glyph = |open: bool| Icon { width: 9, height: 9, pixels: glyphs.pixels[if open { 81 } else { 0 }..if open { 162 } else { 81 }].to_vec() };
+    let vis = t.visible();
+    let mut pictures = Vec::new();
+    let shown = (area.h + XP_ROW_H - 1) / XP_ROW_H;
+    for (k, &i) in vis.iter().enumerate().skip(t.top).take(shown.max(0) as usize) {
+        let n = &t.nodes[i];
+        let y = (k - t.top) as i32 * XP_ROW_H;
+        let selected = match t.drop_row {
+            Some(d) => i == d,
+            None => i == t.sel,
+        };
+        let style = TreeStyle::of(Era::Win2000);
+        if let (Some(middle), true) = (style.button_x(n.depth), n.has_rows) {
+            rows.draw_icon(&glyph(n.open), XP_IN + middle - 4, y + 4);
+        }
+        let open = selected && matches!(n.kind, NodeKind::Folder | NodeKind::PlaceFolder);
+        pictures.push((n.kind, open, n.hidden, XP_IN + style.content_x(n.depth) - t.scroll_x, y));
+        let (text_x, _) = tree::label_room(style, n.depth, false, content_w);
+        let text_x = text_x + XP_IN;
+        let mut color = rgb(0x000000);
+        if selected {
+            let lit = t.drop_row.is_some() || focused;
+            rows.fill(Rect::new(text_x - 2, y, font.measure(&n.name) + 7, XP_ROW_H), if lit { XP_SELECTED } else { XP_FACE });
+            if lit {
+                color = white;
+            }
+        }
+        font.draw(&mut rows, text_x, y + 2, &n.name, color);
+    }
+    // The pictures over the rows as shown, so that above size 1 (upscaled) each is noted within the
+    // tree's area and laid smooth from XP's larger picture (`luna::draw_xp_icon`).
+    let mut view = Framebuffer::new(area.w, area.h, white);
+    view.blit_part(&rows, Rect::new(t.scroll_x, 0, area.w, area.h), 0, 0);
+    for (kind, open, hidden, x, y) in pictures {
+        let fade = |i: Icon| if hidden { crate::desktop_icons::cut_picture(era, &i, white) } else { i };
+        let icon = fade(picture_in(era, true, kind, open));
+        let _ = theme;
+        crate::luna::draw_xp_icon(&mut view, (area.x, area.y), &icon, x, y, |n| xp_kind(kind, open).map(|k| fade(crate::xp_icons::icon(k, n))));
+    }
+    fb.blit(&view, area.x, area.y);
+}
+
+/// The XP icon of a row of `kind` (`open`: a selected folder), where XP's own is in Bevel95.
+fn xp_kind(kind: NodeKind, open: bool) -> Option<crate::xp_icons::XpIcon> {
+    use crate::xp_icons::XpIcon;
+    Some(match kind {
+        NodeKind::Folder | NodeKind::PlaceFolder if open => XpIcon::FolderOpen,
+        NodeKind::Folder | NodeKind::PlaceFolder => XpIcon::Folder,
+        NodeKind::Desktop => XpIcon::Desktop,
+        NodeKind::MyDocuments => XpIcon::MyDocuments,
+        NodeKind::MyComputer => XpIcon::MyComputer,
+        NodeKind::Drive(DriveKind::Floppy | DriveKind::Floppy525) => XpIcon::DriveFloppy,
+        NodeKind::Drive(DriveKind::CdRom) => XpIcon::DriveCd,
+        NodeKind::Drive(_) => XpIcon::DriveFixed,
+        NodeKind::ControlPanel => XpIcon::ControlPanel,
+        NodeKind::RecycleBin => XpIcon::RecycleEmpty,
+        NodeKind::NetworkPlaces => XpIcon::MyNetworkPlaces,
+        NodeKind::Printers => return None,
+    })
+}
+
+/// XP's pane header and close button (`close`: 0 plain, 1 under the pointer, 2 pressed) and the bar
+/// between the panes: the header is the rebar's picture's first row stretched across it (each column
+/// the source column under its middle: 0 of 4,400 pixels differ in `folder-test-folders-pane`),
+/// "Folders" in Tahoma 8 black; the close button the 8 x 7 X, under the pointer or held a flat
+/// toolbar button's frame (`folder-tree-close-hot`).
+pub fn paint_chrome_xp(fb: &mut Framebuffer, font: &Font, l: &Layout, close: u8) {
+    fb.fill(l.split, XP_FACE);
+    let h = l.header;
+    if h.w <= 0 || h.h <= 0 {
+        return;
+    }
+    let rebar = super::xp_bar::picture(super::xp_bar::Part::Rebar);
+    for x in 0..h.w {
+        let sx = ((2 * x + 1) * rebar.width / (2 * h.w)).clamp(0, rebar.width - 1);
+        fb.fill(Rect::new(h.x + x, h.y, 1, h.h), rebar.pixels[sx as usize] | 0xFF00_0000);
+    }
+    fb.fill(Rect::new(h.x, h.bottom(), h.w, 1), XP_LINE);
+    fb.fill(Rect::new(h.x, h.bottom() + 1, h.w, 1), rgb(0xFFFFFF));
+    let mut text = Framebuffer::new((h.w - 24).max(0), h.h, 0);
+    text.blit_part(fb, Rect::new(h.x, h.y, text.width, text.height), 0, 0);
+    font.draw(&mut text, XP_TITLE.0, XP_TITLE.1, "Folders", rgb(0x000000));
+    fb.blit(&text, h.x, h.y);
+    if let Some(b) = l.close {
+        if close > 0 {
+            let buttons = super::xp_bar::picture(super::xp_bar::Part::Button);
+            crate::luna::lay_part(fb, crate::luna::Part::Folder(super::xp_bar::Part::Button), &buttons, 6, i32::from(close.min(2)), (4, 4, 4, 4), b);
+        }
+        let s = i32::from(close == 2);
+        for (r, line) in CLOSE_X.iter().enumerate() {
+            for (k, ch) in line.bytes().enumerate() {
+                if ch == b'#' {
+                    fb.set(b.x + 6 + k as i32 + s, b.y + 5 + r as i32 + s, rgb(0x000000));
+                }
+            }
+        }
+    }
+}
+
+/// Where "Folders" is drawn in XP's header (the pen, from the header's corner).
+const XP_TITLE: (i32, i32) = (6, 5);
 
 /// Paints the rows into `area` (the rows' part of the tree, scroll bars excluded), the tree
 /// scrolled by `t.top` rows and `t.scroll_x` pixels. `focused`: the tree has the keyboard, so
@@ -719,7 +884,10 @@ pub fn paint_rows_in(fb: &mut Framebuffer, theme: &Theme, font: &Font, era: Era,
     if area.w <= 0 || area.h <= 0 {
         return;
     }
-    let content_w = content_width(t, font).max(area.w + t.scroll_x);
+    if xp {
+        return paint_rows_xp(fb, theme, font, era, t, area, focused);
+    }
+    let content_w = content_width(t, font, false).max(area.w + t.scroll_x);
     let mut rows = Framebuffer::new(content_w, area.h, rgb(0xFFFFFF));
     let style = TreeStyle::of(era);
     let vis = t.visible();
@@ -757,14 +925,15 @@ pub fn paint_rows_in(fb: &mut Framebuffer, theme: &Theme, font: &Font, era: Era,
 }
 
 /// What of the tree is at (x, y) in `area`: a row's plus/minus box or the row (`None`: no row).
-pub fn row_at(t: &Tree, font: &Font, area: Rect, x: i32, y: i32) -> Option<(usize, Zone)> {
+pub fn row_at(t: &Tree, font: &Font, area: Rect, x: i32, y: i32, xp: bool) -> Option<(usize, Zone)> {
     if !area.contains(x, y) {
         return None;
     }
-    let k = t.top + ((y - area.y) / tree::ROW_H) as usize;
+    let k = t.top + ((y - area.y) / row_h(xp)) as usize;
     let &i = t.visible().get(k)?;
     let n = &t.nodes[i];
-    let zone = tree::zone(TreeStyle::of(Era::Win95), n.depth, n.has_rows, false, font.measure(&n.name), x - area.x + t.scroll_x);
+    let inset = if xp { XP_IN } else { 0 };
+    let zone = tree::zone(TreeStyle::of(Era::Win95), n.depth, n.has_rows, false, font.measure(&n.name), x - area.x + t.scroll_x - inset);
     Some((i, zone))
 }
 
@@ -874,7 +1043,7 @@ pub fn row_entries(kind: NodeKind, can_paste: bool, locked: bool) -> Vec<Option<
             out.extend([None, Some(D::CreateShortcut), Some(D::Delete), None, Some(D::ItemProperties)]);
             out
         }
-        NodeKind::Drive(_) | NodeKind::MyDocuments => {
+        NodeKind::Drive(_) | NodeKind::MyDocuments | NodeKind::PlaceFolder => {
             let mut out = vec![Some(D::Explore), Some(D::Open)];
             if can_paste {
                 out.extend([None, Some(D::Paste)]);
@@ -883,7 +1052,7 @@ pub fn row_entries(kind: NodeKind, can_paste: bool, locked: bool) -> Vec<Option<
             out
         }
         NodeKind::MyComputer => vec![Some(D::Explore), Some(D::Open), None, Some(D::CreateShortcut), None, Some(D::ItemProperties)],
-        NodeKind::ControlPanel | NodeKind::Printers => vec![Some(D::Explore), Some(D::Open), None, Some(D::CreateShortcut)],
+        NodeKind::ControlPanel | NodeKind::Printers | NodeKind::NetworkPlaces => vec![Some(D::Explore), Some(D::Open), None, Some(D::CreateShortcut)],
         NodeKind::RecycleBin => vec![Some(D::Explore), Some(D::Open), None, Some(D::CreateShortcut), None, Some(D::ItemProperties)],
     }
 }

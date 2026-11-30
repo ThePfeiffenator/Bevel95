@@ -198,6 +198,156 @@ fn tabbed(place: Place, close_at: CloseAt, close_look: u8) -> Framebuffer {
         w.set_tabs(place, Row { tabs, front: 1, close_at, close_look, xp: false });
     })
 }
+/// The survey's Folders tree (`folder-test-folders-pane`): the Desktop's rows, My Computer open with
+/// its drives, Control Panel and the two document folders, E: open down to Test Folder (open, its
+/// two folders), Test Folder selected; Test Folder in Icons beside it. `focused`: the tree has the
+/// keyboard.
+fn survey_tree(w: &mut FolderWindow, focused: bool) {
+    use bevel_core::folder::pane::{NodeKind as K, NodeSpec};
+    let spec = |id: &str, name: &str, kind: K, has_rows: bool| NodeSpec { id: id.into(), name: name.into(), kind, has_rows, hidden: false };
+    w.show_place("Test Folder", my_computer(), true, "E:\\Test Folder", my_computer());
+    w.status_bar = false;
+    w.set_items(survey_items());
+    w.set_view_mode(ViewMode::Large);
+    w.show_tree(true);
+    let t = &mut w.tree;
+    t.set_rows(
+        "::desktop",
+        vec![
+            spec("::my-documents", "My Documents", K::MyDocuments, true),
+            spec("::my-computer", "My Computer", K::MyComputer, true),
+            spec("::network-places", "My Network Places", K::NetworkPlaces, true),
+            spec("::recycle-bin", "Recycle Bin", K::RecycleBin, false),
+        ],
+    );
+    t.set_rows(
+        "::my-computer",
+        vec![
+            spec("A:\\", "3\u{bd} Floppy (A:)", K::Drive(DriveKind::Floppy), true),
+            spec("C:\\", "Local Disk (C:)", K::Drive(DriveKind::Fixed), true),
+            spec("D:\\", "CD Drive (D:)", K::Drive(DriveKind::CdRom), true),
+            spec("E:\\", "QEMU VVFAT (E:)", K::Drive(DriveKind::Fixed), true),
+            spec("::control-panel", "Control Panel", K::ControlPanel, true),
+            spec("C:\\Shared", "Shared Documents", K::PlaceFolder, true),
+            spec("C:\\User", "User's Documents", K::PlaceFolder, true),
+        ],
+    );
+    t.set_rows("E:\\", vec![spec("E:\\Test Folder", "Test Folder", K::Folder, true)]);
+    t.set_rows("E:\\Test Folder", vec![spec("E:\\Test Folder\\Another Folder", "Another Folder", K::Folder, false), spec("E:\\Test Folder\\Sub Folder", "Sub Folder", K::Folder, false)]);
+    for id in ["::my-computer", "E:\\", "E:\\Test Folder"] {
+        let i = t.find(id).unwrap();
+        t.nodes[i].open = true;
+    }
+    t.sel = t.find("E:\\Test Folder").unwrap();
+    w.tree_focus = focused;
+}
+
+/// The survey's Windows Explorer (`explorer-start`): My Documents open and selected with My Music
+/// and My Pictures (plain folders in Bevel95: their own pictures are left out of the comparison).
+fn explorer_tree(w: &mut FolderWindow) {
+    use bevel_core::folder::pane::{NodeKind as K, NodeSpec};
+    let spec = |id: &str, name: &str, kind: K, has_rows: bool| NodeSpec { id: id.into(), name: name.into(), kind, has_rows, hidden: false };
+    let docs = bevel_core::folder::art::small_in(Era::Win2000, true, bevel_core::folder::art::Small::MyDocuments);
+    w.show_place("My Documents", docs.clone(), true, "My Documents", docs);
+    w.status_bar = false;
+    w.set_items(vec![file("C:\\D\\My Music", true), file("C:\\D\\My Pictures", true)]);
+    w.set_view_mode(ViewMode::Tiles);
+    w.show_tree(true);
+    let t = &mut w.tree;
+    t.set_rows(
+        "::desktop",
+        vec![
+            spec("::my-documents", "My Documents", K::MyDocuments, true),
+            spec("::my-computer", "My Computer", K::MyComputer, true),
+            spec("::network-places", "My Network Places", K::NetworkPlaces, true),
+            spec("::recycle-bin", "Recycle Bin", K::RecycleBin, false),
+        ],
+    );
+    t.set_rows("::my-documents", vec![spec("C:\\D\\My Music", "My Music", K::Folder, false), spec("C:\\D\\My Pictures", "My Pictures", K::Folder, false)]);
+    let i = t.find("::my-documents").unwrap();
+    t.nodes[i].open = true;
+    t.sel = i;
+}
+
+/// The survey's Folders tree in an 800 x 600 window (the scenes' size) or a smaller one for the
+/// golden pictures, at whole `size` as the window host draws it (upscaled: smooth XP pictures).
+fn tree_at(w: i32, h: i32, size: i32, change: impl FnOnce(&mut FolderWindow)) -> Framebuffer {
+    let (regular, bold) = fonts();
+    let f = Fonts { regular: &regular, bold: &bold };
+    let folder = bevel_core::folder::art::small_in(Era::Win2000, true, bevel_core::folder::art::Small::Folder);
+    let mut form = FolderWindow::new(Era::Win2000, "Test Folder", folder.clone(), true, (w, h - luna::TALLER));
+    form.set_xp(true);
+    form.layout(&f);
+    form.set_nav(Nav { back: true, up: true, ..Nav::default() });
+    change(&mut form);
+    form.layout(&f);
+    let (cw, chh) = form.size_now();
+    let mut classic = Framebuffer::new(cw, chh, 0);
+    let (((), recs), notes) = luna::with_icons(size, || luna::record(|| form.paint(&mut classic, &WINXP, &f)));
+    let rec = luna::window_frame(recs, (cw, chh)).expect("the frame was recorded");
+    let mut out = Framebuffer::new(cw, chh + rec.taller(), 0);
+    out.blit(&classic, 0, rec.taller());
+    luna::paint(&mut out, &rec, None, &regular);
+    if size == 1 {
+        return out;
+    }
+    let mut big = bevel_core::scale::Scale::whole(size).enlarge(&out);
+    luna::lay_icons(&mut big, &notes, size, (0, rec.taller()));
+    big
+}
+
+/// The Folders pane against the owner's XP (x 4..207: the pane and the bar beside it, rows 116..595).
+#[test]
+#[ignore = "needs the private captures of the owner's XP"]
+fn xp_tree_matches_the_owners_xp() {
+    let pane = Rect::new(4, 116, 204, 480);
+    let scenes: Vec<(&str, Framebuffer, Vec<Rect>)> = vec![
+        ("folder-test-folders-pane", tree_at(800, 600, 1, |w| survey_tree(w, true)), vec![]),
+        ("folder-tree-selection-unfocused", tree_at(800, 600, 1, |w| survey_tree(w, false)), vec![]),
+        (
+            "folder-tree-close-hot",
+            tree_at(800, 600, 1, |w| {
+                survey_tree(w, true);
+                w.close_look = 1;
+            }),
+            // XP's pointer over the X.
+            vec![Rect::new(188, 124, 12, 16)],
+        ),
+        // My Music's and My Pictures' own pictures (not in Bevel95), and XP's pointer at My Documents.
+        ("explorer-start", tree_at(800, 600, 1, explorer_tree), vec![Rect::new(45, 174, 17, 34), Rect::new(50, 170, 14, 20)]),
+    ];
+    let mut out = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("private").join("probes").join("xp-folders").join("ours");
+    let _ = std::fs::create_dir_all(&out);
+    for (scene, ours, masks) in scenes {
+        let Some(xp) = whole(scene) else {
+            println!("{scene}: no capture");
+            continue;
+        };
+        out.push(format!("tree-{scene}.png"));
+        write_png(&out, &ours);
+        out.pop();
+        // Ours, XP's and where they differ (red: more than 2 levels), side by side, twice as large.
+        let r = Rect::new(0, 112, 212, 300);
+        let mut side = Framebuffer::new((r.w * 3 + 8) * 2, r.h * 2, 0xFFFF_FFFF);
+        for y in 0..r.h {
+            for x in 0..r.w {
+                let (p, q) = (ours.get(r.x + x, r.y + y), xp.get(r.x + x, r.y + y));
+                let d = [16, 8, 0].iter().map(|&k| (((p >> k) & 0xFF) as i32 - ((q >> k) & 0xFF) as i32).abs()).max().unwrap();
+                let e = if d == 0 { 0xFFFF_FFFF } else if d <= 2 { 0xFFFF_C8C8 } else { 0xFFFF_0000 };
+                for (k, c) in [p | 0xFF00_0000, q | 0xFF00_0000, e].into_iter().enumerate() {
+                    side.fill(Rect::new(((r.w + 4) * k as i32 + x) * 2, y * 2, 2, 2), c);
+                }
+            }
+        }
+        out.push(format!("tree-side-{scene}.png"));
+        write_png(&out, &side);
+        out.pop();
+        let (n, d, m) = count(&ours, &xp, pane, &masks);
+        let (hn, hd, hm) = count(&ours, &xp, Rect::new(4, 116, 204, 23), &masks);
+        println!("{scene}: Folders pane: {d} of {n} differ, at most {m}; its header {hd} of {hn}, at most {hm}");
+    }
+}
+
 /// A folder full of plain folders (two hidden, one selected), shown as the folder program shows a
 /// place (`show_place` after `set_xp`), in `mode`; framed, at whole `size` as the window host draws
 /// it (`luna::with_icons`, `Scale::enlarge`, `luna::lay_icons`; `xp_drawn = upscaled`).
@@ -393,6 +543,15 @@ fn goldens() -> Vec<(&'static str, Framebuffer)> {
         ("winxp-folder-icons", survey_folder(620, 420, ViewMode::Large, |w| w.view.select_only(Some(3)))),
         ("winxp-folder-list", survey_folder(620, 420, ViewMode::List, |w| w.view.select_only(Some(3)))),
         ("winxp-folder-details", survey_folder(620, 420, ViewMode::Details, |w| w.view.select_only(Some(3)))),
+        ("winxp-folder-tree", tree_at(560, 400, 1, |w| survey_tree(w, true))),
+        ("winxp-folder-tree-behind", tree_at(560, 400, 1, |w| survey_tree(w, false))),
+        ("winxp-folder-tree-close-hot", tree_at(560, 400, 1, |w| {
+            survey_tree(w, true);
+            w.close_look = 1;
+        })),
+        ("winxp-folder-tree-scrolled", tree_at(420, 260, 1, |w| survey_tree(w, true))),
+        ("winxp-folder-tree-explorer", tree_at(560, 400, 1, explorer_tree)),
+        ("winxp-folder-tree-200", tree_at(420, 260, 2, |w| survey_tree(w, true))),
         ("winxp-folder-masters-150", masters_at(6)),
         ("winxp-folder-masters-200", masters_at(8)),
         ("winxp-folder-masters-300", masters_at(12)),

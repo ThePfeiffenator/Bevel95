@@ -273,7 +273,7 @@ pub struct FolderWindow {
     /// The bar between the panes being dragged: the pointer's x; 98's and 2000's close button
     /// under the pointer (1) or pressed (2); where a tree's scroll thumb was grabbed.
     split_drag: Option<i32>,
-    close_look: u8,
+    pub close_look: u8,
     tree_grab: (i32, i32),
     /// Details: the divider being dragged (its column, the pointer's x where it was grabbed and
     /// now); 95 opened this window in List (its columns 112 wide).
@@ -503,7 +503,7 @@ impl FolderWindow {
                 .tree
                 .nodes
                 .get(i)
-                .filter(|n| matches!(n.kind, pane::NodeKind::Folder | pane::NodeKind::Drive(_)))
+                .filter(|n| matches!(n.kind, pane::NodeKind::Folder | pane::NodeKind::Drive(_) | pane::NodeKind::PlaceFolder))
                 .map(|_| Part::NewTabOfRow(i)),
             _ => None,
         }
@@ -1279,7 +1279,7 @@ impl FolderWindow {
 
     /// Explorer's panes, while the tree shows.
     pub fn pane_layout(&self) -> Option<pane::Layout> {
-        let mut l = self.tree_shown.then(|| pane::layout(self.era, self.panes_area(), self.tree_width))?;
+        let mut l = self.tree_shown.then(|| if self.xp { pane::layout_xp(self.panes_area(), self.tree_width) } else { pane::layout(self.era, self.panes_area(), self.tree_width) })?;
         if self.row_place() == Some(tabs::Place::OverFiles) {
             // The row over the file list only: the list (and 95's "Contents of" caption) lower,
             // the tree's pane from the row's top (brief 110).
@@ -1304,13 +1304,13 @@ impl FolderWindow {
         let l = self.pane_layout()?;
         let font = self.font.as_ref()?;
         let rows = self.tree.visible().len();
-        let (v, h, shown) = pane::bars(l.tree, rows, pane::content_width(&self.tree, font));
+        let (v, h, shown) = pane::bars(l.tree, rows, pane::content_width(&self.tree, font, self.xp), self.xp);
         Some((shown, v, h, l.tree))
     }
 
     /// How many whole rows of the tree show.
     pub fn tree_page(&self) -> usize {
-        self.tree_parts().map_or(1, |(s, ..)| pane::page(s.h))
+        self.tree_parts().map_or(1, |(s, ..)| pane::page(s.h, self.xp))
     }
 
     /// The tree's scroll bars' places (down, across).
@@ -1323,7 +1323,7 @@ impl FolderWindow {
         let (Some(bar), _) = self.tree_bar_rects() else { return None };
         let (s, ..) = self.tree_parts()?;
         let total = self.tree.visible().len() as i32;
-        let (at, len) = Self::thumb(bar.h, total, pane::page(s.h) as i32, self.tree.top as i32);
+        let (at, len) = Self::thumb(bar.h, total, pane::page(s.h, self.xp) as i32, self.tree.top as i32);
         Some(Rect::new(bar.x, bar.y + at, BAR, len))
     }
 
@@ -1331,17 +1331,17 @@ impl FolderWindow {
         let (_, Some(bar)) = self.tree_bar_rects() else { return None };
         let (s, ..) = self.tree_parts()?;
         let font = self.font.as_ref()?;
-        let (at, len) = Self::thumb(bar.w, pane::content_width(&self.tree, font), s.w, self.tree.scroll_x);
+        let (at, len) = Self::thumb(bar.w, pane::content_width(&self.tree, font, self.xp), s.w, self.tree.scroll_x);
         Some(Rect::new(bar.x + at, bar.y, len, BAR))
     }
 
     /// Keeps the tree's scrolling in range.
     fn fit_tree(&mut self) {
         let Some((s, ..)) = self.tree_parts() else { return };
-        let page = pane::page(s.h);
+        let page = pane::page(s.h, self.xp);
         self.tree.clamp_top_for(page);
         if let Some(font) = &self.font {
-            let max_x = (pane::content_width(&self.tree, font) - s.w).max(0);
+            let max_x = (pane::content_width(&self.tree, font, self.xp) - s.w).max(0);
             self.tree.scroll_x = self.tree.scroll_x.clamp(0, max_x);
         }
     }
@@ -1349,7 +1349,7 @@ impl FolderWindow {
     /// Scrolls the tree by a scroll bar's arrow or page.
     pub fn tree_scroll(&mut self, s: Scroll) {
         let Some((shown, ..)) = self.tree_parts() else { return };
-        let page = pane::page(shown.h);
+        let page = pane::page(shown.h, self.xp);
         let t = &mut self.tree;
         match s {
             Scroll::Up => t.top = t.top.saturating_sub(1),
@@ -1432,7 +1432,7 @@ impl FolderWindow {
             return None;
         }
         let font = self.font.as_ref()?;
-        match pane::row_at(&self.tree, font, shown, x, y) {
+        match pane::row_at(&self.tree, font, shown, x, y, self.xp) {
             Some((i, crate::tree::Zone::Button)) => Some(Part::TreeBox(i)),
             Some((i, crate::tree::Zone::Item)) => Some(Part::TreeRow(i)),
             // Windows' tree selected a row from anywhere across it.
@@ -1483,7 +1483,7 @@ impl FolderWindow {
         let Some((shown, ..)) = self.tree_parts() else { return Vec::new() };
         let vis = self.tree.visible();
         let Some(k) = vis.iter().position(|&v| v == self.tree.sel) else { return Vec::new() };
-        let y = shown.y + (k as i32 - self.tree.top as i32) * crate::tree::ROW_H + 8;
+        let y = shown.y + (k as i32 - self.tree.top as i32) * pane::row_h(self.xp) + 8;
         let n = &self.tree.nodes[self.tree.sel];
         let x = shown.x + crate::tree::TreeStyle::of(self.era).content_x(n.depth) + 19 - self.tree.scroll_x + 8;
         self.menu_at = (x.clamp(shown.x, shown.right()), y.clamp(shown.y, shown.bottom()));
@@ -2359,7 +2359,11 @@ impl Form for FolderWindow {
         if let Some(l) = self.pane_layout() {
             let contents = (self.era == Era::Win95).then_some(self.place_name.as_str());
             let close = if self.pressed == Some(Part::TreeClose) { 2 } else { self.close_look };
-            pane::paint_chrome(fb, c, fonts.regular, self.era, &l, contents, close);
+            if self.xp {
+                pane::paint_chrome_xp(fb, fonts.regular, &l, close);
+            } else {
+                pane::paint_chrome(fb, c, fonts.regular, self.era, &l, contents, close);
+            }
             if let Some((shown, ..)) = self.tree_parts() {
                 pane::paint_rows_in(fb, theme, fonts.regular, self.era, self.xp, &self.tree, shown, self.tree_focus && self.active, self.era != Era::Win2000 || self.bar.show_keys, self.screen);
             }
@@ -3089,7 +3093,7 @@ impl Form for FolderWindow {
                 let (Some(bar), _) = self.tree_bar_rects() else { return false };
                 let Some((s, ..)) = self.tree_parts() else { return false };
                 let total = self.tree.visible().len() as i32;
-                let page = pane::page(s.h) as i32;
+                let page = pane::page(s.h, self.xp) as i32;
                 let (_, len) = Self::thumb(bar.h, total, page, 0);
                 let span = (bar.h - 2 * BAR - len).max(1);
                 let before = self.tree.top;
@@ -3103,7 +3107,7 @@ impl Form for FolderWindow {
                 let (_, Some(bar)) = self.tree_bar_rects() else { return false };
                 let Some((s, ..)) = self.tree_parts() else { return false };
                 let Some(font) = self.font.clone() else { return false };
-                let total = pane::content_width(&self.tree, &font);
+                let total = pane::content_width(&self.tree, &font, self.xp);
                 let (_, len) = Self::thumb(bar.w, total, s.w, 0);
                 let span = (bar.w - 2 * BAR - len).max(1);
                 let before = self.tree.scroll_x;

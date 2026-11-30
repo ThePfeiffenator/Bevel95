@@ -2009,3 +2009,14 @@ Drawn by `core::folder::xp_bar`; window rows (XP's, the frame's 30 included), 80
 | body | D6DFF7, white line left, right, bottom; padding 10 above and below |
 | link | picture 16 at 13, words at 36, cell top = picture top, 13-row lines, wrap 17 before the right, 4 rows between; hot 428EFF underlined 11 rows below the cell top |
 | Details | text at 14; name bold, type right under it, then 5 rows between lines |
+
+## XP folder window: the Folders pane (measured 2026-11-30, `private/probes/xp-folders/notes.md` section 8, `folder-test-folders-pane`)
+
+| what | value |
+|---|---|
+| pane | from the frame (x 4), 200 wide; bar 4 wide ECE9D8; file area from 208, no edge |
+| header | rows 116..137 (22): luna ToolbarBackground's row 0 stretched, column x from source floor((x + 0.5) * 320 / w); "Folders" Tahoma 8 black, pen 6 in, 5 down |
+| X | 8 x 7 black at the box's (6, 5); box 20 x 17 at the pane's right - 21, header top; hot / pressed luna Toolbar.Button (margins 4) |
+| line | row 138 ACA899, row 139 white, rows from 140 |
+| rows | 17 high; picture at 3 + 19 per level, row top; plus/minus box 9 x 9 (luna TreeView glyph) middle at 11 + 19 * (level - 1), 4 down; label pen picture + 21, 2 down |
+| selection | from label pen - 2, name width + 7, the row's 17 rows; 316AC5 white letters focused, ECE9D8 black letters not |

@@ -106,7 +106,8 @@ pub fn xp_small(what: Small) -> Option<Icon> {
         Small::MyDocuments => XpIcon::MyDocuments,
         Small::RecycleBin => XpIcon::RecycleEmpty,
         Small::ControlPanel => XpIcon::ControlPanel,
-        Small::Desktop | Small::Printers => return None,
+        Small::Desktop => XpIcon::Desktop,
+        Small::Printers => return None,
     };
     Some(icon(x, 16))
 }

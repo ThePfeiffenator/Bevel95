@@ -2316,11 +2316,14 @@ fn tree_rows(era: Era, id: &str) -> Option<Vec<NodeSpec>> {
             let computer = spec(MY_COMPUTER, "My Computer", NodeKind::MyComputer, true);
             let documents = shell::documents_folder().map(|d| spec("::my-documents", "My Documents", NodeKind::MyDocuments, has_folders(&d, switches)));
             let recycle = spec("::recycle-bin", "Recycle Bin", NodeKind::RecycleBin, false);
-            // Each look's order of the desktop's own items (95 had no My Documents).
+            // Each look's order of the desktop's own items (95 had no My Documents; XP's window adds
+            // My Network Places after My Computer, the survey's section 8).
+            let xp = era == Era::Win2000 && XP_STYLE.load(Ordering::SeqCst);
+            let network = xp.then(|| spec("::network-places", "My Network Places", NodeKind::NetworkPlaces, true));
             let mut rows: Vec<NodeSpec> = match era {
                 Era::Win95 => vec![computer, recycle],
                 Era::Win98 => [Some(computer), documents, Some(recycle)].into_iter().flatten().collect(),
-                Era::Win2000 => [documents, Some(computer), Some(recycle)].into_iter().flatten().collect(),
+                Era::Win2000 => [documents, Some(computer), network, Some(recycle)].into_iter().flatten().collect(),
             };
             let mut folders: Vec<NodeSpec> =
                 desktop_folders_with(switches)
@@ -2331,8 +2334,8 @@ fn tree_rows(era: Era, id: &str) -> Option<Vec<NodeSpec>> {
             rows.extend(folders);
             Some(rows)
         }
-        MY_COMPUTER => Some(
-            read_my_computer(era, true)
+        MY_COMPUTER => {
+            let mut rows: Vec<NodeSpec> = read_my_computer(era, true)
                 .items
                 .into_iter()
                 .map(|i| match i.picture {
@@ -2342,10 +2345,24 @@ fn tree_rows(era: Era, id: &str) -> Option<Vec<NodeSpec>> {
                         NodeSpec { id: i.id, name: i.name, kind: NodeKind::Drive(k), has_rows: rows, hidden: false }
                     }
                     Picture::Art(Art::Printers) => NodeSpec { id: i.id, name: i.name, kind: NodeKind::Printers, has_rows: false, hidden: false },
+                    // XP's places of My Computer (`xp_computer_folders`): folders that are never
+                    // deleted or renamed from here.
+                    Picture::Art(Art::Folder) => {
+                        let rows = has_folders(Path::new(&i.id), switches);
+                        NodeSpec { id: i.id, name: i.name, kind: NodeKind::PlaceFolder, has_rows: rows, hidden: false }
+                    }
                     _ => NodeSpec { id: i.id, name: i.name, kind: NodeKind::ControlPanel, has_rows: false, hidden: false },
                 })
-                .collect(),
-        ),
+                .collect();
+            // XP's tree has Control Panel after the drives, before Shared Documents (the survey,
+            // section 8), though XP's My Computer window does not show it; with its plus box, as XP's
+            // (opened, it has no rows here and the box goes).
+            if era == Era::Win2000 && XP_STYLE.load(Ordering::SeqCst) {
+                let at = rows.iter().position(|r| r.kind == NodeKind::PlaceFolder).unwrap_or(rows.len());
+                rows.insert(at,NodeSpec { id: file_ops::CONTROL_PANEL.into(), name: "Control Panel".into(), kind: NodeKind::ControlPanel, has_rows: true, hidden: false });
+            }
+            Some(rows)
+        }
         "::my-documents" => folder_rows(&shell::documents_folder()?),
         _ if id.starts_with("::") => Some(Vec::new()),
         _ => folder_rows(Path::new(id)),
@@ -2656,7 +2673,7 @@ fn dest_of_item(item: &Item) -> Dest {
 
 fn dest_of_node(kind: NodeKind, id: &str) -> Dest {
     match kind {
-        NodeKind::Folder | NodeKind::Drive(_) => Dest::Folder(PathBuf::from(id)),
+        NodeKind::Folder | NodeKind::Drive(_) | NodeKind::PlaceFolder => Dest::Folder(PathBuf::from(id)),
         NodeKind::MyDocuments => shell::documents_folder().map_or(Dest::Refuse, Dest::Folder),
         NodeKind::Desktop => shell::desktop_folder().map_or(Dest::Refuse, Dest::Folder),
         NodeKind::RecycleBin => Dest::RecycleBin,
@@ -3192,6 +3209,8 @@ fn node_target(n: &pane::Node) -> Option<Target> {
         NodeKind::MyDocuments => ItemKind::System(System::MyDocuments),
         NodeKind::MyComputer => ItemKind::System(System::MyComputer),
         NodeKind::RecycleBin => ItemKind::System(System::RecycleBin),
+        NodeKind::NetworkPlaces => ItemKind::System(System::MyNetworkPlaces),
+        NodeKind::PlaceFolder => ItemKind::Folder,
         NodeKind::ControlPanel | NodeKind::Printers => ItemKind::Place,
     };
     let id = match n.kind {
@@ -3205,7 +3224,7 @@ fn node_target(n: &pane::Node) -> Option<Target> {
 /// The folder a tree row stands for (a folder, a drive, My Documents' folder).
 fn node_folder(n: &pane::Node) -> Option<PathBuf> {
     match n.kind {
-        NodeKind::Folder | NodeKind::Drive(_) => Some(PathBuf::from(&n.id)),
+        NodeKind::Folder | NodeKind::Drive(_) | NodeKind::PlaceFolder => Some(PathBuf::from(&n.id)),
         NodeKind::MyDocuments => shell::documents_folder(),
         _ => None,
     }
