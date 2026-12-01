@@ -337,16 +337,33 @@ enum Drag {
     Thumb(Axis, i32, i32),
 }
 
-/// A stroke of the Pencil or the Brush: its pen and color, its last point, the picture before it
-/// (for Undo) and what of the picture it changed.
+/// What a drag with a drawing tool draws.
+#[derive(Clone, Debug)]
+enum Draw {
+    /// A pen along the mouse's path (Pencil, Brush, Eraser).
+    Pen(tools::Pen),
+    /// The Color Eraser: only the foreground color's pixels become the background color.
+    ColorErase(tools::Pen),
+    /// A line this wide from the start to the pointer, drawn afresh at every move.
+    Line(i32),
+    /// A shape whose box runs from the start to the pointer, drawn afresh at every move.
+    Shape(tools::Shape),
+}
+
+/// A drag of a drawing tool: what it draws, its colors (the line's and the inside's), which
+/// button, where it started and is now, the picture before it (for Undo and for drawing a line
+/// or shape afresh), what it changed, and the line's or shape's last place.
 #[derive(Clone, Debug)]
 struct Stroke {
-    pen: tools::Pen,
+    draw: Draw,
     color: u32,
+    inside: u32,
     right: bool,
+    start: (i32, i32),
     last: (i32, i32),
     before: Picture,
     changed: Rect,
+    shown: Rect,
 }
 
 pub struct PaintWindow {
@@ -719,6 +736,10 @@ impl PaintWindow {
     pub fn size_text(&self) -> String {
         match self.drag {
             Some(Drag::Resize(_, (w, h))) => format!("{w}x{h}"),
+            _ if matches!(self.stroke.as_ref().map(|s| &s.draw), Some(Draw::Shape(_))) => {
+                let s = self.stroke.as_ref().unwrap();
+                format!("{}x{}", (s.last.0 - s.start.0).abs(), (s.last.1 - s.start.1).abs())
+            }
             _ => String::new(),
         }
     }
@@ -745,35 +766,114 @@ impl PaintWindow {
         self.layout.panes(self.screen_w).get(1).copied()
     }
 
-    /// Starts a stroke at window point (x, y) when the tool draws one (Pencil, Brush).
+    /// The status bar's size pane, if it shows.
+    fn size_pane(&self) -> Option<Rect> {
+        self.layout.panes(self.screen_w).get(2).copied()
+    }
+
+    /// The window parts a change of `r` (picture pixels) shows in, with the panes that follow it.
+    fn parts_for(&self, r: Rect) -> Vec<Rect> {
+        [Some(self.on_window(r)), self.position_pane(), self.size_pane()].into_iter().flatten().filter(|p| p.w > 0 && p.h > 0).collect()
+    }
+
+    /// The tools that act at a click (Fill With Color, Pick Color) or start a drag (the others
+    /// that draw) at window point (x, y), with the right button or the left. True if one did.
     fn start_stroke(&mut self, x: i32, y: i32, right: bool) -> bool {
-        let pen = match self.tool {
-            Tool::Pencil => tools::Pen::pixel(),
-            Tool::Brush => tools::Pen::brush(self.options.brush),
+        let at = self.picture_point(x, y);
+        let (color, other) = if right { (self.bg, self.fg) } else { (self.fg, self.bg) };
+        let width = self.options.width as i32 + 1;
+        let draw = match self.tool {
+            Tool::Pencil => Draw::Pen(tools::Pen::pixel()),
+            Tool::Brush => Draw::Pen(tools::Pen::brush(self.options.brush)),
+            Tool::Eraser if right => Draw::ColorErase(tools::Pen::square(4 + 2 * self.options.eraser as i32)),
+            Tool::Eraser => Draw::Pen(tools::Pen::square(4 + 2 * self.options.eraser as i32)),
+            Tool::Line => Draw::Line(width),
+            Tool::Rectangle => Draw::Shape(tools::Shape::Rectangle),
+            Tool::Ellipse => Draw::Shape(tools::Shape::Ellipse),
+            Tool::RoundRect => Draw::Shape(tools::Shape::RoundRect),
+            Tool::Fill => {
+                let before = self.picture.clone();
+                let changed = tools::flood_fill(&mut self.picture, at, color);
+                self.history.record(&before, &self.picture, changed);
+                self.dirty = Some(self.parts_for(changed));
+                return true;
+            }
+            Tool::Magnifier => {
+                // A click zooms to 4x there (Large Size), or back to 1x (notes §4.6). PROVISIONAL:
+                // the box that follows the pointer before the click is not drawn yet.
+                let z = if self.zoom == 1 { 4 } else { 1 };
+                self.set_zoom(z);
+                let v = self.layout.view;
+                self.scroll_to(Axis::H, at.0 * z + MARGIN - v.w / 2);
+                self.scroll_to(Axis::V, at.1 * z + MARGIN - v.h / 2);
+                return true;
+            }
+            Tool::Pick => {
+                // PROVISIONAL: the tool stays Pick Color (whether 98 went back to the tool before
+                // is not settled: notes §4.5).
+                if let Some(c) = self.picture.get(at.0, at.1) {
+                    if right { self.bg = c & 0xFFFFFF } else { self.fg = c & 0xFFFFFF }
+                }
+                return true;
+            }
             _ => return false,
         };
-        let at = self.picture_point(x, y);
-        let color = if right { self.bg } else { self.fg };
+        // The Eraser erases with the background color (its left button), whichever button.
+        let color = if self.tool == Tool::Eraser { self.bg } else { color };
         let before = self.picture.clone();
-        let changed = pen.stroke(&mut self.picture, at, at, color);
-        self.stroke = Some(Stroke { pen, color, right, last: at, before, changed });
+        let mut s = Stroke { draw, color, inside: other, right, start: at, last: at, before, changed: Rect::new(at.0, at.1, 0, 0), shown: Rect::new(0, 0, 0, 0) };
+        let first = Self::draw_segment(&mut self.picture, &mut s, at, self.options.fill, width);
+        self.stroke = Some(s);
         self.pointer_at = Some(at);
-        self.dirty = Some([Some(self.on_window(changed)), self.position_pane()].into_iter().flatten().collect());
+        self.dirty = Some(self.parts_for(first));
         true
     }
 
-    /// The stroke goes on to window point (x, y): one segment, and only it is painted again.
-    fn continue_stroke(&mut self, x: i32, y: i32) -> bool {
-        let at = self.picture_point(x, y);
-        let Some(s) = self.stroke.as_mut() else { return false };
-        if at == s.last {
-            return false;
-        }
-        let seg = s.pen.stroke(&mut self.picture, s.last, at, s.color);
+    /// Draws the stroke on to `at`: a pen's segment, or the line or shape afresh (its last place
+    /// put back from the picture before the drag). Returns the picture's rectangle that changed.
+    fn draw_segment(p: &mut Picture, s: &mut Stroke, at: (i32, i32), style: usize, width: i32) -> Rect {
+        let seg = match &s.draw {
+            Draw::Pen(pen) => pen.stroke(p, s.last, at, s.color),
+            Draw::ColorErase(pen) => pen.replace(p, s.last, at, s.inside, s.color),
+            Draw::Line(_) | Draw::Shape(_) => {
+                let old = s.shown;
+                restore(p, &s.before, old);
+                let new = match s.draw {
+                    Draw::Line(w) => {
+                        let pts = tools::wide_line_points(s.start, at, w);
+                        for &(x, y) in &pts {
+                            p.set(x, y, s.color);
+                        }
+                        bounds(&pts)
+                    }
+                    Draw::Shape(shape) => {
+                        // Fill style 3 is the inside alone, in the line's color (notes §4.11).
+                        tools::draw_shape(p, shape, s.start, at, width, style, s.color, s.inside)
+                    }
+                    _ => unreachable!(),
+                };
+                s.shown = new;
+                tools::union(old, new)
+            }
+        };
         s.changed = tools::union(s.changed, seg);
         s.last = at;
+        seg
+    }
+
+    /// The stroke goes on to window point (x, y): only what changed is painted again.
+    fn continue_stroke(&mut self, x: i32, y: i32) -> bool {
+        let at = self.picture_point(x, y);
+        let (style, width) = (self.options.fill, self.options.width as i32 + 1);
+        let Some(mut s) = self.stroke.take() else { return false };
+        if at == s.last {
+            self.stroke = Some(s);
+            return false;
+        }
+        let seg = Self::draw_segment(&mut self.picture, &mut s, at, style, width);
+        self.stroke = Some(s);
         self.pointer_at = (self.canvas_rect().contains(x, y) && self.layout.view.contains(x, y)).then_some(at);
-        self.dirty = Some([Some(self.on_window(seg)), self.position_pane()].into_iter().flatten().collect());
+        self.dirty = Some(self.parts_for(seg));
         true
     }
 
@@ -784,6 +884,23 @@ impl PaintWindow {
         }
     }
 
+    /// Esc, or the other button, during a line or a shape: it goes, as on 98 (notes §4.15). A
+    /// pen's stroke stays (PROVISIONAL: not tried on 98). True if something was cancelled.
+    fn cancel_stroke(&mut self) -> bool {
+        match self.stroke.take() {
+            Some(s) if matches!(s.draw, Draw::Line(_) | Draw::Shape(_)) => {
+                restore(&mut self.picture, &s.before, s.shown);
+                self.dirty = Some(self.parts_for(s.shown));
+                true
+            }
+            Some(s) => {
+                self.stroke = Some(s);
+                self.end_stroke();
+                false
+            }
+            None => false,
+        }
+    }
     // -----------------------------------------------------------------------------------------
     // Painting.
 
@@ -1042,6 +1159,25 @@ impl PaintWindow {
 
 /// The brush shapes' sizes (round 7, 4, 1; square 8, 5, 2; '/' 8, 5, 2; '\' 8, 5, 2).
 pub const BRUSH_SIZES: [i32; 12] = [7, 4, 1, 8, 5, 2, 8, 5, 2, 8, 5, 2];
+
+/// Puts the rectangle `r` of `before` back into `p` (same size).
+fn restore(p: &mut Picture, before: &Picture, r: Rect) {
+    for y in r.y.max(0)..r.bottom().min(p.h) {
+        for x in r.x.max(0)..r.right().min(p.w) {
+            let i = (y * p.w + x) as usize;
+            p.px[i] = before.px[i];
+        }
+    }
+}
+
+/// The rectangle a set of points covers.
+fn bounds(pts: &[(i32, i32)]) -> Rect {
+    let x0 = pts.iter().map(|p| p.0).min().unwrap_or(0);
+    let y0 = pts.iter().map(|p| p.1).min().unwrap_or(0);
+    let x1 = pts.iter().map(|p| p.0).max().unwrap_or(-1);
+    let y1 = pts.iter().map(|p| p.1).max().unwrap_or(-1);
+    Rect::new(x0, y0, x1 - x0 + 1, y1 - y0 + 1)
+}
 
 /// Where each brush shape stands in its options box (left, top, size).
 const BRUSH_PLACES: [(i32, i32, i32); 12] =
@@ -1306,6 +1442,7 @@ impl Form for PaintWindow {
         }
         if key == Key::Escape {
             self.drag = None;
+            self.cancel_stroke();
             return Some(Vec::new());
         }
         if let Some(c) = shortcut(key, mods) {
@@ -1396,7 +1533,12 @@ impl Form for PaintWindow {
                 self.scroll_to(axis, to);
                 Press::Hold(Part::Scroll(axis, p))
             }
-            Some(Part::Canvas) if self.stroke.is_none() && self.start_stroke(x, y, false) => Press::Grab(Part::Canvas, 0),
+            // The left button during a right-button line or shape cancels it.
+            Some(Part::Canvas) if self.stroke.as_ref().is_some_and(|s| s.right) => {
+                self.cancel_stroke();
+                Press::Done
+            }
+            Some(Part::Canvas) if self.start_stroke(x, y, false) && self.stroke.is_some() => Press::Grab(Part::Canvas, 0),
             Some(Part::Canvas) => Press::Done,
             None => Press::Nothing,
             Some(_) => Press::Done,
@@ -1478,6 +1620,11 @@ impl Form for PaintWindow {
             return Vec::new();
         }
         // The right button draws in the background color (98's rule for every tool).
+        // The right button during a left-button line or shape cancels it.
+        if down && self.stroke.as_ref().is_some_and(|s| !s.right) {
+            self.cancel_stroke();
+            return Vec::new();
+        }
         if down && self.stroke.is_none() && self.hit(x, y) == Some(Part::Canvas) && self.start_stroke(x, y, true) {
             return Vec::new();
         }

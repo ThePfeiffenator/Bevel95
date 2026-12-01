@@ -192,3 +192,109 @@ fn paint_matches_the_owners_windows_98() {
     println!("by design (not counted):\n{}", by_design.join("\n"));
     assert_eq!(total, 0, "pixels differ:\n{}", report.join("\n"));
 }
+
+/// The blobs a survey script cut from a capture (`private/probes/paint/scratch/*-blobs.txt`): each
+/// shape's top-left, size and rows ('.' empty, any other character a color).
+fn blobs(name: &str) -> Vec<((i32, i32), Vec<Vec<u8>>)> {
+    let text = std::fs::read_to_string(private().join("probes").join("paint").join("scratch").join(name)).unwrap();
+    let mut out: Vec<((i32, i32), Vec<Vec<u8>>)> = Vec::new();
+    for line in text.lines() {
+        if let Some(rest) = line.trim_start_matches('\u{feff}').strip_prefix("blob at (") {
+            let (xy, _) = rest.split_once(')').unwrap();
+            let (x, y) = xy.split_once(',').unwrap();
+            out.push(((x.parse().unwrap(), y.parse().unwrap()), Vec::new()));
+        } else if let Some(last) = out.last_mut() {
+            last.1.push(line.bytes().collect());
+        }
+    }
+    out
+}
+
+/// The blob whose top-left is `at`.
+fn blob(all: &[((i32, i32), Vec<Vec<u8>>)], at: (i32, i32)) -> &Vec<Vec<u8>> {
+    &all.iter().find(|b| b.0 == at).unwrap_or_else(|| panic!("no blob at {at:?}")).1
+}
+
+/// Pixels differing between a set of points (canvas coordinates) and a blob at `at` (any ink).
+fn differ(points: &[(i32, i32)], rows: &[Vec<u8>], at: (i32, i32)) -> usize {
+    let theirs: std::collections::HashSet<(i32, i32)> =
+        rows.iter().enumerate().flat_map(|(y, r)| r.iter().enumerate().filter(|&(_, &c)| c != b'.').map(move |(x, _)| (at.0 + x as i32, at.1 + y as i32))).collect();
+    let ours: std::collections::HashSet<(i32, i32)> = points.iter().copied().collect();
+    ours.symmetric_difference(&theirs).count()
+}
+
+#[test]
+#[ignore = "needs the owner's Windows 98 measurements in private/"]
+fn shapes_match_98s() {
+    use bevel_core::paint_app::tools;
+    let mut report = Vec::new();
+    let mut total = 0;
+    // Lines 1 to 5 wide, from (24 + 70 k, 12 + 45 (w - 1)) by (40,0), (30,30), (40,13), (13,40).
+    let lines = blobs("lines-blobs.txt");
+    for w in 1..=5 {
+        for (k, v) in [(40, 0), (30, 30), (40, 13), (13, 40)].into_iter().enumerate() {
+            let a = (24 + 70 * k as i32, 12 + 45 * (w - 1));
+            let pts = tools::wide_line_points(a, (a.0 + v.0, a.1 + v.1), w);
+            let x0 = pts.iter().map(|p| p.0).min().unwrap();
+            let y0 = pts.iter().map(|p| p.1).min().unwrap();
+            let theirs = lines.iter().filter(|b| (b.0.1 - a.1).abs() < 8 && (b.0.0 - a.0).abs() < 4 && b.1.len() > 1 || (b.0 == (x0, y0))).map(|b| b.0).next();
+            let n = theirs.map_or(pts.len(), |at| differ(&pts, blob(&lines, at), at));
+            total += n;
+            report.push(format!("line width {w} by {v:?}: {n} differ"));
+        }
+    }
+    // Ellipses (row 21) at width 1; fill styles (row 171); width 3 (row 231).
+    let shapes = blobs("shapes-blobs.txt");
+    let ellipse = |at: (i32, i32), w: i32, h: i32, width: i32, inside: bool| -> Vec<(i32, i32)> {
+        let m = tools::ellipse_mask(w, h, width);
+        (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).filter(|&(x, y)| m[(y * w + x) as usize] == 1 || (inside && m[(y * w + x) as usize] == 2)).map(|(x, y)| (at.0 + x, at.1 + y)).collect()
+    };
+    for (x, w, h) in [(20, 2, 2), (30, 3, 3), (41, 4, 4), (53, 5, 5), (66, 6, 6), (80, 7, 7), (95, 8, 8), (111, 10, 10), (129, 12, 12), (149, 15, 15), (172, 20, 12), (200, 31, 31)] {
+        let n = differ(&ellipse((x, 21), w, h, 1, false), blob(&shapes, (x, 21)), (x, 21));
+        total += n;
+        report.push(format!("ellipse {w}x{h}: {n} differ"));
+    }
+    for (at, w, h, width, inside) in [((11, 171), 24, 16, 1, true), ((45, 171), 24, 16, 1, true), ((11, 231), 24, 16, 3, false), ((45, 231), 9, 9, 3, false)] {
+        let n = differ(&ellipse(at, w, h, width, inside), blob(&shapes, at), at);
+        total += n;
+        report.push(format!("ellipse {w}x{h} width {width} inside {inside}: {n} differ"));
+    }
+    // Rounded rectangles (row 71) and rectangles (row 121) at width 1, through `draw_shape`.
+    let drawn = |shape: tools::Shape, at: (i32, i32), w: i32, h: i32, width: i32, style: usize| -> Vec<(i32, i32)> {
+        let mut p = bevel_core::paint_app::picture::Picture::new(300, 300, 0xFFFFFF);
+        tools::draw_shape(&mut p, shape, at, (at.0 + w, at.1 + h), width, style, 0x000000, 0xFF0000);
+        (0..300).flat_map(|y| (0..300).map(move |x| (x, y))).filter(|&(x, y)| p.get(x, y) != Some(0xFFFF_FFFF)).collect()
+    };
+    for (row, shape, name) in [(71, tools::Shape::RoundRect, "rounded rectangle"), (121, tools::Shape::Rectangle, "rectangle")] {
+        for (x, w, h) in [(20, 2, 2), (30, 3, 3), (41, 4, 4), (53, 5, 5), (66, 6, 6), (80, 7, 7), (95, 8, 8), (111, 10, 10), (129, 12, 12), (149, 15, 15), (172, 20, 12), (200, 31, 31)] {
+            let n = differ(&drawn(shape, (x, row), w, h, 1, 0), blob(&shapes, (x, row)), (x, row));
+            total += n;
+            report.push(format!("{name} {w}x{h}: {n} differ"));
+        }
+    }
+    for (at, shape, w, h, width, style) in [
+        ((79, 171), tools::Shape::RoundRect, 24, 16, 1, 1),
+        ((113, 171), tools::Shape::RoundRect, 24, 16, 1, 2),
+        ((147, 171), tools::Shape::Rectangle, 24, 16, 1, 1),
+        ((181, 171), tools::Shape::Rectangle, 24, 16, 1, 2),
+        ((65, 231), tools::Shape::RoundRect, 24, 16, 3, 0),
+        ((99, 231), tools::Shape::RoundRect, 9, 9, 3, 0),
+        ((119, 231), tools::Shape::Rectangle, 24, 16, 3, 0),
+        ((153, 231), tools::Shape::Rectangle, 9, 9, 3, 0),
+    ] {
+        let n = differ(&drawn(shape, at, w, h, width, style), blob(&shapes, at), at);
+        total += n;
+        report.push(format!("{shape:?} {w}x{h} width {width} style {style}: {n} differ"));
+    }
+    println!("{}", report.join("\n"));
+    // Exact by now: lines 1 wide, the ellipses 1 wide at every captured size with both fill styles
+    // and 3 wide at 24 x 16, every rectangle, the rounded rectangles up to 15 x 15. PROVISIONAL
+    // (counted apart, decisions.md "Paint"): lines 2 to 5 wide, a 3-wide ellipse of 9 x 9, the
+    // rounded rectangles over 15 (their 16 x 16 corners are not yet 98's).
+    let open = |l: &str| ["line width 2", "line width 3", "line width 4", "line width 5", "9x9 width 3", "rounded rectangle 20x12", "rounded rectangle 31x31", "RoundRect 24x16"].iter().any(|p| l.contains(p));
+    let count = |l: &str| l.rsplit(": ").next().and_then(|s| s.split(' ').next()).and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
+    let exact: usize = report.iter().filter(|l| !open(l)).map(|l| count(l)).sum();
+    let provisional: usize = report.iter().filter(|l| open(l)).map(|l| count(l)).sum();
+    println!("exact families: {exact} differ; provisional: {provisional} differ (of {total})");
+    assert_eq!(exact, 0, "{}", report.join("\n"));
+}

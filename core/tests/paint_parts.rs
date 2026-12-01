@@ -145,3 +145,39 @@ fn time_per_mouse_move() {
         );
     }
 }
+
+#[test]
+fn lines_and_shapes_follow_the_mouse_and_the_other_button_cancels_them() {
+    use bevel_core::kit::Button;
+    let (r, b) = fonts();
+    let fonts = Fonts { regular: &r, bold: &b };
+    let mut w = window((800, 572), &fonts);
+    let blank = w.picture.clone();
+    let (ox, oy) = w.canvas_origin();
+    let mut ctl = Controller::default();
+    // A rectangle dragged out and let go: one Undo step; Undo gives the blank picture back.
+    w.tool = Tool::Rectangle;
+    ctl.mouse_down(&mut w, ox + 10, oy + 10);
+    ctl.mouse_move(&mut w, ox + 40, oy + 30);
+    ctl.mouse_move(&mut w, ox + 20, oy + 20);
+    ctl.mouse_up(&mut w, ox + 20, oy + 20);
+    let drawn = w.picture.px.iter().filter(|&&c| c == 0xFF00_0000).count();
+    assert_eq!(drawn, 4 * 10 - 4, "only the last box, 10 x 10, stays");
+    assert!(w.command(bevel_core::paint_app::Command::Undo));
+    assert!(w.picture == blank);
+    // A line with the right button pressed during it: nothing stays, nothing to undo.
+    w.tool = Tool::Line;
+    ctl.mouse_down(&mut w, ox + 5, oy + 5);
+    ctl.mouse_move(&mut w, ox + 50, oy + 9);
+    ctl.button(&mut w, Button::Right, true, ox + 50, oy + 9);
+    ctl.button(&mut w, Button::Right, false, ox + 50, oy + 9);
+    ctl.mouse_up(&mut w, ox + 50, oy + 9);
+    assert!(w.picture == blank);
+    assert!(!w.history.can_undo());
+    // Fill with the right button: the background color.
+    w.tool = Tool::Fill;
+    w.bg = 0x00FF00;
+    ctl.button(&mut w, Button::Right, true, ox + 3, oy + 3);
+    ctl.button(&mut w, Button::Right, false, ox + 3, oy + 3);
+    assert!(w.picture.px.iter().all(|&c| c == 0xFF00_FF00));
+}

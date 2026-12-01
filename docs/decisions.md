@@ -9896,3 +9896,41 @@ Paint is 1920 x 1050 at 1x, 8 million screen pixels per mouse move.
 - Live (`tools/dev/paint.ps1`, size 2, scratch data): a Pencil stroke, then the Brush round 7 in red, then a
   right-button stroke in white across both (`caps/stroke-main.png`): drawn as dragged, the window around them
   untouched.
+**Step 3, first part: the drawing tools without selection** (the rest of step 3 is left: below).
+- Built (`paint_app::tools`, the strokes in `PaintWindow`): Pencil, Brush (12 shapes), Eraser (4, 6, 8, 10;
+  the left button erases to the background color; the right button is the Color Eraser: only the
+  foreground color's pixels become the background color, notes §4.3), Fill With Color (4-connected, the
+  clicked pixel's exact color), Pick Color (left: foreground, right: background), Line (5 widths),
+  Rectangle, Ellipse, Rounded Rectangle (the three fill styles: outline; outline and inside in the other
+  color; the inside alone in the line's color), and the Magnifier's click (to 4x there, or back to 1x; the
+  box's 1x 2x 6x 8x and View > Zoom's Normal and Large Size already zoom; Show Grid at 4x and over draws
+  98's dotted grid). The left button draws in the foreground color, the right in the background color;
+  a line or shape is drawn afresh from the picture before the drag at every move (only the old and the
+  new place are painted again); its box takes the start pixel and leaves out the end pixel (a drag of
+  (2, 2) is a 2 x 2 box; of (0, n) nothing); Esc or the other button during a line or a shape cancels it;
+  each stroke, line, shape and fill is one Undo step. The status bar's third pane shows a shape's size
+  while it is dragged.
+- **98's own rules, found from the captures** (`core/tests/paint_pc.rs`, `shapes_match_98s`, ignored: the
+  survey's `scratch/shapes-blobs.txt` and `lines-blobs.txt`): lines 1 wide: the classic integer Bresenham,
+  both ends, 0 pixels differ at (40,0), (30,30), (40,13), (13,40). **The ellipse** (the research item):
+  the midpoint algorithm with whole radii ((w - 1)/2 and (h - 1)/2 rounded down), the two halves one
+  pixel apart in an even size, and the change from one pixel per column to one per row made only when the
+  next column would pass the 45-degree point; filled, each row from its outline's leftmost pixel to its
+  rightmost; 3 wide, the filled ellipse less the filled ellipse of the box 3 in. **0 pixels differ** at
+  all 12 captured sizes (2x2 to 31x31 and 20x12), with fill styles 2 and 3 at 24x16 and 3 wide at 24x16.
+  Rectangles (Windows' Rectangle: the outline inside the box): 0 differ at the 12 sizes, both fill
+  styles and 3 wide at 24x16 and 9x9. Rounded rectangles up to 15 x 15 (equal to the ellipse): 0 differ.
+- **PROVISIONAL**, with the counts: lines 2 to 5 wide (a band with round ends, a pixel in when its centre
+  is: horizontal lines exact but width 3 (4 pixels), diagonals 12 to 34 pixels off each); a 3-wide ellipse
+  of 9 x 9 (2 pixels, its 3 x 3 hole is 98's 3 x 1, and 1 pixel of the capture's last row looks like
+  something else drawn there); rounded rectangles over 15 (8 pixels at 20x12 and 24x16, 36 at 31x31: 98's
+  RoundRect corners are rounder than this ellipse's quarter: Windows' own corner rule, not found yet);
+  Pick Color stays the tool after a pick (98's capture leaves it open); a Pencil, Brush or Eraser stroke is
+  not cancelled by the other button (not tried on 98); the Magnifier's box under the pointer.
+- **Left for the next builder (step 3)**: Polygon, Curve (cubic Bezier with 98's flattening), Airbrush
+  (sizes 9, 17, 23; the measured densities; a timer only while held), the Magnifier's box, Custom zoom
+  (dialog), the tools' cursors (98's are monochrome 32 x 32 in the resources, `files/win98/res/.rsrc/CURSOR`;
+  which is which is not known yet), the exact wide lines and rounded corners. Then steps 4 and 5.
+- Tests: `paint_app::tools` (the staircase holds Fill, the Color Eraser, the box rule, the captured
+  ellipse counts), `core/tests/paint_parts.rs` (a rectangle dragged and undone, a line cancelled by the
+  right button leaves nothing and no Undo step, Fill with the right button).
