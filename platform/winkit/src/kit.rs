@@ -179,6 +179,12 @@ struct Host<H: Hosted> {
     luna_held: Option<bevel_core::window::TitleButton>,
     /// What the form's frame showed at its last painting (XP's frame is drawn and hit from it).
     luna_rec: RefCell<Option<bevel_core::luna::Record>>,
+    /// Partial repaints (Paint's canvas, 2026-12-01): the window's 1x picture as last painted,
+    /// kept only for a form that has named the parts it changed (`Form::take_dirty`), and those
+    /// parts waiting to be painted. Every other window paints whole as before.
+    kept: RefCell<Option<Framebuffer>>,
+    parts: RefCell<Vec<bevel_core::fb::Rect>>,
+    uses_parts: Cell<bool>,
 }
 
 /// Whether XP's frame goes around `form` painted with `look`, and the frame it paints: a dry
@@ -232,6 +238,8 @@ fn bounds<F: Form>(form: &F, dy: i32) -> bevel_core::fb::Rect {
 enum Later<P> {
     Effect(P),
     Repaint,
+    /// Only this part of the window (screen pixels) is painted again (`Form::take_dirty`).
+    RepaintPart(RECT),
     RestartCaret,
     /// An open list came or went: the window grows or shrinks around it (`reshape`).
     Reshape,
@@ -265,7 +273,79 @@ impl<H: Hosted> Host<H> {
         }
     }
 
-    fn paint(&self, hdc: windows_sys::Win32::Graphics::Gdi::HDC) {
+    /// Whether the window is the plain case partial repaints serve: no XP frame, no open list,
+    /// the window exactly the form.
+    fn plain(&self) -> bool {
+        let form = self.hosted.form();
+        !self.luna && self.origin == (0, 0) && self.extent == form.size() && form.drop_rect().is_none()
+    }
+
+    /// The screen pixels a 1x part of the form covers on the window (`Scale::dirty`, cut at the
+    /// window's edges).
+    fn screen_part(&self, r: bevel_core::fb::Rect) -> Option<bevel_core::fb::Rect> {
+        let s = self.look.scale;
+        let (w, h) = self.hosted.form().size();
+        let d = s.dirty(r);
+        let (x0, y0) = (d.x.max(0), d.y.max(0));
+        let (x1, y1) = (d.right().min(s.len(w)), d.bottom().min(s.len(h)));
+        (x1 > x0 && y1 > y0).then(|| bevel_core::fb::Rect::new(x0, y0, x1 - x0, y1 - y0))
+    }
+
+    /// Whether what Windows is about to have painted is exactly the waiting parts (nothing else
+    /// was uncovered or invalidated meanwhile).
+    fn update_is_parts(&self, hwnd: HWND) -> bool {
+        use windows_sys::Win32::Graphics::Gdi::{EqualRgn, GetUpdateRgn};
+        let parts = self.parts.borrow();
+        if !self.uses_parts.get() || parts.is_empty() {
+            return false;
+        }
+        // SAFETY: regions made and deleted here; our own window.
+        unsafe {
+            let want = CreateRectRgn(0, 0, 0, 0);
+            for r in parts.iter().filter_map(|&r| self.screen_part(r)) {
+                let one = CreateRectRgn(r.x, r.y, r.right(), r.bottom());
+                CombineRgn(want, want, one, RGN_OR);
+                DeleteObject(one);
+            }
+            let update = CreateRectRgn(0, 0, 0, 0);
+            GetUpdateRgn(hwnd, update, 0);
+            let same = EqualRgn(want, update) != 0;
+            DeleteObject(want);
+            DeleteObject(update);
+            same
+        }
+    }
+
+    /// Paints only the parts the form named (`parts`) into the kept picture, enlarges and copies
+    /// just those, when they are all Windows wants painted (`exact`). False: the whole window
+    /// must be painted.
+    fn paint_parts(&self, hdc: windows_sys::Win32::Graphics::Gdi::HDC, exact: bool) -> bool {
+        let parts = std::mem::take(&mut *self.parts.borrow_mut());
+        let form = self.hosted.form();
+        let (w, h) = form.size();
+        let mut kept = self.kept.borrow_mut();
+        let Some(fb) = kept.as_mut().filter(|fb| (fb.width, fb.height) == (w, h)) else { return false };
+        if !exact || parts.is_empty() || !self.plain() {
+            return false;
+        }
+        let s = self.look.scale;
+        let rects: Vec<_> = parts.iter().filter_map(|&r| self.screen_part(r)).collect();
+        for &r in &parts {
+            if !form.paint_part(fb, self.look.theme, &self.look.fonts(), r) {
+                return false;
+            }
+        }
+        for r in rects {
+            crate::util::blit_at(hdc, &s.enlarge_part(fb, r), r.x, r.y);
+        }
+        true
+    }
+
+    fn paint(&self, hdc: windows_sys::Win32::Graphics::Gdi::HDC, exact: bool) {
+        if self.uses_parts.get() && self.paint_parts(hdc, exact) {
+            return;
+        }
+        self.parts.borrow_mut().clear();
         let form = self.hosted.form();
         let (w, h) = form.size();
         let mut fb = Framebuffer::new(w, h, 0);
@@ -320,6 +400,9 @@ impl<H: Hosted> Host<H> {
             bevel_core::luna::lay_icons(&mut big, &frame_icons, whole, (ox, oy));
         }
         blit(hdc, &big, big.width);
+        // A window that paints in parts keeps its 1x picture for the next part.
+        let plain = self.plain() && (fb.width, fb.height) == (w, h) && ops.is_empty() && icons.is_empty();
+        *self.kept.borrow_mut() = (self.uses_parts.get() && plain).then_some(fb);
     }
 
     /// Handles one message; returns its answer (`None`: Windows' default) and what to do after.
@@ -600,10 +683,29 @@ impl<H: Hosted> Host<H> {
         if changed {
             self.hosted.input_changed();
             self.relayout();
-            if bounds(self.hosted.form(), self.dy()) != self.bounds_now() {
+            let reshape = bounds(self.hosted.form(), self.dy()) != self.bounds_now();
+            if reshape {
                 later.push(Later::Reshape);
             }
-            later.push(Later::Repaint);
+            // Only the parts the form names, when it names them (Paint's canvas): painted,
+            // enlarged and copied alone (`paint_parts`); the first time the whole window, which
+            // then is kept.
+            match self.hosted.form_mut().take_dirty() {
+                Some(parts) if !reshape && !luna_repaint => {
+                    let first = !self.uses_parts.replace(true) || self.kept.borrow().is_none();
+                    if first {
+                        later.push(Later::Repaint);
+                    } else {
+                        for r in parts {
+                            if let Some(p) = self.screen_part(r) {
+                                self.parts.borrow_mut().push(r);
+                                later.push(Later::RepaintPart(RECT { left: p.x, top: p.y, right: p.right(), bottom: p.bottom() }));
+                            }
+                        }
+                    }
+                }
+                _ => later.push(Later::Repaint),
+            }
         } else if luna_repaint {
             later.push(Later::Repaint);
         }
@@ -965,6 +1067,9 @@ pub fn open_another<H: Hosted>(
         luna_hot: None,
         luna_held: None,
         luna_rec: RefCell::new(luna),
+        kept: RefCell::new(None),
+        parts: RefCell::new(Vec::new()),
+        uses_parts: Cell::new(false),
     };
     host.relayout();
     WINDOWS.with(|w| w.borrow_mut().push(Slot { hwnd, kind: TypeId::of::<H>(), host: Some(Box::new(host)) }));
@@ -1305,6 +1410,10 @@ fn carry_out<H: Hosted>(hwnd: HWND, later: Todo<H>) {
                 // SAFETY: our own window.
                 unsafe { InvalidateRect(hwnd, null(), 0) };
             }
+            Later::RepaintPart(r) => {
+                // SAFETY: our own window and a rectangle that lives through the call.
+                unsafe { InvalidateRect(hwnd, &r, 0) };
+            }
             Later::Reshape => reshape::<H>(hwnd),
             Later::Shape => shape::<H>(hwnd),
             Later::RestartCaret => {
@@ -1422,9 +1531,11 @@ fn message<H: Hosted>(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> O
     let _scope = Scope::enter(TypeId::of::<H>(), hwnd);
     if msg == WM_PAINT {
         let mut ps = PAINTSTRUCT::default();
+        // Asked before BeginPaint, which empties the update region.
+        let exact = lift::<H, bool>(|host| host.update_is_parts(hwnd)).unwrap_or(false);
         // SAFETY: paired BeginPaint/EndPaint on our own window.
         let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
-        lift::<H, ()>(|host| host.paint(hdc));
+        lift::<H, ()>(|host| host.paint(hdc, exact));
         // SAFETY: see above.
         unsafe { EndPaint(hwnd, &ps) };
         return Some(0);

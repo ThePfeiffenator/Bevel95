@@ -13,6 +13,7 @@ pub mod art;
 pub mod menus;
 pub mod picture;
 pub mod settings;
+pub mod tools;
 pub mod undo;
 
 use crate::fb::{Framebuffer, Icon, Rect};
@@ -336,6 +337,18 @@ enum Drag {
     Thumb(Axis, i32, i32),
 }
 
+/// A stroke of the Pencil or the Brush: its pen and color, its last point, the picture before it
+/// (for Undo) and what of the picture it changed.
+#[derive(Clone, Debug)]
+struct Stroke {
+    pen: tools::Pen,
+    color: u32,
+    right: bool,
+    last: (i32, i32),
+    before: Picture,
+    changed: Rect,
+}
+
 pub struct PaintWindow {
     pub era: Era,
     pub picture: Picture,
@@ -369,6 +382,10 @@ pub struct PaintWindow {
     /// The pointer's place on the picture, while it is over it.
     pointer_at: Option<(i32, i32)>,
     drag: Option<Drag>,
+    /// The Pencil's or the Brush's stroke while a button is held.
+    stroke: Option<Stroke>,
+    /// The only parts the last event changed, when it knows them (Form::take_dirty).
+    dirty: Option<Vec<Rect>>,
     icon: Icon,
     title: String,
 }
@@ -402,6 +419,8 @@ impl PaintWindow {
             hover_tool: None,
             pointer_at: None,
             drag: None,
+            stroke: None,
+            dirty: None,
             icon: art::window_icon(16),
             title: String::new(),
         };
@@ -712,6 +731,60 @@ impl PaintWindow {
     }
 
     // -----------------------------------------------------------------------------------------
+    // Strokes.
+
+    /// The window rectangle a rectangle of the picture shows in (at the zoom), cut to the view.
+    fn on_window(&self, r: Rect) -> Rect {
+        let (ox, oy) = self.canvas_origin();
+        let z = self.zoom;
+        Rect::new(ox + r.x * z, oy + r.y * z, r.w * z, r.h * z).intersect(self.layout.view)
+    }
+
+    /// The status bar's position pane, if it shows.
+    fn position_pane(&self) -> Option<Rect> {
+        self.layout.panes(self.screen_w).get(1).copied()
+    }
+
+    /// Starts a stroke at window point (x, y) when the tool draws one (Pencil, Brush).
+    fn start_stroke(&mut self, x: i32, y: i32, right: bool) -> bool {
+        let pen = match self.tool {
+            Tool::Pencil => tools::Pen::pixel(),
+            Tool::Brush => tools::Pen::brush(self.options.brush),
+            _ => return false,
+        };
+        let at = self.picture_point(x, y);
+        let color = if right { self.bg } else { self.fg };
+        let before = self.picture.clone();
+        let changed = pen.stroke(&mut self.picture, at, at, color);
+        self.stroke = Some(Stroke { pen, color, right, last: at, before, changed });
+        self.pointer_at = Some(at);
+        self.dirty = Some([Some(self.on_window(changed)), self.position_pane()].into_iter().flatten().collect());
+        true
+    }
+
+    /// The stroke goes on to window point (x, y): one segment, and only it is painted again.
+    fn continue_stroke(&mut self, x: i32, y: i32) -> bool {
+        let at = self.picture_point(x, y);
+        let Some(s) = self.stroke.as_mut() else { return false };
+        if at == s.last {
+            return false;
+        }
+        let seg = s.pen.stroke(&mut self.picture, s.last, at, s.color);
+        s.changed = tools::union(s.changed, seg);
+        s.last = at;
+        self.pointer_at = (self.canvas_rect().contains(x, y) && self.layout.view.contains(x, y)).then_some(at);
+        self.dirty = Some([Some(self.on_window(seg)), self.position_pane()].into_iter().flatten().collect());
+        true
+    }
+
+    /// The button came up: the stroke is one step for Undo.
+    fn end_stroke(&mut self) {
+        if let Some(s) = self.stroke.take() {
+            self.history.record(&s.before, &self.picture, s.changed);
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
     // Painting.
 
     fn paint_tool_box(&self, fb: &mut Framebuffer, theme: &Theme, b: Rect) {
@@ -967,6 +1040,9 @@ impl PaintWindow {
     }
 }
 
+/// The brush shapes' sizes (round 7, 4, 1; square 8, 5, 2; '/' 8, 5, 2; '\' 8, 5, 2).
+pub const BRUSH_SIZES: [i32; 12] = [7, 4, 1, 8, 5, 2, 8, 5, 2, 8, 5, 2];
+
 /// Where each brush shape stands in its options box (left, top, size).
 const BRUSH_PLACES: [(i32, i32, i32); 12] =
     [(4, 5, 7), (18, 7, 4), (33, 8, 1), (3, 21, 8), (18, 22, 5), (32, 24, 2), (3, 37, 8), (18, 38, 5), (32, 40, 2), (3, 53, 8), (18, 54, 5), (32, 56, 2)];
@@ -1212,6 +1288,7 @@ impl Form for PaintWindow {
     }
 
     fn key(&mut self, key: Key, mods: Mods) -> Option<Vec<Effect<Part>>> {
+        self.dirty = None;
         if let Some(i) = self.titles.chosen.filter(|_| !self.titles.open) {
             let n = menus::TITLES.len();
             match key {
@@ -1274,6 +1351,7 @@ impl Form for PaintWindow {
     }
 
     fn press(&mut self, part: Option<Part>, x: i32, y: i32) -> Press<Part> {
+        self.dirty = None;
         self.leave_menus();
         match part {
             Some(p @ (Part::Minimize | Part::Maximize | Part::Close)) => Press::Hold(p),
@@ -1318,6 +1396,7 @@ impl Form for PaintWindow {
                 self.scroll_to(axis, to);
                 Press::Hold(Part::Scroll(axis, p))
             }
+            Some(Part::Canvas) if self.stroke.is_none() && self.start_stroke(x, y, false) => Press::Grab(Part::Canvas, 0),
             Some(Part::Canvas) => Press::Done,
             None => Press::Nothing,
             Some(_) => Press::Done,
@@ -1342,6 +1421,10 @@ impl Form for PaintWindow {
     }
 
     fn drag(&mut self, _part: Part, _grab_y: i32, _value: i32, x: i32, y: i32) -> bool {
+        self.dirty = None;
+        if self.stroke.as_ref().is_some_and(|s| !s.right) {
+            return self.continue_stroke(x, y);
+        }
         match self.drag {
             Some(Drag::Resize(h, size)) => {
                 let new = self.resize_size(h, x, y);
@@ -1370,6 +1453,12 @@ impl Form for PaintWindow {
     }
 
     fn dropped(&mut self, _part: Part, x: i32, y: i32) -> Vec<Effect<Part>> {
+        self.dirty = None;
+        if self.stroke.as_ref().is_some_and(|s| !s.right) {
+            self.continue_stroke(x, y);
+            self.end_stroke();
+            return Vec::new();
+        }
         if let Some(Drag::Resize(h, _)) = self.drag {
             let (w, hh) = self.resize_size(h, x, y);
             if (w, hh) != (self.picture.w, self.picture.h) {
@@ -1384,7 +1473,18 @@ impl Form for PaintWindow {
     }
 
     fn button(&mut self, button: Button, down: bool, x: i32, y: i32) -> Vec<Effect<Part>> {
+        self.dirty = None;
         if button != Button::Right {
+            return Vec::new();
+        }
+        // The right button draws in the background color (98's rule for every tool).
+        if down && self.stroke.is_none() && self.hit(x, y) == Some(Part::Canvas) && self.start_stroke(x, y, true) {
+            return Vec::new();
+        }
+        if !down && self.stroke.as_ref().is_some_and(|s| s.right) {
+            self.continue_stroke(x, y);
+            self.end_stroke();
+            self.dirty = None;
             return Vec::new();
         }
         if down && let Some(Part::Color(i)) = self.hit(x, y) {
@@ -1398,6 +1498,8 @@ impl Form for PaintWindow {
     }
 
     fn set_active(&mut self, active: bool) {
+        self.dirty = None;
+        self.end_stroke();
         self.active = active;
         if !active {
             self.leave_menus();
@@ -1406,6 +1508,10 @@ impl Form for PaintWindow {
     }
 
     fn hover(&mut self, x: i32, y: i32) -> bool {
+        self.dirty = None;
+        if self.stroke.as_ref().is_some_and(|s| s.right) {
+            return self.continue_stroke(x, y);
+        }
         let part = self.hit(x, y);
         let tool = match part {
             Some(Part::Tool(i)) => Some(i),
@@ -1418,12 +1524,25 @@ impl Form for PaintWindow {
         };
         let hot_changed = std::mem::replace(&mut self.titles.hot, hot) != hot && self.era == Era::Win2000;
         let changed = tool != self.hover_tool || at != self.pointer_at || hot_changed;
+        // Only the status bar's panes change (unless a menu title lights): painted alone.
+        if changed && !hot_changed {
+            let panes = self.layout.panes(self.screen_w);
+            let mut parts = Vec::new();
+            if tool != self.hover_tool {
+                parts.extend(panes.first().copied());
+            }
+            if at != self.pointer_at {
+                parts.extend(panes.get(1).copied());
+            }
+            self.dirty = Some(parts);
+        }
         self.hover_tool = tool;
         self.pointer_at = at;
         changed
     }
 
     fn pointer_left(&mut self) -> bool {
+        self.dirty = None;
         let changed = self.hover_tool.is_some() || self.pointer_at.is_some() || (self.titles.hot.is_some() && self.era == Era::Win2000);
         self.hover_tool = None;
         self.pointer_at = None;
@@ -1432,6 +1551,7 @@ impl Form for PaintWindow {
     }
 
     fn wheel(&mut self, notches: i32) {
+        self.dirty = None;
         let line = (self.layout.view.h / 10).max(1);
         self.scroll_to(Axis::V, self.scroll.1 - notches * 3 * line);
     }
@@ -1440,6 +1560,26 @@ impl Form for PaintWindow {
         match self.hit(x, y) {
             Some(Part::Handle(Handle::Right)) => Pointer::SizeWE,
             _ => Pointer::Arrow,
+        }
+    }
+
+    fn take_dirty(&mut self) -> Option<Vec<Rect>> {
+        self.dirty.take()
+    }
+
+    /// A part of the canvas (the picture and its handles) or of the status bar.
+    fn paint_part(&self, fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, part: Rect) -> bool {
+        let within = |o: Rect| part.x >= o.x && part.y >= o.y && part.right() <= o.right() && part.bottom() <= o.bottom();
+        if within(self.layout.view) {
+            self.paint_canvas(fb, part);
+            return true;
+        }
+        match self.layout.status {
+            Some(s) if within(s) => {
+                self.paint_status(fb, theme, fonts, s);
+                true
+            }
+            _ => false,
         }
     }
 }

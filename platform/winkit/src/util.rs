@@ -149,6 +149,29 @@ pub fn rect_h(r: &RECT) -> i32 {
     r.bottom - r.top
 }
 
+/// Copies `fb` (a part of the window's picture, already enlarged) to (x, y) of the window.
+pub fn blit_at(hdc: HDC, fb: &Framebuffer, x: i32, y: i32) {
+    if fb.width <= 0 || fb.height <= 0 {
+        return;
+    }
+    let info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: fb.width,
+            biHeight: -fb.height,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    // SAFETY: `fb.pixels` holds width*height 32-bit pixels matching `info`, alive for the call.
+    unsafe {
+        SetDIBitsToDevice(hdc, x, y, fb.width as u32, fb.height as u32, 0, 0, 0, fb.height as u32, fb.pixels.as_ptr().cast(), &info, DIB_RGB_COLORS)
+    };
+}
+
 /// Copies `fb` 1:1 to the top-left of `hdc` (no scaling: the caller already upscaled it
 /// with whole-number nearest-neighbour). Pixels beyond `width` are cut off.
 pub fn blit(hdc: HDC, fb: &Framebuffer, width: i32) {

@@ -9859,3 +9859,40 @@ commit; this section grows with them.
   (550 x 800 at the corner), choosing the Brush and its round 7, a color with each button, Ctrl+L hiding the
   color box (the canvas grows, the vertical scroll bar goes), paint.txt written at Exit
   (`caps/first-main.png`, `caps/tools-main.png`).
+**Step 2: a fast canvas (partial repaints in the shared window host).** The host painted the whole window
+at 1x, enlarged all of it and copied all of it on every change: at size 2 on a 4K screen, a maximized
+Paint is 1920 x 1050 at 1x, 8 million screen pixels per mouse move.
+- `kit::Form` gained two methods with defaults that change nothing: `take_dirty` (after an event, the only
+  parts that changed, in 1x pixels; `None` = the whole window) and `paint_part` (paints one part into the
+  window's picture as last painted). The host (`platform/winkit/src/kit.rs`) keeps the window's 1x picture
+  only for a form that has named parts once (`uses_parts`), and only in the plain case (no XP frame, no open
+  list, the window exactly the form); it invalidates just those parts' screen pixels (`Scale::dirty`: at a
+  quarter size one 1x pixel more all round, since a screen pixel there mixes its neighbours) and, at
+  WM_PAINT, paints them, enlarges them alone (`Scale::enlarge_part`, which gives each screen pixel exactly
+  what `enlarge` gives) and copies them alone (`util::blit_at`). It does so only when Windows' update region
+  is exactly those parts (`GetUpdateRgn` against the parts' region, `EqualRgn`): anything else uncovered or
+  invalidated meanwhile, and the whole window is painted as before and kept again. Every other window
+  never names a part, so its painting is the same code as before.
+- Paint names the parts a Pencil or Brush segment touched and the status bar's position pane while
+  drawing, and the panes alone while the pointer only moves (`take_dirty`; every other event names none).
+  `core/tests/paint_parts.rs`: along a 60-move stroke the picture painted in parts equals the whole window
+  painted afresh after every move, and each enlarged part equals the same screen pixels of the whole
+  enlarged window, at sizes 1, 1.25, 1.5, 1.75, 2 and 3.
+- **Timing** (`BEVEL95_TIMED=1 cargo test --release -p bevel-core --test paint_parts -- --nocapture`, this
+  PC, a stroke of 899 moves with the round 7 brush on a 1200 x 640 picture, without the copy to the screen):
+  size 2 (1920 x 1050 at 1x): whole 13.3 ms and 8,064,000 screen pixels to copy per move; in parts 0.063 ms
+  and about 10,500 pixels. Size 3 (1280 x 700): whole 10.5 ms and 8,064,000 pixels; in parts 0.058 ms and
+  about 23,600 pixels. No timing is asserted.
+- **The mouse on the canvas**: the host maps a screen pixel to the 1x pixel under its centre
+  (`Scale::old_in`), and at zoom 1 that is the picture's pixel (`picture_point`: (x - origin) / zoom, rounded
+  down). At a whole size every screen pixel of a block hits that block's picture pixel: exact. At a quarter
+  size (1.25: 5 screen pixels for 4 picture pixels) each screen pixel hits the picture pixel under its centre,
+  the same rule the picture is enlarged by with Nearest; with the smoothing ways the picture is blended but
+  the hit stays that pixel.
+- The Pencil and the Brush draw (`paint_app::tools`: `line_points`, the classic integer Bresenham with both
+  ends; `Pen::brush`, the 12 masks placed h - n/2 .. h - n/2 + n - 1), the left button in the foreground
+  color and the right in the background color; each stroke is one Undo step. The rest of the tools, and
+  98's exact rule for lines against the captured ones, are step 3.
+- Live (`tools/dev/paint.ps1`, size 2, scratch data): a Pencil stroke, then the Brush round 7 in red, then a
+  right-button stroke in white across both (`caps/stroke-main.png`): drawn as dragged, the window around them
+  untouched.

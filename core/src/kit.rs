@@ -382,6 +382,18 @@ pub trait Form {
     /// The keyboard went to a window inside this one (the browser's page view, brief 125): a
     /// focused field of the form lets go of it, as a field does when another control is clicked.
     fn keyboard_to_child(&mut self) {}
+    /// After an event that changed what the window shows: the only parts that changed, when the
+    /// window knows them (Paint's brush stroke, its status bar's position), in 1x pixels of the
+    /// form. The host then paints, enlarges and copies only those (`paint_part`). Taken: asked
+    /// once per event. `None` (the default): the whole window is painted again.
+    fn take_dirty(&mut self) -> Option<Vec<Rect>> {
+        None
+    }
+    /// Paints `part` again into `fb`, which holds the whole window as last painted (no XP frame,
+    /// no open list). False: it cannot, and the host paints the whole window.
+    fn paint_part(&self, _fb: &mut Framebuffer, _theme: &Theme, _fonts: &Fonts, _part: Rect) -> bool {
+        false
+    }
 }
 
 /// The part held with the mouse and how (a button: whether it is drawn pushed in now).
