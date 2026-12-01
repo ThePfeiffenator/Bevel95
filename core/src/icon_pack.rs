@@ -252,4 +252,30 @@ mod tests {
         assert!(for_store_in(&pack, "MadeUp.App").is_some());
         assert!(for_store_in(&pack, "").is_none());
     }
+
+    /// The pack as built (2026-12-01: Google Chrome, Firefox and ChatGPT): each entry is found by
+    /// its own program file, wherever it is and in any case, and by nothing else; each has both
+    /// pictures. (The owner decided the pack is public with 0.1.9; an emptied table fails here on
+    /// purpose, so emptying it is a visible step.)
+    #[test]
+    fn the_built_pack_holds_chrome_firefox_and_chatgpt() {
+        let ids: Vec<&str> = pack().iter().map(|p| p.id).collect();
+        assert_eq!(ids, ["chatgpt", "firefox", "google-chrome"]);
+        let own = [("chatgpt", "chatgpt.exe"), ("firefox", "firefox.exe"), ("google-chrome", "chrome.exe")];
+        for (id, exe) in own {
+            let p = pack().iter().find(|p| p.id == id).unwrap();
+            assert_eq!(p.exes, [exe], "{id}: its program file only");
+            assert!(picture(p, 16).is_some() && picture(p, 32).is_some(), "{id}");
+            let upper = format!("C:\\Program Files\\Somewhere\\{}", exe.to_uppercase());
+            assert_eq!(for_program(&upper).map(|q| q.id), Some(id), "{id} by its file name");
+            for (other, other_exe) in own {
+                if other != id {
+                    assert_ne!(for_program(other_exe).map(|q| q.id), Some(id), "{id} never for {other}");
+                }
+            }
+        }
+        for stranger in ["msedge.exe", "chrome", "firefox.exe.lnk", "chatgpt.exe.bak", "Firefox", "ChatGPT", "notchrome.exe"] {
+            assert!(for_program(stranger).is_none(), "{stranger}");
+        }
+    }
 }

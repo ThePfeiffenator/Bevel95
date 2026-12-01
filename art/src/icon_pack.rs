@@ -9,6 +9,10 @@ const fn pack(what: &'static str, bytes: &'static [u8]) -> Entry {
 }
 
 pub(crate) const ENTRIES: &[Entry] = &[
+    pack("icon-pack/chatgpt-16", include_bytes!("../assets/icon-pack/chatgpt-16.rgba")),
+    pack("icon-pack/chatgpt-32", include_bytes!("../assets/icon-pack/chatgpt-32.rgba")),
+    pack("icon-pack/firefox-16", include_bytes!("../assets/icon-pack/firefox-16.rgba")),
+    pack("icon-pack/firefox-32", include_bytes!("../assets/icon-pack/firefox-32.rgba")),
     pack("icon-pack/google-chrome-16", include_bytes!("../assets/icon-pack/google-chrome-16.rgba")),
     pack("icon-pack/google-chrome-32", include_bytes!("../assets/icon-pack/google-chrome-32.rgba")),
 ];

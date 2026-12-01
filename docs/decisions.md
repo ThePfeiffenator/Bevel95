@@ -9720,6 +9720,17 @@ the picker, the mail program and printing (not tried live: they are the person's
   unchanged. By tests only: the real pointer (the live try drives no mouse).
 ## The icon pack (2026-11-30; the owner is having hand-made Windows 98 style icons drawn for popular programs and delivered the first, Google Chrome)
 
+- **Firefox and ChatGPT** (2026-12-01, for 0.1.9; the owner decided the pack is public with 0.1.9): two
+  more deliveries brought in by `tools/dev/icon-pack.ps1` (firefox.exe, chatgpt.exe). The test
+  `icon_pack::tests::the_built_pack_holds_chrome_firefox_and_chatgpt` checks the built table (an emptied
+  table now fails it on purpose); the golden `win98-icon-pack` shows all three. ChatGPT's Windows program
+  is a packaged (Store-style) desktop app: its windows are matched like any window's, by the running
+  process's file name (`window_list::icon` marks by `QueryFullProcessImageNameW`'s path, which for a
+  packaged desktop app is its own exe in WindowsApps). Its Start menu, Programs and Quick Search rows come
+  from Windows' list of apps (`apps.rs`), which reads only each app's name and ID, no program file: those
+  rows are not marked yet (`store_name` exists in the table but nothing reads it; learning the program
+  file would mean reading the package's manifest, not small).
+
 - **What**: in the 95, 98 and 2000 looks at True Color with `icon_style = classic` (the default), a live
   picture that belongs to a program of the pack shows the pack's hand-made 16x16 or 32x32 picture in place of
   the automatic old-style conversion: task buttons and the window list, the Start and Programs menus, Quick

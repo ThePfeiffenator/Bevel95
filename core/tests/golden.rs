@@ -1856,7 +1856,7 @@ fn scenes() -> Vec<Scene> {
         if era == Era::Win98 {
             add(
                 "icon-pack",
-                "The icon pack: Google Chrome's hand-made Windows 98 style picture on its task button, in the Programs menu and in a folder (the others in the old style)",
+                "The icon pack: Google Chrome's, Firefox's and ChatGPT's hand-made Windows 98 style pictures on their task buttons, in the Programs menu and in a folder (the fourth in the old style)",
                 modern_icons_scene_with(theme, era, &fonts, false, true),
             );
         }
@@ -4569,9 +4569,9 @@ fn modern_icons_scene(theme: &Theme, era: Era, fonts: &Fonts, today: bool) -> Fr
     modern_icons_scene_with(theme, era, fonts, today, false)
 }
 
-/// `modern_icons_scene`, the first program (`pack`) Google Chrome of the icon pack: its pictures read
-/// for chrome.exe (`icon_pack::mark`), so its task button, Programs menu row and folder icon show the
-/// pack's hand-made pictures.
+/// `modern_icons_scene`, the first three programs (`pack`) Google Chrome, Firefox and ChatGPT of the
+/// icon pack: their pictures read for chrome.exe, firefox.exe and chatgpt.exe (`icon_pack::mark`), so
+/// their task buttons, Programs menu rows and folder icons show the pack's hand-made pictures.
 fn modern_icons_scene_with(theme: &Theme, era: Era, fonts: &Fonts, today: bool, pack: bool) -> Framebuffer {
     use bevel_core::desktop_icons::{Item as FileItem, Picture};
     use bevel_core::folder::FolderWindow;
@@ -4580,9 +4580,13 @@ fn modern_icons_scene_with(theme: &Theme, era: Era, fonts: &Fonts, today: bool, 
     use bevel_core::kit::Form;
     let live = |kind: usize, size: i32| {
         let icon = prepare(Live::from_windows(modern_icon(kind, size)), || Some(Live::from_windows(modern_icon(kind, 128))));
-        if pack && kind == 0 { bevel_core::icon_pack::mark(icon, "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe") } else { icon }
+        const PACKED: [&str; 3] = ["C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", "C:\\Program Files\\Mozilla Firefox\\firefox.exe", "C:\\Program Files\\WindowsApps\\ChatGPT\\ChatGPT.exe"];
+        match PACKED.get(kind) {
+            Some(exe) if pack => bevel_core::icon_pack::mark(icon, exe),
+            _ => icon,
+        }
     };
-    let names = if pack { ["Google Chrome", "Player", "Notes", "Leaf Sync"] } else { ["Wave Browser", "Player", "Notes", "Leaf Sync"] };
+    let names = if pack { ["Google Chrome", "Firefox", "ChatGPT", "Leaf Sync"] } else { ["Wave Browser", "Player", "Notes", "Leaf Sync"] };
     with_style(if today { IconStyle::Modern } else { IconStyle::Classic }, || {
         let small: Vec<Icon> = (0..4).map(|k| live(k, 16)).collect();
         let large: Vec<Icon> = (0..4).map(|k| live(k, 32)).collect();

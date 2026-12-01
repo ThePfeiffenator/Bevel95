@@ -7,6 +7,22 @@ use crate::icon_pack::Packed;
 
 pub const PACK: &[Packed] = &[
     Packed {
+        id: "chatgpt",
+        name: "ChatGPT",
+        exes: &["chatgpt.exe"],
+        store_name: None,
+        icon16: crate::art::bytes("icon-pack/chatgpt-16", Look::Win98),
+        icon32: crate::art::bytes("icon-pack/chatgpt-32", Look::Win98),
+    },
+    Packed {
+        id: "firefox",
+        name: "Firefox",
+        exes: &["firefox.exe"],
+        store_name: None,
+        icon16: crate::art::bytes("icon-pack/firefox-16", Look::Win98),
+        icon32: crate::art::bytes("icon-pack/firefox-32", Look::Win98),
+    },
+    Packed {
         id: "google-chrome",
         name: "Google Chrome",
         exes: &["chrome.exe"],
