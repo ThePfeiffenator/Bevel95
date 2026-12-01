@@ -170,6 +170,22 @@ fn value(c: &[char], at: &mut usize) -> Result<Json, String> {
     }
 }
 
+/// The lines "id = package name" of the store names list (comments after '#', blank lines skipped).
+fn store_names(text: &str) -> Vec<(String, String)> {
+    text.lines()
+        .map(|l| l.split('#').next().unwrap_or("").trim())
+        .filter_map(|l| l.split_once('='))
+        .map(|(id, name)| (id.trim().to_string(), name.trim().to_string()))
+        .filter(|(id, name)| !id.is_empty() && !name.is_empty())
+        .collect()
+}
+
+#[test]
+fn the_store_names_list_is_read_as_written() {
+    let text = "# a comment\nchatgpt = OpenAI.Codex  # the desktop app\n\n= nothing\nlonely =\n";
+    assert_eq!(store_names(text), [("chatgpt".to_string(), "OpenAI.Codex".to_string())]);
+}
+
 /// One entry ready to be written.
 struct Ready {
     id: String,
@@ -246,9 +262,23 @@ fn rgba(icon: &Icon) -> Vec<u8> {
 fn write_icon_pack() {
     let root = repo();
     let source = std::env::var_os("BEVEL95_ICON_PACK").map(PathBuf::from).unwrap_or_else(|| root.join("private").join("probes").join("icon-pack"));
-    let (ready, refused) = delivered(&source);
+    let (mut ready, refused) = delivered(&source);
     for r in &refused {
         println!("REFUSED {r}");
+    }
+    // The tracked list of Store package names (`tools/dev/icon-pack-store-names.txt`, "id = package
+    // name"): a delivery whose manifest left `store_name` empty gets it here, so no delivery is
+    // edited by hand. A line for an id not delivered, or a name that is not a package name, is said.
+    let names = fs::read_to_string(root.join("tools").join("dev").join("icon-pack-store-names.txt")).unwrap_or_default();
+    for (id, name) in store_names(&names) {
+        match ready.iter_mut().find(|r| r.id == id) {
+            Some(r) if icon_pack::package_name(&format!("{name}_0000000000000!App")) == Some(name.as_str()) => {
+                println!("store name {id}: {name}");
+                r.store_name = Some(name);
+            }
+            Some(_) => println!("REFUSED store name {id}: {name:?} is not a package name"),
+            None => println!("REFUSED store name {id}: no such entry delivered"),
+        }
     }
     let assets = root.join("art").join("assets").join("icon-pack");
     fs::create_dir_all(&assets).unwrap();

@@ -10,7 +10,7 @@ pub const PACK: &[Packed] = &[
         id: "chatgpt",
         name: "ChatGPT",
         exes: &["chatgpt.exe"],
-        store_name: None,
+        store_name: Some("OpenAI.Codex"),
         icon16: crate::art::bytes("icon-pack/chatgpt-16", Look::Win98),
         icon32: crate::art::bytes("icon-pack/chatgpt-32", Look::Win98),
     },

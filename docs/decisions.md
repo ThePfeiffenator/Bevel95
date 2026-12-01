@@ -8835,6 +8835,20 @@ about the internet names exactly two things: this check and the browser.
 
 ## Today's icons in the old style (2026-11-29; the owner, looking at the study's sheet: "that "half tone" (R5) one looks good as a default to me, even without a setting, for the systems for which it should apply at least. The gradients and shines are quite close! I'm a bit surprised.")
 
+- **A gentler form for pictures of thin lines** (2026-12-01, after 0.1.9; the owner, seeing today's
+  ChatGPT picture turned all black at 32: "a fallback in that rare case might be useful"):
+  `icon_style::convert_ways` keeps R5 unless its outline made a dark blob of the picture
+  (`lost_detail`): the hard-edged picture has at least 6 enclosed see-through pixels (`enclosed`: not
+  reachable from the edge), R5 keeps fewer than half of them, and at least half of R5's opaque pixels
+  are near-black (`dark_share`, no channel above 63). Then the hard edge and palette without the
+  outline (`Way::NoOutline`); if that, by the same test against the source cut at half alpha, also
+  lost its gaps, the source cut at half alpha alone (`Way::AlphaCut`). Decided once per picture, in
+  the store as before. Numbers: today's ChatGPT 305 enclosed at 32, R5 keeps 96, 1.00 dark (16: 58,
+  2, 1.00): no outline now. The study's twelve keep R5 pixel for pixel (`core/tests/icon_style.rs`):
+  the most enclosed, the Microsoft Store's 32, has 24 and keeps none, but is 0.07 dark; Terminal's 32 is
+  0.60 dark with none enclosed. Probe: `write_chatgpt_fallback_probe` and winkit's
+  `write_todays_pictures` (`private/probes/icon-style/chatgpt-fallback.png`).
+
 A program, file or shortcut that has no classic original in Bevel95 shows the picture today's
 Windows gives it. In True Color that picture kept its soft edge and its hundreds of colors, so
 next to the old looks' own pictures it looked like what it is: a Windows 11 icon. Since this
@@ -9727,9 +9741,16 @@ the picker, the mail program and printing (not tried live: they are the person's
   is a packaged (Store-style) desktop app: its windows are matched like any window's, by the running
   process's file name (`window_list::icon` marks by `QueryFullProcessImageNameW`'s path, which for a
   packaged desktop app is its own exe in WindowsApps). Its Start menu, Programs and Quick Search rows come
-  from Windows' list of apps (`apps.rs`), which reads only each app's name and ID, no program file: those
-  rows are not marked yet (`store_name` exists in the table but nothing reads it; learning the program
-  file would mean reading the package's manifest, not small).
+  from Windows' list of apps (`apps.rs`), which reads only each app's name and ID, no program file.
+- **Store-style apps by their package name** (2026-12-01, after 0.1.9; the owner's desktop shortcut to
+  ChatGPT showed the automatic picture): an app's ID "<package name>_<publisher>!<app>" is matched
+  through the entry's `store_name`, whole and in any case (`icon_pack::package_name`, `for_app_in`;
+  never by a display name). It reaches the Programs menu's and Quick Search's app rows
+  (`programs::APP_PREFIX` and the ID, through `shortcut::pack_program`) and a shortcut to an app
+  (`shortcut::link_app`: the shortcut's own item list, a direct child of FOLDERID_AppsFolder, its
+  parent-relative parsing name). A delivery's empty `store_name` is filled from the tracked list
+  `tools/dev/icon-pack-store-names.txt` ("id = package name"). ChatGPT's Windows app is the package
+  `OpenAI.Codex` (read from the app's own ID, `OpenAI.Codex_2p2nqsd0c76g0!App`).
 
 - **What**: in the 95, 98 and 2000 looks at True Color with `icon_style = classic` (the default), a live
   picture that belongs to a program of the pack shows the pack's hand-made 16x16 or 32x32 picture in place of

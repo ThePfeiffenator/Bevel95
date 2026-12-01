@@ -424,15 +424,105 @@ pub fn convert(own: &Live, big: Option<&Live>) -> Icon {
 }
 
 fn convert_icon(own: &Icon, big: Option<&Icon>) -> Icon {
+    convert_ways(own, big).0
+}
+
+/// Which form a picture was converted in (`convert_ways`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    /// The whole recipe R5.
+    Full,
+    /// The hard edge and the palette, without the outline (a picture of thin lines whose gaps the
+    /// outline would fill).
+    NoOutline,
+    /// The source with only its alpha cut at half (the hard edge itself closed the gaps).
+    AlphaCut,
+}
+
+/// A picture needs at least this many enclosed see-through pixels (`enclosed`) before its
+/// conversion is judged: a picture with fewer has no inner detail the outline could fill.
+pub const ENCLOSED_MIN: usize = 6;
+
+/// The see-through pixels of `im` enclosed by its art: not reachable from the picture's edge
+/// through see-through pixels (four neighbours). The inner gaps of a picture drawn in lines.
+pub fn enclosed(im: &Icon) -> usize {
+    let (w, h) = (im.width, im.height);
+    let clear = |x: i32, y: i32| im.pixels[(y * w + x) as usize] >> 24 < 128;
+    let mut reached = vec![false; (w * h) as usize];
+    let mut stack: Vec<(i32, i32)> = Vec::new();
+    for x in 0..w {
+        stack.push((x, 0));
+        stack.push((x, h - 1));
+    }
+    for y in 0..h {
+        stack.push((0, y));
+        stack.push((w - 1, y));
+    }
+    while let Some((x, y)) = stack.pop() {
+        if x < 0 || y < 0 || x >= w || y >= h || reached[(y * w + x) as usize] || !clear(x, y) {
+            continue;
+        }
+        reached[(y * w + x) as usize] = true;
+        stack.extend([(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]);
+    }
+    (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).filter(|&(x, y)| clear(x, y) && !reached[(y * w + x) as usize]).count()
+}
+
+/// A converted picture this dark (`dark_share`) or darker, having lost its inner gaps, is a blob.
+pub const DARK_BLOB: f64 = 0.5;
+
+/// Whether `result` became a dark blob of `before`: `before` has at least `ENCLOSED_MIN` enclosed
+/// see-through pixels, `result` keeps fewer than half of them, and at least `DARK_BLOB` of
+/// `result`'s opaque pixels are near-black. (The study's twelve: the most enclosed is the Microsoft
+/// Store's 32 with 24, kept 0, but only 0.07 dark; Terminal's 32 is 0.60 dark with none enclosed.
+/// Today's ChatGPT: 305 enclosed at 32, 96 kept, 1.00 dark; 58 at 16, 2 kept, 1.00 dark.)
+pub fn lost_detail(before: &Icon, result: &Icon) -> bool {
+    let had = enclosed(before);
+    had >= ENCLOSED_MIN && enclosed(result) * 2 < had && dark_share(result) >= DARK_BLOB
+}
+
+/// The share (0..1) of `im`'s opaque pixels that are near-black (no channel above 63).
+pub fn dark_share(im: &Icon) -> f64 {
+    let opaque: Vec<u32> = im.pixels.iter().copied().filter(|p| p >> 24 >= 128).collect();
+    if opaque.is_empty() {
+        return 0.0;
+    }
+    opaque.iter().filter(|&&p| [16, 8, 0].iter().all(|&s| (p >> s) & 0xFF < 64)).count() as f64 / opaque.len() as f64
+}
+
+/// The source with only its alpha cut at half: what is 128 and more opaque in its own color, the
+/// rest see-through.
+pub fn alpha_cut(s: &Icon) -> Icon {
+    let mut o = s.clone();
+    for p in &mut o.pixels {
+        *p = if *p >> 24 >= 128 { *p | 0xFF00_0000 } else { 0 };
+    }
+    o
+}
+
+/// The conversion and the form it took. R5 as the study made it, unless the outline filled most of
+/// the hard-edged picture's enclosed gaps (`lost_detail`: a picture of thin lines turned into a dark
+/// blob; the owner, 2026-12-01: "a fallback in that rare case"); then the hard edge and palette
+/// without the outline, unless the hard edge itself already closed most of the alpha-cut source's
+/// gaps; then the alpha-cut source alone.
+pub fn convert_ways(own: &Icon, big: Option<&Icon>) -> (Icon, Way) {
     let src = source(own, big);
     let art = hard_edge(&src);
     let cells = outline_cells(&art, OUTLINE_TOP_LEFT, OUTLINE_BOTTOM_RIGHT);
     let pal = halftone();
-    let mut out = diffuse(&art, pal, DIFFUSION);
+    let plain = diffuse(&art, pal, DIFFUSION);
+    let mut out = plain.clone();
     for (i, c) in cells {
         out.pixels[i] = 0xFF00_0000 | nearest(c, pal);
     }
-    out
+    if !lost_detail(&art, &out) {
+        return (out, Way::Full);
+    }
+    let cut = alpha_cut(&src);
+    if !lost_detail(&cut, &plain) {
+        return (plain, Way::NoOutline);
+    }
+    (cut, Way::AlphaCut)
 }
 
 /// A picture already of the old kind: no half-see-through pixel and at most 256 colors (every

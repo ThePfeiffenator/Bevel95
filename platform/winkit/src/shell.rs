@@ -859,3 +859,29 @@ mod hidden_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+#[cfg(test)]
+mod live_picture_probe {
+    use super::*;
+
+    /// Writes today's pictures of the item named by `BEVEL95_TEST_PICTURE` (its 32, its 16 and its
+    /// largest, as the shell has them, unconverted) to `BEVEL95_TEST_OUT` as "<w> <h>\n" and straight
+    /// RGBA, for `core/tests/icon_style.rs`'s probe. Nothing is changed.
+    #[test]
+    #[ignore = "reads the picture of the item named by BEVEL95_TEST_PICTURE"]
+    fn write_todays_pictures() {
+        use windows_sys::Win32::UI::Shell::{SHIL_LARGE, SHIL_SMALL};
+        let (Some(item), Some(out)) = (std::env::var_os("BEVEL95_TEST_PICTURE"), std::env::var_os("BEVEL95_TEST_OUT")) else { return };
+        crate::com::init();
+        let index = icon_index(&item.to_string_lossy()).expect("the shell has a picture");
+        let _dpi = DpiUnaware::enter();
+        let out = std::path::PathBuf::from(out);
+        std::fs::create_dir_all(&out).unwrap();
+        for (name, icon) in [("32", list_picture(SHIL_LARGE, index, 32, 32)), ("16", list_picture(SHIL_SMALL, index, 16, 16)), ("big", biggest_at(index))] {
+            let icon = icon.expect(name);
+            let mut bytes = format!("{} {}\n", icon.width, icon.height).into_bytes();
+            bytes.extend(icon.pixels.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8, (p >> 24) as u8]));
+            std::fs::write(out.join(format!("{name}.raw")), bytes).unwrap();
+            println!("{name}: {}x{}", icon.width, icon.height);
+        }
+    }
+}

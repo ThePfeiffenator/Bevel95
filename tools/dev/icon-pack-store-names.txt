@@ -1,0 +1,5 @@
+# The icon pack's Store package names (read by tools/dev/icon-pack.ps1): "id = package name".
+# A Store-style app's shortcut and its rows in the Start menu and Quick Search have no program file,
+# only the app's ID "<package name>_<publisher>!<app>"; the pack matches them by the package name
+# given here (whole, any case). A delivery's own "store_name" is used when this list has no line.
+chatgpt = OpenAI.Codex

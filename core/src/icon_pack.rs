@@ -53,13 +53,38 @@ pub fn for_program(path: &str) -> Option<&'static Packed> {
     for_program_in(pack(), path)
 }
 
-/// `for_program` in `pack` (tests give a made-up pack).
+/// `for_program` in `pack` (tests give a made-up pack). A Store-style app (`programs::APP_PREFIX`
+/// and its ID, as the Programs menu's and Quick Search's rows and a shortcut to an app carry it) is
+/// found by its package name (`for_app_in`), never by a file name or a display name.
 pub fn for_program_in<'a>(pack: &'a [Packed], path: &str) -> Option<&'a Packed> {
+    let prefix = crate::programs::APP_PREFIX;
+    if path.len() >= prefix.len() && path.is_char_boundary(prefix.len()) && path[..prefix.len()].eq_ignore_ascii_case(prefix) {
+        return for_app_in(pack, &path[prefix.len()..]);
+    }
     let name = path.rsplit(['\\', '/']).next()?.trim().to_lowercase();
     if name.is_empty() {
         return None;
     }
     pack.iter().find(|p| p.exes.iter().any(|e| *e == name))
+}
+
+/// The package name of a Store-style app's ID "<package name>_<publisher>!<app>" (the package
+/// family's part before its publisher, `programs::is_store_app`'s form): "OpenAI.Codex" of
+/// "OpenAI.Codex_2p2nqsd0c76g0!App". `None` for anything else.
+pub fn package_name(app_id: &str) -> Option<&str> {
+    if !crate::programs::is_store_app(app_id) {
+        return None;
+    }
+    let family = app_id.split_once('!')?.0;
+    let name = family.rsplit_once('_')?.0;
+    (!name.is_empty() && !name.contains('_')).then_some(name)
+}
+
+/// The pack's entry for a Store-style app by its ID: its package name equal, whole and in any
+/// case, to an entry's `store_name`.
+pub fn for_app_in<'a>(pack: &'a [Packed], app_id: &str) -> Option<&'a Packed> {
+    let name = package_name(app_id)?;
+    pack.iter().find(|p| p.store_name.is_some_and(|s| s.eq_ignore_ascii_case(name)))
 }
 
 /// The pack's entry for a Store-style app by its name, when the manifest gave one.
@@ -253,6 +278,27 @@ mod tests {
         assert!(for_store_in(&pack, "").is_none());
     }
 
+    /// A Store-style app (a shortcut to it, its Programs menu and Quick Search rows) is found by the
+    /// package name in its ID, whole and in any case; never by another package of the same
+    /// publisher, a malformed ID, or a display name.
+    #[test]
+    fn a_store_app_matches_by_its_package_name() {
+        let pack = made_up();
+        let app = |id: &str| format!("{}{id}", crate::programs::APP_PREFIX);
+        assert_eq!(package_name("MadeUp.App_1a2b3c4d5e6f7!App"), Some("MadeUp.App"));
+        assert!(for_program_in(&pack, &app("MadeUp.App_1a2b3c4d5e6f7!App")).is_some());
+        assert!(for_program_in(&pack, &app("madeup.app_1a2b3c4d5e6f7!Main")).is_some(), "any case, any app of the package");
+        assert!(for_program_in(&pack, &"shell:appsfolder\\MadeUp.App_1a2b3c4d5e6f7!App".to_string()).is_some());
+        assert!(for_program_in(&pack, &app("MadeUp.AppBeta_1a2b3c4d5e6f7!App")).is_none(), "another app of the same publisher");
+        assert!(for_program_in(&pack, &app("MadeUp_1a2b3c4d5e6f7!App")).is_none(), "a part of the name is not the name");
+        for bad in ["MadeUp.App", "MadeUp.App!App", "MadeUp.App_1a2b!App", "MadeUp.App_1a2b3c4d5e6f7!", "_1a2b3c4d5e6f7!App", "MadeUp.App_1a2b3c4d5e6f7"] {
+            assert!(for_program_in(&pack, &app(bad)).is_none(), "malformed: {bad}");
+        }
+        assert!(for_program_in(&pack, &app("Made Up")).is_none(), "never by a display name");
+        assert!(for_program_in(&pack, "Made Up").is_none());
+        assert!(for_program_in(&pack, &app("Other.Maker_9z8y7x6w5v4u3!App")).is_none(), "another package");
+    }
+
     /// The pack as built (2026-12-01: Google Chrome, Firefox and ChatGPT): each entry is found by
     /// its own program file, wherever it is and in any case, and by nothing else; each has both
     /// pictures. (The owner decided the pack is public with 0.1.9; an emptied table fails here on
@@ -277,5 +323,11 @@ mod tests {
         for stranger in ["msedge.exe", "chrome", "firefox.exe.lnk", "chatgpt.exe.bak", "Firefox", "ChatGPT", "notchrome.exe"] {
             assert!(for_program(stranger).is_none(), "{stranger}");
         }
+        // ChatGPT's Windows app by its ID (its package name from tools/dev/icon-pack-store-names.txt);
+        // a display name "ChatGPT" of another package never.
+        let app = |id: &str| format!("{}{id}", crate::programs::APP_PREFIX);
+        assert_eq!(for_program(&app("OpenAI.Codex_2p2nqsd0c76g0!App")).map(|p| p.id), Some("chatgpt"));
+        assert!(for_program(&app("ChatGPT_2p2nqsd0c76g0!App")).is_none());
+        assert!(for_program(&app("Someone.ChatGPT_1a2b3c4d5e6f7!App")).is_none());
     }
 }

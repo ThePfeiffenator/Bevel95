@@ -21,7 +21,7 @@ $env:Path = "$env:USERPROFILE\.cargo\bin;$env:Path"
 $ErrorActionPreference = 'Continue'
 $out = & cargo test -p bevel-core --test icon_pack -- --ignored --exact write_icon_pack --nocapture 2>&1
 $ErrorActionPreference = 'Stop'
-$lines = $out | ForEach-Object { "$_" } | Where-Object { $_ -match '^(REFUSED|packed|\d+ entries)' }
+$lines = $out | ForEach-Object { "$_" } | Where-Object { $_ -match '^(REFUSED|packed|store name|\d+ entries)' }
 $lines
 if ($LASTEXITCODE -ne 0) { $out | Select-Object -Last 20; throw 'the icon pack could not be written' }
 if ($lines | Where-Object { $_ -like 'REFUSED*' }) { Write-Warning 'Some entries were refused (above); the rest were brought in.' }
