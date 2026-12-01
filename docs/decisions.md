@@ -9796,3 +9796,66 @@ the picker, the mail program and printing (not tried live: they are the person's
   Notepad's shortcut the automatic conversion, an .html file the 98 look's own. By tests only: the task
   button, menus, Quick Launch and Quick Search on the owner's own bar (never driven by a test).
 - **Size**: the pack's two pictures, 5 KB.
+## Paint (2026-12-01; the owner: "I think the next thing I want is microsoft paint so my kid can enjoy it. 98 would be the priority...")
+
+The owner's scope: all 16 tools; stripped down only in "saving formats and some menu stuff"; Windows 11's
+own Open and Save windows for now; the Text tool with the stored letters, enlarged by whole numbers. The
+plan and every measurement: `private/probes/paint/plan.md` and `notes.md` (the survey of MSPAINT.EXE
+5.00.1740.1 on the Windows 98 Reference PC, 106 captures `win98-truecolor-paint-*`). Built in steps, each a
+commit; this section grows with them.
+
+**Step 1: the program and its window.**
+- `programs/paint` (paint.exe, shown as "Paint") and `core::paint_app` (not `core::paint`, the shared
+  painting of bars and menus): a kit `Form` over the whole window, as Solitaire's (`Kind::ResizableProgram`).
+  The layout is MFC's dock bars as measured: the client starts under the menu bar (y 42 in a window, 38
+  maximized); the tool box 57 wide with 25 x 25 buttons in two columns from (4, 0) and etched lines along its
+  top and bottom; the options box (8, 203, 41 x 66, a thin sunken edge whose two far corners stay face);
+  the workspace, Windows' client edge around COLOR_APPWORKSPACE grey, the canvas 3 pixels in from its inside
+  (the handles stand in that margin), the scroll bars Windows' own when the picture and its margins
+  (picture + 6) do not fit, the thumbs by Windows' rule (track x page / total, rounded); the color box 49
+  high (the current-colors well 31 x 32 at (0, 7), the foreground square at (4, 12) over the background
+  square at (11, 19), 28 wells 16 x 16 from (31, 7)); the status bar 23 high, its panes from y + 2: the
+  help text (at least a quarter of the screen's width + 6 wide: MFC's rule, from Bevel95's own 1x screen
+  width), the pointer's position and a size, 117 wide each, cut at the window's edge; the size grip when
+  not maximized. The pressed tool button's checkerboard is counted from each button's own corner.
+- **Proof**: `core/tests/paint_pc.rs` (ignored, needs the captures) compares the first-start window with
+  98's `whole/win98-first-start-window.png` and the maximized window with `win98-maximized-window.png` part
+  by part: **0 pixels differ** in each, apart from the menu bar from Colors' place on (170 pixels, by
+  design: below); and the tool box and options box for each of the 16 tools against the `tool-*` captures:
+  0 differ (the pointer standing on the chosen button, and its tip over the box in two captures, left out).
+  Golden pictures `win98-paint` and `win98-paint-brush`.
+- The art (`art/src/paint.rs`, cut by `private/probes/paint/cutart.ps1`): the tool strip (bitmap 859, FF0000
+  see-through), the zoom levels (862), opaque/transparent (863), the airbrush sprays (864); the eraser
+  squares, brush shapes, line widths and fill styles are drawn, as 98 drew them. The caption shows 98's
+  picture-page icon (group 3, 16x16 8-bit: equal to the capture), the file and the Start menu the pencil cup
+  (group 2, its 4-bit pictures). Cursors: not yet (step 3).
+- **Departures, written down**: the menu bar is File Edit View Image Help: Colors (Edit Colors, Windows'
+  color window, which Bevel95 has none of) is left out, and so are Print Preview, Page Setup, Print, Send,
+  Stretch/Skew, Show Thumbnail and Help Topics: a left-out entry is simply not there and the separators
+  close up. The status bar still says 98's "For Help, click Help Topics on the Help Menu." although Help
+  Topics is not there (98's words kept: a question for the owner in todo). Until the later steps, the
+  entries not built yet are grayed (New, Open, Save, Save As, Set As Wallpaper, Edit's entries but Undo and Repeat (which a canvas handle's resize already uses), Text
+  Toolbar, View Bitmap, Custom Zoom, Image's entries, About).
+- PROVISIONAL: the brush box's navy band behind a shape other than round 4, the line box's band behind a
+  width other than 1, the airbrush box's band behind medium and large (one of each captured); where in a
+  choice a click counts; the scroll arrows step a tenth of a page per press and do not repeat while held;
+  the outline while a canvas handle is dragged (dotted, not captured).
+- **What it remembers** (98 kept it in the registry): paint.txt (`paint_app::settings`, through
+  `winkit::state_file`, in DATA_FILES and OWN_FILES, docs/files.md): the restored window (its corner in screen
+  pixels, its size in 1x pixels, so another size of Bevel95 keeps the same window), maximized, the last
+  picture's size (a new picture and the next start take it, as on 98; at most 4096 x 4096), the three bars,
+  the recent files. A first start opens 98's 275 x 400 window at the work area's corner with a 400 x 300
+  picture.
+- **Undo keeps many steps** (the owner, 2026-12-01: "I would allow way more than 3 if it's just a parameter.
+  I probably didn't appreciate only 3 as a kid."): a deliberate departure from 98's three
+  (`paint_app::undo`): 50 by default (`undo::DEPTH`), and all kept steps together at most 256 MB
+  (`undo::BUDGET`): each step keeps only the rectangle that changed, before and after (a change of size
+  keeps both whole pictures); beyond either bound the oldest go first. Repeat (F4) redoes as many as were
+  undone; a new action after an Undo forgets the undone steps, as 98's did. `paint_undo = 3` written by hand
+  in paint.txt gives the original's three (1 to 1000). Tests: 50 steps back and forward give the same
+  pictures, the bounds drop the oldest first, a new action clears Repeat.
+- Live try (`tools/dev/paint.ps1`: a scratch data folder in `private/scratch/paint-live`, real input only on
+  Paint's own window, each window photographed alone with PrintWindow): the first start at size 2
+  (550 x 800 at the corner), choosing the Brush and its round 7, a color with each button, Ctrl+L hiding the
+  color box (the canvas grows, the vertical scroll bar goes), paint.txt written at Exit
+  (`caps/first-main.png`, `caps/tools-main.png`).

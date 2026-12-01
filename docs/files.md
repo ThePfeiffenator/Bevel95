@@ -28,6 +28,8 @@ stay, and so does the folder then.
   stay in Windows' own Quick Launch folder), and the band's width once you have dragged it.
 - `minefield.txt`, `solitaire.txt`, `calculator.txt`: the games' and the Calculator's options
   and scores.
+- `paint.txt`: where Paint's window was, how big, and whether maximized; the size of the last
+  picture (a new picture takes it); which of the tool box, color box and status bar show.
 - `explorer-web.txt`: where the Internet Explorer window was and how big, and its View menu's
   Status Bar and Classic Scroll Bars.
 - `update-check.txt`: the newer version the check for a new version found, so that the menu

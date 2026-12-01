@@ -2031,3 +2031,29 @@ Drawn by `core::folder::xp_bar`; window rows (XP's, the frame's 30 included), 80
 | zone | after the second divider (x 640): My Computer's 16-pixel picture (shell32 16, 32-bit) 4 in and 4 down, "My Computer" 24 in |
 | grip | the bar's last 17 columns as XP drew them (the three-by-three dots, B8B4A3 / white, x 780..790 of the window's 800, rows 11..21 of the bar); none while maximized |
 | against the owner's XP | 69 of 18,216 pixels differ: 67 at the picture's soft edge by 1 or 2 levels, 2 a letter one pixel apart |
+## Paint, Windows 98 (measured 2026-12-01, `private/probes/paint/notes.md`; equal to the captures: `core/tests/paint_pc.rs`)
+- First start: the window 275 x 400 at the screen's corner, title "untitled - Paint", the picture 400 x 300
+  white, the Pencil chosen, the foreground black and the background white.
+- Client area (under the menu bar: window y 42, maximized 38): tool box 57 wide, etched lines 808080/FFFFFF
+  on its first two and last two rows; buttons 25 x 25 at (4 + 25 c, 25 r); up: white top/left, 808080
+  inner and 000000 outer bottom/right; pressed: 000000 outer and 808080 inner top/left, C0C0C0 inner and
+  FFFFFF outer bottom/right, a FFFFFF/C0C0C0 checkerboard (FFFFFF where x + y from the button's corner is
+  even) from (2, 2) to (w - 3, h - 3); the tool picture at (4, 4), pressed (5, 5).
+- Options box (8, 203) 41 x 66: 808080 top row (x 0..39) and left column (y 0..64), FFFFFF bottom row
+  (x 1..40) and right column (y 1..65). Navy 000080 behind the choice. Eraser squares 4, 6, 8, 10 at x 21 - n/2,
+  y 9 + 16 i - n/2 (chosen: white, navy 3 around). Zoom labels at (9, 5 + 16 i), band (1, 3 + 16 i, 39, 13).
+  Brush shapes at (4,5) (18,7) (33,8) / (3,21) (18,22) (32,24) / (3,37) (18,38) (32,40) / (3,53) (18,54)
+  (32,56); round 4's band (18, 3, 5, 12). Airbrush sprays (24 x 24) at (-1, 5), (18, 5), (8, 37); small's band
+  (1, 5, 17, 24). Lines 27 wide at x 7, rows 8, 20, 31, 43, 54; width 1's band (3, 4, 35, 10). Fill styles
+  27 x 10 at (7, 8 + 20 i), band (3, 4 + 20 i, 35, 18), 808080 inside. Opaque/transparent 36 x 23 at (2, 5)
+  and (1, 37), band (1, 2 + 32 i, 39, 29).
+- Workspace: client edge (808080/FFFFFF outer, 000000/DFDFDF inner), 808080 inside; the canvas 3 in; the
+  handles 3 x 3 at -3 and w (middles w/2 - 1): the right, bottom and corner 000080, the others 000080 with
+  a white 2 x 2. Scroll bars 16; the content is the picture + 6; arrows as Windows' (left: tip x + 5, right:
+  tip x + 9).
+- Color box 49 high: the well 31 x 32 at (0, 7) (808080/FFFFFF, 000000/C0C0C0), checkerboard inside;
+  foreground square 15 x 15 at (4, 12), background at (11, 19) (FFFFFF top/left, 808080 bottom/right, a
+  C0C0C0 ring, the color 11 x 11); wells 16 x 16 at (31 + 16 i, 7 + 16 j), the color 12 x 12 at (2, 2);
+  etched 808080/FFFFFF on its last two rows. The 28 colors: `paint_app::PALETTE`.
+- Status bar 23 high: panes from y 2, 21 high (808080 top/left, FFFFFF bottom/right): the first
+  max(width - 238, screen / 4 + 6), then 117 and 117 with 2 between; text at (2, 3) inside the edge.

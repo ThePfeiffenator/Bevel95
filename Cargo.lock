@@ -145,6 +145,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "paint"
+version = "0.1.9"
+dependencies = [
+ "bevel-core",
+ "bevel-winkit",
+ "windows-sys",
+]
+
+[[package]]
 name = "png"
 version = "0.18.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

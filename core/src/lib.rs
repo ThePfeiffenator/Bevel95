@@ -47,6 +47,7 @@ pub mod minefield;
 pub mod monitor_lines;
 pub mod package;
 pub mod paint;
+pub mod paint_app;
 pub mod picture_store;
 pub mod programs;
 pub mod properties;

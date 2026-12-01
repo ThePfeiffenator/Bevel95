@@ -1544,6 +1544,33 @@ fn calculator_scene(theme: &Theme, era: Era, fonts: &Fonts, which: &str) -> Fram
     }
 }
 
+fn paint_scene(theme: &Theme, era: Era, fonts: &Fonts, which: &str) -> Framebuffer {
+    use bevel_core::kit::Form;
+    use bevel_core::paint_app::{PICTURE_SIZE, PaintWindow, Tool};
+    let mut w = PaintWindow::new(era, PICTURE_SIZE);
+    w.layout(fonts);
+    if which == "brush" {
+        w.tool = Tool::Brush;
+        w.choose_option(0);
+        (w.fg, w.bg) = (0xFF0000, 0xFFFF00);
+        w.command(bevel_core::paint_app::Command::ColorBox);
+        w.show_menu(Some(2));
+    }
+    w.layout(fonts);
+    let (width, height) = w.size();
+    let mut fb = Framebuffer::new(width, height, 0);
+    w.paint(&mut fb, theme, fonts);
+    if which != "brush" {
+        return fb;
+    }
+    let (dropped, _) = menu_image(theme, fonts, &w.menu(2), MenuStyle::Popup);
+    let title = w.title_rect(2).expect("the View title");
+    let mut out = Framebuffer::new(fb.width.max(title.x + dropped.width), fb.height.max(title.bottom() + dropped.height), 0);
+    out.blit(&fb, 0, 0);
+    out.blit(&dropped, title.x, title.bottom());
+    out
+}
+
 fn minefield_scene(theme: &Theme, era: Era, fonts: &Fonts, which: &str) -> Framebuffer {
     use bevel_core::kit::{Controller, Form};
     use bevel_core::minefield::board::SQUARE;
@@ -2319,6 +2346,14 @@ fn scenes() -> Vec<Scene> {
             "Calculator's Statistics Box with three numbers, the last one chosen",
             calculator_scene(theme, era, &fonts, "statistics"),
         );
+        if era == Era::Win98 {
+            add("paint", "Paint at its first start: 275 x 400, the 400 x 300 picture, the Pencil (equal to 98's capture but for the Colors menu)", paint_scene(theme, era, &fonts, "first"));
+            add(
+                "paint-brush",
+                "Paint with the Brush (round 7 chosen), red and yellow as the colors, the color box hidden, View's menu open",
+                paint_scene(theme, era, &fonts, "brush"),
+            );
+        }
     }
     // Windows 98's and 2000's folder windows: Explorer's toolbar and address bar.
     for (era, theme, section) in [(Era::Win98, &WIN98, "Windows 98"), (Era::Win2000, &WIN2000, "Windows 2000")] {

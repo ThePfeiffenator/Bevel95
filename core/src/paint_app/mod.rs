@@ -1,0 +1,1490 @@
+//! Paint, as Windows 98's MSPAINT.EXE 5.00.1740.1 (decisions.md, "Paint"; every number measured on
+//! the owner's Windows 98 Reference PC: `private/probes/paint/notes.md`). The window and its parts
+//! are a kit `Form`: the frame, title bar and menu bar (`core::window`), the tool box with its 16
+//! tools and the options box under them, the workspace (Windows' sunken client edge, the grey of
+//! COLOR_APPWORKSPACE) with the canvas, its handles and scroll bars, the color box and the status
+//! bar. `paint_app`, not `paint`: `core::paint` is Bevel95's shared painting of bars and menus.
+//!
+//! Coordinates: the form is the whole window (as Solitaire's); the client area starts under the
+//! menu bar (`Layout::client`), and the tool box, color box and status bar are laid out in it as
+//! MFC's dock bars were.
+
+pub mod art;
+pub mod menus;
+pub mod picture;
+pub mod settings;
+pub mod undo;
+
+use crate::fb::{Framebuffer, Icon, Rect};
+use crate::kit::{self, Button, Effect, Form, Key, Mods, Pointer, Press};
+use crate::paint::Menu;
+use crate::text::Fonts;
+use crate::theme::{Era, Theme};
+use crate::window::{self, TitleButton, TitleLook};
+pub use menus::Command;
+use picture::Picture;
+
+/// The window of a first start, at the screen's top-left corner (98's, measured).
+pub const FIRST_WINDOW: (i32, i32) = (275, 400);
+/// A new picture before any was made (98, 2000 and XP; 95 used the screen's size).
+pub const PICTURE_SIZE: (i32, i32) = (400, 300);
+/// The smallest the window can be made (Windows' minimum tracking size).
+pub const MIN_SIZE: (i32, i32) = (112, 27);
+
+const TOOL_BOX_W: i32 = 57;
+const COLOR_BOX_H: i32 = 49;
+const STATUS_H: i32 = 23;
+/// The workspace's margin around the canvas (the handles stand in it).
+const MARGIN: i32 = 3;
+const BAR: i32 = 16;
+/// The status bar's position and size panes.
+const PANE_W: i32 = 117;
+const DEFAULT_HELP: &str = "For Help, click Help Topics on the Help Menu.";
+
+/// The 28 colors of the color box: the top row, then the bottom row (98's, measured).
+pub const PALETTE: [u32; 28] = [
+    0x000000, 0x808080, 0x800000, 0x808000, 0x008000, 0x008080, 0x000080, 0x800080, 0x808040, 0x004040, 0x0080FF, 0x004080,
+    0x4000FF, 0x804000, 0xFFFFFF, 0xC0C0C0, 0xFF0000, 0xFFFF00, 0x00FF00, 0x00FFFF, 0x0000FF, 0xFF00FF, 0xFFFF80, 0x00FF80,
+    0x80FFFF, 0x8080FF, 0xFF0080, 0xFF8040,
+];
+
+/// The tools, in the tool box's order (row by row, left then right), which is the tool strip's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tool {
+    FreeSelect,
+    Select,
+    Eraser,
+    Fill,
+    Pick,
+    Magnifier,
+    Pencil,
+    Brush,
+    Airbrush,
+    Text,
+    Line,
+    Curve,
+    Rectangle,
+    Polygon,
+    Ellipse,
+    RoundRect,
+}
+
+impl Tool {
+    pub const ALL: [Tool; 16] = [
+        Tool::FreeSelect,
+        Tool::Select,
+        Tool::Eraser,
+        Tool::Fill,
+        Tool::Pick,
+        Tool::Magnifier,
+        Tool::Pencil,
+        Tool::Brush,
+        Tool::Airbrush,
+        Tool::Text,
+        Tool::Line,
+        Tool::Curve,
+        Tool::Rectangle,
+        Tool::Polygon,
+        Tool::Ellipse,
+        Tool::RoundRect,
+    ];
+
+    pub fn index(self) -> usize {
+        Tool::ALL.iter().position(|&t| t == self).unwrap_or(0)
+    }
+
+    /// The status bar's text while the pointer is on its button (98's strings 620 to 644).
+    pub fn help(self) -> &'static str {
+        match self {
+            Tool::FreeSelect => "Selects a free-form part of the picture to move, copy, or edit.",
+            Tool::Select => "Selects a rectangular part of the picture to move, copy, or edit.",
+            Tool::Eraser => "Erases a portion of the picture, using the selected eraser shape.",
+            Tool::Fill => "Fills an area with the current drawing color.",
+            Tool::Pick => "Picks up a color from the picture for drawing.",
+            Tool::Magnifier => "Changes the magnification.",
+            Tool::Pencil => "Draws a free-form line one pixel wide.",
+            Tool::Brush => "Draws using a brush with the selected shape and size.",
+            Tool::Airbrush => "Draws using an airbrush of the selected size.",
+            Tool::Text => "Inserts text into the picture.",
+            Tool::Line => "Draws a straight line with the selected line width.",
+            Tool::Curve => "Draws a curved line with the selected line width.",
+            Tool::Rectangle => "Draws a rectangle with the selected fill style.",
+            Tool::Polygon => "Draws a polygon with the selected fill style.",
+            Tool::Ellipse => "Draws an ellipse with the selected fill style.",
+            Tool::RoundRect => "Draws a rounded rectangle with the selected fill style.",
+        }
+    }
+
+    /// What its options box offers.
+    pub fn options(self) -> OptionKind {
+        match self {
+            Tool::FreeSelect | Tool::Select | Tool::Text => OptionKind::Opaque,
+            Tool::Eraser => OptionKind::Eraser,
+            Tool::Magnifier => OptionKind::Zoom,
+            Tool::Brush => OptionKind::Brush,
+            Tool::Airbrush => OptionKind::Airbrush,
+            Tool::Line | Tool::Curve => OptionKind::Width,
+            Tool::Rectangle | Tool::Polygon | Tool::Ellipse | Tool::RoundRect => OptionKind::Fill,
+            Tool::Fill | Tool::Pick | Tool::Pencil => OptionKind::Nothing,
+        }
+    }
+}
+
+/// The kinds of options box.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OptionKind {
+    Nothing,
+    Opaque,
+    Eraser,
+    Zoom,
+    Brush,
+    Airbrush,
+    Width,
+    Fill,
+}
+
+/// The choices of the options boxes (98's defaults).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Options {
+    /// 0..4: 4, 6, 8, 10 pixels.
+    pub eraser: usize,
+    /// 0..12: round 7, 4, 1; square 8, 5, 2; '/' 8, 5, 2; '\' 8, 5, 2.
+    pub brush: usize,
+    /// 0..3: small, medium, large.
+    pub airbrush: usize,
+    /// 0..5: lines 1 to 5 wide (also the shapes' outline).
+    pub width: usize,
+    /// 0..3: outline, outline and fill, fill.
+    pub fill: usize,
+    pub opaque: bool,
+}
+
+impl Default for Options {
+    fn default() -> Options {
+        Options { eraser: 2, brush: 1, airbrush: 0, width: 0, fill: 0, opaque: true }
+    }
+}
+
+/// The zoom levels the Magnifier's box offers.
+pub const ZOOMS: [i32; 4] = [1, 2, 6, 8];
+
+/// Which way a scroll bar goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Axis {
+    H,
+    V,
+}
+
+/// The parts of a scroll bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScrollPart {
+    Back,
+    Forward,
+    PageBack,
+    PageForward,
+    Thumb,
+}
+
+/// The canvas's handles, of which the right, the bottom and the corner resize it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Handle {
+    Right,
+    Bottom,
+    Corner,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Icon,
+    Minimize,
+    Maximize,
+    Close,
+    Menu(usize),
+    TitleMenu,
+    KeyMenu,
+    Ask(Command),
+    Tool(usize),
+    Option(usize),
+    Color(usize),
+    Canvas,
+    Handle(Handle),
+    Scroll(Axis, ScrollPart),
+}
+
+/// Where the window's parts are.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Layout {
+    pub client: Rect,
+    pub tool_box: Option<Rect>,
+    pub color_box: Option<Rect>,
+    pub status: Option<Rect>,
+    /// The workspace's sunken box.
+    pub work: Rect,
+    /// What of the picture's area shows (inside the box, beside the scroll bars).
+    pub view: Rect,
+    pub hbar: Option<Rect>,
+    pub vbar: Option<Rect>,
+}
+
+impl Layout {
+    /// Lays out a window of `size` showing a content (the picture at its zoom and the margins) of
+    /// `content`.
+    pub fn new(size: (i32, i32), maximized: bool, shown: (bool, bool, bool), content: (i32, i32)) -> Layout {
+        let f = window::sizable_border(maximized);
+        let top = f + window::CLIENT_Y_WITH_MENU - window::FRAME;
+        let client = Rect::new(f, top, (size.0 - 2 * f).max(0), (size.1 - f - top).max(0));
+        let (tools, colors, status) = shown;
+        let mut bottom = client.bottom();
+        let status = status.then(|| {
+            bottom -= STATUS_H;
+            Rect::new(client.x, bottom, client.w, STATUS_H)
+        });
+        let color_box = colors.then(|| {
+            bottom -= COLOR_BOX_H;
+            Rect::new(client.x, bottom, client.w, COLOR_BOX_H)
+        });
+        let left = client.x + if tools { TOOL_BOX_W } else { 0 };
+        let tool_box = tools.then(|| Rect::new(client.x, client.y, TOOL_BOX_W, (bottom - client.y).max(0)));
+        let work = Rect::new(left, client.y, (client.right() - left).max(0), (bottom - client.y).max(0));
+        let inner = work.inset(2, 2, 2, 2);
+        let (mut need_h, mut need_v) = (content.0 > inner.w, content.1 > inner.h);
+        if need_h && !need_v {
+            need_v = content.1 > inner.h - BAR;
+        }
+        if need_v && !need_h {
+            need_h = content.0 > inner.w - BAR;
+        }
+        let vw = (inner.w - if need_v { BAR } else { 0 }).max(0);
+        let vh = (inner.h - if need_h { BAR } else { 0 }).max(0);
+        let view = Rect::new(inner.x, inner.y, vw, vh);
+        Layout {
+            client,
+            tool_box,
+            color_box,
+            status,
+            work,
+            view,
+            hbar: need_h.then(|| Rect::new(inner.x, inner.y + vh, vw, BAR)),
+            vbar: need_v.then(|| Rect::new(inner.x + vw, inner.y, BAR, vh)),
+        }
+    }
+
+    /// Tool button `i`'s place (25 x 25, two columns).
+    pub fn tool(&self, i: usize) -> Option<Rect> {
+        let b = self.tool_box?;
+        Some(Rect::new(b.x + 4 + 25 * (i as i32 % 2), b.y + 25 * (i as i32 / 2), 25, 25))
+    }
+
+    /// The options box under the tools.
+    pub fn options(&self) -> Option<Rect> {
+        self.tool_box.map(|b| Rect::new(b.x + 8, b.y + 203, 41, 66))
+    }
+
+    /// Color cell `i` of the 28.
+    pub fn color(&self, i: usize) -> Option<Rect> {
+        let b = self.color_box?;
+        Some(Rect::new(b.x + 31 + 16 * (i as i32 % 14), b.y + 7 + 16 * (i as i32 / 14), 16, 16))
+    }
+
+    /// The status bar's panes (help text, the pointer's position, a size), each cut at the
+    /// window's edge; the first is a quarter of the screen wide at least (MFC's rule).
+    pub fn panes(&self, screen_w: i32) -> Vec<Rect> {
+        let Some(s) = self.status else { return Vec::new() };
+        let first = (s.w - 2 * (PANE_W + 2)).max(screen_w / 4 + 6);
+        let mut x = s.x;
+        let mut out = Vec::new();
+        for w in [first, PANE_W, PANE_W] {
+            if x < s.right() {
+                out.push(Rect::new(x, s.y + 2, w.min(s.right() - x), s.h - 2));
+            }
+            x += w + 2;
+        }
+        out
+    }
+}
+
+/// A scroll bar's thumb (Windows' rule: as long as its track times the share shown, rounded; at
+/// least 8) for a content `total` long of which `page` shows from `pos`.
+fn thumb(track: Rect, axis: Axis, total: i32, page: i32, pos: i32) -> Rect {
+    let len_track = if axis == Axis::H { track.w } else { track.h };
+    let len = ((len_track * page + total / 2) / total.max(1)).max(8).min(len_track);
+    let range = (total - page).max(1);
+    let at = ((len_track - len) * pos + range / 2) / range;
+    match axis {
+        Axis::H => Rect::new(track.x + at, track.y, len, track.h),
+        Axis::V => Rect::new(track.x, track.y + at, track.w, len),
+    }
+}
+
+/// The menu bar's titles: which is chosen or under the pointer, and the keyboard's part.
+#[derive(Clone, Debug, Default)]
+struct Titles {
+    rects: Vec<Rect>,
+    hot: Option<usize>,
+    chosen: Option<usize>,
+    open: bool,
+    keyboard: bool,
+    keys: bool,
+}
+
+/// What a drag on the window is doing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Drag {
+    /// A canvas handle: the picture's new size shown as an outline until the release.
+    Resize(Handle, (i32, i32)),
+    /// A scroll bar's thumb, grabbed at `grab` with the scroll position `from`.
+    Thumb(Axis, i32, i32),
+}
+
+pub struct PaintWindow {
+    pub era: Era,
+    pub picture: Picture,
+    /// The file's name as the title shows it ("untitled" until saved).
+    pub name: String,
+    pub tool: Tool,
+    pub options: Options,
+    pub fg: u32,
+    pub bg: u32,
+    pub zoom: i32,
+    pub grid: bool,
+    pub scroll: (i32, i32),
+    pub tool_box: bool,
+    pub color_box: bool,
+    pub status_bar: bool,
+    /// The screen's width at 1x (the status bar's first pane is a quarter of it at least).
+    pub screen_w: i32,
+    /// The text the status bar shows for the highlighted menu entry.
+    pub menu_help: Option<&'static str>,
+    pub recent: Vec<String>,
+    /// Undo and Repeat (many steps: `undo`).
+    pub history: undo::History,
+    size: (i32, i32),
+    maximized: bool,
+    active: bool,
+    pressed: Option<Part>,
+    titles: Titles,
+    layout: Layout,
+    /// The tool button under the pointer (its help shows in the status bar).
+    hover_tool: Option<usize>,
+    /// The pointer's place on the picture, while it is over it.
+    pointer_at: Option<(i32, i32)>,
+    drag: Option<Drag>,
+    icon: Icon,
+    title: String,
+}
+
+impl PaintWindow {
+    pub fn new(era: Era, picture_size: (i32, i32)) -> PaintWindow {
+        let mut w = PaintWindow {
+            era,
+            picture: Picture::new(picture_size.0, picture_size.1, 0xFFFFFF),
+            name: "untitled".into(),
+            tool: Tool::Pencil,
+            options: Options::default(),
+            fg: 0x000000,
+            bg: 0xFFFFFF,
+            zoom: 1,
+            grid: false,
+            scroll: (0, 0),
+            tool_box: true,
+            color_box: true,
+            status_bar: true,
+            screen_w: 800,
+            menu_help: None,
+            recent: Vec::new(),
+            history: undo::History::default(),
+            size: FIRST_WINDOW,
+            maximized: false,
+            active: true,
+            pressed: None,
+            titles: Titles::default(),
+            layout: Layout::default(),
+            hover_tool: None,
+            pointer_at: None,
+            drag: None,
+            icon: art::window_icon(16),
+            title: String::new(),
+        };
+        w.relayout();
+        w
+    }
+
+    pub fn set_size(&mut self, size: (i32, i32), maximized: bool) {
+        self.size = size;
+        self.maximized = maximized;
+        self.relayout();
+    }
+
+    pub fn set_era(&mut self, era: Era) {
+        self.era = era;
+    }
+
+    pub fn layout_now(&self) -> &Layout {
+        &self.layout
+    }
+
+    /// The content the workspace scrolls over: the picture at its zoom and the margins.
+    fn content(&self) -> (i32, i32) {
+        (self.picture.w * self.zoom + 2 * MARGIN, self.picture.h * self.zoom + 2 * MARGIN)
+    }
+
+    /// Lays the window out again and keeps the scroll position inside what can be scrolled.
+    pub fn relayout(&mut self) {
+        let shown = (self.tool_box, self.color_box, self.status_bar);
+        self.layout = Layout::new(self.size, self.maximized, shown, self.content());
+        let (cw, ch) = self.content();
+        let v = self.layout.view;
+        self.scroll = ((self.scroll.0).min(cw - v.w).max(0), (self.scroll.1).min(ch - v.h).max(0));
+        self.title = format!("{} - Paint", self.name);
+    }
+
+    /// Where the picture's top-left pixel is in the window.
+    pub fn canvas_origin(&self) -> (i32, i32) {
+        let v = self.layout.view;
+        (v.x + MARGIN - self.scroll.0, v.y + MARGIN - self.scroll.1)
+    }
+
+    /// The picture's pixel under a point of the window (any point: outside the picture too).
+    pub fn picture_point(&self, x: i32, y: i32) -> (i32, i32) {
+        let (ox, oy) = self.canvas_origin();
+        ((x - ox).div_euclid(self.zoom), (y - oy).div_euclid(self.zoom))
+    }
+
+    fn handle_rect(&self, which: (i32, i32)) -> Rect {
+        let (ox, oy) = self.canvas_origin();
+        let (w, h) = (self.picture.w * self.zoom, self.picture.h * self.zoom);
+        let x = [ox - 3, ox + w / 2 - 1, ox + w][which.0 as usize];
+        let y = [oy - 3, oy + h / 2 - 1, oy + h][which.1 as usize];
+        Rect::new(x, y, 3, 3)
+    }
+
+    fn handle_at(&self, x: i32, y: i32) -> Option<Handle> {
+        if !self.layout.view.contains(x, y) {
+            return None;
+        }
+        [(Handle::Right, (2, 1)), (Handle::Bottom, (1, 2)), (Handle::Corner, (2, 2))]
+            .into_iter()
+            .find(|&(_, at)| self.handle_rect(at).contains(x, y))
+            .map(|(h, _)| h)
+    }
+
+    fn canvas_rect(&self) -> Rect {
+        let (ox, oy) = self.canvas_origin();
+        Rect::new(ox, oy, self.picture.w * self.zoom, self.picture.h * self.zoom)
+    }
+
+    /// Scrolls to `pos` on `axis` (kept inside what can be scrolled).
+    pub fn scroll_to(&mut self, axis: Axis, pos: i32) -> bool {
+        let (cw, ch) = self.content();
+        let v = self.layout.view;
+        let before = self.scroll;
+        match axis {
+            Axis::H => self.scroll.0 = pos.min(cw - v.w).max(0),
+            Axis::V => self.scroll.1 = pos.min(ch - v.h).max(0),
+        }
+        self.scroll != before
+    }
+
+    fn bar_parts(&self, axis: Axis) -> Option<[(ScrollPart, Rect); 5]> {
+        let bar = match axis {
+            Axis::H => self.layout.hbar?,
+            Axis::V => self.layout.vbar?,
+        };
+        let (cw, ch) = self.content();
+        let v = self.layout.view;
+        let (total, page, pos) = match axis {
+            Axis::H => (cw, v.w, self.scroll.0),
+            Axis::V => (ch, v.h, self.scroll.1),
+        };
+        let (back, fwd, track) = match axis {
+            Axis::H => (Rect::new(bar.x, bar.y, BAR, BAR), Rect::new(bar.right() - BAR, bar.y, BAR, BAR), bar.inset(BAR, 0, BAR, 0)),
+            Axis::V => (Rect::new(bar.x, bar.y, BAR, BAR), Rect::new(bar.x, bar.bottom() - BAR, BAR, BAR), bar.inset(0, BAR, 0, BAR)),
+        };
+        let t = thumb(track, axis, total, page, pos);
+        let (pb, pf) = match axis {
+            Axis::H => (Rect::new(track.x, track.y, t.x - track.x, BAR), Rect::new(t.right(), track.y, track.right() - t.right(), BAR)),
+            Axis::V => (Rect::new(track.x, track.y, BAR, t.y - track.y), Rect::new(track.x, t.bottom(), BAR, track.bottom() - t.bottom())),
+        };
+        Some([
+            (ScrollPart::Back, back),
+            (ScrollPart::Forward, fwd),
+            (ScrollPart::Thumb, t),
+            (ScrollPart::PageBack, pb),
+            (ScrollPart::PageForward, pf),
+        ])
+    }
+
+    /// The options box's choices: each one's place in the box (relative to its top-left corner).
+    fn option_rects(&self) -> Vec<Rect> {
+        match self.tool.options() {
+            OptionKind::Nothing => Vec::new(),
+            OptionKind::Opaque => (0..2).map(|i| Rect::new(1, 2 + 32 * i, 39, 29)).collect(),
+            OptionKind::Eraser | OptionKind::Zoom | OptionKind::Width => (0..if self.tool.options() == OptionKind::Width { 5 } else { 4 })
+                .map(|i| match self.tool.options() {
+                    OptionKind::Width => Rect::new(1, 2 + 12 * i, 39, 12),
+                    _ => Rect::new(1, 1 + 16 * i, 39, 16),
+                })
+                .collect(),
+            OptionKind::Brush => (0..12).map(|i| Rect::new(1 + 13 * (i % 3), 1 + 16 * (i / 3), 13, 16)).collect(),
+            OptionKind::Airbrush => vec![Rect::new(1, 5, 17, 24), Rect::new(20, 5, 19, 24), Rect::new(9, 37, 24, 24)],
+            OptionKind::Fill => (0..3).map(|i| Rect::new(3, 4 + 20 * i, 35, 18)).collect(),
+        }
+    }
+
+    fn option_chosen(&self) -> Option<usize> {
+        Some(match self.tool.options() {
+            OptionKind::Nothing => return None,
+            OptionKind::Opaque => usize::from(!self.options.opaque),
+            OptionKind::Eraser => self.options.eraser,
+            OptionKind::Zoom => ZOOMS.iter().position(|&z| z == self.zoom)?,
+            OptionKind::Brush => self.options.brush,
+            OptionKind::Airbrush => self.options.airbrush,
+            OptionKind::Width => self.options.width,
+            OptionKind::Fill => self.options.fill,
+        })
+    }
+
+    /// Chooses option `i` of the current tool's box.
+    pub fn choose_option(&mut self, i: usize) {
+        match self.tool.options() {
+            OptionKind::Nothing => {}
+            OptionKind::Opaque => self.options.opaque = i == 0,
+            OptionKind::Eraser => self.options.eraser = i.min(3),
+            OptionKind::Zoom => self.set_zoom(ZOOMS[i.min(3)]),
+            OptionKind::Brush => self.options.brush = i.min(11),
+            OptionKind::Airbrush => self.options.airbrush = i.min(2),
+            OptionKind::Width => self.options.width = i.min(4),
+            OptionKind::Fill => self.options.fill = i.min(2),
+        }
+    }
+
+    pub fn set_zoom(&mut self, zoom: i32) {
+        self.zoom = zoom.clamp(1, 8);
+        self.relayout();
+    }
+
+    /// Whether a command can be used now (the menu grays the others).
+    pub fn enabled(&self, c: Command) -> bool {
+        use Command::*;
+        match c {
+            ToolBox | ColorBox | StatusBar | NormalSize | LargeSize | Exit | About => true,
+            ShowGrid => self.zoom >= 4,
+            Undo => self.history.can_undo(),
+            Repeat => self.history.can_redo(),
+            // Built in later steps of the first version (decisions.md, "Paint").
+            _ => false,
+        }
+    }
+
+    pub fn checked(&self, c: Command) -> bool {
+        match c {
+            Command::ToolBox => self.tool_box,
+            Command::ColorBox => self.color_box,
+            Command::StatusBar => self.status_bar,
+            Command::ShowGrid => self.grid,
+            Command::DrawOpaque => self.options.opaque,
+            _ => false,
+        }
+    }
+
+    /// Carries out a command that changes only the window; true if it was one.
+    pub fn command(&mut self, c: Command) -> bool {
+        match c {
+            Command::ToolBox => self.tool_box = !self.tool_box,
+            Command::ColorBox => self.color_box = !self.color_box,
+            Command::StatusBar => self.status_bar = !self.status_bar,
+            Command::NormalSize => self.set_zoom(1),
+            Command::LargeSize => self.set_zoom(4),
+            Command::ShowGrid if self.zoom >= 4 => self.grid = !self.grid,
+            Command::Undo => {
+                self.history.undo(&mut self.picture);
+            }
+            Command::Repeat => {
+                self.history.redo(&mut self.picture);
+            }
+            _ => return false,
+        }
+        self.relayout();
+        true
+    }
+
+    /// The rows of menu `title`.
+    pub fn menu_rows(&self, title: usize) -> Vec<menus::Row> {
+        menus::rows(title, self.recent.len())
+    }
+
+    /// Menu `title` as the painter draws it.
+    pub fn menu(&self, title: usize) -> Menu {
+        self.rows_menu(&self.menu_rows(title))
+    }
+
+    pub fn rows_menu(&self, rows: &[menus::Row]) -> Menu {
+        let recent: Vec<String> = self.recent.iter().map(|p| short_name(p)).collect();
+        let state = menus::State { enabled: &|c| self.enabled(c), checked: &|c| self.checked(c), recent: &recent };
+        let mut m = menus::menu(rows, &state);
+        m.show_keys = true;
+        if self.titles.keyboard {
+            m.hover = (0..m.entries.len()).find(|&i| m.entries[i].choosable());
+        }
+        m
+    }
+
+    pub fn title_rect(&self, i: usize) -> Option<Rect> {
+        self.titles.rects.get(i).copied()
+    }
+
+    pub fn show_menu(&mut self, title: Option<usize>) {
+        match title {
+            Some(i) => {
+                self.titles.chosen = Some(i);
+                self.titles.open = true;
+            }
+            None => self.leave_menus(),
+        }
+        self.menu_help = None;
+    }
+
+    pub fn back_to_bar(&mut self, i: usize) {
+        self.titles.chosen = Some(i);
+        self.titles.open = false;
+        self.titles.keyboard = true;
+        self.titles.keys = true;
+        self.menu_help = None;
+    }
+
+    pub fn reached_by_keyboard(&mut self, keyboard: bool) {
+        self.titles.keyboard = keyboard;
+        self.titles.keys |= keyboard;
+    }
+
+    fn leave_menus(&mut self) {
+        self.titles.chosen = None;
+        self.titles.open = false;
+        self.titles.keyboard = false;
+        self.titles.keys = false;
+    }
+
+    fn title_looks(&self) -> Vec<TitleLook> {
+        (0..menus::TITLES.len())
+            .map(|i| match (self.titles.chosen, self.titles.hot) {
+                (Some(c), _) if c == i => TitleLook::Chosen,
+                (None, Some(h)) if h == i => TitleLook::Hot,
+                _ => TitleLook::Plain,
+            })
+            .collect()
+    }
+
+    fn open_by_key(&mut self, i: usize) -> Vec<Effect<Part>> {
+        self.reached_by_keyboard(true);
+        vec![Effect::Activate(Part::Menu(i))]
+    }
+
+    /// The status bar's first pane: the highlighted menu entry's help, the tool under the pointer's,
+    /// or 98's idle text.
+    pub fn help_text(&self) -> &'static str {
+        if let Some(h) = self.menu_help {
+            return h;
+        }
+        match self.hover_tool {
+            Some(i) => Tool::ALL[i].help(),
+            None => DEFAULT_HELP,
+        }
+    }
+
+    /// The status bar's second pane: the pointer's place on the picture.
+    pub fn position_text(&self) -> String {
+        self.pointer_at.map(|(x, y)| format!("{x},{y}")).unwrap_or_default()
+    }
+
+    /// The third pane: the size a handle drag would give.
+    pub fn size_text(&self) -> String {
+        match self.drag {
+            Some(Drag::Resize(_, (w, h))) => format!("{w}x{h}"),
+            _ => String::new(),
+        }
+    }
+
+    fn resize_size(&self, handle: Handle, x: i32, y: i32) -> (i32, i32) {
+        let (px, py) = self.picture_point(x + self.zoom / 2, y + self.zoom / 2);
+        let w = if handle == Handle::Bottom { self.picture.w } else { px.clamp(1, settings::MAX_SIDE) };
+        let h = if handle == Handle::Right { self.picture.h } else { py.clamp(1, settings::MAX_SIDE) };
+        (w, h)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Painting.
+
+    fn paint_tool_box(&self, fb: &mut Framebuffer, theme: &Theme, b: Rect) {
+        let c = &theme.colors;
+        fb.fill(b, c.face);
+        for (i, tool) in Tool::ALL.iter().enumerate() {
+            let Some(r) = self.layout.tool(i) else { continue };
+            let down = *tool == self.tool || self.pressed == Some(Part::Tool(i));
+            let (x1, y1) = (r.right() - 1, r.bottom() - 1);
+            if down {
+                // Each button's checkerboard is counted from its own corner (98's tool buttons).
+                fb.checker(Rect::new(r.x + 2, r.y + 2, r.w - 4, r.h - 4), (r.x, r.y), c.highlight, c.face);
+                fb.hline(r.x, r.y, r.w - 1, c.dark_shadow);
+                fb.vline(r.x, r.y, r.h - 1, c.dark_shadow);
+                fb.hline(r.x + 1, r.y + 1, r.w - 3, c.shadow);
+                fb.vline(r.x + 1, r.y + 1, r.h - 3, c.shadow);
+                fb.hline(r.x, y1, r.w, c.highlight);
+                fb.vline(x1, r.y, r.h, c.highlight);
+            } else {
+                fb.hline(r.x, r.y, r.w - 1, c.highlight);
+                fb.vline(r.x, r.y, r.h - 1, c.highlight);
+                fb.hline(r.x + 1, y1 - 1, r.w - 2, c.shadow);
+                fb.vline(x1 - 1, r.y + 1, r.h - 2, c.shadow);
+                fb.hline(r.x, y1, r.w, c.dark_shadow);
+                fb.vline(x1, r.y, r.h, c.dark_shadow);
+            }
+            let s = i32::from(down);
+            art::tool(fb, i, r.x + 4 + s, r.y + 4 + s);
+        }
+        // The etched lines along its top and bottom.
+        fb.hline(b.x, b.y, b.w, c.shadow);
+        fb.hline(b.x, b.y + 1, b.w, c.highlight);
+        fb.hline(b.x, b.bottom() - 2, b.w, c.shadow);
+        fb.hline(b.x, b.bottom() - 1, b.w, c.highlight);
+        if let Some(o) = self.layout.options() {
+            self.paint_options(fb, theme, o);
+        }
+    }
+
+    fn paint_options(&self, fb: &mut Framebuffer, theme: &Theme, o: Rect) {
+        let c = &theme.colors;
+        const NAVY: u32 = 0xFF00_0080;
+        fb.fill(o, c.face);
+        fb.hline(o.x, o.y, o.w - 1, c.shadow);
+        fb.vline(o.x, o.y, o.h - 1, c.shadow);
+        fb.hline(o.x + 1, o.bottom() - 1, o.w - 1, c.highlight);
+        fb.vline(o.right() - 1, o.y + 1, o.h - 1, c.highlight);
+        let chosen = self.option_chosen();
+        let rects = self.option_rects();
+        let at = |r: Rect| Rect::new(o.x + r.x, o.y + r.y, r.w, r.h);
+        let black = 0xFF00_0000;
+        match self.tool.options() {
+            OptionKind::Nothing => {}
+            OptionKind::Opaque => {
+                for i in 0..2 {
+                    if chosen == Some(i) {
+                        fb.fill(at(rects[i]), NAVY);
+                    }
+                    art::opaque(fb, i, o.x + 2 - i as i32, o.y + 5 + 32 * i as i32);
+                }
+            }
+            OptionKind::Eraser => {
+                for i in 0..4 {
+                    let n = 4 + 2 * i as i32;
+                    let (cy, x0) = (9 + 16 * i as i32, 21 - n / 2);
+                    let sq = Rect::new(o.x + x0, o.y + cy - n / 2, n, n);
+                    if chosen == Some(i) {
+                        fb.fill(sq.inset(-3, -3, -3, -3), NAVY);
+                        fb.fill(sq, c.highlight);
+                    } else {
+                        fb.fill(sq, black);
+                    }
+                }
+            }
+            OptionKind::Zoom => {
+                for i in 0..4 {
+                    let on = chosen == Some(i);
+                    if on {
+                        fb.fill(Rect::new(o.x + 1, o.y + 3 + 16 * i as i32, 39, 13), NAVY);
+                    }
+                    art::zoom(fb, i, o.x + 9, o.y + 5 + 16 * i as i32, on);
+                }
+            }
+            OptionKind::Brush => {
+                for i in 0..12 {
+                    let (x0, y0, n) = BRUSH_PLACES[i];
+                    let on = chosen == Some(i);
+                    if on {
+                        // PROVISIONAL beyond the default: the band behind round 4 as measured.
+                        fb.fill(Rect::new(o.x + x0, o.y + y0 + n / 2 - 6, n + 1, 12), NAVY);
+                    }
+                    let ink = if on { c.highlight } else { black };
+                    for (dx, dy) in brush_mask(i) {
+                        fb.set(o.x + x0 + dx, o.y + y0 + dy, ink);
+                    }
+                }
+            }
+            OptionKind::Airbrush => {
+                for (i, cell) in [(-1, 5), (18, 5), (8, 37)].into_iter().enumerate() {
+                    let on = chosen == Some(i);
+                    if on {
+                        fb.fill(at(rects[i]), NAVY);
+                    }
+                    art::airbrush(fb, i, o.x + cell.0, o.y + cell.1, on);
+                }
+                // The small spray's picture reaches past the box's left edge: the edge stays.
+                fb.vline(o.x, o.y, o.h - 1, c.shadow);
+            }
+            OptionKind::Width => {
+                for i in 0..5 {
+                    let w = i as i32 + 1;
+                    let y0 = [8, 20, 31, 43, 54][i];
+                    let on = chosen == Some(i);
+                    if on {
+                        // PROVISIONAL beyond width 1: the band reaches 4 above and 5 below.
+                        fb.fill(Rect::new(o.x + 3, o.y + y0 - 4, 35, w + 9), NAVY);
+                    }
+                    fb.fill(Rect::new(o.x + 7, o.y + y0, 27, w), if on { c.highlight } else { black });
+                }
+            }
+            OptionKind::Fill => {
+                for i in 0..3 {
+                    let on = chosen == Some(i);
+                    if on {
+                        fb.fill(at(rects[i]), NAVY);
+                    }
+                    let r = Rect::new(o.x + 7, o.y + 8 + 20 * i as i32, 27, 10);
+                    let line = if on { c.highlight } else { black };
+                    match i {
+                        0 => fb.frame(r, line, line),
+                        1 => {
+                            fb.fill(r, 0xFF80_8080);
+                            fb.frame(r, line, line);
+                        }
+                        _ => fb.fill(r, 0xFF80_8080),
+                    }
+                }
+            }
+        }
+    }
+
+    fn paint_color_box(&self, fb: &mut Framebuffer, theme: &Theme, b: Rect) {
+        let c = &theme.colors;
+        fb.fill(b, c.face);
+        let cur = Rect::new(b.x, b.y + 7, 31, 32);
+        sunken2(fb, cur, c.shadow, c.highlight, c.dark_shadow, c.face);
+        let client = self.layout.client;
+        fb.checker(cur.inset(2, 2, 2, 2), (client.x + 1, client.y), c.face, c.highlight);
+        for (dx, dy, color) in [(11, 19, self.bg), (4, 12, self.fg)] {
+            let r = Rect::new(b.x + dx, b.y + dy, 15, 15);
+            fb.fill(r.inset(1, 1, 1, 1), c.face);
+            fb.hline(r.x, r.y, r.w, c.highlight);
+            fb.vline(r.x, r.y, r.h, c.highlight);
+            fb.hline(r.x + 1, r.bottom() - 1, r.w - 1, c.shadow);
+            fb.vline(r.right() - 1, r.y + 1, r.h - 1, c.shadow);
+            fb.fill(r.inset(2, 2, 2, 2), 0xFF00_0000 | color);
+        }
+        for (i, &color) in PALETTE.iter().enumerate() {
+            let Some(r) = self.layout.color(i) else { continue };
+            sunken2(fb, r, c.shadow, c.highlight, c.dark_shadow, c.face);
+            fb.fill(r.inset(2, 2, 2, 2), 0xFF00_0000 | color);
+        }
+        fb.hline(b.x, b.bottom() - 2, b.w, c.shadow);
+        fb.hline(b.x, b.bottom() - 1, b.w, c.highlight);
+    }
+
+    fn paint_status(&self, fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, s: Rect) {
+        let c = &theme.colors;
+        fb.fill(s, c.face);
+        let texts = [self.help_text().to_string(), self.position_text(), self.size_text()];
+        for (pane, text) in self.layout.panes(self.screen_w).into_iter().zip(texts) {
+            fb.hline(pane.x, pane.y, pane.w - 1, c.shadow);
+            fb.vline(pane.x, pane.y, pane.h - 1, c.shadow);
+            fb.hline(pane.x, pane.bottom() - 1, pane.w, c.highlight);
+            fb.vline(pane.right() - 1, pane.y, pane.h, c.highlight);
+            let inner = pane.inset(1, 1, 1, 1);
+            if !text.is_empty() && inner.w > 0 {
+                let mut t = Framebuffer::new(inner.w, inner.h, c.face);
+                fonts.regular.draw(&mut t, 2, 3, &text, c.text);
+                fb.blit(&t, inner.x, inner.y);
+            }
+        }
+        if !self.maximized {
+            crate::folder::paint_grip(fb, theme, self.size.0, self.size.1, window::sizable_border(false));
+        }
+    }
+
+    fn paint_work(&self, fb: &mut Framebuffer, theme: &Theme) {
+        let c = &theme.colors;
+        let w = self.layout.work;
+        sunken2(fb, w, c.shadow, c.highlight, c.dark_shadow, c.light);
+        let v = self.layout.view;
+        fb.fill(v, 0xFF80_8080);
+        self.paint_canvas(fb, v);
+        if let Some(r) = self.handle_rect_resize() {
+            dotted(fb, r.intersect(v));
+        }
+        for axis in [Axis::H, Axis::V] {
+            if let Some(parts) = self.bar_parts(axis) {
+                paint_bar(fb, theme, axis, &parts, self.pressed);
+            }
+        }
+        if let (Some(h), Some(vb)) = (self.layout.hbar, self.layout.vbar) {
+            fb.fill(Rect::new(vb.x, h.y, BAR, BAR), c.face);
+        }
+    }
+
+    /// The outline a handle drag shows: the picture's new size.
+    fn handle_rect_resize(&self) -> Option<Rect> {
+        let Some(Drag::Resize(_, (w, h))) = self.drag else { return None };
+        let (ox, oy) = self.canvas_origin();
+        Some(Rect::new(ox, oy, w * self.zoom, h * self.zoom))
+    }
+
+    /// The picture (at its zoom) and its handles, inside `clip` only.
+    pub fn paint_canvas(&self, fb: &mut Framebuffer, clip: Rect) {
+        let clip = clip.intersect(self.layout.view).intersect(Rect::new(0, 0, fb.width, fb.height));
+        if clip.w <= 0 || clip.h <= 0 {
+            return;
+        }
+        let canvas = self.canvas_rect().intersect(clip);
+        let (ox, oy) = self.canvas_origin();
+        let z = self.zoom;
+        for y in canvas.y..canvas.bottom() {
+            let py = (y - oy) / z;
+            let src = (py * self.picture.w) as usize;
+            let row = (y * fb.width) as usize;
+            for x in canvas.x..canvas.right() {
+                fb.pixels[row + x as usize] = self.picture.px[src + ((x - ox) / z) as usize];
+            }
+        }
+        if self.grid && z >= 4 {
+            for y in canvas.y..canvas.bottom() {
+                for x in canvas.x..canvas.right() {
+                    if (x - ox) % z == 0 || (y - oy) % z == 0 {
+                        fb.set(x, y, if (x + y) % 2 == 0 { 0xFF80_8080 } else { 0xFFC0_C0C0 });
+                    }
+                }
+            }
+        }
+        for at in [(0, 0), (1, 0), (2, 0), (0, 1), (2, 1), (0, 2), (1, 2), (2, 2)] {
+            let r = self.handle_rect(at);
+            let active = matches!(at, (2, 1) | (1, 2) | (2, 2));
+            let mut hb = Framebuffer::new(3, 3, 0xFF00_0080);
+            if !active {
+                hb.fill(Rect::new(1, 1, 2, 2), 0xFFFF_FFFF);
+            }
+            let part = r.intersect(clip);
+            if part.w > 0 && part.h > 0 {
+                fb.blit_part(&hb, Rect::new(part.x - r.x, part.y - r.y, part.w, part.h), part.x, part.y);
+            }
+        }
+    }
+}
+
+/// Where each brush shape stands in its options box (left, top, size).
+const BRUSH_PLACES: [(i32, i32, i32); 12] =
+    [(4, 5, 7), (18, 7, 4), (33, 8, 1), (3, 21, 8), (18, 22, 5), (32, 24, 2), (3, 37, 8), (18, 38, 5), (32, 40, 2), (3, 53, 8), (18, 54, 5), (32, 56, 2)];
+
+/// The pixels of brush shape `i` (0..12) in its n x n box (98's masks, measured).
+pub fn brush_mask(i: usize) -> Vec<(i32, i32)> {
+    let n = BRUSH_PLACES[i].2;
+    let all = (0..n).flat_map(|y| (0..n).map(move |x| (x, y)));
+    match i {
+        0 => all.filter(|&(x, y)| !matches!((x.min(6 - x), y.min(6 - y)), (0, 0) | (0, 1) | (1, 0))).collect(),
+        1 => all.filter(|&(x, y)| !matches!((x.min(3 - x), y.min(3 - y)), (0, 0))).collect(),
+        2..=5 => all.collect(),
+        6..=8 => (0..n).map(|k| (k, n - 1 - k)).collect(),
+        _ => (0..n).map(|k| (k, k)).collect(),
+    }
+}
+
+/// The short name the File menu shows for a recent file.
+fn short_name(path: &str) -> String {
+    path.to_string()
+}
+
+/// A sunken edge two pixels deep: outer `so`/`ho`, inner `si`/`hi` (Windows' client edge and
+/// the color box's wells).
+fn sunken2(fb: &mut Framebuffer, r: Rect, so: u32, ho: u32, si: u32, hi: u32) {
+    fb.hline(r.x, r.y, r.w - 1, so);
+    fb.vline(r.x, r.y, r.h - 1, so);
+    fb.hline(r.x, r.bottom() - 1, r.w, ho);
+    fb.vline(r.right() - 1, r.y, r.h, ho);
+    let i = r.inset(1, 1, 1, 1);
+    fb.hline(i.x, i.y, i.w - 1, si);
+    fb.vline(i.x, i.y, i.h - 1, si);
+    fb.hline(i.x, i.bottom() - 1, i.w, hi);
+    fb.vline(i.right() - 1, i.y, i.h, hi);
+}
+
+/// A dotted outline (PROVISIONAL: the handle drag's outline was not captured).
+fn dotted(fb: &mut Framebuffer, r: Rect) {
+    if r.w <= 0 || r.h <= 0 {
+        return;
+    }
+    for x in r.x..r.right() {
+        for y in [r.y, r.bottom() - 1] {
+            if (x + y) % 2 == 0 {
+                fb.set(x, y, 0xFF00_0000);
+            }
+        }
+    }
+    for y in r.y..r.bottom() {
+        for x in [r.x, r.right() - 1] {
+            if (x + y) % 2 == 0 {
+                fb.set(x, y, 0xFF00_0000);
+            }
+        }
+    }
+}
+
+/// A scroll bar: its arrows, the dotted track and the thumb.
+fn paint_bar(fb: &mut Framebuffer, theme: &Theme, axis: Axis, parts: &[(ScrollPart, Rect); 5], pressed: Option<Part>) {
+    let c = &theme.colors;
+    let held = |p: ScrollPart| pressed == Some(Part::Scroll(axis, p));
+    for &(p, r) in parts {
+        match p {
+            ScrollPart::PageBack | ScrollPart::PageForward => {
+                let color = |x: i32, y: i32| if (x + y) % 2 == 0 { c.highlight } else { c.face };
+                for y in r.y..r.bottom() {
+                    for x in r.x..r.right() {
+                        fb.set(x, y, if held(p) { c.dark_shadow } else { color(x, y) });
+                    }
+                }
+            }
+            ScrollPart::Thumb => {
+                fb.fill(r, c.face);
+                fb.frame(r, c.light, c.dark_shadow);
+                fb.frame(r.inset(1, 1, 1, 1), c.highlight, c.shadow);
+            }
+            ScrollPart::Back | ScrollPart::Forward => {
+                fb.fill(r, c.face);
+                let down = held(p);
+                if down {
+                    fb.frame(r, c.shadow, c.shadow);
+                } else {
+                    fb.frame(r, c.light, c.dark_shadow);
+                    fb.frame(r.inset(1, 1, 1, 1), c.highlight, c.shadow);
+                }
+                let s = i32::from(down);
+                let back = p == ScrollPart::Back;
+                for k in 0..4 {
+                    let len = if back { 2 * k + 1 } else { 7 - 2 * k };
+                    match axis {
+                        Axis::V => fb.hline(r.x + 7 - len / 2 + s, r.y + 6 + k + s, len, c.text),
+                        Axis::H => fb.vline(r.x + 5 + i32::from(!back) + k + s, r.y + 7 - len / 2 + s, len, c.text),
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn button_for(part: Part) -> Option<TitleButton> {
+    match part {
+        Part::Minimize => Some(TitleButton::Minimize),
+        Part::Maximize => Some(TitleButton::Maximize),
+        Part::Close => Some(TitleButton::Close),
+        _ => None,
+    }
+}
+
+/// The shortcut keys (98's ACCELERATOR table) of the commands the first version has.
+fn shortcut(key: Key, mods: Mods) -> Option<Command> {
+    let Key::Other(vk) = key else { return None };
+    let letter = |c: u8| vk == u16::from(c);
+    Some(match (mods.ctrl, mods.shift) {
+        (true, false) if letter(b'N') => Command::New,
+        (true, false) if letter(b'O') => Command::Open,
+        (true, false) if letter(b'S') => Command::Save,
+        (true, false) if letter(b'Z') => Command::Undo,
+        (true, false) if letter(b'X') => Command::Cut,
+        (true, false) if letter(b'C') => Command::Copy,
+        (true, false) if letter(b'V') => Command::Paste,
+        (true, false) if letter(b'A') => Command::SelectAll,
+        (true, false) if letter(b'T') => Command::ToolBox,
+        (true, false) if letter(b'L') => Command::ColorBox,
+        (true, false) if letter(b'G') => Command::ShowGrid,
+        (true, false) if letter(b'F') => Command::ViewBitmap,
+        (true, false) if letter(b'R') => Command::FlipRotate,
+        (true, false) if letter(b'I') => Command::InvertColors,
+        (true, false) if letter(b'E') => Command::Attributes,
+        (true, true) if letter(b'N') => Command::ClearImage,
+        (true, false) if vk == 0x21 => Command::NormalSize,
+        (true, false) if vk == 0x22 => Command::LargeSize,
+        (false, false) if vk == 0x73 => Command::Repeat,
+        _ => return None,
+    })
+}
+
+impl Form for PaintWindow {
+    type Part = Part;
+
+    fn title(&self) -> &str {
+        &self.title
+    }
+    fn size(&self) -> (i32, i32) {
+        self.size
+    }
+
+    fn layout(&mut self, fonts: &Fonts) {
+        let d = window::sizable_border(self.maximized) - window::FRAME;
+        self.titles.rects = window::menu_bar_layout(fonts, &menus::TITLES).into_iter().map(|r| Rect::new(r.x + d, r.y + d, r.w, r.h)).collect();
+        self.relayout();
+    }
+
+    fn paint(&self, fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts) {
+        let pressed = self.pressed.and_then(button_for);
+        window::paint_sizable_frame(fb, theme, fonts, self.era, &self.title, &self.icon, self.active, pressed, self.maximized);
+        let keys = self.era != Era::Win2000 || self.titles.keys;
+        window::paint_menu_bar(fb, theme, fonts, self.era, &menus::TITLES, &self.titles.rects, &self.title_looks(), keys, self.active);
+        if let Some(b) = self.layout.tool_box {
+            self.paint_tool_box(fb, theme, b);
+        }
+        self.paint_work(fb, theme);
+        if let Some(b) = self.layout.color_box {
+            self.paint_color_box(fb, theme, b);
+        }
+        if let Some(s) = self.layout.status {
+            self.paint_status(fb, theme, fonts, s);
+        }
+    }
+
+    fn hit(&self, x: i32, y: i32) -> Option<Part> {
+        if let Some(i) = self.titles.rects.iter().position(|r| r.contains(x, y)) {
+            return Some(Part::Menu(i));
+        }
+        for p in [Part::Minimize, Part::Maximize, Part::Close] {
+            if self.rect(p).is_some_and(|r| r.contains(x, y)) {
+                return Some(p);
+            }
+        }
+        let f = window::sizable_border(self.maximized);
+        if Rect::new(f + 2, f + 1, 16, 16).contains(x, y) {
+            return Some(Part::Icon);
+        }
+        if let Some(i) = (0..16).find(|&i| self.layout.tool(i).is_some_and(|r| r.contains(x, y))) {
+            return Some(Part::Tool(i));
+        }
+        if let Some(o) = self.layout.options()
+            && let Some(i) = self.option_rects().iter().position(|r| Rect::new(o.x + r.x, o.y + r.y, r.w, r.h).contains(x, y))
+        {
+            return Some(Part::Option(i));
+        }
+        if let Some(i) = (0..PALETTE.len()).find(|&i| self.layout.color(i).is_some_and(|r| r.contains(x, y))) {
+            return Some(Part::Color(i));
+        }
+        if let Some(h) = self.handle_at(x, y) {
+            return Some(Part::Handle(h));
+        }
+        for axis in [Axis::H, Axis::V] {
+            if let Some(parts) = self.bar_parts(axis)
+                && let Some(&(p, _)) = parts.iter().find(|(_, r)| r.contains(x, y))
+            {
+                return Some(Part::Scroll(axis, p));
+            }
+        }
+        if self.layout.view.contains(x, y) && self.canvas_rect().contains(x, y) {
+            return Some(Part::Canvas);
+        }
+        None
+    }
+
+    fn rect(&self, part: Part) -> Option<Rect> {
+        if let Some(b) = button_for(part) {
+            return Some(window::sizable_button_rect(self.size.0, self.maximized, b));
+        }
+        match part {
+            Part::Menu(i) => self.title_rect(i),
+            Part::Tool(i) => self.layout.tool(i),
+            Part::Color(i) => self.layout.color(i),
+            Part::Scroll(axis, p) => self.bar_parts(axis).and_then(|parts| parts.iter().find(|(q, _)| *q == p).map(|(_, r)| *r)),
+            Part::Canvas => Some(self.canvas_rect().intersect(self.layout.view)),
+            _ => None,
+        }
+    }
+
+    fn enabled(&self, _part: Part) -> bool {
+        true
+    }
+    fn focus(&self) -> Part {
+        Part::Canvas
+    }
+    fn set_focus(&mut self, _part: Part) {}
+    fn tab_stops(&self) -> Vec<Part> {
+        Vec::new()
+    }
+    fn set_pressed(&mut self, part: Option<Part>) {
+        self.pressed = part;
+    }
+    fn show_keys(&mut self) {}
+    fn enter(&self) -> Part {
+        Part::Canvas
+    }
+    fn escape(&self) -> Part {
+        Part::Canvas
+    }
+
+    fn key(&mut self, key: Key, mods: Mods) -> Option<Vec<Effect<Part>>> {
+        if let Some(i) = self.titles.chosen.filter(|_| !self.titles.open) {
+            let n = menus::TITLES.len();
+            match key {
+                Key::Left => self.titles.chosen = Some((i + n - 1) % n),
+                Key::Right => self.titles.chosen = Some((i + 1) % n),
+                Key::Up | Key::Down | Key::Enter => return Some(self.open_by_key(i)),
+                Key::Modifier => {}
+                Key::Other(vk) if (u16::from(b'A')..=u16::from(b'Z')).contains(&vk) => {}
+                _ => self.leave_menus(),
+            }
+            return Some(Vec::new());
+        }
+        if key != Key::Modifier {
+            self.titles.keys = false;
+        }
+        if key == Key::Escape {
+            self.drag = None;
+            return Some(Vec::new());
+        }
+        if let Some(c) = shortcut(key, mods) {
+            return Some(vec![Effect::Activate(Part::Ask(c))]);
+        }
+        Some(Vec::new())
+    }
+
+    fn alt_key(&mut self, key: Key) -> bool {
+        if key == Key::Modifier {
+            self.titles.keys = true;
+        }
+        false
+    }
+
+    fn access(&mut self, ch: char) -> Vec<Effect<Part>> {
+        match ch.to_ascii_lowercase() {
+            'f' => self.open_by_key(0),
+            'e' => self.open_by_key(1),
+            'v' => self.open_by_key(2),
+            'i' => self.open_by_key(3),
+            'h' => self.open_by_key(4),
+            ' ' => vec![Effect::Activate(Part::KeyMenu)],
+            _ => Vec::new(),
+        }
+    }
+
+    fn typed(&mut self, ch: char) -> Vec<Effect<Part>> {
+        if self.titles.chosen.is_some() && !self.titles.open && ch.is_ascii_alphabetic() { self.access(ch) } else { Vec::new() }
+    }
+
+    fn space(&mut self) -> Vec<Effect<Part>> {
+        Vec::new()
+    }
+
+    fn menu_key(&mut self) -> Vec<Effect<Part>> {
+        if self.titles.chosen.is_some() {
+            self.leave_menus();
+        } else {
+            self.back_to_bar(0);
+        }
+        Vec::new()
+    }
+
+    fn press(&mut self, part: Option<Part>, x: i32, y: i32) -> Press<Part> {
+        self.leave_menus();
+        match part {
+            Some(p @ (Part::Minimize | Part::Maximize | Part::Close)) => Press::Hold(p),
+            Some(p @ (Part::Icon | Part::Menu(_))) => Press::Act(p),
+            Some(Part::Tool(i)) => {
+                self.tool = Tool::ALL[i];
+                Press::Done
+            }
+            Some(Part::Option(i)) => {
+                self.choose_option(i);
+                Press::Done
+            }
+            Some(Part::Color(i)) => {
+                self.fg = PALETTE[i];
+                Press::Done
+            }
+            Some(Part::Handle(h)) => {
+                self.drag = Some(Drag::Resize(h, (self.picture.w, self.picture.h)));
+                Press::Grab(Part::Handle(h), 0)
+            }
+            Some(Part::Scroll(axis, ScrollPart::Thumb)) => {
+                let (grab, from) = match axis {
+                    Axis::H => (x, self.scroll.0),
+                    Axis::V => (y, self.scroll.1),
+                };
+                self.drag = Some(Drag::Thumb(axis, grab, from));
+                Press::Grab(Part::Scroll(axis, ScrollPart::Thumb), 0)
+            }
+            Some(Part::Scroll(axis, p)) => {
+                // One step per press (98 repeats while held: PROVISIONAL, no repeat yet).
+                let v = self.layout.view;
+                let (page, line, pos) = match axis {
+                    Axis::H => (v.w, (v.w / 10).max(1), self.scroll.0),
+                    Axis::V => (v.h, (v.h / 10).max(1), self.scroll.1),
+                };
+                let to = match p {
+                    ScrollPart::Back => pos - line,
+                    ScrollPart::Forward => pos + line,
+                    ScrollPart::PageBack => pos - page,
+                    _ => pos + page,
+                };
+                self.scroll_to(axis, to);
+                Press::Hold(Part::Scroll(axis, p))
+            }
+            Some(Part::Canvas) => Press::Done,
+            None => Press::Nothing,
+            Some(_) => Press::Done,
+        }
+    }
+
+    fn release(&mut self, _part: Part) -> Vec<Effect<Part>> {
+        match _part {
+            Part::Minimize | Part::Maximize | Part::Close => vec![Effect::Activate(_part)],
+            _ => Vec::new(),
+        }
+    }
+
+    fn double_click(&mut self, x: i32, y: i32) -> Option<Vec<Effect<Part>>> {
+        if self.hit(x, y) == Some(Part::Icon) {
+            return Some(vec![Effect::Close]);
+        }
+        if self.hit(x, y).is_none() && kit::TITLE_ROWS.contains(&y) {
+            return Some(vec![Effect::Activate(Part::Maximize)]);
+        }
+        None
+    }
+
+    fn drag(&mut self, _part: Part, _grab_y: i32, _value: i32, x: i32, y: i32) -> bool {
+        match self.drag {
+            Some(Drag::Resize(h, size)) => {
+                let new = self.resize_size(h, x, y);
+                self.drag = Some(Drag::Resize(h, new));
+                new != size
+            }
+            Some(Drag::Thumb(axis, grab, from)) => {
+                let Some(parts) = self.bar_parts(axis) else { return false };
+                let (track, t) = (parts[3].1.x.min(parts[2].1.x), parts[2].1);
+                let _ = track;
+                let (cw, ch) = self.content();
+                let v = self.layout.view;
+                let (total, page, span) = match axis {
+                    Axis::H => (cw, v.w, parts[1].1.x - parts[0].1.right() - t.w),
+                    Axis::V => (ch, v.h, parts[1].1.y - parts[0].1.bottom() - t.h),
+                };
+                let moved = match axis {
+                    Axis::H => x - grab,
+                    Axis::V => y - grab,
+                };
+                let range = total - page;
+                self.scroll_to(axis, from + (moved * range + span.max(1) / 2 * moved.signum()) / span.max(1))
+            }
+            None => false,
+        }
+    }
+
+    fn dropped(&mut self, _part: Part, x: i32, y: i32) -> Vec<Effect<Part>> {
+        if let Some(Drag::Resize(h, _)) = self.drag {
+            let (w, hh) = self.resize_size(h, x, y);
+            if (w, hh) != (self.picture.w, self.picture.h) {
+                let after = self.picture.resized(w, hh, self.bg);
+                self.history.record(&self.picture, &after, Rect::new(0, 0, w, hh));
+                self.picture = after;
+            }
+        }
+        self.drag = None;
+        self.relayout();
+        Vec::new()
+    }
+
+    fn button(&mut self, button: Button, down: bool, x: i32, y: i32) -> Vec<Effect<Part>> {
+        if button != Button::Right {
+            return Vec::new();
+        }
+        if down && let Some(Part::Color(i)) = self.hit(x, y) {
+            self.bg = PALETTE[i];
+            return Vec::new();
+        }
+        if !down && kit::TITLE_ROWS.contains(&y) && matches!(self.hit(x, y), None | Some(Part::Icon)) {
+            return vec![Effect::Activate(Part::TitleMenu)];
+        }
+        Vec::new()
+    }
+
+    fn set_active(&mut self, active: bool) {
+        self.active = active;
+        if !active {
+            self.leave_menus();
+            self.titles.hot = None;
+        }
+    }
+
+    fn hover(&mut self, x: i32, y: i32) -> bool {
+        let part = self.hit(x, y);
+        let tool = match part {
+            Some(Part::Tool(i)) => Some(i),
+            _ => None,
+        };
+        let at = (self.layout.view.contains(x, y) && self.canvas_rect().contains(x, y)).then(|| self.picture_point(x, y));
+        let hot = match part {
+            Some(Part::Menu(i)) => Some(i),
+            _ => None,
+        };
+        let hot_changed = std::mem::replace(&mut self.titles.hot, hot) != hot && self.era == Era::Win2000;
+        let changed = tool != self.hover_tool || at != self.pointer_at || hot_changed;
+        self.hover_tool = tool;
+        self.pointer_at = at;
+        changed
+    }
+
+    fn pointer_left(&mut self) -> bool {
+        let changed = self.hover_tool.is_some() || self.pointer_at.is_some() || (self.titles.hot.is_some() && self.era == Era::Win2000);
+        self.hover_tool = None;
+        self.pointer_at = None;
+        self.titles.hot = None;
+        changed
+    }
+
+    fn wheel(&mut self, notches: i32) {
+        let line = (self.layout.view.h / 10).max(1);
+        self.scroll_to(Axis::V, self.scroll.1 - notches * 3 * line);
+    }
+
+    fn pointer(&self, x: i32, y: i32) -> Pointer {
+        match self.hit(x, y) {
+            Some(Part::Handle(Handle::Right)) => Pointer::SizeWE,
+            _ => Pointer::Arrow,
+        }
+    }
+}
+
+trait Intersect {
+    fn intersect(&self, o: Rect) -> Rect;
+}
+
+impl Intersect for Rect {
+    fn intersect(&self, o: Rect) -> Rect {
+        let (x0, y0) = (self.x.max(o.x), self.y.max(o.y));
+        let (x1, y1) = (self.right().min(o.right()), self.bottom().min(o.bottom()));
+        Rect::new(x0, y0, (x1 - x0).max(0), (y1 - y0).max(0))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_first_window_lays_out_as_98s() {
+        let w = PaintWindow::new(Era::Win98, PICTURE_SIZE);
+        let l = w.layout_now();
+        // The capture `whole/win98-first-start-window.png` (275 x 400).
+        assert_eq!(l.client, Rect::new(4, 42, 267, 354));
+        assert_eq!(l.work, Rect::new(61, 42, 210, 282));
+        assert_eq!(l.view, Rect::new(63, 44, 190, 262));
+        assert_eq!(l.hbar, Some(Rect::new(63, 306, 190, 16)));
+        assert_eq!(l.vbar, Some(Rect::new(253, 44, 16, 262)));
+        assert_eq!(l.color_box, Some(Rect::new(4, 324, 267, 49)));
+        assert_eq!(l.status, Some(Rect::new(4, 373, 267, 23)));
+        assert_eq!(w.canvas_origin(), (66, 47));
+        let v = w.bar_parts(Axis::V).unwrap();
+        assert_eq!(v[2].1, Rect::new(253, 60, 16, 197), "the vertical thumb");
+        let h = w.bar_parts(Axis::H).unwrap();
+        assert_eq!(h[2].1, Rect::new(79, 306, 74, 16), "the horizontal thumb");
+        assert_eq!(l.panes(800).iter().map(|p| (p.x, p.right())).collect::<Vec<_>>(), [(4, 210), (212, 271)]);
+    }
+
+    #[test]
+    fn the_brush_masks_are_98s() {
+        assert_eq!(brush_mask(0).len(), 37);
+        assert_eq!(brush_mask(1).len(), 12);
+        assert_eq!(brush_mask(3).len(), 64);
+        assert_eq!(brush_mask(6), vec![(0, 7), (1, 6), (2, 5), (3, 4), (4, 3), (5, 2), (6, 1), (7, 0)]);
+    }
+}

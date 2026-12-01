@@ -29,6 +29,7 @@ mod folder;
 mod html_help;
 mod icon_pack;
 mod internet;
+mod paint;
 mod pointers;
 mod quick_launch;
 mod seven;
@@ -131,6 +132,7 @@ const GROUPS: &[&[Entry]] = &[
     icon_pack::ENTRIES,
     winhelp::ENTRIES,
     calculator::ENTRIES,
+    paint::ENTRIES,
     colors16::ENTRIES,
     colors256::ENTRIES,
     xp::ENTRIES,
