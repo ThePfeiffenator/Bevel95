@@ -701,9 +701,10 @@ fn install(exe: &Path, bundle: &Bundle, dir: &Path, answers: &Answers) -> bool {
     let from = if bundle.packed { "from the one file, fingerprints checked" } else { "from the files beside it" };
     if written.is_ok() {
         log(&format!(
-            "setup: installed as {} (look {}, desktop {}, Windows key {}, {from})",
+            "setup: installed as {} (look {}, style {}, desktop {}, Windows key {}, {from})",
             path_kind(&installed),
             answers.era.setting(),
+            answers.style.setting(),
             if answers.desktop { "yes" } else { "no" },
             answers.windows_key.setting(),
         ));
@@ -724,7 +725,7 @@ fn install(exe: &Path, bundle: &Bundle, dir: &Path, answers: &Answers) -> bool {
     write_entry(dir);
     tell_left("installed", &placed.left);
     if start(&installed, dir) {
-        closing_page(Finished::Installed, answers.era, Depth::TrueColor);
+        closing_page(Finished::Installed, answers.shown_era(), Depth::TrueColor);
         return false;
     }
     not_started_here(bundle, &format!("{NAME} was installed in\n{}\nbut could not be started.\n\nStart it with the {NAME} shortcut on your desktop.", dir.display()))

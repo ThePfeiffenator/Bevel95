@@ -15,7 +15,7 @@ use crate::fb::{Framebuffer, Rect};
 use crate::kit::{self, Effect, Key, Mods, Press};
 use crate::properties;
 use crate::text::{Font, Fonts, split_access_key};
-use crate::theme::{Era, Theme};
+use crate::theme::{BarStyle, Era, Theme};
 
 /// Why the window shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,7 +92,12 @@ pub enum Part {
 /// The answers of the second page, with the owner's defaults.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Answers {
+    /// The classic look (`era` in settings.txt). Under XP or 7 it stays what it was, as the Theme
+    /// menu leaves it: XP and 7 run over the 2000 look whatever it says.
     pub era: Era,
+    /// The bar style (`bar_style`): Classic, or Windows XP or 7 chosen as the look to start with
+    /// (the owner, 2026-12-01: "The installer still doesn't list XP and 7 as options").
+    pub style: BarStyle,
     /// "Show the classic desktop" (`desktop` in settings.txt).
     pub desktop: bool,
     pub windows_key: WindowsKey,
@@ -109,6 +114,7 @@ impl Default for Answers {
         let defaults = config::Config::default();
         Answers {
             era: defaults.era,
+            style: defaults.bar_style,
             desktop: defaults.desktop,
             windows_key: defaults.windows_key,
             start_with_windows: false,
@@ -122,9 +128,22 @@ impl Answers {
     /// `text` (a settings file) with the answers in it; everything else as it was.
     pub fn settings(&self, text: &str) -> String {
         let text = config::with_setting(text, "era", self.era.setting());
+        // `bar_style` as the Theme menu writes it: only when it differs from what the file says,
+        // so a classic choice adds no line to a file that never had one.
+        let text = if config::parse(&text).0.bar_style != self.style {
+            config::with_setting(&text, "bar_style", self.style.setting())
+        } else {
+            text
+        };
         let text = config::with_setting(&text, "desktop", if self.desktop { "yes" } else { "no" });
         let text = config::with_setting(&text, "update_check", if self.update_check { "yes" } else { "no" });
         config::with_setting(&text, "windows_key", self.windows_key.setting())
+    }
+
+    /// The look Bevel95's own windows are drawn in with these answers: the classic look, or the
+    /// 2000 look under XP and 7 (as the bar's `set_era` does).
+    pub fn shown_era(&self) -> Era {
+        if self.style.is_later() { Era::Win2000 } else { self.era }
     }
 }
 
@@ -197,12 +216,24 @@ const PORTABLE_SHORTCUTS_LABEL: &str = "Put shortcuts on the &desktop";
 const QUESTIONS: &str = concat!(
     "Choose how ",
     crate::product_name!(),
-    " looks and what it does. Bevel95 Settings can change all of this later."
+    " looks and what it does."
 );
+/// Under the questions, above the buttons: one note for all of them (the owner, 2026-12-01: "we
+/// need a note there near the options saying it can be changed anytime later in the settings").
+pub const NOTE: &str = concat!("You can change all of this at any time in ", crate::product_name!(), " Settings.");
 const LOOK_GROUP: &str = "Look";
 const KEY_GROUP: &str = "The Windows key opens";
-/// The looks, in the Theme menu's order.
-pub const LOOKS: [(Era, &str); 3] = [(Era::Win95, "Windows 9&5"), (Era::Win98, "Windows 9&8"), (Era::Win2000, "Windows &2000")];
+/// The looks, in the Theme menu's order (`theme::LOOKS`): the three classic ones in the group's
+/// first row, Windows XP and 7 in its second, under the first two.
+pub const LOOKS: [(Era, BarStyle, &str); 5] = [
+    (Era::Win95, BarStyle::Classic, "Windows 9&5"),
+    (Era::Win98, BarStyle::Classic, "Windows 9&8"),
+    (Era::Win2000, BarStyle::Classic, "Windows &2000"),
+    (Era::Win2000, BarStyle::Xp, "Windows &XP"),
+    (Era::Win2000, BarStyle::Seven, "Windows &7"),
+];
+/// How many looks stand in one row of the group.
+const LOOKS_PER_ROW: usize = 3;
 /// What the Windows key can open.
 pub const KEYS: [(WindowsKey, &str); 2] =
     [(WindowsKey::Find, "&Quick Search, to find programs by typing"), (WindowsKey::Start, "The Start &menu")];
@@ -257,7 +288,7 @@ impl Setup {
 
     /// The look the window is drawn in.
     pub fn era(&self) -> Era {
-        self.answers.era
+        self.answers.shown_era()
     }
 
     /// The choices offered, in order, with their labels.
@@ -336,7 +367,8 @@ impl Setup {
 
     /// The chosen look's place in `LOOKS`.
     pub fn look_index(&self) -> usize {
-        LOOKS.iter().position(|&(era, _)| era == self.answers.era).unwrap_or(0)
+        let a = &self.answers;
+        LOOKS.iter().position(|&(era, style, _)| style == a.style && (style.is_later() || era == a.era)).unwrap_or(0)
     }
 
     fn key_index(&self) -> usize {
@@ -346,6 +378,9 @@ impl Setup {
     pub fn enabled(&self, part: Part) -> bool {
         match part {
             Part::PortableShortcuts => self.chosen() == SetupChoice::Portable,
+            // Windows 7 shows no desktop of Bevel95's (`BarCommand::shows_nothing_under`): the
+            // box is grayed with its tick kept, written as it stands (XP has its own desktop).
+            Part::Desktop => self.answers.style != BarStyle::Seven,
             _ => true,
         }
     }
@@ -364,6 +399,8 @@ pub struct SetupLayout {
     pub parts: Vec<(Part, Rect)>,
     /// The second page's two group boxes.
     pub groups: Vec<(&'static str, Rect)>,
+    /// The second page's note under the questions (`NOTE`): its top, at `TEXT_X`.
+    pub note_y: Option<i32>,
 }
 
 impl SetupLayout {
@@ -386,6 +423,7 @@ pub fn layout(s: &Setup, font: &Font) -> SetupLayout {
     let mut lines = dialog::wrap(font, s.text(), WIDTH - 2 * TEXT_X);
     let mut parts = vec![(Part::TitleClose, dialog::title_button_rects(WIDTH).1)];
     let mut groups = Vec::new();
+    let mut note_y = None;
     if matches!(s.page, Page::Done(_)) {
         // A blank line, then the support line (brief 125).
         lines.push(String::new());
@@ -400,7 +438,7 @@ pub fn layout(s: &Setup, font: &Font) -> SetupLayout {
             let support_w = (font.measure_label(crate::about::SUPPORT_LABEL) + 24).max(BUTTON.0);
             parts.push((Part::Support, Rect::new(close.x - 6 - support_w, buttons_y, support_w, BUTTON.1)));
             parts.push((Part::Ok, close));
-            return SetupLayout { height: buttons_y + BUTTON.1 + 12, lines, parts, groups };
+            return SetupLayout { height: buttons_y + BUTTON.1 + 12, lines, parts, groups, note_y };
         }
         Page::Choose => {
             for (i, (_, label)) in s.choices().iter().enumerate() {
@@ -416,11 +454,16 @@ pub fn layout(s: &Setup, font: &Font) -> SetupLayout {
         Page::Questions => {
             y += 2;
             let group_w = WIDTH - 2 * GROUP_X;
-            groups.push((LOOK_GROUP, Rect::new(GROUP_X, y, group_w, 40)));
-            for (i, (_, label)) in LOOKS.iter().enumerate() {
-                parts.push((Part::Look(i), option_rect(font, GROUP_X + 10 + i as i32 * LOOK_STEP, y + 16, label)));
+            // Two rows of looks: the classic three as before, XP and 7 under the first two, one
+            // ROW lower; the group grows by that row.
+            let rows = LOOKS.len().div_ceil(LOOKS_PER_ROW) as i32;
+            let group_h = 40 + (rows - 1) * ROW;
+            groups.push((LOOK_GROUP, Rect::new(GROUP_X, y, group_w, group_h)));
+            for (i, (_, _, label)) in LOOKS.iter().enumerate() {
+                let (col, row) = ((i % LOOKS_PER_ROW) as i32, (i / LOOKS_PER_ROW) as i32);
+                parts.push((Part::Look(i), option_rect(font, GROUP_X + 10 + col * LOOK_STEP, y + 16 + row * ROW, label)));
             }
-            y += 40 + 8;
+            y += group_h + 8;
             parts.push((Part::Desktop, check_rect(font, CHECK_X, y, DESKTOP_LABEL)));
             y += ROW + 10;
             groups.push((KEY_GROUP, Rect::new(GROUP_X, y, group_w, 16 + KEYS.len() as i32 * ROW + 2)));
@@ -432,6 +475,9 @@ pub fn layout(s: &Setup, font: &Font) -> SetupLayout {
             y += ROW;
             parts.push((Part::UpdateCheck, check_rect(font, CHECK_X, y, UPDATE_LABEL)));
             y += ROW;
+            // The note for all the questions, under the last of them, at the page text's left.
+            note_y = Some(y + 4);
+            y += 4 + font.height;
         }
     }
     let buttons_y = y + 12;
@@ -442,7 +488,7 @@ pub fn layout(s: &Setup, font: &Font) -> SetupLayout {
     }
     parts.push((Part::Ok, ok));
     parts.push((Part::Cancel, Rect::new(WIDTH - 10 - BUTTON.0, buttons_y, BUTTON.0, BUTTON.1)));
-    SetupLayout { height: buttons_y + BUTTON.1 + 12, lines, parts, groups }
+    SetupLayout { height: buttons_y + BUTTON.1 + 12, lines, parts, groups, note_y }
 }
 
 /// An option button with its label, and its focus dots.
@@ -500,6 +546,9 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, s: &Setup, l: &
     for (i, line) in l.lines.iter().enumerate() {
         font.draw(fb, TEXT_X, TEXT_Y + i as i32 * font.height, line, c.text);
     }
+    if let Some(y) = l.note_y {
+        font.draw(fb, TEXT_X, y, NOTE, c.text);
+    }
     for &(label, r) in &l.groups {
         properties::group_box(fb, c, font, r, label, keys);
     }
@@ -507,9 +556,12 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, s: &Setup, l: &
         let focused = s.focus == part;
         match part {
             Part::Option(i) => paint_option(fb, theme, font, r, s.choices()[i].1, s.choice == i, focused, keys),
-            Part::Look(i) => paint_option(fb, theme, font, r, LOOKS[i].1, s.look_index() == i, focused, keys),
+            Part::Look(i) => paint_option(fb, theme, font, r, LOOKS[i].2, s.look_index() == i, focused, keys),
             Part::WindowsKey(i) => paint_option(fb, theme, font, r, KEYS[i].1, s.key_index() == i, focused, keys),
-            Part::Desktop => paint_check(fb, theme, font, r, DESKTOP_LABEL, s.answers.desktop, held(part), focused, keys),
+            Part::Desktop => {
+                let enabled = s.enabled(part);
+                paint_check_in(fb, theme, font, r, DESKTOP_LABEL, s.answers.desktop, held(part), focused, keys, enabled);
+            }
             Part::StartWithWindows => {
                 paint_check(fb, theme, font, r, START_LABEL, s.answers.start_with_windows, held(part), focused, keys);
             }
@@ -559,7 +611,13 @@ impl SetupWindow {
         if self.setup.look_index() == i {
             return Vec::new();
         }
-        self.setup.answers.era = LOOKS[i].0;
+        // As the Theme menu: a classic look sets `era` and the classic style; XP or 7 set only
+        // the style and leave the classic look as it was.
+        let (era, style, _) = LOOKS[i];
+        if !style.is_later() {
+            self.setup.answers.era = era;
+        }
+        self.setup.answers.style = style;
         vec![Effect::Activate(Part::Look(i))]
     }
 
@@ -571,7 +629,7 @@ impl SetupWindow {
 
     fn toggle(&mut self, part: Part) {
         match part {
-            Part::Desktop => self.setup.answers.desktop = !self.setup.answers.desktop,
+            Part::Desktop if self.setup.enabled(part) => self.setup.answers.desktop = !self.setup.answers.desktop,
             Part::StartWithWindows => self.setup.answers.start_with_windows = !self.setup.answers.start_with_windows,
             Part::UpdateCheck => self.setup.answers.update_check = !self.setup.answers.update_check,
             Part::PortableShortcuts if self.setup.enabled(part) => {
@@ -624,7 +682,7 @@ impl kit::Form for SetupWindow {
                 .into_iter()
                 .filter(|&p| p != Part::PortableShortcuts || self.setup.enabled(p))
                 .collect(),
-            Page::Questions => vec![
+            Page::Questions => [
                 Part::Look(self.setup.look_index()),
                 Part::Desktop,
                 Part::WindowsKey(self.setup.key_index()),
@@ -633,7 +691,10 @@ impl kit::Form for SetupWindow {
                 Part::Back,
                 Part::Ok,
                 Part::Cancel,
-            ],
+            ]
+            .into_iter()
+            .filter(|&p| self.setup.enabled(p))
+            .collect(),
             Page::Done(_) => vec![Part::Support, Part::Ok],
         }
     }
@@ -684,11 +745,14 @@ impl kit::Form for SetupWindow {
                 }
             }
             Page::Questions => {
-                if let Some(i) = LOOKS.iter().position(|(_, label)| has_key(label, ch)) {
+                if let Some(i) = LOOKS.iter().position(|(_, _, label)| has_key(label, ch)) {
                     return self.choose_look(i);
                 } else if let Some(i) = KEYS.iter().position(|(_, label)| has_key(label, ch)) {
                     self.choose_key(i);
                 } else if has_key(DESKTOP_LABEL, ch) {
+                    if !self.setup.enabled(Part::Desktop) {
+                        return Vec::new();
+                    }
                     self.setup.focus = Part::Desktop;
                     self.toggle(Part::Desktop);
                 } else if has_key(START_LABEL, ch) {
@@ -734,12 +798,13 @@ impl kit::Form for SetupWindow {
                 self.choose_key(i);
                 Press::Done
             }
+            // Grayed out (the portable box while Install is chosen, the desktop under 7): a press
+            // does nothing.
+            Some(p @ (Part::PortableShortcuts | Part::Desktop)) if !self.setup.enabled(p) => Press::Nothing,
             Some(p @ (Part::Desktop | Part::StartWithWindows | Part::UpdateCheck | Part::Back | Part::Ok | Part::Cancel | Part::Support)) => {
                 self.setup.focus = p;
                 Press::Hold(p)
             }
-            // Grayed out while Install is chosen: a press does nothing.
-            Some(Part::PortableShortcuts) if !self.setup.enabled(Part::PortableShortcuts) => Press::Nothing,
             Some(p @ Part::PortableShortcuts) => {
                 self.setup.focus = p;
                 Press::Hold(p)
@@ -876,6 +941,7 @@ mod tests {
             w.setup.answers,
             Answers {
                 era: Era::Win95,
+                style: BarStyle::Classic,
                 desktop: true,
                 windows_key: WindowsKey::Find,
                 start_with_windows: false,
@@ -932,6 +998,7 @@ mod tests {
     fn the_answers_go_into_the_settings() {
         let answers = Answers {
             era: Era::Win2000,
+            style: BarStyle::Classic,
             desktop: false,
             windows_key: WindowsKey::Start,
             start_with_windows: true,
@@ -947,6 +1014,96 @@ mod tests {
         let defaults = Answers::default().settings(config::DEFAULT_FILE);
         assert_eq!(defaults, config::DEFAULT_FILE);
         assert_eq!(config::parse(&text).0.scale, config::Config::default().scale);
+        assert!(!text.lines().any(|l| l.starts_with("bar_style")), "a classic choice adds no bar_style line");
+    }
+
+    /// The owner, 2026-12-01: "The installer still doesn't list XP and 7 as options." Five looks
+    /// in the Theme menu's order; each writes what the Theme menu writes: a classic look `era`
+    /// (and `bar_style = classic` only over a file that said otherwise), XP and 7 only
+    /// `bar_style`, the classic look left as it was; the window is drawn in 2000's look under them.
+    #[test]
+    fn the_five_looks_and_what_each_writes() {
+        let labels: Vec<&str> = LOOKS.iter().map(|l| l.2).collect();
+        assert_eq!(labels, ["Windows 9&5", "Windows 9&8", "Windows &2000", "Windows &XP", "Windows &7"]);
+        let pairs: Vec<(Era, BarStyle)> = LOOKS.iter().map(|l| (l.0, l.1)).collect();
+        assert_eq!(pairs, crate::theme::LOOKS, "the Theme menu's looks in its order");
+        let mut w = SetupWindow::new(Setup::new(SetupKind::FirstRun), &font());
+        let mut c = Controller::default();
+        let enter = c.key(&mut w, Key::Enter, Mods::default());
+        carry_out(&mut w, enter);
+        assert_eq!(w.setup.look_index(), 0, "the default stays Windows 95");
+        let cases = [
+            ('8', 1, Era::Win98, BarStyle::Classic, Era::Win98),
+            ('x', 3, Era::Win98, BarStyle::Xp, Era::Win2000),
+            ('7', 4, Era::Win98, BarStyle::Seven, Era::Win2000),
+            ('2', 2, Era::Win2000, BarStyle::Classic, Era::Win2000),
+            ('5', 0, Era::Win95, BarStyle::Classic, Era::Win95),
+        ];
+        for (key, i, era, style, shown) in cases {
+            assert_eq!(c.access(&mut w, key), vec![Effect::Activate(Part::Look(i))], "{key}");
+            assert_eq!((w.setup.look_index(), w.setup.answers.era, w.setup.answers.style, w.setup.era()), (i, era, style, shown), "{key}");
+            let (settings, warnings) = config::parse(&w.setup.answers.settings(config::DEFAULT_FILE));
+            assert!(warnings.is_empty(), "{warnings:?}");
+            assert_eq!((settings.era, settings.bar_style), (era, style), "{key}");
+        }
+        // The arrows walk all five, past 2000 to XP and 7.
+        c.access(&mut w, '2');
+        assert_eq!(c.key(&mut w, Key::Right, Mods::default()), vec![Effect::Activate(Part::Look(3))]);
+        assert_eq!(c.key(&mut w, Key::Right, Mods::default()), vec![Effect::Activate(Part::Look(4))]);
+        assert_eq!(c.key(&mut w, Key::Right, Mods::default()), vec![], "7 is the last");
+        // A classic choice over a file that said XP writes `bar_style = classic`.
+        let xp_file = config::with_setting(config::DEFAULT_FILE, "bar_style", "xp");
+        assert_eq!(config::parse(&Answers::default().settings(&xp_file)).0.bar_style, BarStyle::Classic);
+    }
+
+    /// Under 7 the classic desktop box is grayed with its tick kept (and written as it stands);
+    /// under XP it stays usable (XP has its desktop).
+    #[test]
+    fn the_desktop_box_is_grayed_under_seven() {
+        let mut w = SetupWindow::new(Setup::new(SetupKind::FirstRun), &font());
+        let mut c = Controller::default();
+        let enter = c.key(&mut w, Key::Enter, Mods::default());
+        carry_out(&mut w, enter);
+        c.access(&mut w, 'x');
+        assert!(w.setup.enabled(Part::Desktop) && w.tab_stops().contains(&Part::Desktop), "XP has its desktop");
+        c.access(&mut w, '7');
+        assert!(!w.setup.enabled(Part::Desktop));
+        assert!(!w.tab_stops().contains(&Part::Desktop));
+        c.access(&mut w, 'd');
+        let r = w.layout.rect(Part::Desktop).unwrap();
+        c.mouse_down(&mut w, r.x + 4, r.y + 4);
+        c.mouse_up(&mut w, r.x + 4, r.y + 4);
+        assert!(w.setup.answers.desktop, "the tick is kept: neither its key nor a click changes it");
+        assert!(config::parse(&w.setup.answers.settings(config::DEFAULT_FILE)).0.desktop);
+        c.access(&mut w, '8');
+        assert!(w.setup.enabled(Part::Desktop));
+        c.access(&mut w, 'd');
+        assert!(!w.setup.answers.desktop, "usable again under a classic look");
+    }
+
+    /// The questions page: the Look group in two rows (XP and 7 under 95 and 98), the note for
+    /// all the questions on one line under the last of them, above the buttons, inside the window.
+    #[test]
+    fn the_questions_page_layout() {
+        let mut s = Setup::new(SetupKind::FirstRun);
+        s.page = Page::Questions;
+        let l = layout(&s, &font());
+        let group = l.groups.iter().find(|g| g.0 == LOOK_GROUP).unwrap().1;
+        let at = |i| l.rect(Part::Look(i)).unwrap();
+        assert_eq!((at(3).x, at(4).x), (at(0).x, at(1).x), "XP and 7 under 95 and 98");
+        assert_eq!((at(3).y, at(4).y), (at(0).y + ROW, at(0).y + ROW));
+        for i in 0..LOOKS.len() {
+            let r = at(i);
+            assert!(r.x >= group.x && r.x + r.w <= group.x + group.w && r.y > group.y && r.y + r.h < group.y + group.h, "{i} in the group");
+        }
+        let note = l.note_y.unwrap();
+        let update = l.rect(Part::UpdateCheck).unwrap();
+        let ok = l.rect(Part::Ok).unwrap();
+        assert!(note >= update.y + update.h && note + font().height < ok.y, "under the questions, above the buttons");
+        assert!(TEXT_X + font().measure(NOTE) <= WIDTH - TEXT_X, "one line");
+        assert_eq!(QUESTIONS, "Choose how Bevel95 looks and what it does.");
+        // The first page has no note.
+        assert_eq!(layout(&Setup::new(SetupKind::FirstRun), &font()).note_y, None);
     }
 
     #[test]

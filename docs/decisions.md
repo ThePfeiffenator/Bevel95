@@ -1204,6 +1204,22 @@ it, but write nothing).
     an update asks nothing and keeps the settings. Setup over an installed copy is drawn in its
     look and colors; a first run in 95, True Color. Access keys: 9**5**, 9**8**, **2**000, the
     others by letter; digits count as access keys here. PROVISIONAL: the page's words and layout.
+  - **Windows XP and 7 offered, and the note** (2026-12-01, for 0.1.9; the owner: "The installer
+    still doesn't list XP and 7 as options. And we need a note there near the options saying it
+    can be changed anytime later in the settings."): the Look group has five option buttons in
+    `theme::LOOKS`' order (`setup::LOOKS`), in two rows: 95, 98, 2000 as before, **X**P and **7**
+    under the first two, the group one row (20) taller. Choosing XP or 7 writes what the Theme
+    menu writes: `bar_style` only (`Answers::style`), the classic look (`era`) left as it was; a
+    classic look writes `era`, and `bar_style = classic` only over a file that said otherwise.
+    Under XP and 7 the window is drawn in the 2000 look (`Answers::shown_era`, as the bar's
+    `set_era`); a first run still opens in 95, the default choice. Under 7 "Show the classic
+    desktop" is grayed with its tick kept and written as it stands (7 shows no desktop of
+    Bevel95's: `BarCommand::shows_nothing_under`); under XP it stays usable (XP's desktop). The
+    page's first line is now only "Choose how Bevel95 looks and what it does."; one note for all
+    the questions, "You can change all of this at any time in Bevel95 Settings." (`setup::NOTE`),
+    stands on its own line under the last check box, above the buttons, at the text's left
+    (`SetupLayout::note_y`). An update still asks nothing and keeps the look. Golden pictures:
+    the nine `*-setup-questions`.
   - **Testing without the owner's installation**: `BEVEL95_SETUP_TEST=<a name with "test">`
     puts Start with Windows under `HKCU\Software\<name>\Run`, the entry under
     `...\<name>\Uninstall\Bevel95`, and the desktop shortcuts in a `Desktop` folder beside the
