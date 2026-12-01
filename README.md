@@ -36,7 +36,7 @@ Bevel95 is an art project for nostalgia / educational purposes only. It is not a
 - Makes your system look like Windows **95**, **98**, **2000**, **XP**, or **7**.
 - Includes classic-looking **taskbar** and **start menu**.
 - Includes classic-looking **desktop** including wallpapers, icons, & display properties in 95/98/2000 themes.
-- Includes classic-looking apps like **Windows Explorer**, **Internet Explorer**, and **calculator** (not in XP/7 yet).
+- Includes classic-looking apps like **Windows Explorer**, **Internet Explorer**, and **calculator** (Windows Explorer also in XP; the rest not in XP/7 yet).
 - Includes classic-looking games like **Minesweeper** and **Solitaire** (not in XP/7 yet).
 - **Does not change ANY system files.** Draws over your screen only. **Ctrl+Win+T** toggles it off.
 - It's more faithful pixel perfect than any other theming method. Try to spot a difference!
