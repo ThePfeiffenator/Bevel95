@@ -9934,3 +9934,14 @@ Paint is 1920 x 1050 at 1x, 8 million screen pixels per mouse move.
 - Tests: `paint_app::tools` (the staircase holds Fill, the Color Eraser, the box rule, the captured
   ellipse counts), `core/tests/paint_parts.rs` (a rectangle dragged and undone, a line cancelled by the
   right button leaves nothing and no Undo step, Fill with the right button).
+**Step 4, groundwork: the 24-bit bitmap** (`paint_app::bmp`): `write24` writes a picture as 98's Paint wrote
+it (the header as notes §8 decoded it: biSizeImage filled in, 3780 pixels per meter, rows bottom-up padded
+with zeros), `read24` reads such a file back (for the tests; Open is to read every kind through Windows'
+own reader). Proof: `core/tests/paint_pc.rs`, `a_saved_picture_is_byte_for_byte_98s_file` (ignored, needs
+98's files): 98's four saved 7 x 3 files that are 24-bit (`p24`, `p16`, `p256`, `pmono`: the first round,
+all saved as 24-bit) read and written again are **identical, byte for byte** (126 bytes each). Not built
+yet: the File menu's New, Open, Save, Save As (Windows 11's own file windows, a temporary name and a rename
+so a failed save never harms the old file, the question before saving over a file, "Save changes to
+untitled?"), the title after a save, Exit's question; Open needs Bevel95's picture reader
+(`platform/win/src/picture_file.rs`), which lives in the bar's crate: the next builder moves it to
+`bevel-winkit` (shared, unchanged) so that paint.exe can use it.

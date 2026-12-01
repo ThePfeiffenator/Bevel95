@@ -10,6 +10,7 @@
 //! MFC's dock bars were.
 
 pub mod art;
+pub mod bmp;
 pub mod menus;
 pub mod picture;
 pub mod settings;

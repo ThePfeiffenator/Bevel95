@@ -298,3 +298,19 @@ fn shapes_match_98s() {
     println!("exact families: {exact} differ; provisional: {provisional} differ (of {total})");
     assert_eq!(exact, 0, "{}", report.join("\n"));
 }
+#[test]
+#[ignore = "needs 98's saved files in private/"]
+fn a_saved_picture_is_byte_for_byte_98s_file() {
+    use bevel_core::paint_app::bmp;
+    let dir = private().join("probes").join("paint").join("files").join("saved").join("win98");
+    let mut checked = 0;
+    for name in ["p24.bmp", "p16.bmp", "p256.bmp", "pmono.bmp"] {
+        let theirs = std::fs::read(dir.join(name)).unwrap();
+        let picture = bmp::read24(&theirs).unwrap_or_else(|| panic!("{name} is a 24-bit bitmap"));
+        let ours = bmp::write24(&picture);
+        assert_eq!(ours, theirs, "{name}: Paint's file differs from 98's");
+        checked += 1;
+        println!("{name}: {} bytes, identical to 98's", ours.len());
+    }
+    assert_eq!(checked, 4);
+}
