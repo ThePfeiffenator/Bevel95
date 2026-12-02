@@ -174,6 +174,22 @@ pub const OWN_PROGRAMS: [OwnProgram; 8] = [
     },
 ];
 
+/// The picture one of Bevel95's own programs (`file`, as in `OWN_PROGRAMS`) shows under the XP style
+/// at `n` square, wherever the XP bar or Start menu shows it (2026-12-02, the owner's photograph of
+/// Windows Explorer's old 95 folder in the XP Start menu): the look's own picture wins over the one
+/// built into the program's file (the 95 look's). XP's own where it was cut (`xp_icons::own_program`;
+/// a size XP has not is the next larger shrunk by area, above 48 the 48 enlarged smoothly: the
+/// Start menu's rule); else the 2000 look's (Paint: its 32 or 16, made `n` the same way;
+/// PROVISIONAL until XP's mspaint picture is cut). `None`: not one of Bevel95's own programs.
+pub fn picture_under_xp(file: &str, n: i32) -> Option<Icon> {
+    let program = OWN_PROGRAMS.iter().find(|p| p.file.eq_ignore_ascii_case(file))?;
+    if let Some(which) = crate::xp_icons::own_program(program.file) {
+        return Some(crate::xp_icons::icon(which, n));
+    }
+    let own = if program.file == "paint.exe" && n >= 32 { crate::paint_app::art::icon(32) } else { (program.icon)(Era::Win2000) };
+    Some(if own.width == n { own } else { crate::xp4::resample(&own, n, n) })
+}
+
 /// Lists Bevel95's own programs in the Programs tree `root` where `era`'s Windows kept them:
 /// the games under Accessories > Games, Calculator under Accessories, Windows Explorer where
 /// that Windows had it. `target` gives what starts each one, or `None` when its file is
@@ -719,6 +735,35 @@ impl Folder {
 mod tests {
     use super::*;
     use crate::paint::EntryKind;
+
+    /// Under the XP style a Bevel95 program shows XP's own picture (the owner's photograph of
+    /// Windows Explorer's 95 folder in the XP Start menu, 2026-12-02), at every size asked, never
+    /// the 95 look's built into its file; Paint, whose XP picture is not cut, the 2000 look's.
+    #[test]
+    fn own_programs_show_xps_pictures_under_xp() {
+        use crate::xp_icons::{XpIcon, icon};
+        for (file, xp) in [
+            ("folders.exe", XpIcon::WindowsExplorer),
+            ("Calculator.exe", XpIcon::Calculator),
+            ("minefield.exe", XpIcon::Minesweeper),
+            ("solitaire.exe", XpIcon::Solitaire),
+            ("notepad.exe", XpIcon::Notepad),
+            ("explorer-web.exe", XpIcon::InternetExplorer),
+            ("mail.exe", XpIcon::OutlookExpress),
+        ] {
+            for n in [16, 24, 32, 48, 64, 96] {
+                let p = picture_under_xp(file, n).expect(file);
+                assert_eq!((p.width, p.height), (n, n), "{file} {n}");
+                assert_eq!(p.pixels, icon(xp, n).pixels, "{file} {n}");
+            }
+        }
+        // The XP picture is not the 95 look's (the file's own).
+        assert_ne!(picture_under_xp("folders.exe", 16).unwrap().pixels, crate::folder::tree_art::explorer(Era::Win95).pixels);
+        assert_eq!(picture_under_xp("paint.exe", 32).unwrap().pixels, crate::paint_app::art::icon(32).pixels);
+        assert_eq!(picture_under_xp("paint.exe", 16).unwrap().pixels, crate::paint_app::art::icon(16).pixels);
+        assert_eq!(picture_under_xp("paint.exe", 48).unwrap().width, 48);
+        assert!(picture_under_xp("notes.exe", 32).is_none());
+    }
 
     /// The review of brief 112, finding 5: the lines of programs.txt naming no listed row (Bevel95's
     /// own programs, not listed under XP's bar style) are kept as written; listed ones are not.

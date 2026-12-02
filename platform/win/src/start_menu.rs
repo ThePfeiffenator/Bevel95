@@ -348,13 +348,26 @@ pub fn is_own_program(path: &str) -> bool {
     own_program(path).is_some()
 }
 
+/// Which of Bevel95's own programs `path` is the file of (its `file` in `OWN_PROGRAMS`), whatever
+/// the style shows: the path must be the program's own file in Bevel95's programs folder.
+pub fn own_program_file(path: &str) -> Option<&'static str> {
+    let file = Path::new(path).file_name()?.to_str()?;
+    OWN_PROGRAMS
+        .iter()
+        .find(|program| {
+            program.file.eq_ignore_ascii_case(file)
+                && companion_program(program.file).is_some_and(|own| own.display().to_string().eq_ignore_ascii_case(path))
+        })
+        .map(|program| program.file)
+}
+
 /// The picture of one of Bevel95's own programs, if `path` is its file.
 fn own_program_icon(era: Era, path: &str) -> Option<Icon> {
     if own_programs_hidden() {
-        // Under XP's style: XP's own Windows Explorer picture.
+        // Under XP's style: the look's own picture (`programs::picture_under_xp`).
         let i = own_program(path)?;
         let n = (OWN_PROGRAMS[i].icon)(era).width.max(16);
-        return Some(bevel_core::xp_icons::icon(bevel_core::xp_icons::XpIcon::WindowsExplorer, n));
+        return bevel_core::programs::picture_under_xp(OWN_PROGRAMS[i].file, n);
     }
     own_program(path).map(|i| (OWN_PROGRAMS[i].icon)(era))
 }

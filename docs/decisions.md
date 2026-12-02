@@ -8204,6 +8204,22 @@ left column at its final size, and 7's slots.
   2000's Minesweeper differs); at size 1 it is the 32 averaged to 16, not the file's own 16; at
   sizes whose box is not a divisor of 256 (48 at 1.5, 7's 40 and 56) the 32 enlarged by repetition,
   then averaged: soft. Left as it is for the owner's decision.
+- **Under XP the look's own picture wins over the file's** (2026-12-02; the owner's photograph:
+  "Windows Explorer in XP on the left of my start menu has the wrong icon", the 95 folder at 32,
+  blocky). For Bevel95's own programs the XP style never asks the program file: the picture store
+  (`seven_store::read`, for a program file or a shortcut to one, recognised by its whole path in
+  Bevel95's programs folder: `start_menu::own_program_file`) and the 16-pixel rows
+  (`start_menu::own_program_icon`) take `programs::picture_under_xp(file, n)`: XP's own where it was
+  cut (`xp_icons::own_program`: Windows Explorer explorer.exe 101, Calculator, Minesweeper and
+  Solitaire from the survey's cuts of calc.exe, winmine.exe, sol.exe (32-bit images), Notepad
+  notepad.exe 2, Internet Explorer iexplore.exe 32528, Outlook Express msimn.exe 2; art
+  `xp4/icon/calculator-*`, `minesweeper-*`, `solitaire-*`, `notepad-*` at 16, 32, 48, brought in by
+  `private/probes/xp-programs/icons-to-art.ps1`), at any size by `xp_icons::icon`'s rule (a native
+  size as it is, else the next larger shrunk by area, above 48 the 48 enlarged smoothly: the Start
+  menu's rule); else the 2000 look's (only Paint: XP's mspaint picture is not cut, PROVISIONAL). This
+  covers the XP Start menu's left column, a Bevel95 window's XP task button at its final size, All
+  Programs and Quick Search. The 7 style is unchanged; a change between XP and 7 makes the store
+  forget what it read (`seven_store::set_xp`). Test: `programs::tests::own_programs_show_xps_pictures_under_xp`.
 - **Sharp at once, not at the second opening** (brief 125; the owner: "Sometimes the XP high res
   look has my own icons on the left of start menu at low res and other times it's high res, like
   they refresh after a second open, though one time only paint was low res"). Found in the code:

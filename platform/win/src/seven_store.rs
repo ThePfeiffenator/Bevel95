@@ -218,6 +218,19 @@ pub fn want(asker: Asker, files: &[String]) {
 /// The bar is in Windows XP's or 7's style (`set_later`): only then does the store take wishes and
 /// its thread start.
 static LATER: AtomicBool = AtomicBool::new(false);
+/// The bar is in Windows XP's style (`set_xp`): Bevel95's own programs get XP's pictures.
+static XP: AtomicBool = AtomicBool::new(false);
+
+/// The bar's style is XP's (`xp`) or not, decided at its start or changed: a change between XP and 7
+/// forgets what was read, since Bevel95's own programs show other pictures under each.
+pub fn set_xp(xp: bool) {
+    if XP.swap(xp, Ordering::SeqCst) != xp
+        && let Ok(mut known) = KNOWN.lock()
+    {
+        *known = None;
+    }
+}
+
 /// The thread sleeps with no timer (nothing wanted).
 static IDLE: AtomicBool = AtomicBool::new(false);
 
@@ -310,8 +323,18 @@ fn read((file, size): &Key, stamp: Option<(u64, u64)>) -> Entry {
     if file == DEFAULT_PROGRAM {
         return Entry { stamp, program: None, icon: crate::window_list::read_default_program_icon(*size), ..Entry::default() };
     }
+    let program = if is_shortcut(file) { crate::find_window::read_shortcut_program(file) } else { None };
+    // Under XP's style one of Bevel95's own programs (or a shortcut to one) shows the look's own
+    // picture, never the 95 look's built into its file (2026-12-02, the owner's photograph of
+    // Windows Explorer in the XP Start menu; `programs::picture_under_xp`).
+    if XP.load(Ordering::SeqCst)
+        && let Some(own) = crate::start_menu::own_program_file(program.as_deref().unwrap_or(file))
+        && let Some(icon) = bevel_core::programs::picture_under_xp(own, *size)
+    {
+        let program = if *size == ONE_X { program } else { None };
+        return Entry { stamp, program, icon: Some(icon), ..Entry::default() };
+    }
     if *size == ONE_X {
-        let program = if is_shortcut(file) { crate::find_window::read_shortcut_program(file) } else { None };
         // The large picture averaged down to 32 (the owner, 2026-11-25: the shell's own 32 comes
         // at the screen's scale, 48 at 150%, and was shrunk crudely); the shell's own only for a
         // program with nothing larger.

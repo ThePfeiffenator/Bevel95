@@ -303,6 +303,22 @@ pub(crate) const ENTRIES: &[Entry] = &[
     xp("xp4/icon/windows-explorer-16", include_bytes!("../assets/xp4/icons/windows-explorer-16.rgba")),
     xp("xp4/icon/windows-explorer-32", include_bytes!("../assets/xp4/icons/windows-explorer-32.rgba")),
     xp("xp4/icon/windows-explorer-48", include_bytes!("../assets/xp4/icons/windows-explorer-48.rgba")),
+    // XP's own program icons for Bevel95's own programs under the XP style (2026-12-02): Calculator,
+    // Minesweeper and Solitaire from XP's calc.exe, winmine.exe and sol.exe (the survey's cuts
+    // `41-icon-*`, the 32-bit images), Notepad notepad.exe 2; 16, 32, 48. Brought in by
+    // `private/probes/xp-programs/icons-to-art.ps1`.
+    xp("xp4/icon/calculator-16", include_bytes!("../assets/xp4/icons/calculator-16.rgba")),
+    xp("xp4/icon/calculator-32", include_bytes!("../assets/xp4/icons/calculator-32.rgba")),
+    xp("xp4/icon/calculator-48", include_bytes!("../assets/xp4/icons/calculator-48.rgba")),
+    xp("xp4/icon/minesweeper-16", include_bytes!("../assets/xp4/icons/minesweeper-16.rgba")),
+    xp("xp4/icon/minesweeper-32", include_bytes!("../assets/xp4/icons/minesweeper-32.rgba")),
+    xp("xp4/icon/minesweeper-48", include_bytes!("../assets/xp4/icons/minesweeper-48.rgba")),
+    xp("xp4/icon/solitaire-16", include_bytes!("../assets/xp4/icons/solitaire-16.rgba")),
+    xp("xp4/icon/solitaire-32", include_bytes!("../assets/xp4/icons/solitaire-32.rgba")),
+    xp("xp4/icon/solitaire-48", include_bytes!("../assets/xp4/icons/solitaire-48.rgba")),
+    xp("xp4/icon/notepad-16", include_bytes!("../assets/xp4/icons/notepad-16.rgba")),
+    xp("xp4/icon/notepad-32", include_bytes!("../assets/xp4/icons/notepad-32.rgba")),
+    xp("xp4/icon/notepad-48", include_bytes!("../assets/xp4/icons/notepad-48.rgba")),
     xp("xp4/icon/my-network-places-32", include_bytes!("../assets/xp4/icons/my-network-places-32.rgba")),
     xp("xp4/icon/my-network-places-48", include_bytes!("../assets/xp4/icons/my-network-places-48.rgba")),
     xp("xp4/icon/recycle-bin-empty-32", include_bytes!("../assets/xp4/icons/recycle-bin-empty-32.rgba")),

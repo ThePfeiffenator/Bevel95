@@ -42,6 +42,15 @@ pub enum XpIcon {
     ShortcutArrow,
     /// XP's own picture for a kind of file: an index into `xp_kinds::KINDS`.
     Kind(u8),
+    /// XP's program pictures for Bevel95's own programs (2026-12-02): calc.exe, winmine.exe, sol.exe
+    /// (the survey's cuts), notepad.exe 2, iexplore.exe 32528 (the Start menu's Internet row),
+    /// msimn.exe 2 (its E-mail row).
+    Calculator,
+    Minesweeper,
+    Solitaire,
+    Notepad,
+    InternetExplorer,
+    OutlookExpress,
 }
 
 /// XP's picture of a drive of `kind`.
@@ -92,6 +101,28 @@ const NET_DRIVE: &[(i32, &[u8])] = sizes![16 => "xp4/icon/drive-network-16", 32 
 const FLOPPY_525: &[(i32, &[u8])] = sizes![16 => "xp4/icon/drive-525-16", 32 => "xp4/icon/drive-525-32", 48 => "xp4/icon/drive-525-48"];
 const PRINTERS: &[(i32, &[u8])] = sizes![16 => "xp4/icon/printers-16", 32 => "xp4/icon/printers-32", 48 => "xp4/icon/printers-48"];
 const ARROW: &[(i32, &[u8])] = sizes![16 => "xp4/icon/shortcut-arrow-16", 32 => "xp4/icon/shortcut-arrow-32"];
+const CALCULATOR: &[(i32, &[u8])] = sizes![16 => "xp4/icon/calculator-16", 32 => "xp4/icon/calculator-32", 48 => "xp4/icon/calculator-48"];
+const MINESWEEPER: &[(i32, &[u8])] =
+    sizes![16 => "xp4/icon/minesweeper-16", 32 => "xp4/icon/minesweeper-32", 48 => "xp4/icon/minesweeper-48"];
+const SOLITAIRE: &[(i32, &[u8])] = sizes![16 => "xp4/icon/solitaire-16", 32 => "xp4/icon/solitaire-32", 48 => "xp4/icon/solitaire-48"];
+const NOTEPAD: &[(i32, &[u8])] = sizes![16 => "xp4/icon/notepad-16", 32 => "xp4/icon/notepad-32", 48 => "xp4/icon/notepad-48"];
+const INTERNET: &[(i32, &[u8])] = sizes![16 => "xp4/icon/internet-16", 32 => "xp4/icon/internet-32", 48 => "xp4/icon/internet-48"];
+const E_MAIL: &[(i32, &[u8])] = sizes![16 => "xp4/icon/e-mail-16", 32 => "xp4/icon/e-mail-32", 48 => "xp4/icon/e-mail-48"];
+
+/// XP's own picture for one of Bevel95's own programs (`file`, as in `programs::OWN_PROGRAMS`), or
+/// `None` where XP's is not among the pictures cut (Paint: the 2000 look's stays, PROVISIONAL).
+pub fn own_program(file: &str) -> Option<XpIcon> {
+    Some(match file.to_ascii_lowercase().as_str() {
+        "folders.exe" => XpIcon::WindowsExplorer,
+        "calculator.exe" => XpIcon::Calculator,
+        "minefield.exe" => XpIcon::Minesweeper,
+        "solitaire.exe" => XpIcon::Solitaire,
+        "notepad.exe" => XpIcon::Notepad,
+        "explorer-web.exe" => XpIcon::InternetExplorer,
+        "mail.exe" => XpIcon::OutlookExpress,
+        _ => return None,
+    })
+}
 
 /// `what` at `n` square: a native size as it is, else the next larger shrunk by area (above 48
 /// the 48 enlarged smoothly).
@@ -119,6 +150,12 @@ pub fn icon(what: XpIcon, n: i32) -> Icon {
         XpIcon::Printers => PRINTERS,
         XpIcon::ShortcutArrow => ARROW,
         XpIcon::Kind(k) => crate::xp_kinds::KINDS.get(usize::from(k)).map_or(UNKNOWN, |e| e.1),
+        XpIcon::Calculator => CALCULATOR,
+        XpIcon::Minesweeper => MINESWEEPER,
+        XpIcon::Solitaire => SOLITAIRE,
+        XpIcon::Notepad => NOTEPAD,
+        XpIcon::InternetExplorer => INTERNET,
+        XpIcon::OutlookExpress => E_MAIL,
     };
     let (size, bytes) = all.iter().copied().find(|&(s, _)| s >= n).unwrap_or(all[all.len() - 1]);
     let native = crate::luna::icon_of(bytes, size);
@@ -151,6 +188,12 @@ pub fn which(small: &Icon) -> Option<XpIcon> {
         XpIcon::DriveNetwork,
         XpIcon::Drive525,
         XpIcon::Printers,
+        XpIcon::Calculator,
+        XpIcon::Minesweeper,
+        XpIcon::Solitaire,
+        XpIcon::Notepad,
+        XpIcon::InternetExplorer,
+        XpIcon::OutlookExpress,
     ];
     let kinds = (0..crate::xp_kinds::KINDS.len()).filter_map(|k| u8::try_from(k).ok()).map(XpIcon::Kind);
     named.into_iter().chain(kinds).find(|&k| icon(k, small.width).pixels == small.pixels)
@@ -206,6 +249,12 @@ mod tests {
             XpIcon::Drive525,
             XpIcon::Printers,
             XpIcon::ShortcutArrow,
+            XpIcon::Calculator,
+            XpIcon::Minesweeper,
+            XpIcon::Solitaire,
+            XpIcon::Notepad,
+            XpIcon::InternetExplorer,
+            XpIcon::OutlookExpress,
         ];
         for what in named.into_iter().chain(kinds) {
             for n in [16, 32, 48] {

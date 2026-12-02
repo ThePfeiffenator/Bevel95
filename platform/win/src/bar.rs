@@ -738,6 +738,7 @@ pub fn run() -> u32 {
     settings.bar_style = style;
     crate::failsafe::style_now(style);
     // The picture store of XP and 7 takes wishes only under those styles (brief 115).
+    crate::seven_store::set_xp(style == theme::BarStyle::Xp);
     crate::seven_store::set_later(style.is_later());
     // Windows XP's bar style goes with the 2000 look for everything else (brief 112).
     if settings.bar_style.is_later() {
@@ -3829,6 +3830,7 @@ fn set_era(bar: HWND, era: Era, style: theme::BarStyle) {
     }
     crate::failsafe::style_now(style);
     // Back to a classic look: the picture store forgets everything and sleeps (brief 115).
+    crate::seven_store::set_xp(style == theme::BarStyle::Xp);
     crate::seven_store::set_later(style.is_later());
     start_menu::set_own_programs(!style.is_later());
     // Into XP or 7: the Start menu's large pictures asked for before it opens (brief 125).
