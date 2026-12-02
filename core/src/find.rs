@@ -1222,6 +1222,11 @@ mod tests {
         let w = typed(Era::Win98, "update");
         let found: Vec<String> = rows(&w).into_iter().map(|(n, _)| n).collect();
         assert!(found.contains(&"Windows Update".to_string()) && found.contains(&"Check for updates".to_string()), "{found:?}");
+        // One Windows Update: the Start menu's own entry is no program in the list (2026-12-02).
+        for era in Era::ALL {
+            let found: Vec<String> = rows(&typed(era, "windows update")).into_iter().map(|(n, _)| n).collect();
+            assert_eq!(found.iter().filter(|n| *n == "Windows Update").count(), 1, "{era:?}: {found:?}");
+        }
         // Enter does the selected row's action: the Recycle Bin's.
         let w = typed(Era::Win98, "recycle bin");
         assert_eq!(w.selected().unwrap().command, Some(Action::Windows(quick::Place::RecycleBin)));

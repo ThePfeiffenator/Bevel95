@@ -288,6 +288,10 @@ pub fn picture_in(era: Era, xp: bool, action: Action) -> Option<Icon> {
         // Windows' own places in the look's own pictures (brief 128): the Recycle Bin's, and for
         // the Settings pages the look's Control Panel (as Date/Time Properties shows it).
         Action::Windows(Place::RecycleBin) => Some(window_icons::icon(era, ClassicWindow::RecycleBin)),
+        // Windows Update in the look's own picture, the Start menu's small one (98 and 2000, and
+        // 2000's under XP's style: Bevel95 has no XP picture of it); 95 had none: Control Panel's.
+        Action::Windows(Place::WindowsUpdate) => crate::icons::start_icon_small(era, StartEntry::WindowsUpdate)
+            .or_else(|| Some(window_icons::icon(era, ClassicWindow::ControlPanel))),
         Action::Windows(_) => Some(window_icons::icon(era, ClassicWindow::ControlPanel)),
         _ => Some(crate::bevel_icon::icon(16)),
     }
@@ -313,6 +317,26 @@ mod tests {
         assert_eq!(xp.pixels, crate::xp_icons::icon(crate::xp_icons::XpIcon::WindowsExplorer, 16).pixels);
         let docs = picture_in(Era::Win2000, true, Action::Bar(BarCommand::MyDocuments)).unwrap();
         assert_eq!(docs.pixels, crate::xp_icons::icon(crate::xp_icons::XpIcon::MyDocuments, 16).pixels);
+    }
+
+    /// The owner (2026-12-02): "the windows update quick search item should match the start menu /
+    /// normal icon for it". 98 and 2000 (and 2000's under XP's style): the Start menu's small
+    /// picture; 95 had no Windows Update: Control Panel's, as the other Settings rows. It still
+    /// opens Windows Update's page, the Start menu's entry's address.
+    #[test]
+    fn windows_update_shows_the_looks_own_picture() {
+        let update = Action::Windows(Place::WindowsUpdate);
+        for (era, xp) in [(Era::Win98, false), (Era::Win2000, false), (Era::Win2000, true)] {
+            let own = crate::icons::start_icon_small(era, StartEntry::WindowsUpdate).unwrap();
+            assert_eq!(picture_in(era, xp, update).unwrap().pixels, own.pixels, "{era:?} xp {xp}");
+            assert_ne!(own.pixels, window_icons::icon(era, ClassicWindow::ControlPanel).pixels);
+        }
+        assert_eq!(picture_in(Era::Win95, false, update).unwrap().pixels, window_icons::icon(Era::Win95, ClassicWindow::ControlPanel).pixels);
+        // The other Settings rows keep Control Panel's.
+        assert_eq!(picture_in(Era::Win98, false, Action::Windows(Place::Sound)).unwrap().pixels, window_icons::icon(Era::Win98, ClassicWindow::ControlPanel).pixels);
+        assert_eq!(Place::WindowsUpdate.address(), "ms-settings:windowsupdate");
+        // One row of that name.
+        assert_eq!(commands().iter().filter(|c| c.name == "Windows Update").count(), 1);
     }
 
     #[test]

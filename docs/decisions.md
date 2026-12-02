@@ -5259,7 +5259,16 @@ it, but write nothing).
   each has words a person types ("blue", "wifi", "trash", "uninstall"...), and a command is also
   found by its folder's name now, not only "Bevel95" (so "settings" lists the Settings pages).
   Pictures: the look's own Recycle Bin, and the look's Control Panel for every Settings page (as
-  Date/Time Properties already showed it); never today's Windows pictures. Windows offers no
+  Date/Time Properties already showed it); never today's Windows pictures. **Windows Update**
+  (2026-12-02, the owner: "the windows update quick search item should match the start menu /
+  normal icon for it"): the look's own small Windows Update picture, the Start menu's
+  (`icons::start_icon_small`), in 98 and 2000, and 2000's under XP's style (Bevel95 has no XP
+  picture of it); 95 had no Windows Update and keeps Control Panel's. It opens
+  `ms-settings:windowsupdate`, the same address as the Start menu's entry (98 and 2000) and 98's
+  Settings > Windows Update...; Quick Search lists it once (the Start menu's top entry is no
+  program in its list). Tests: `quick::tests::windows_update_shows_the_looks_own_picture`,
+  `find::tests::windows_places_are_found_by_their_words`. No golden picture changed (the
+  find-programs pictures do not show that row). Windows offers no
   documented way to list its Settings pages (only Microsoft's published list of `ms-settings:`
   addresses; the Settings app's own search index is an undocumented store, not read), so the list
   is fixed. Under XP and 7 they show as Bevel95's commands do (in 0.1.7 only the later looks
