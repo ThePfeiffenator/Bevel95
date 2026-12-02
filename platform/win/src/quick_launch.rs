@@ -641,7 +641,13 @@ pub fn start_item(target: &Target, browser: Option<&str>, mail: Option<&str>) {
             Some(program) => crate::window_list::launch(&program),
             None => log("quick launch: the folder windows' program is missing"),
         },
-        Target::File(path) => crate::window_list::launch(&path.to_string_lossy()),
+        // A shortcut to a folder opens Bevel95's folder window (GitHub issue 18).
+        Target::File(path) => {
+            let path = path.to_string_lossy();
+            if !crate::desktop::start_shortcut(&path) {
+                crate::window_list::launch(&path);
+            }
+        }
     }
 }
 

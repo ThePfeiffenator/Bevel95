@@ -315,7 +315,10 @@ pub fn list_folder_with(dir: &Path, switches: bevel_core::hidden::Switches) -> O
             hidden.count += 1;
             continue;
         }
-        out.push(Seen { path: entry.path(), folder: meta.is_dir(), size: meta.len(), modified: meta.last_write_time(), attributes: meta.file_attributes() });
+        // A junction or a symbolic link to a folder that is there is a folder, as in Explorer
+        // (GitHub issue 18): the entry's own metadata calls it a link, so its target is asked.
+        let folder = meta.is_dir() || (meta.file_type().is_symlink() && meta.file_attributes() & FILE_ATTRIBUTE_DIRECTORY != 0 && entry.path().is_dir());
+        out.push(Seen { path: entry.path(), folder, size: meta.len(), modified: meta.last_write_time(), attributes: meta.file_attributes() });
     }
     Some((out, hidden))
 }

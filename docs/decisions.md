@@ -3626,7 +3626,8 @@ it, but write nothing).
 - **Opening**: a folder or drive opens a new window here; one already open comes forward as it was;
   Backspace opens (or brings forward) the parent, a drive's parent is My Computer; Control Panel
   and Printers open Windows' own; a file opens with its program (ShellExecute's default verb). A
-  shortcut to a folder opens Windows' Explorer (todo). Backspace in My Computer does nothing yet
+  shortcut to a folder opens Windows' Explorer (todo; done 2026-12-02, "A shortcut to a folder
+  opens Bevel95's folder window"). Backspace in My Computer does nothing yet
   (Windows 95's message box, measured, is not built).
 - **My Computer** (`read_my_computer`): every drive letter with the look's picture of its kind (A:
   and B: removable = 3½" floppy), named as Windows 95 named them: "3½ Floppy (A:)", "<label>
@@ -9219,8 +9220,9 @@ The white row under an open menu shows the menu's top edge in XP's capture (125 
   with the era taken as 2000) and the XP Start menu's My Computer, My Documents, My Pictures and My
   Music (`bar::xp_own_folder`, from `popup`) open Bevel95's folder program, which draws XP's window.
   What the 2000 look also opens as Windows' own stays Windows' own: My Network Places, the Recycle
-  Bin, Control Panel, Printers and Faxes, files and shortcuts (a shortcut to a folder opens as
-  Windows opens it, as in the 2000 look). XP's Start menu has no entry for the user's folder in
+  Bin, Control Panel, Printers and Faxes, files and shortcuts (a shortcut to a folder opened as
+  Windows opens it, as in the 2000 look, until GitHub issue 18: see "A shortcut to a folder opens
+  Bevel95's folder window"). XP's Start menu has no entry for the user's folder in
   Bevel95's XP menu (`xp_start::Right` has none), so none is switched. Windows Explorer (the desktop
   icon and the Programs entry) is not shown under XP: Bevel95's own programs are left out under XP's
   bar style (`start_menu::own_programs_hidden`), and changing that is more than a small step: left
@@ -10947,3 +10949,48 @@ numbers and fixed words only), after the version and build line:
   one), `winkit::start_facts::tests::this_pc_answers`. Not tried live: the owner's bar was restarted by the
   install, but its log is the owner's to read (checklist "When Bevel95 cannot start"); no failing start was
   made on the owner's session.
+
+## A shortcut to a folder opens Bevel95's folder window (2026-12-02, GitHub issue 18: "I would love if I could make custom folders on the Windows XP desktop that also open the Windows XP file explorer")
+
+The cause: a real folder on the XP desktop already opened Bevel95's XP folder window; the user's
+"custom folders" were shortcuts (.lnk) to folders, and every shortcut was handed to Windows
+(ShellExecute), which opened its own Explorer. Read from the code before the repair:
+
+| Item | 95, 98, 2000 (before) | XP (before) | Now |
+|---|---|---|---|
+| A real folder on the desktop | Bevel95's window | Bevel95's (`xp_folders = own`) | unchanged |
+| A .lnk to a folder or a drive, on the desktop | Windows' Explorer | Windows' Explorer | Bevel95's window on the target |
+| The same in a folder window | Windows' Explorer | Windows' Explorer | Bevel95's: one opened goes there in the same window as a folder does (95: a window of its own; several selected, or 2000's "own window" option: each its own) |
+| The same in the Start menu (Programs, XP's pinned and frequent rows) | Windows' Explorer | Windows' Explorer | Bevel95's window |
+| The same on Quick Launch (classic looks only; XP leaves Quick Launch out) | Windows' Explorer | none | Bevel95's window |
+| The tree (Folders) | shows folders, drives and places only, never a shortcut (as Windows' tree) | same | unchanged |
+| A .lnk to a special place (Control Panel, Recycle Bin, Network), to a program or document, with arguments, whose target is gone, or that cannot be read; an advertised (Installer) shortcut | Windows (its program, its place, its "Problem with Shortcut" box) | same | unchanged |
+| A .url (Internet shortcut) | the person's browser | same | unchanged |
+| A junction or symbolic link to a folder, on the desktop | Bevel95's window (`open_item` asks `is_dir`, which follows the link) | same | unchanged |
+| The same in a folder window | listed as a file (the entry's own metadata calls it a link), so Windows' Explorer | same | listed as a folder and opened as one |
+| Explore on a shortcut | no Explore entry (a shortcut is a file: `item_menu`) | same | unchanged: Windows' menus offered none in Bevel95's either |
+| Anything under 7's style, or XP's with `xp_folders = windows` | | Windows' Explorer | unchanged |
+
+- **The rule** (`bevel_core::folder::shortcut`): `is_shortcut` (".lnk" only), `own_folder_windows(style,
+  xp_own)` (classic always, XP with `own`, 7 never), `opens_as_folder(&Seen)`: only a readable shortcut
+  without arguments whose target answers as a folder now. Everything else keeps today's way exactly.
+- **The reading** (`winkit::shortcut::seen`, `folder_of`): the existing reader (`link_target`, nothing
+  searched for or repaired) plus the arguments (IShellLinkW::GetArguments), then the target asked
+  whether it is a folder (`Path::is_dir`, which follows a junction). `folder_of` reads on a thread of its
+  own and waits at most `PATIENCE` (2 s): a shortcut on or to a network place that does not answer opens
+  as Windows opens it, and its reading thread ends by itself. Every caller is itself off the window's
+  thread: the desktop's open thread, the folder program's open thread (the answer comes back to the
+  hidden window, `WM_ITEMS` 7, `links_found`: the window it was opened from takes it only while it still
+  shows what it showed, by its id; else a window of its own), and for the bar `desktop::start_shortcut`,
+  which reads on a thread and then starts a shortcut that is not a folder's from that thread
+  (`window_list::launch`, the same ShellExecute as before; the bar's thread never waits).
+- **The address bar** shows the target's own path as the shortcut names it, and for a junction the
+  junction's own path (not where it leads), as Explorer did.
+- **Junctions in a listing** (`shell::list_folder_with`): an entry whose own metadata is a link
+  (junction or symbolic link) with the folder attribute, and whose target is a folder now, is a folder.
+  A broken one stays a file (it opens as Windows opens it). Its picture is the plain folder's (Explorer
+  drew a shortcut arrow on a symbolic link; not drawn).
+- **Proof**: `folder::shortcut::tests` (the table), `winkit::shortcut::tests::scratch_shortcuts_are_read_as_the_table_says`
+  (scratch shortcuts in a scratch folder under the temp folder: to a folder, a drive, a file, with
+  arguments, a target gone, the Recycle Bin, a damaged file, a missing one, a junction; and the junction
+  listed as a folder). Nothing was made on the owner's desktop.

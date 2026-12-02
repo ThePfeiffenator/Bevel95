@@ -184,6 +184,93 @@ pub fn pack_program(path: &str) -> Option<String> {
     None
 }
 
+/// IShellLinkW::GetArguments: the tenth method (GetPath 3, GetIDList, SetIDList, GetDescription,
+/// SetDescription, GetWorkingDirectory, SetWorkingDirectory, then GetArguments).
+const GET_ARGUMENTS: usize = 10;
+type GetArguments = unsafe extern "system" fn(*mut c_void, *mut u16, i32) -> windows_sys::core::HRESULT;
+
+/// Whether the shortcut `link` carries arguments (false when it cannot be read: the caller has
+/// already read its target). COM must be usable on this thread.
+fn has_arguments(link: &str) -> bool {
+    use windows_sys::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, STGM_READ};
+    use windows_sys::Win32::UI::Shell::ShellLink;
+    let mut shell_link: *mut c_void = null_mut();
+    // SAFETY: as `link_target`: documented tables, valid buffers, every reference released.
+    unsafe {
+        if CoCreateInstance(&ShellLink, null_mut(), CLSCTX_INPROC_SERVER, &IID_SHELL_LINK, &mut shell_link) < 0 || shell_link.is_null() {
+            return false;
+        }
+        let mut found = false;
+        let mut persist: *mut c_void = null_mut();
+        if method::<QueryInterface>(shell_link, 0)(shell_link, &IID_PERSIST_FILE, &mut persist) >= 0 && !persist.is_null() {
+            let name = wide(link);
+            if method::<Load>(persist, LOAD)(persist, name.as_ptr(), STGM_READ) >= 0 {
+                let mut buf = [0u16; 1024];
+                if method::<GetArguments>(shell_link, GET_ARGUMENTS)(shell_link, buf.as_mut_ptr(), buf.len() as i32) >= 0 {
+                    let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+                    found = !String::from_utf16_lossy(&buf[..len]).trim().is_empty();
+                }
+            }
+            release(persist);
+        }
+        release(shell_link);
+        found
+    }
+}
+
+/// What the shortcut `link` is, for `bevel_core::folder::shortcut::opens_as_folder` (GitHub issue
+/// 18), and its target's path when it has one: read from the shortcut (nothing is searched for
+/// or repaired), then the drive asked whether the target is a folder NOW (a junction or symbolic
+/// link to a folder is one; a target gone is not). Asks the drive: never on a window's thread
+/// (`folder_of` is the way in). COM must be usable on this thread.
+pub fn seen(link: &str) -> (bevel_core::folder::shortcut::Seen, Option<String>) {
+    use bevel_core::folder::shortcut::{Answer, Seen};
+    match link_target(link) {
+        None if link_app(link).is_some() => (Seen::NoFileTarget, None),
+        None => match std::fs::metadata(link) {
+            // Read as a shortcut file, but no path in it: a special place's item list.
+            Ok(m) if m.is_file() && m.len() > 0 => (Seen::NoFileTarget, None),
+            _ => (Seen::Unreadable, None),
+        },
+        Some(Link::Advertised) => (Seen::Advertised, None),
+        Some(Link::Path { path, .. }) => {
+            let arguments = has_arguments(link);
+            let answer = if std::path::Path::new(&path).is_dir() { Answer::Folder } else { Answer::NotFolder };
+            (Seen::Target { arguments, answer }, Some(path))
+        }
+    }
+}
+
+/// The folder (or drive) Bevel95's folder window opens for the shortcut `link`, or `None`: the
+/// shortcut opens as Windows opens it (a program, arguments, a special place, a target gone or
+/// unreadable; `bevel_core::folder::shortcut`'s table). Read on a thread of its own, waited for at
+/// most `patience`: a shortcut on, or to, a network place that does not answer is given up on
+/// (None) and never holds the caller longer; its reading thread ends by itself later. Call it off
+/// every window's thread (it waits).
+pub fn folder_of(link: &str, patience: std::time::Duration) -> Option<String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let link = link.to_string();
+    let spawned = std::thread::Builder::new().name("shortcut reading".into()).spawn(move || {
+        crate::com::init();
+        let _ = tx.send(seen(&link));
+    });
+    if let Err(e) = spawned {
+        crate::log::log(&format!("shortcut: could not start reading a shortcut: {e}"));
+        return None;
+    }
+    match rx.recv_timeout(patience) {
+        Ok((seen, path)) => path.filter(|_| bevel_core::folder::shortcut::opens_as_folder(&seen)),
+        Err(_) => {
+            crate::log::log("shortcut: a shortcut's target did not answer in time; it opens as Windows opens it");
+            None
+        }
+    }
+}
+
+/// How long `folder_of` waits for a shortcut's reading before the shortcut opens as Windows opens
+/// it (a local shortcut answers in a few milliseconds).
+pub const PATIENCE: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// `icon` read for `path`, marked for the icon pack when it belongs to a program of the pack.
 pub fn pack_marked(icon: bevel_core::fb::Icon, path: &str) -> bevel_core::fb::Icon {
     match pack_program(path) {
@@ -193,6 +280,124 @@ pub fn pack_marked(icon: bevel_core::fb::Icon, path: &str) -> bevel_core::fb::Ic
 }
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use bevel_core::folder::shortcut::{Answer, Seen};
+    use std::path::{Path, PathBuf};
+
+    /// IShellLinkW::SetArguments (11) and SetPath (20), SetIDList (5); IPersistFile::Save (6).
+    const SET_ARGUMENTS: usize = 11;
+    const SET_PATH: usize = 20;
+    const SET_ID_LIST: usize = 5;
+    const SAVE: usize = 6;
+    type SetText = unsafe extern "system" fn(*mut c_void, windows_sys::core::PCWSTR) -> windows_sys::core::HRESULT;
+    type SetIdList = unsafe extern "system" fn(*mut c_void, *const windows_sys::Win32::UI::Shell::Common::ITEMIDLIST) -> windows_sys::core::HRESULT;
+    type Save = unsafe extern "system" fn(*mut c_void, windows_sys::core::PCWSTR, windows_sys::core::BOOL) -> windows_sys::core::HRESULT;
+
+    /// A scratch folder of the test's own (never the person's desktop).
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("bevel95-shortcut-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Writes a scratch shortcut `link` to the path `to` (or, with `shell`, to the shell item of
+    /// that parsing name), with `arguments`.
+    fn write_link(link: &Path, to: &str, shell: bool, arguments: &str) {
+        use windows_sys::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+        use windows_sys::Win32::UI::Shell::{ILFree, SHParseDisplayName, ShellLink};
+        crate::com::init();
+        // SAFETY: the documented tables of IShellLinkW and IPersistFile; everything released.
+        unsafe {
+            let mut sl: *mut c_void = null_mut();
+            assert!(CoCreateInstance(&ShellLink, null_mut(), CLSCTX_INPROC_SERVER, &IID_SHELL_LINK, &mut sl) >= 0);
+            if shell {
+                let n = wide(to);
+                let mut pidl = null_mut();
+                assert!(SHParseDisplayName(n.as_ptr(), null_mut(), &mut pidl, 0, null_mut()) >= 0, "the shell item");
+                assert!(method::<SetIdList>(sl, SET_ID_LIST)(sl, pidl) >= 0);
+                ILFree(pidl);
+            } else {
+                let p = wide(to);
+                assert!(method::<SetText>(sl, SET_PATH)(sl, p.as_ptr()) >= 0);
+            }
+            if !arguments.is_empty() {
+                let a = wide(arguments);
+                assert!(method::<SetText>(sl, SET_ARGUMENTS)(sl, a.as_ptr()) >= 0);
+            }
+            let mut pf: *mut c_void = null_mut();
+            assert!(method::<QueryInterface>(sl, 0)(sl, &IID_PERSIST_FILE, &mut pf) >= 0);
+            let name = wide(&link.to_string_lossy());
+            assert!(method::<Save>(pf, SAVE)(pf, name.as_ptr(), 1) >= 0, "saved");
+            release(pf);
+            release(sl);
+        }
+    }
+
+    /// GitHub issue 18: the reader sees a scratch folder's, a drive's and a file's shortcut, one
+    /// with arguments, one whose target is gone, a damaged one and one to a special place, as the
+    /// table says; only the first two open Bevel95's folder window, and `folder_of` gives back the
+    /// target's own path.
+    #[test]
+    fn scratch_shortcuts_are_read_as_the_table_says() {
+        crate::com::init();
+        let dir = scratch("read");
+        let folder = dir.join("Target folder");
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = dir.join("notes.txt");
+        std::fs::write(&file, "x").unwrap();
+        let gone = dir.join("Gone folder");
+        std::fs::create_dir_all(&gone).unwrap();
+        let s = |p: &Path| p.to_string_lossy().into_owned();
+        let windows = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+        let drive = format!("{}\\", &windows[..2]);
+
+        let cases: [(&str, String, bool, &str); 6] = [
+            ("folder.lnk", s(&folder), false, ""),
+            ("drive.lnk", drive.clone(), false, ""),
+            ("file.lnk", s(&file), false, ""),
+            ("arguments.lnk", s(&folder), false, "/e"),
+            ("gone.lnk", s(&gone), false, ""),
+            ("recycle bin.lnk", "::{645FF040-5081-101B-9F08-00AA002F954E}".into(), true, ""),
+        ];
+        for (name, to, shell, args) in &cases {
+            write_link(&dir.join(name), to, *shell, args);
+        }
+        std::fs::remove_dir(&gone).unwrap();
+        std::fs::write(dir.join("damaged.lnk"), b"not a shortcut").unwrap();
+
+        let read = |name: &str| seen(&s(&dir.join(name))).0;
+        assert_eq!(read("folder.lnk"), Seen::Target { arguments: false, answer: Answer::Folder });
+        assert_eq!(read("drive.lnk"), Seen::Target { arguments: false, answer: Answer::Folder });
+        assert_eq!(read("file.lnk"), Seen::Target { arguments: false, answer: Answer::NotFolder });
+        assert_eq!(read("arguments.lnk"), Seen::Target { arguments: true, answer: Answer::Folder });
+        assert_eq!(read("gone.lnk"), Seen::Target { arguments: false, answer: Answer::NotFolder });
+        assert_eq!(read("recycle bin.lnk"), Seen::NoFileTarget);
+        assert!(!bevel_core::folder::shortcut::opens_as_folder(&read("damaged.lnk")));
+        assert_eq!(read("missing.lnk"), Seen::Unreadable);
+
+        // A junction to a folder is a folder (no rights needed to make one; started hidden).
+        let junction = dir.join("Junction");
+        let made = crate::quiet::command("cmd").args(["/c", "mklink", "/J"]).arg(&junction).arg(&folder).output().is_ok_and(|o| o.status.success());
+        assert!(made, "the scratch junction");
+        write_link(&dir.join("junction.lnk"), &s(&junction), false, "");
+        assert_eq!(read("junction.lnk"), Seen::Target { arguments: false, answer: Answer::Folder });
+        // The junction itself is listed as a folder (it opens as one, under its own path).
+        let (listed, _) = crate::shell::list_folder_with(&dir, bevel_core::hidden::Switches::NONE).unwrap();
+        assert!(listed.iter().any(|x| x.path == junction && x.folder), "a junction to a folder is a folder");
+        assert!(listed.iter().any(|x| x.path == dir.join("folder.lnk") && !x.folder), "a shortcut stays a file");
+
+        let open = |name: &str| folder_of(&s(&dir.join(name)), PATIENCE);
+        assert_eq!(open("folder.lnk").map(PathBuf::from), Some(folder.clone()));
+        assert!(open("drive.lnk").is_some_and(|d| d.eq_ignore_ascii_case(&drive)), "a drive's root");
+        assert_eq!(open("junction.lnk").map(PathBuf::from), Some(junction.clone()), "the link's own path, not its target's");
+        let _ = std::fs::remove_dir(&junction);
+        for name in ["file.lnk", "arguments.lnk", "gone.lnk", "recycle bin.lnk", "damaged.lnk", "missing.lnk"] {
+            assert_eq!(open(name), None, "{name}: as Windows opens it");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Prints what `link_app` reads from the shortcut named in `BEVEL95_TEST_LINK` (a live check on
     /// a real Store-style app's shortcut; nothing is changed).
     #[test]

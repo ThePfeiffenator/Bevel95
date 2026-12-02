@@ -1629,7 +1629,11 @@ fn choose(level: usize, index: usize) {
         Action::Open(target) => {
             let menus = vanish();
             let started = std::time::Instant::now();
-            window_list::launch(&target);
+            // A shortcut to a folder opens Bevel95's folder window (GitHub issue 18; read off
+            // this thread); anything else starts here as always.
+            if !crate::desktop::start_shortcut(&target) {
+                window_list::launch(&target);
+            }
             let took = started.elapsed().as_millis();
             if took > 250 {
                 log(&format!("starting a menu entry took {took} ms (its menu was already gone)"));

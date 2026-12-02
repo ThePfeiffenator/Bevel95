@@ -3808,8 +3808,35 @@ fn open_selected(hwnd: HWND) {
         navigate(hwnd, Some(shows), Go::New);
         return;
     }
+    // One shortcut to a folder goes there as the folder itself would (GitHub issue 18): in this
+    // window, unless each folder opens in a window of its own.
+    let here = (targets.len() == 1 && !own).then(|| kit::with::<FolderHost, _>(|h| (hwnd as usize, h.id))).flatten();
     for t in targets {
-        open_target(t);
+        open_target_from(t, here);
+    }
+}
+
+/// Shortcuts to folders whose target has been read (GitHub issue 18): (the window to go there in
+/// and its id then, or none: a window of its own; the folder).
+type LinkFound = (Option<(usize, usize)>, String);
+static LINKS_FOUND: Mutex<Vec<LinkFound>> = Mutex::new(Vec::new());
+
+/// Shortcuts read as folders go there (the hidden window's `WM_ITEMS` with 7): in the window they
+/// were opened from while it still shows what it showed then (its id), else in a window of their
+/// own, as a folder opens.
+fn links_found() {
+    let found = LINKS_FOUND.lock().map(|mut f| std::mem::take(&mut *f)).unwrap_or_default();
+    for (from, folder) in found {
+        let Some(shows) = named_place(&folder) else { continue };
+        let window = from.and_then(|(hwnd, id)| {
+            let hwnd = hwnd as HWND;
+            let same = kit::windows::<FolderHost>().contains(&hwnd) && kit::scope::<FolderHost, _>(hwnd, || kit::with::<FolderHost, _>(|h| h.id)) == Some(id);
+            same.then_some(hwnd)
+        });
+        match window {
+            Some(hwnd) => kit::scope::<FolderHost, _>(hwnd, || navigate(hwnd, Some(shows), Go::New)),
+            None => open(shows),
+        }
     }
 }
 
@@ -3835,6 +3862,14 @@ fn shown_locked_acts(kind: ItemKind, fresh_locked: bool) -> bool {
 /// Opens an item as Explorer would: a folder or a drive in a window of its own here, Control Panel
 /// and Printers as Windows' own, a file with its program.
 fn open_target(t: Target) {
+    open_target_from(t, None);
+}
+
+/// `open_target`; a shortcut whose target is a folder (read off this thread, GitHub issue 18)
+/// opens Bevel95's folder window there: in the window `here` (its handle and id) while it still
+/// shows what it showed, else in a window of its own (`links_found`). Any other shortcut opens as
+/// Windows opens it, as before.
+fn open_target_from(t: Target, here: Option<(usize, usize)>) {
     if unlock_shown_locked(&t) {
         return;
     }
@@ -3843,7 +3878,18 @@ fn open_target(t: Target) {
         None => {
             let name = file_ops::open_name(&t);
             let target = if name.starts_with("::") { format!("shell:{name}") } else { name };
+            let link = bevel_core::folder::shortcut::is_shortcut(&target);
+            let hub = HUB_FOR_THREADS.load(Ordering::SeqCst);
             let spawned = std::thread::Builder::new().name("folder open".into()).spawn(move || {
+                if link && let Some(folder) = bevel_winkit::shortcut::folder_of(&target, bevel_winkit::shortcut::PATIENCE) {
+                    log("folders: a shortcut to a folder opens in a folder window");
+                    if let Ok(mut f) = LINKS_FOUND.lock() {
+                        f.push((here, folder));
+                    }
+                    // SAFETY: posting to the program's own hidden window.
+                    unsafe { PostMessageW(hub as HWND, WM_ITEMS.id(), 0, 7) };
+                    return;
+                }
                 bevel_winkit::com::init();
                 let file = wide(&target);
                 // One of a portable copy's own programs is told where its data is (`log::flag_for`).
@@ -5468,6 +5514,11 @@ unsafe extern "system" fn hub_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             if lparam == 6 {
                 // A place read for a window: it opens, or its title follows.
                 prepared_ready();
+                return 0;
+            }
+            if lparam == 7 {
+                // Shortcuts read as folders (GitHub issue 18): they go there.
+                links_found();
                 return 0;
             }
             if lparam == 5 {

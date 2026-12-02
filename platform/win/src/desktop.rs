@@ -1427,7 +1427,16 @@ pub fn open_item(id: String) {
         }
         return;
     }
+    // A shortcut whose target is a folder or a drive opens Bevel95's folder window there (GitHub
+    // issue 18), in the looks whose folders do; read on the thread below, never here.
+    let folder_link = era.is_some() && bevel_core::folder::shortcut::is_shortcut(&id);
     let spawned = std::thread::Builder::new().name("desktop open".into()).spawn(move || {
+        if folder_link
+            && let Some(folder) = bevel_winkit::shortcut::folder_of(&id, bevel_winkit::shortcut::PATIENCE)
+            && open_in_folder_window(&folder)
+        {
+            return;
+        }
         let target = match id.as_str() {
             "::my-computer" => String::from("shell:::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"),
             "::recycle-bin" => String::from("shell:RecycleBinFolder"),
@@ -1490,6 +1499,36 @@ pub(crate) fn open_in_folder_window(id: &str) -> bool {
         }
         Err(e) => {
             log(&format!("desktop: could not start the folder windows ({e}); Windows' Explorer opens the folder"));
+            false
+        }
+    }
+}
+
+/// A shortcut started from the bar (the Start menu's entries, Quick Launch's icons; GitHub issue
+/// 18): when the bar's style opens folders in Bevel95's folder windows, a shortcut is read on a
+/// thread of its own (never the bar's), and one whose target is a folder or a drive opens Bevel95's
+/// folder window there; any other is then started as before (`window_list::launch`). False when
+/// `target` is not a shortcut or the style's folders are Windows' own: the caller starts it as
+/// it always did.
+pub(crate) fn start_shortcut(target: &str) -> bool {
+    let own = crate::bar::with_app(|app| bevel_core::folder::shortcut::own_folder_windows(app.bar_style, crate::start_menu::xp_own_folders())).unwrap_or(false);
+    if !own || !bevel_core::folder::shortcut::is_shortcut(target) {
+        return false;
+    }
+    let link = target.to_string();
+    let spawned = std::thread::Builder::new().name("shortcut open".into()).spawn(move || {
+        if let Some(folder) = bevel_winkit::shortcut::folder_of(&link, bevel_winkit::shortcut::PATIENCE)
+            && open_in_folder_window(&folder)
+        {
+            return;
+        }
+        bevel_winkit::com::init();
+        crate::window_list::launch(&link);
+    });
+    match spawned {
+        Ok(_) => true,
+        Err(e) => {
+            log(&format!("could not start opening a shortcut: {e}"));
             false
         }
     }

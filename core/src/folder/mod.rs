@@ -28,6 +28,7 @@ pub mod menus;
 pub mod options;
 pub mod pane;
 pub mod saved;
+pub mod shortcut;
 pub mod status;
 pub mod tabs;
 pub mod tree_art;
