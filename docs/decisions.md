@@ -9732,6 +9732,24 @@ the picker, the mail program and printing (not tried live: they are the person's
   thumb dragged 30 pixels scrolls the pane); golden pictures (new) `winxp-folder-header-hot`,
   `-scroll-arrow-hot`, `-scroll-thumb-hot`, `-tab-hot` (looked at); every older golden picture
   unchanged. By tests only: the real pointer (the live try drives no mouse).
+
+### Repair: a tile's focus frame (2026-12-02, GitHub issue 15: "the dotted line overlapping the letters at pixel column 1")
+
+In Tiles (My Computer and a folder) the dotted focus frame of the item that has the keyboard's focus
+(after a key; the selection gone or still there) ran through the first column of the name's letters, at
+every size. The cause: the frame was drawn on the label box's edge, and the label box starts at the
+letters' pen, as XP's selected box does (measured again: `folder-mycomputer-drive-selected`, the L of
+"Local Disk (C:)" in the 316AC5 box's first column; the selected label boxes of that capture and of
+`folder-test-tiles-file-selected` differ in 0 of 1,444 and 0 of 3,645 pixels, before and after). Icons,
+List and Details have their own boxes with room (`label_at`: 2 pixels each side) and were right. Now the
+frame stands one column further left (`tiles::focus_rect`): one free column on each side of the letters
+(the measured width already ends one column after the last letter). The selected box keeps XP's place,
+so a focused selected tile's frame has its left line just outside the blue box. **PROVISIONAL**: the
+captures show no focused tile, selected or not (none was taken after a key). At size 2 the letters and
+the frame are both drawn at 1x and enlarged together, in both `xp_drawn` ways (only pictures and captions
+are drawn again larger), so they agree. Test: `xp_folder::a_tiles_focus_frame_keeps_clear_of_the_letters`
+(My Computer focused only, a folder focused only, a folder focused and selected; fails before). The XP
+comparisons (`xp_views_match_the_owners_xp`) unchanged; no golden picture changed.
 ## The icon pack (2026-11-30; the owner is having hand-made Windows 98 style icons drawn for popular programs and delivered the first, Google Chrome)
 
 - **Firefox and ChatGPT** (2026-12-01, for 0.1.9; the owner decided the pack is public with 0.1.9): two

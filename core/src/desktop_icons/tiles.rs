@@ -285,10 +285,20 @@ impl Desktop {
                 font.draw(tmp, at.x, at.y + k as i32 * LINE, line, ink);
             }
             if active && self.focus == Some(i) && self.keys_used {
-                focus_frame(tmp, at, origin, theme);
+                focus_frame(tmp, focus_rect(at), origin, theme);
             }
         }
     }
+}
+
+/// The dotted focus frame around a tile's label box `label` (GitHub issue 15). XP's selected box
+/// starts at the text's pen (`folder-mycomputer-drive-selected`: the L of "Local Disk" in the
+/// box's first column; 0 pixels differ), so a frame on the box's edge ran through the first column
+/// of the letters. The frame stands one pixel further left: one free column on each side (the
+/// measured width already ends one column after the last letter). PROVISIONAL: the captures show
+/// no focused tile, selected or not; the selected box itself keeps XP's measured place.
+pub(super) fn focus_rect(label: Rect) -> Rect {
+    Rect::new(label.x - 1, label.y, label.w + 1, label.h)
 }
 
 /// A selected tile's picture as XP's folder window drew it: each wholly opaque pixel the average

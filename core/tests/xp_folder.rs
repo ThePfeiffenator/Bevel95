@@ -973,3 +973,63 @@ fn xp_folder_matches_the_owners_xp() {
         }
     }
 }
+
+/// GitHub issue 15: a tile's dotted focus frame (after a key, the selection gone or still there)
+/// never runs through the label's first column of letters: its left line stands one column left
+/// of the first letter, its top and bottom lines alone cross the letters' columns.
+#[test]
+fn a_tiles_focus_frame_keeps_clear_of_the_letters() {
+    use bevel_core::desktop_icons::Key;
+    for (what, plain, focused) in [
+        (
+            "My Computer, focused only",
+            computer_tiles(800, 600, |_| {}),
+            computer_tiles(800, 600, |w| {
+                w.view.select_only(Some(1));
+                w.view.key(Key::Escape);
+                w.view.select_only(None);
+            }),
+        ),
+        (
+            "a folder, focused only",
+            survey_folder(800, 600, ViewMode::Tiles, |_| {}),
+            survey_folder(800, 600, ViewMode::Tiles, |w| {
+                w.view.select_only(Some(1));
+                w.view.key(Key::Escape);
+                w.view.select_only(None);
+            }),
+        ),
+        (
+            "a folder, focused and selected",
+            survey_folder(800, 600, ViewMode::Tiles, |w| w.view.select_only(Some(1))),
+            survey_folder(800, 600, ViewMode::Tiles, |w| {
+                w.view.select_only(Some(1));
+                w.view.key(Key::Escape);
+            }),
+        ),
+    ] {
+        let mut dots = Vec::new();
+        for y in 0..plain.height {
+            for x in 0..plain.width {
+                if plain.get(x, y) != focused.get(x, y) {
+                    dots.push((x, y));
+                }
+            }
+        }
+        assert!(!dots.is_empty(), "{what}: no focus frame");
+        let (left, right) = (dots.iter().map(|d| d.0).min().unwrap(), dots.iter().map(|d| d.0).max().unwrap());
+        let (top, bottom) = (dots.iter().map(|d| d.1).min().unwrap(), dots.iter().map(|d| d.1).max().unwrap());
+        // The first column of letters (or of the selected box, which starts at the letters' pen as
+        // XP's did): the leftmost pixel inside the frame that is not white.
+        let ground = |x: i32, y: i32| plain.get(x, y) & 0xFF_FFFF == 0xFF_FFFF;
+        let first = (left..=right).find(|&x| (top + 1..bottom).any(|y| !ground(x, y))).expect("letters inside the frame");
+        assert_eq!(first, left + 1, "{what}: the frame's left line one column left of the letters");
+        if what.ends_with("focused only") {
+            let last = (left..=right).rev().find(|&x| (top + 1..bottom).any(|y| !ground(x, y))).unwrap();
+            assert_eq!(last, right - 1, "{what}: one free column on the right too");
+        }
+        for &(x, y) in &dots {
+            assert!(y == top || y == bottom || x == left || x == right, "{what}: a dot inside the frame at {x},{y}");
+        }
+    }
+}
