@@ -78,6 +78,10 @@ pub enum System {
     /// The XP desktop's My Network Places (XP's Desktop Items offered it; the owner's XP desktop
     /// showed it, `winxp-truecolor-desk-icons`): it opens Windows' own Network places.
     MyNetworkPlaces,
+    /// Bevel95's own Outlook Express (2026-12-02): 98 put it on the desktop with Internet Explorer 4;
+    /// it starts `programs\mail.exe`, as its Programs menu entry does (98's picture in every look, as
+    /// the program itself shows 98's version: PROVISIONAL).
+    OutlookExpress,
 }
 
 /// The XP desktop's grid (notes.md: the icons 81 apart down; across not seen, 81 as the classic
@@ -96,6 +100,7 @@ impl System {
             System::InternetExplorer => "Internet Explorer",
             System::WindowsExplorer => "Windows Explorer",
             System::MyNetworkPlaces => "My Network Places",
+            System::OutlookExpress => "Outlook Express",
         }
     }
 
@@ -117,6 +122,7 @@ impl System {
             System::InternetExplorer => "::internet-explorer",
             System::WindowsExplorer => "::windows-explorer",
             System::MyNetworkPlaces => "::my-network-places",
+            System::OutlookExpress => "::outlook-express",
         }
     }
 
@@ -124,6 +130,7 @@ impl System {
     fn arranged_key(self) -> &'static str {
         match self {
             System::WindowsExplorer => "windows_explorer",
+            System::OutlookExpress => "outlook_express",
             _ => "internet_explorer",
         }
     }
@@ -136,8 +143,9 @@ pub const NEWCOMER: System = System::InternetExplorer;
 
 /// The own icons that came after the look's own, in the order they stand after the Recycle Bin
 /// once the person used Arrange Icons: Internet Explorer (brief 125), then Windows Explorer
-/// (2026-11-29). Each comes to a desktop the same way: the first free place, nothing moving.
-pub const NEWCOMERS: [System; 2] = [System::InternetExplorer, System::WindowsExplorer];
+/// (2026-11-29), then Outlook Express (2026-12-02). Each comes to a desktop the same way: the first
+/// free place, nothing moving.
+pub const NEWCOMERS: [System; 3] = [System::InternetExplorer, System::WindowsExplorer, System::OutlookExpress];
 
 fn newcomer_index(system: System) -> Option<usize> {
     NEWCOMERS.iter().position(|&s| s == system)
@@ -2590,6 +2598,11 @@ impl Desktop {
             Picture::System(System::RecycleBin) => art(if self.recycle_full { Art::RecycleFull } else { Art::RecycleEmpty })?,
             Picture::System(System::InternetExplorer) => art(Art::InternetExplorer)?,
             Picture::System(System::WindowsExplorer) => art(Art::WindowsExplorer)?,
+            // MSIMN.EXE's 32 x 32 4-bit picture (98's desktop icons were 16-color by default).
+            Picture::System(System::OutlookExpress) => {
+                let icon = crate::mail::file_icon(32);
+                if selected { desktop_art::selected(&icon, highlight) } else { icon }
+            }
             // Only the XP desktop has it, and it draws its own pictures (`xp_desktop`).
             Picture::System(System::MyNetworkPlaces) => return None,
             Picture::Folder => art(Art::Folder)?,
@@ -3795,6 +3808,32 @@ mod tests {
         // Each look its own picture, the explorer.exe icon of its own Windows.
         let pictures: Vec<Vec<u32>> = Era::ALL.iter().map(|&e| desktop_art::windows_explorer(e).pixels).collect();
         assert!(pictures[0] != pictures[1] && pictures[1] != pictures[2] && pictures[0] != pictures[2]);
+    }
+
+    #[test]
+    fn outlook_express_comes_to_the_first_free_place_and_opens_only() {
+        // The person's arrangement: Outlook Express takes the first free cell, nothing moves, its
+        // place saved at once.
+        let mut d = desktop(&["a", "b"]);
+        d.show_internet(true);
+        d.show_newcomer(System::WindowsExplorer, true);
+        let all = ["My Computer", "My Documents", "Recycle Bin", "a", "b", "Internet Explorer", "Windows Explorer"];
+        let before: Vec<(i32, i32)> = all.iter().map(|n| cell_of(&d, n)).collect();
+        d.take_changed();
+        d.show_newcomer(System::OutlookExpress, true);
+        let after: Vec<(i32, i32)> = all.iter().map(|n| cell_of(&d, n)).collect();
+        assert_eq!(before, after, "nothing moved");
+        assert!(names(&d).ends_with(&["Outlook Express"]));
+        let cell = cell_of(&d, "Outlook Express");
+        assert!(!before.contains(&cell), "a free cell");
+        // Arrange Icons: after the other newcomers, kept in desktop.txt.
+        d.set_arrange(Arrange::Name);
+        assert_eq!(names(&d)[..6], ["My Computer", "My Documents", "Recycle Bin", "Internet Explorer", "Windows Explorer", "Outlook Express"]);
+        assert!(d.places_text().contains("outlook_express = arranged\n"));
+        // Its menu holds only Open; without the program it is not there.
+        assert_eq!(crate::desktop::ItemKind::System(System::OutlookExpress).commands(), &[crate::desktop::DesktopCommand::Open]);
+        d.show_newcomer(System::OutlookExpress, false);
+        assert!(!names(&d).contains(&"Outlook Express"));
     }
 
     #[test]

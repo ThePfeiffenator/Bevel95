@@ -10813,3 +10813,14 @@ Ids are "<folder>/<n>.mail"; any other form is refused, so no id reaches outside
   the question and Enter deleted the file; the Outbox's message dragged onto Drafts landed in `Drafts\1.mail`. Not
   tried live: the right-click menus (menus opened by simulated clicks close at once) and Previous/Next with several
   messages.
+
+**The desktop's Outlook Express icon** (2026-12-02; 98 put one there with IE 4's Connection Wizard, notes.md part
+1): `desktop_icons::System::OutlookExpress`, the third of `NEWCOMERS` (Internet Explorer, Windows Explorer, Outlook
+Express: the order they stand after the Recycle Bin once Arrange Icons is used). It comes as the others came: the
+first free place, nothing moved, its place saved in desktop.txt at once (`::outlook-express`; `outlook_express =
+arranged` once Arrange Icons was used); shown while Bevel95's mail.exe is there; it starts mail.exe (as the Programs
+menu entry does); its menu holds only Open. The picture is MSIMN.EXE's 32 x 32 4-bit image (98's desktop icons were
+16-color by default; selected, the shell's blend). **Under 95 and 2000** it is there too with 98's picture
+(PROVISIONAL), as the program itself shows 98's version in every classic look (95 had no Outlook Express and
+2000's desktop did not show one: the owner may prefer it only in the 98 look); not under XP's desktop. Test:
+`desktop_icons::tests::outlook_express_comes_to_the_first_free_place_and_opens_only`.

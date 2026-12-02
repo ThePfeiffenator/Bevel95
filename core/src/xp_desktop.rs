@@ -248,7 +248,7 @@ pub fn picture(d: &Desktop, i: usize, large: bool) -> Option<Icon> {
         Shown::System(System::MyNetworkPlaces) => own(NETWORK),
         Shown::System(System::InternetExplorer) => own(INTERNET),
         Shown::System(System::RecycleBin) => own(if d.recycle_full { BIN_FULL } else { BIN_EMPTY }),
-        Shown::System(System::WindowsExplorer) => None,
+        Shown::System(System::WindowsExplorer | System::OutlookExpress) => None,
         Shown::Folder => own(FOLDER),
         _ if large => None,
         Shown::Own(icon) => icon.clone(),

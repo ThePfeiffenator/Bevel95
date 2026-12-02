@@ -1201,6 +1201,11 @@ fn rebuild(hwnd: HWND, force: bool) {
                     bevel_core::desktop_icons::System::WindowsExplorer,
                     crate::start_menu::own_program_target("folders.exe").is_some(),
                 );
+                // Outlook Express (2026-12-02), while Bevel95's mail program is there.
+                view.show_newcomer(
+                    bevel_core::desktop_icons::System::OutlookExpress,
+                    crate::start_menu::own_program_target("mail.exe").is_some(),
+                );
                 // Unreadable: logged by `load`, kept as it is and not saved over.
                 if let Some(text) = bevel_winkit::state_file::load(&places_file()).text() {
                     view.load_places(&text);
@@ -1411,6 +1416,14 @@ pub fn open_item(id: String) {
         match crate::start_menu::own_program_target("folders.exe") {
             Some(program) => crate::window_list::launch(&program),
             None => log("desktop: Bevel95's folder program is missing"),
+        }
+        return;
+    }
+    // Outlook Express (2026-12-02) starts Bevel95's own, as its Programs menu entry does.
+    if id == bevel_core::desktop_icons::System::OutlookExpress.id() {
+        match crate::start_menu::own_program_target("mail.exe") {
+            Some(program) => crate::window_list::launch(&program),
+            None => log("desktop: Bevel95's Outlook Express is missing"),
         }
         return;
     }
