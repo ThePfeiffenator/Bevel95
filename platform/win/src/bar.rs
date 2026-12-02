@@ -619,23 +619,32 @@ fn take_place(name: &str) -> Option<usize> {
 }
 
 /// `take_place` that tells why not: `Err(None)` another bar holds it (an ordinary second start);
-/// `Err(Some(error))` Windows refused the lock itself (a failed start: `start_failure`).
+/// `Err(Some(error))` Windows refused the lock itself: `ERROR_ACCESS_DENIED` is a lock of that name
+/// made by a program with higher rights (a bar started as administrator: another bar in practice,
+/// no box, `place_refused`), any other a failed start (`start_failure`).
 fn take_place_or_error(name: &str) -> Result<usize, Option<u32>> {
     let name = wide(name);
     // SAFETY: a null-terminated name; the handle is returned to the caller, who keeps or closes it.
     unsafe {
         let mutex = CreateMutexW(null(), 0, name.as_ptr());
         if mutex.is_null() {
-            // Access denied: a lock of that name made by another user's or a higher program, which
-            // is another bar's in practice.
-            let error = GetLastError();
-            return Err(if error == windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED { None } else { Some(error) });
+            return Err(Some(GetLastError()));
         }
         if GetLastError() == ERROR_ALREADY_EXISTS {
             CloseHandle(mutex);
             return Err(None);
         }
         Ok(mutex as usize)
+    }
+}
+
+/// The log's words for a place another bar holds (no box: an ordinary second start): an ordinary
+/// running bar (`None`), or one started with higher rights, whose lock this bar may not even open
+/// (error 5, access denied), told apart by Windows' error number.
+fn place_refused(error: Option<u32>) -> &'static str {
+    match error {
+        None => "another Bevel95 bar is already running; this one exits",
+        Some(_) => "another Bevel95 bar started with higher rights (as administrator) holds the place (error 5, access denied); this one exits",
     }
 }
 
@@ -700,7 +709,11 @@ pub fn run() -> u32 {
             steps.ok("place");
         }
         Err(None) => {
-            log("another Bevel95 bar is already running; this one exits");
+            log(place_refused(None));
+            return 0;
+        }
+        Err(Some(windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED)) => {
+            log(place_refused(Some(windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED)));
             return 0;
         }
         Err(Some(error)) => {
@@ -1188,11 +1201,39 @@ fn primary_monitor() -> (RECT, u32) {
     unsafe {
         let monitor = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
         let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-        GetMonitorInfoW(monitor, &mut info);
+        let ok = GetMonitorInfoW(monitor, &mut info) != 0;
         let (mut dpi_x, mut dpi_y) = (96, 96);
-        GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y);
-        (info.rcMonitor, dpi_x)
+        if GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) < 0 || dpi_x == 0 {
+            dpi_x = 96;
+        }
+        let r = info.rcMonitor;
+        if ok && r.right > r.left && r.bottom > r.top {
+            return (r, dpi_x);
+        }
+        (primary_fallback(), dpi_x)
     }
+}
+
+/// The primary screen when Windows' monitor call fails (it would place the bar at zero size): the
+/// screen's size (GetSystemMetrics), else its work area (SystemParametersInfoW). Logged in fixed
+/// words, once.
+fn primary_fallback() -> RECT {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN, SPI_GETWORKAREA, SystemParametersInfoW};
+    static LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    // SAFETY: plain queries; a valid out-pointer.
+    let (w, h) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
+    let mut r = RECT { left: 0, top: 0, right: w, bottom: h };
+    let how = if w > 0 && h > 0 {
+        "the screen's size"
+    } else {
+        // SAFETY: SPI_GETWORKAREA writes one RECT.
+        let got = unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, (&mut r as *mut RECT).cast(), 0) } != 0;
+        if got { "the work area" } else { "nothing" }
+    };
+    if !LOGGED.swap(true, Ordering::SeqCst) {
+        log(&format!("Windows' monitor information could not be read; the primary screen taken from {how}"));
+    }
+    r
 }
 
 fn same_rect(a: &RECT, b: &RECT) -> bool {
@@ -4813,6 +4854,8 @@ mod tests {
         assert!(take_place(&name).is_none(), "a second bar meets the first");
         // An ordinary second start, not a failed one: no "could not start" box (`run`).
         assert_eq!(take_place_or_error(&name), Err(None));
+        assert_ne!(place_refused(None), place_refused(Some(windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED)), "told apart in the log");
+        assert!(place_refused(Some(windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED)).contains("error 5"));
         // SAFETY: the handle taken above.
         unsafe { CloseHandle(first as windows_sys::Win32::Foundation::HANDLE) };
         let next = take_place(&name).expect("given up: the next bar takes it");

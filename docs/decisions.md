@@ -10949,6 +10949,13 @@ numbers and fixed words only), after the version and build line:
   one), `winkit::start_facts::tests::this_pc_answers`. Not tried live: the owner's bar was restarted by the
   install, but its log is the owner's to read (checklist "When Bevel95 cannot start"); no failing start was
   made on the owner's session.
+- **Two small points after the Clippy work (2026-12-02)**: `primary_monitor` no longer ignores
+  GetMonitorInfoW's answer: a failure (or an empty rectangle) takes the primary screen from
+  GetSystemMetrics' screen size, else SystemParametersInfoW's work area (`primary_fallback`), logged
+  once in fixed words, instead of a bar of zero size. The place's lock refused with "access denied"
+  (a bar started as administrator holds it) is now logged in its own words with the error number
+  (`place_refused`), still as an ordinary second start without a box; any other refusal stays a
+  failed start.
 
 ## A shortcut to a folder opens Bevel95's folder window (2026-12-02, GitHub issue 18: "I would love if I could make custom folders on the Windows XP desktop that also open the Windows XP file explorer")
 

@@ -205,6 +205,28 @@ fn word_wrap_wraps_at_the_window_and_shows_one_bar() {
     assert_eq!(w.caret_place(), (3, 70), "End stays at the wrapped row's end");
 }
 
+/// Up or Down onto a wrapped row whose break is a hanging space (past the 71st cell), with the goal
+/// past its letters: the caret stops where End puts it, after the hanging space and still on that
+/// row (the edit control's soft break), never at the next row's start.
+#[test]
+fn up_and_down_stop_at_a_hanging_spaces_row_end() {
+    let text = format!("{} b\n{}", "a".repeat(71), "c".repeat(75));
+    let mut w = window(&text);
+    w.command(Command::WordWrap);
+    assert_eq!(w.text.total_rows(), 4, "71 a's | b | 71 c's | 4 c's");
+    key(&mut w, Key::End);
+    assert_eq!(w.caret_place(), (0, 72), "End: after the hanging space, on the first row");
+    assert_eq!(w.caret(), Pos::new(0, 72));
+    key(&mut w, Key::Down);
+    assert_eq!(w.caret_place(), (1, 1), "the short row's end");
+    key(&mut w, Key::Down);
+    assert_eq!(w.caret_place(), (2, 71), "the goal cell kept, the c row's end");
+    key(&mut w, Key::Up);
+    key(&mut w, Key::Up);
+    assert_eq!(w.caret_place(), (0, 72), "back on the hanging space's row, at its end");
+    assert_eq!(w.caret(), Pos::new(0, 72), "the byte after the space: the next row's start, shown here");
+}
+
 #[test]
 fn find_next_goes_both_ways_without_wrapping_around() {
     let mut w = window("Apple pie\r\napple tart\r\nno fruit");

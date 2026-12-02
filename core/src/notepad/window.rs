@@ -803,8 +803,9 @@ impl NotepadWindow {
             }
             c = next;
         }
-        // A wrapped row's last space hangs: the caret stops at the row's end, before the next
-        // row's start (`row_end` stops before the hanging space; `at_row_end` keeps it on this row).
+        // A goal past a wrapped row's letters stops at the row's end as End does: after its
+        // hanging space, at the byte where the next row starts, kept on this row by `at_row_end`
+        // (the edit control's soft break; `up_and_down_stop_at_a_hanging_spaces_row_end`).
         let row_end = byte == re && k + 1 < starts.len();
         self.caret = Pos::new(line, byte);
         if !extend {
