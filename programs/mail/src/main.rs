@@ -1,0 +1,379 @@
+//! Outlook Express's Windows side. The windows themselves (the main window, its folder list, message
+//! list, preview, toolbar and menus) are `bevel_core::mail`, Windows 98's Outlook Express 4.72 as
+//! measured on the owner's Reference PC; the window host, the menus and the look come from
+//! `bevel_winkit` (decisions.md, "Outlook Express (the look, over a play mailbox)").
+//!
+//! **No mail is sent or fetched.** The windows talk to a `Store`; this program's store is the play
+//! mailbox (`play.rs`), plain files in Bevel95's data folder. Every call to the store runs on a thread
+//! of its own (`winkit::off_thread`), one at a time in the order asked, so the window never waits and
+//! a read mark is never overtaken by the folder counts it changes.
+#![windows_subsystem = "windows"]
+
+mod play;
+
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
+
+use bevel_core::mail::menus::{self, Command};
+use bevel_core::mail::settings::Settings;
+use bevel_core::mail::store::{Store, StoreError, When};
+use bevel_core::mail::window::{Answer, FIRST_WINDOW, MIN_SIZE, Request};
+use bevel_core::mail::{MailWindow, Part};
+use bevel_core::paint::MenuStyle;
+use bevel_winkit::confirm::{self, Place};
+use bevel_winkit::kit::{self, Hosted, Kind};
+use bevel_winkit::log::{data_dir, log};
+use bevel_winkit::menu::{self, Outcome, Request as MenuRequest};
+use bevel_winkit::{look, off_thread, state_file};
+use windows_sys::Win32::Foundation::{HWND, RECT};
+use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect};
+use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    GetWindowPlacement, GetWindowRect, IsZoomed, SW_MINIMIZE, ShowWindow, WINDOWPLACEMENT, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
+};
+
+/// Outlook Express's main window and what belongs to it.
+pub(crate) struct Mail {
+    form: MailWindow,
+    settings: Settings,
+    scale: bevel_core::scale::Scale,
+}
+
+type Shared = Arc<Mutex<Box<dyn Store>>>;
+
+thread_local! {
+    /// The mailbox (None when it could not be opened: the window says why).
+    static STORE: RefCell<Option<Shared>> = const { RefCell::new(None) };
+    /// What waits for the store, in the order asked; one call runs at a time.
+    static QUEUE: RefCell<VecDeque<Request>> = const { RefCell::new(VecDeque::new()) };
+    static RUNNING: Cell<bool> = const { Cell::new(false) };
+}
+
+impl Hosted for Mail {
+    type F = MailWindow;
+
+    fn form(&self) -> &MailWindow {
+        &self.form
+    }
+    fn form_mut(&mut self) -> &mut MailWindow {
+        &mut self.form
+    }
+    fn activate(part: Part) {
+        match part {
+            Part::Minimize => {
+                if let Some(hwnd) = kit::hwnd::<Mail>() {
+                    // SAFETY: our own window.
+                    unsafe { ShowWindow(hwnd, SW_MINIMIZE) };
+                }
+            }
+            Part::Maximize => kit::toggle_maximize::<Mail>(),
+            Part::Close => kit::close::<Mail>(),
+            Part::Menu(first) => menu_bar(first),
+            Part::Icon => menu::track_window::<Mail>(Part::Icon, |f| f.era, false, false),
+            Part::TitleMenu => menu::track_window::<Mail>(Part::Icon, |f| f.era, true, false),
+            Part::KeyMenu => menu::track_window::<Mail>(Part::Icon, |f| f.era, false, true),
+            Part::Ask(command) => run(command),
+            _ => {}
+        }
+    }
+    /// After each input: what the window asked of the store is queued and started.
+    fn input_changed(&mut self) {
+        let asked = self.form.take_requests();
+        QUEUE.with(|q| q.borrow_mut().extend(asked));
+        start_next();
+    }
+    fn resized(&mut self, size: (i32, i32), maximized: bool) {
+        self.form.set_size(size, maximized);
+    }
+    fn minimum_size(&self) -> (i32, i32) {
+        MIN_SIZE
+    }
+    fn closing(&mut self, hwnd: HWND) {
+        remember_window(self, hwnd);
+        save(self);
+    }
+    fn look_changed() {
+        let (era, paints) = look::load();
+        kit::with::<Mail, _>(|p| {
+            p.form.set_era(era);
+            p.scale = paints.scale;
+        });
+        kit::retheme_with::<Mail>(paints, |w, h, old| on_screen((old.left, old.top), w, h));
+    }
+}
+
+/// Starts the next call to the store, when none runs.
+fn start_next() {
+    if RUNNING.with(Cell::get) {
+        return;
+    }
+    let Some(request) = QUEUE.with(|q| q.borrow_mut().pop_front()) else { return };
+    let Some(store) = STORE.with(|s| s.borrow().clone()) else {
+        QUEUE.with(|q| q.borrow_mut().clear());
+        return;
+    };
+    RUNNING.with(|r| r.set(true));
+    let started = off_thread::run(
+        "mail store",
+        move || {
+            let Ok(mut s) = store.lock() else { return Answer::Changed(Err(StoreError::new("The mailbox stopped working; close Outlook Express and start it again."))) };
+            match request {
+                Request::Folders => Answer::Folders(s.folders()),
+                Request::List(id) => {
+                    let r = s.envelopes(&id);
+                    Answer::List(id, r)
+                }
+                Request::Body(id) => {
+                    let r = s.body(&id);
+                    Answer::Body(id, r)
+                }
+                Request::SetRead(id, read) => Answer::Changed(s.set_read(&id, read)),
+                Request::Move(id, to) => Answer::Changed(s.move_to(&id, &to).map(|_| ())),
+                Request::DeleteForever(id) => Answer::Changed(s.delete_forever(&id)),
+            }
+        },
+        |answer| {
+            RUNNING.with(|r| r.set(false));
+            if let Answer::Changed(Err(e)) | Answer::Folders(Err(e)) = &answer {
+                log(&format!("Outlook Express: the play mailbox refused a change or a reading ({} words)", e.0.split_whitespace().count()));
+            }
+            kit::update::<Mail>(|m| {
+                m.form.answer(answer);
+                let asked = m.form.take_requests();
+                QUEUE.with(|q| q.borrow_mut().extend(asked));
+            });
+            start_next();
+        },
+    );
+    if !started {
+        RUNNING.with(|r| r.set(false));
+        log("Outlook Express: a call to the play mailbox could not be started");
+    }
+}
+
+fn settings_path() -> std::path::PathBuf {
+    data_dir().join("mail.txt")
+}
+
+fn remember_window(p: &mut Mail, hwnd: HWND) {
+    let mut place = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+    // SAFETY: our own window and a correctly sized structure.
+    let (read, zoomed) = unsafe { (GetWindowPlacement(hwnd, &mut place) != 0, IsZoomed(hwnd) != 0) };
+    if read {
+        let r = place.rcNormalPosition;
+        let s = p.scale;
+        p.settings.window = Some((r.left, r.top, s.old_cover(r.right - r.left), s.old_cover(r.bottom - r.top)));
+    }
+    p.settings.maximized = zoomed;
+    p.settings.tree_w = p.form.tree_w;
+    p.settings.list_h = p.form.list_h;
+    p.settings.status_bar = p.form.status_bar;
+}
+
+fn save(p: &mut Mail) {
+    let path = settings_path();
+    if let Err(e) = state_file::save(&path, &p.settings.to_text())
+        && !state_file::is_read_only(&e)
+    {
+        log(&format!("Outlook Express: could not save {}: {e}", bevel_winkit::log::path_kind(&path)));
+    }
+}
+
+/// The part of the screen a window may use, of the screen nearest `wanted`.
+pub(crate) fn work_area(wanted: &RECT) -> RECT {
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    // SAFETY: a valid rectangle and out-pointer.
+    if unsafe { GetMonitorInfoW(MonitorFromRect(wanted, MONITOR_DEFAULTTONEAREST), &mut info) } == 0 {
+        return look::main_screen().0;
+    }
+    info.rcWork
+}
+
+pub(crate) fn on_screen(at: (i32, i32), w: i32, h: i32) -> (i32, i32) {
+    let work = work_area(&RECT { left: at.0, top: at.1, right: at.0.saturating_add(w), bottom: at.1.saturating_add(h) });
+    (at.0.min(work.right - w).max(work.left), at.1.min(work.bottom - h).max(work.top))
+}
+
+/// The PC's local time, for a new message's date.
+fn now() -> When {
+    let mut t = windows_sys::Win32::Foundation::SYSTEMTIME::default();
+    // SAFETY: a valid out-pointer.
+    unsafe { GetLocalTime(&mut t) };
+    When { year: t.wYear, month: t.wMonth as u8, day: t.wDay as u8, hour: t.wHour as u8, minute: t.wMinute as u8 }
+}
+
+/// A plain message over the window (the look's message box, OK alone).
+fn message(title: &str, text: &str) {
+    let (Some(owner), Some(look), Some(era)) = (kit::hwnd::<Mail>(), kit::look_of::<Mail>(), kit::with::<Mail, _>(|m| m.form.era)) else { return };
+    let mut r = RECT::default();
+    // SAFETY: our own window and a local rectangle.
+    unsafe { GetWindowRect(owner, &mut r) };
+    confirm::show_message(Place { look, era, kind: Kind::Dialog { owner }, work: work_area(&r) }, title, text);
+}
+
+/// What About says: plainly what this is and is not (the brief: the look over a local mailbox).
+const ABOUT: &str = "Outlook Express, as Windows 98 showed it (version 4.72), rebuilt by Bevel95.\n\nThis is the look of Outlook Express over a local play mailbox. Real mail is not connected yet: nothing is sent and nothing arrives. The messages are plain text files in the Mail folder of Bevel95's data folder.";
+
+/// Carries out a command of the menus, a shortcut key or a toolbar button for the Windows side.
+fn run(command: Command) {
+    match command {
+        Command::Exit => kit::close::<Mail>(),
+        Command::About => message("About Outlook Express", ABOUT),
+        // The message in its own window comes in the next step; nothing else waits here.
+        _ => {
+            let effects = kit::with::<Mail, _>(|m| m.form.command(command)).unwrap_or_default();
+            if effects.iter().all(|e| matches!(e, bevel_core::kit::Effect::Activate(Part::Ask(c)) if *c == command)) {
+                kit::update::<Mail>(|_| {});
+            }
+        }
+    }
+    kit::update::<Mail>(|m| {
+        let asked = m.form.take_requests();
+        QUEUE.with(|q| q.borrow_mut().extend(asked));
+    });
+    start_next();
+}
+
+/// The menu bar: title `first`'s menu, then the others as the arrows or the pointer go to them
+/// (as Notepad's).
+fn menu_bar(first: usize) {
+    let (Some(hwnd), Some(look)) = (kit::hwnd::<Mail>(), kit::look_of::<Mail>()) else { return };
+    let scale = look.scale;
+    let mut title = first;
+    let count = menus::TITLES.len();
+    loop {
+        let Some((rows, m, rects)) = kit::with::<Mail, _>(|p| {
+            p.form.show_menu(Some(title));
+            let rows = p.form.menu_rows(title);
+            let m = p.form.rows_menu(rows);
+            let rects: Vec<_> = (0..count).filter_map(|i| p.form.title_rect(i).map(|r| (i, r))).collect();
+            (rows, m, rects)
+        }) else {
+            return;
+        };
+        kit::update::<Mail>(|_| {});
+        let (ox, oy) = kit::origin_of::<Mail>();
+        let mut window = RECT::default();
+        // SAFETY: our hosted window and a valid out-pointer.
+        unsafe { GetWindowRect(hwnd, &mut window) };
+        let screen = |r: bevel_core::fb::Rect| RECT {
+            left: window.left + scale.at(r.x + ox),
+            top: window.top + scale.at(r.y + oy),
+            right: window.left + scale.at(r.right() + ox),
+            bottom: window.top + scale.at(r.bottom() + oy),
+        };
+        let Some(&(_, anchor)) = rects.iter().find(|&&(i, _)| i == title) else { break };
+        let others: Vec<(usize, RECT)> = rects.iter().filter(|&&(i, _)| i != title).map(|&(i, r)| (i, screen(r))).collect();
+        let place = screen(anchor);
+        let request = MenuRequest { owner: hwnd, menu: m, style: MenuStyle::Popup, at: (place.left, place.bottom), above: Some(place.top), titles: &others };
+        let end = menu::track_cascade(&look, request, &|_| None, |_, _| {});
+        if let Some((i, _)) = end.chosen {
+            kit::update::<Mail>(|p| p.form.show_menu(None));
+            if let Some(c) = menus::command(rows, i) {
+                run(c);
+            }
+            return;
+        }
+        let ended = end.ended;
+        match ended.outcome {
+            Outcome::Title(other) => {
+                kit::update::<Mail>(|p| p.form.reached_by_keyboard(false));
+                title = other;
+            }
+            Outcome::Previous | Outcome::Next => {
+                kit::update::<Mail>(|p| p.form.reached_by_keyboard(true));
+                title = if ended.outcome == Outcome::Next { (title + 1) % count } else { (title + count - 1) % count };
+            }
+            Outcome::Escaped => {
+                kit::update::<Mail>(|p| p.form.back_to_bar(title));
+                return;
+            }
+            Outcome::Left | Outcome::Chosen(_) => break,
+            Outcome::Cancelled => {
+                if let Some(msg) = ended.pending {
+                    let clicked = (msg.hwnd == hwnd && matches!(msg.message, WM_LBUTTONDOWN | WM_LBUTTONDBLCLK))
+                        .then(|| {
+                            let (x, y) = bevel_winkit::util::point(msg.lParam);
+                            kit::with::<Mail, _>(|p| (0..count).find(|&i| p.form.title_rect(i).is_some_and(|r| r.contains(scale.old(x) - ox, scale.old(y) - oy))))
+                                .flatten()
+                        })
+                        .flatten();
+                    match clicked {
+                        Some(other) if other != title => {
+                            kit::update::<Mail>(|p| p.form.reached_by_keyboard(false));
+                            title = other;
+                            continue;
+                        }
+                        None => {
+                            kit::update::<Mail>(|p| p.form.show_menu(None));
+                            menu::dispatch(&msg);
+                            return;
+                        }
+                        _ => {}
+                    }
+                }
+                break;
+            }
+        }
+    }
+    kit::update::<Mail>(|p| p.form.show_menu(None));
+}
+
+fn main() {
+    // Where this run keeps its data, decided once, before anything is read or logged.
+    if bevel_winkit::log::program_start().is_none() {
+        return;
+    }
+    // Never Bevel95's own folder as the working folder (decisions.md, "Folder windows").
+    bevel_winkit::shell::start_in_profile();
+    bevel_winkit::log::started();
+    bevel_winkit::panic::install(bevel_winkit::panic::close_windows_after);
+    look::dpi_aware();
+    let (era, paints) = look::load();
+    let settings = Settings::parse(&state_file::load(&settings_path()).text().unwrap_or_default());
+    let scale = paints.scale;
+    // 98's Outlook Express in every classic look for now, its frame the look's (PROVISIONAL, as Notepad).
+    let mut form = MailWindow::new(era, bevel_core::mail::icon(16));
+    form.tree_w = settings.tree_w;
+    form.list_h = settings.list_h;
+    form.status_bar = settings.status_bar;
+    let (size, at) = match settings.window {
+        Some((x, y, w, h)) => ((w.max(MIN_SIZE.0), h.max(MIN_SIZE.1)), Some((x, y))),
+        None => (FIRST_WINDOW, None),
+    };
+    form.set_size(size, false);
+    let maximized = settings.maximized;
+    // The play mailbox: opened (made, with its welcome message, at the first start) before the window.
+    match play::PlayStore::open(data_dir().join("Mail"), now) {
+        Ok(store) => {
+            let shared: Shared = Arc::new(Mutex::new(Box::new(store)));
+            STORE.with(|s| *s.borrow_mut() = Some(shared));
+        }
+        Err(e) => {
+            log("Outlook Express: the play mailbox could not be opened");
+            form.take_requests();
+            form.answer(Answer::Folders(Err(e)));
+        }
+    }
+    let kind = Kind::ResizableProgram { small: Some(bevel_core::mail::icon(16)), big: Some(bevel_core::mail::icon(32)) };
+    // A first start: 98's 600 x 411 at the work area's corner; after that the window as it was.
+    let place = move |w: i32, h: i32| {
+        let work = look::main_screen().0;
+        on_screen(at.unwrap_or((work.left, work.top)), w, h)
+    };
+    let Some(hwnd) = kit::open_as(kind, Mail { form, settings, scale }, paints, place) else {
+        log("Outlook Express: its window could not be made");
+        return;
+    };
+    let _ = hwnd;
+    if maximized {
+        kit::toggle_maximize::<Mail>();
+    }
+    kit::update::<Mail>(|m| {
+        let asked = m.form.take_requests();
+        QUEUE.with(|q| q.borrow_mut().extend(asked));
+    });
+    start_next();
+    kit::run_until_closed::<Mail>();
+}

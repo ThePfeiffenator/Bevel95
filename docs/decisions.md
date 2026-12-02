@@ -10563,3 +10563,123 @@ The reader's findings (`private/review/paint-notepad-review.md`); Paint's own on
 - **Smaller points**: Save As now says when the text is saved as UTF-8 because the file's own encoding cannot hold
   it. Not changed: a pasted unpaired UTF-16 half becomes U+FFFD in the text (never in a file unasked); Find on
   100 MB cannot be cancelled; two Paints on one file (the later save wins).
+
+## Outlook Express (the look, over a play mailbox) (2026-12-01; the owner: "outlook (basics only; i have an idea about how to power the mail stuff)")
+
+Windows 98's Outlook Express 4.72 first, its look and its basic handling, over a mailbox reached only through a
+`Store` trait. The plan and every measurement: `private/probes/outlook-express/plan.md` and `notes.md` (the survey
+of OE 4 on the owner's Windows 98 Reference PC, with no network card; 54 captures `win98-truecolor-oe-*`; the
+program's resources unpacked under `private/probes/outlook-express/files/`). After the research the owner settled
+on: the look first; later a bundled command-line mail tool behind it with app passwords, a sign-in tool after that.
+Built in steps, each a commit; this section grows with them.
+
+**No mail is sent or fetched.** Nothing in Bevel95 opens a mail connection: no network code, no account, no
+password, no server name, no `mailto:`. The program works on a local play mailbox only. Its About box and its
+first message say so in plain words: this is the look of Outlook Express over a local mailbox, real mail is not
+connected yet, nothing is sent and nothing arrives.
+
+**The `Store` trait, in plain words, for the later mail work** (`core::mail::store`). The windows never touch
+files or the network; they ask a store and are told. A store is anything that can answer these calls, each of
+which may take long and may fail with a plain reason (`StoreError`, words a person can read):
+- `folders()`: the folders in the order the folder list shows them, each with its total and unread counts.
+- `envelopes(folder)`: a folder's messages without their bodies: from, to, subject, date, and the flags (read,
+  replied, has an attachment, priority). The window sorts them itself, so a list of thousands shows at once.
+- `body(id)`: one message's text, asked for only when it is shown.
+- `set_read(id, read)`: marks a message read or unread.
+- `move_to(id, folder)`: moves a message (its new id comes back).
+- `delete_forever(id)`: deletes for good (only Deleted Items' Empty Folder will ask for this).
+- `save_draft(draft, replacing)`: keeps a message being written in Drafts (an earlier copy goes).
+- `queue(draft)`: puts a message in the Outbox to be sent. Nothing sends it: no store sends mail yet.
+A message is known by its id, never by its place in a list. The Windows side calls the store on a thread of its
+own, one call at a time in the order asked (a read mark is never overtaken by the folder counts it changes);
+while an answer is awaited the window draws what it has and "Loading..." in the status bar, and a late answer
+for something no longer shown is dropped. A real mail store (the bundled tool) is a second implementation of the
+same trait; the windows do not change. What it will have to add is its own: where the password lives
+(Windows' Credential Manager, never a file), what Send and Receive does, what a delete means on the server.
+
+**The play mailbox** (`programs/mail/src/play.rs`): Bevel95's data folder's `Mail\`, one subfolder per folder
+(Inbox, Outbox, Sent Items, Deleted Items, Drafts) and **one file per message** (`<n>.mail`): a few header lines
+(From, To, Cc, Subject, Date, Flags), an empty line, the body; plain UTF-8 a person can read. One file per message
+because marking a message read rewrites only that small file (through `state_file::write_whole`: whole or not at
+all), a move is one rename, a damaged file costs one message and never a folder, and it is the shape a real
+store's local copy may take later. The first start (no `Mail` folder) makes the five folders and puts one welcome
+message in the Inbox, in Bevel95's own words (not Microsoft's welcome text): what this is and what it is not.
+Ids are "<folder>/<n>.mail"; any other form is refused, so no id reaches outside the mailbox (tested).
+
+**Step 1: the main window** (`core::mail::window`, `programs/mail`, mail.exe, shown as "Outlook Express").
+- **The art** (`art/src/mail.rs`, cut by `private/probes/outlook-express/cutart.ps1`, each cell found in the
+  capture first by `findcells.ps1`): the large toolbar pictures grey and in color (MSIMNUI.DLL bitmaps **38 and 39**,
+  22 x 20 cells: the capture's grey pictures are bitmap 38's, not 27's as the notes guessed), the folder pictures
+  (bitmap 16), the list's state pictures (bitmap 2: "!", paperclip, sort triangles, priorities, attachment, the
+  unread and read envelopes), the logo at rest (bitmap 31's first frame), the program's picture (MSIMN.EXE group 2:
+  the 8-bit images for the caption and the taskbar, the 4-bit ones for the program's file, the Start menu and Quick
+  Search). The 16x16 caption picture's mask: where the file's image is see-through but 98's caption shows a pixel
+  of the icon (040484), that pixel is taken from the capture (98 drew it so).
+- **The window** as 98's: 600 x 411 at the work area's corner at the first start (98's `main-first-start`), the
+  look's frame and menu bar (File Edit View Go Tools Compose Help), title "<folder> - Outlook Express". The rebar
+  (an etched frame 57 rows high) holds the flat toolbar: buttons 60 wide (Compose's drop arrow 13 more), separators
+  8 wide before Send and Receive, Delete and Address Book; each button's picture 3 rows down and centred, its name
+  in one or two centred lines 24 and 37 rows down; a button is raised by a pixel under the pointer (its picture in
+  color), pushed in while held, etched grey while it cannot work. The logo box (38 wide, black, the logo at rest in
+  its middle) after an etched line at the band's right end.
+- **The folder list** (200 wide, as View > Layout's defaults, `dlg-layout`): the root "Outlook Express" with its
+  picture at the top, the five folders one level in with their pictures, dotted lines (gray on every other pixel)
+  from the root to each; a folder with unread messages bold with its count in blue regular, "Inbox (1)"; the
+  chosen folder's name on the face color (navy with white letters while the list has the keyboard).
+- **The message list**: the header of raised buttons (the "!" and the paperclip as pictures, then From, Subject,
+  Received; Outbox, Sent Items and Drafts show To and Sent), widths 15, 20, 155, 280, 110 and a last button to the
+  edge; the sort triangle 12 after the sorted column's name (98 opens sorted by Received, ascending; a click on a
+  header sorts by it, again turns it round); rows 16 high, the envelope 18 into the From column and the text 36 in,
+  unread rows bold with the closed envelope, read ones plain with the open one; the selected row from its text to
+  the last column, navy with white letters while the list has the keyboard, the face color without; a scroll bar
+  when the rows do not fit. Keys: Up, Down, Home, End, Page Up, Page Down; Tab goes Folders, List, Preview.
+- **The preview pane**: the From/To/Subject band 39 rows high (raised by a pixel, navy with white letters while the
+  pane has the keyboard), the body below in the look's letters as plain text, wrapped at words, with a scroll bar
+  when needed (the wheel, the keys, the bar). **Departure**: 98 showed bodies in IE 4's HTML view; Bevel95 shows
+  plain text (the plan's weighing: exact in the look's letters, fast, and safe: no remote pictures telling a sender
+  a message was opened, no scripts). An HTML view may come later only with remote content blocked.
+- **The splitters** (4 wide between the folder list and the right side, 3 high between the list and the preview)
+  are dragged; the list takes half of the right side until its splitter is dragged (226 of 454 in the maximized
+  capture). The **status bar**: 2 face rows over 18-row parts, the first with "N message(s), M unread" (or the
+  store's plain refusal, or "Loading..."), then six more of 131, 131, 22, 22, 22 and 46 from the right, 2 apart, as
+  98's (its connection picture in the fifth is not drawn: no connection).
+- **Kept in the menus** (the rest waits, not shown): File: Exit. Edit: Delete (Ctrl+D, Del), Mark as Read
+  (Ctrl+Q), Mark All as Read, Mark as Unread. View: Next Message, Previous Message, Status Bar, Refresh (F5).
+  Go: Inbox (Ctrl+I). Tools: Send and Receive, Address Book (grey: not connected). Compose: New Message, Reply to
+  Author, Reply to All, Forward (grey until the New Message window exists, step 3). Help: About. **What waits**
+  (departures until built): File's Open, Save As, Save Attachments, Stationery, Folder (New Folder, Rename,
+  Compact, Move To, Delete), Import, Export, Print, Connect, Hang Up, Work Offline, Properties, Log Off; Edit's
+  Copy, Select All, Move To Folder, Copy To Folder, Mark Thread as Read, Find People, Find Text, Find Message;
+  View's Current View, Columns, Sort By, Fonts, Language, Expand, Collapse, Toolbar, Layout, Stop; Go's Up One
+  Level, Go To Folder, Hotmail, Home Page, Search the Web, Best of the Web, News, Internet Call; Tools' Send,
+  Download All, Inbox Assistant, Accounts, Stationery, Options; Compose's New Message Using, Reply to Newsgroup,
+  Forward as Attachment; Help's Contents and Index, Read Me, Microsoft on the Web, Learn About Microsoft Outlook.
+  **Left out by design**: the start page (98's opens on an HTML page with Microsoft's adverts; Bevel95 opens on the
+  Inbox), the Internet Connection Wizard and the store-folder question of 98's first run, news, accounts.
+- **Reading, as far as step 1 goes**: a click or a key selects a message; its body is asked for and shown; an
+  unread message is **marked read at once** (98's delay was not measured: PROVISIONAL); Delete moves the selected
+  message to Deleted Items (98's) and selects the next; Mark as Read/Unread and Mark All as Read change the flags and
+  the counts at once and ask the store; a store's refusal is said in the status bar and everything is asked for
+  again.
+- **Proof against 98** (`core/tests/mail_pc.rs`, ignored: the private captures): the first-start window maximized
+  on 98's 800 x 600 screen (work area 800 x 572), the Inbox with the list having the keyboard and a message
+  selected, against `inbox-list-focused`: **181,017 pixels of the chrome compared, 0 differ**. Left out (counted
+  apart): the list's rows, the preview's band text and body, the status bar's words (Microsoft's two HTML welcome
+  messages there, Bevel95's one plain message here), the status bar's connection picture; and the toolbar buttons
+  that are grey here and usable there (Compose Message, Reply to Author, Reply to All, Forward Message, Send and
+  Receive, Address Book: 19,769 pixels, 3,720 differ, as they must until they work). Tests: `mail::window::tests`
+  (the Inbox opened and sorted, a selection shows its body and marks it read, a late answer dropped, Delete, the
+  header's sorting, the grey commands, a refusal said, the maximized layout as 98's), `mail::store::tests`,
+  `programs/mail/src/play.rs` tests (the first start's five folders and one welcome, read marks, moves, drafts,
+  the Outbox, ids that cannot reach outside).
+- **Live** (`tools/dev/mail.ps1`, made from notepad.ps1: a mail.exe built in this folder with scratch data in
+  `private/scratch/mail-live`): the first start made the five folders and the welcome message
+  (`caps/first-main.png`); a click on the row selected it, the preview showed it and its file on the disk says
+  "Flags: read" (`caps/selected-main.png`).
+- PROVISIONAL points: the mark as read at once; the body's letters, margins (8 in, 4 down) and line height (13);
+  "Loading..." in the status bar (98 had no such state); the list's half split until dragged; the window's place
+  at the first start; under the 95 and 2000 looks the 98 version shows (the frame follows the look; as Notepad);
+  the caption picture's mask taken from the capture; the read row's envelope is drawn plain under the selection
+  (98 blended it with the selection's navy; those rows are not compared).
+- windows-sys features of `mail`: `Win32_Foundation`, `Win32_Graphics_Gdi`, `Win32_System_SystemInformation`
+  (GetLocalTime), `Win32_UI_Input_KeyboardAndMouse`, `Win32_UI_WindowsAndMessaging`. None added elsewhere.

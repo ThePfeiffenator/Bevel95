@@ -116,6 +116,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mail"
+version = "0.1.9"
+dependencies = [
+ "bevel-core",
+ "bevel-winkit",
+ "windows-sys",
+]
+
+[[package]]
 name = "minefield"
 version = "0.1.9"
 dependencies = [

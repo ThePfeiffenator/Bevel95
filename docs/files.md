@@ -33,6 +33,11 @@ stay, and so does the folder then.
   four recent pictures (their full paths) and the folder the last one was opened from or saved in.
 - `notepad.txt`: where Notepad's window was, how big, and whether maximized; Word Wrap on or off;
   the folder a file was last opened from or saved in (its full path). Never the text or a file's name.
+- `mail.txt`: where Outlook Express's window was, how big, and whether maximized; the folder list's width,
+  the message list's height and whether the status bar shows. Never a message.
+- `Mail\`: Outlook Express's play mailbox: one folder for each of its folders (Inbox, Outbox, Sent
+  Items, Deleted Items, Drafts) and one plain text file for each message (`<n>.mail`). Nothing in it is
+  sent or fetched: real mail is not connected.
 - `explorer-web.txt`: where the Internet Explorer window was and how big, and its View menu's
   Status Bar and Classic Scroll Bars.
 - `update-check.txt`: the newer version the check for a new version found, so that the menu

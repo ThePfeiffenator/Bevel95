@@ -2089,3 +2089,23 @@ Drawn by `core::folder::xp_bar`; window rows (XP's, the frame's 30 included), 80
   total = rows, page = the page above; horizontal total = the widest line in cells, page = 71.
 - Caret: 2 x 15 at the cell's left edge, inverted. Selection: 000080 behind FFFFFF, whole cells (a tab's whole
   span), a line break not painted.
+
+## Outlook Express 4, Windows 98 (measured 2026-12-01, `private/probes/outlook-express/notes.md`; equal to the capture: `core/tests/mail_pc.rs`)
+- Maximized on 800 x 600 (work area 800 x 572): caption 0..17, menu bar 18..37, the rebar 38..94 (57 rows: an
+  etched frame, shadow then highlight on each edge), 3 face rows, the panes from 98 to 551, the status bar 552..571.
+- Toolbar: buttons 60 wide from x 2 (Compose's arrow 62..74, its 5 x 3 triangle 4 in and 25 down), separators 8
+  wide (their etched line 3 in) before Send and Receive, Delete, Address Book; pictures 22 x 20 at 19 in and 3 down
+  (bitmap 38 grey, 39 in color); names centred, lines 24 and 37 rows down. The logo box 760..797 x 40..92 black,
+  the logo (38 x 38) at y 47, its etched line at 758/759.
+- Folder list 0..199 (a sunken edge of 2), rows 16 high from y 100: the root's picture at (2, 100), its name at
+  (23, 101); the folders' pictures at x 21, names at x 42 (bold when unread; " (n)" in blue 5 after), the chosen
+  name's box from 2 before the name to 3 after it; the dotted line down x 10 from y 116 to the last folder's middle,
+  across each folder's middle from x 10 to 20, gray where x + y is even.
+- Splitters: 200..203 across, 324..326 down. List 204..799 x 98..323: header 100..116 (17 rows; highlight and dark
+  shadow outside, light and shadow inside), columns 15, 20, 155, 280, 110 from x 206, the last button to the edge;
+  "!" and paperclip pictures 6 into their columns; names 6 in and 2 down; the sort triangle (bitmap 2's cell 2 or
+  3) 12 after the name. Rows 16 high from y 117: envelope at the From column + 18, text at + 36.
+- Preview 204..799 x 327..551: the band 206..797 x 329..367 (39 rows, highlight top and left, shadow bottom and
+  right), labels bold 7 in, values 58 in, the second line 15 lower; the body from y 368.
+- Status bar parts from the right: 46, 22, 22, 22, 131, 131, 2 apart; the first from x 0 to 413; each a shadow
+  top-left and highlight bottom-right frame; the text 3 in and 3 down.

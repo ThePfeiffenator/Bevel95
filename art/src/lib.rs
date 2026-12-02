@@ -29,6 +29,7 @@ mod folder;
 mod html_help;
 mod icon_pack;
 mod internet;
+mod mail;
 mod notepad;
 mod paint;
 mod paint_cursors;
@@ -134,6 +135,7 @@ const GROUPS: &[&[Entry]] = &[
     icon_pack::ENTRIES,
     winhelp::ENTRIES,
     calculator::ENTRIES,
+    mail::ENTRIES,
     notepad::ENTRIES,
     paint::ENTRIES,
     paint_cursors::ENTRIES,
