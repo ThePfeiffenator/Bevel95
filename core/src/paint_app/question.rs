@@ -59,6 +59,31 @@ const MIN_W: i32 = 266;
 const RIGHT: i32 = 15;
 const MAX_LINE: i32 = 400;
 
+/// Lines of at most `MAX_LINE` pixels, broken after a space or a backslash (a long path has no
+/// spaces to break at).
+fn wrap_path(text: &str, width: impl Fn(&str) -> i32) -> Vec<String> {
+    let mut pieces = Vec::new();
+    let mut start = 0;
+    for (i, c) in text.char_indices() {
+        if c == ' ' || c == '\\' {
+            pieces.push(&text[start..i + 1]);
+            start = i + 1;
+        }
+    }
+    pieces.push(&text[start..]);
+    let mut lines: Vec<String> = Vec::new();
+    let mut line = String::new();
+    for piece in pieces {
+        if !line.is_empty() && width(format!("{line}{piece}").trim_end()) > MAX_LINE {
+            lines.push(line.trim_end().to_string());
+            line.clear();
+        }
+        line.push_str(piece);
+    }
+    lines.push(line.trim_end().to_string());
+    lines
+}
+
 pub struct SaveQuestion {
     pub era: Era,
     text: String,
@@ -106,7 +131,7 @@ impl Form for SaveQuestion {
     }
     fn layout(&mut self, fonts: &Fonts) {
         let font = fonts.regular;
-        let lines = dialog::wrap(font, &self.text, MAX_LINE);
+        let lines = wrap_path(&self.text, |s| font.measure(s));
         let widest = lines.iter().map(|l| font.measure(l)).max().unwrap_or(0);
         let block = (13 * lines.len() as i32).max(32);
         self.text_y = TEXT_TOP + (block - 13 * lines.len() as i32) / 2;
@@ -237,5 +262,16 @@ mod tests {
         assert_eq!(q.enter(), Part::Cancel);
         q.key(Key::Right, Mods::default());
         assert_eq!(q.enter(), Part::Yes);
+    }
+
+    /// A long path breaks after its backslashes; every line fits.
+    #[test]
+    fn a_long_path_wraps_at_its_backslashes() {
+        let w = |s: &str| 6 * s.chars().count() as i32;
+        let text = "Save changes to C:\\Users\\someone\\Documents\\Drawings\\a long folder name\\another folder\\kid drawing.bmp?";
+        let lines = wrap_path(text, w);
+        assert!(lines.len() > 1 && lines.iter().all(|l| w(l) <= MAX_LINE), "{lines:?}");
+        assert_eq!(lines.concat().replace(' ', ""), text.replace(' ', ""));
+        assert_eq!(wrap_path("Save changes to untitled?", w), vec!["Save changes to untitled?"]);
     }
 }

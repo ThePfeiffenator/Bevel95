@@ -11,11 +11,11 @@
 //!   from the installed copy itself: `bevel95 --setup`, and from Windows' list of installed
 //!   apps: `bevel95 --uninstall`).
 //!
-//! A copy that is not the installed one and lacks any of its six programs (a download that
+//! A copy that is not the installed one and lacks any of its seven programs (a download that
 //! stopped early has lost the one file's end and with it the programs) says so and sets nothing
 //! up (`refused`).
 //!
-//! What a copy brings (`Bundle`): the released one file carries all six programs
+//! What a copy brings (`Bundle`): the released one file carries all seven programs
 //! (`bevel_core::package`, made by tools\release.ps1), each checked against its fingerprint
 //! before anything is written; a copy as built (the developer's) takes the companions it finds
 //! beside it, as before. Every file is first written beside its place under a temporary name and
@@ -509,7 +509,7 @@ impl Bundle {
         Ok(Bundle::beside(exe, dir, data))
     }
 
-    /// Whether this copy brings all six companions (from the one file, or beside a copy as
+    /// Whether this copy brings all seven companions (from the one file, or beside a copy as
     /// built).
     fn complete(&self) -> bool {
         start_menu::companions().all(|(_, file)| self.programs.iter().any(|p| p.file == file))
@@ -2070,9 +2070,9 @@ mod tests {
         let bundle = Bundle::of(&one, &to).unwrap();
         assert!(bundle.packed);
         assert_eq!(bundle.bar, b"MZ bar 1", "the bar is the front part only");
-        assert_eq!(bundle.programs.len(), 6, "all six companions");
+        assert_eq!(bundle.programs.len(), 7, "all seven companions");
         let staged = stage_all(&bundle, &to, true).unwrap();
-        assert_eq!(staged.len(), 7, "the bar and its six companions");
+        assert_eq!(staged.len(), 8, "the bar and its seven companions");
         for s in &staged {
             s.commit().unwrap();
         }
@@ -2118,7 +2118,7 @@ mod tests {
     /// A download that stopped early: the one file without its last bytes has no trailer, so it
     /// reads as a copy as built with no programs beside it. Setup refuses it (it would have
     /// installed the bar alone and said it worked), and so it does any copy lacking one of the
-    /// six; the one file whole, a copy as built with all six beside it and the installed copy
+    /// seven; the one file whole, a copy as built with all seven beside it and the installed copy
     /// itself go on. The one file over an installed copy cannot run where it is.
     #[test]
     fn setup_refuses_a_cut_one_file() {
@@ -2147,15 +2147,15 @@ mod tests {
             assert!(refused(&bundle, SetupKind::OtherCopy { newer: true, can_run: true }), "cut {cut}: nor an update");
         }
 
-        // A package listing only five of the six.
+        // A package listing only some of the seven.
         fs::write(&one, package::pack(b"MZ the bar", &list[..4])).unwrap();
         assert!(refused(&Bundle::of(&one, &dir).unwrap(), SetupKind::FirstRun));
 
-        // A copy as built: refused with any program missing, not with all six beside it.
+        // A copy as built: refused with any program missing, not with all seven beside it.
         let bar = built.join("bevel95.exe");
         fs::write(&bar, b"MZ the bar").unwrap();
         for (i, (_, file)) in companions.iter().enumerate() {
-            assert!(refused(&Bundle::of(&bar, &dir).unwrap(), SetupKind::FirstRun), "{i} of six beside it");
+            assert!(refused(&Bundle::of(&bar, &dir).unwrap(), SetupKind::FirstRun), "{i} of seven beside it");
             fs::write(built.join(file), format!("MZ {file}")).unwrap();
         }
         let bundle = Bundle::of(&bar, &dir).unwrap();

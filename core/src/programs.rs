@@ -105,7 +105,7 @@ pub struct OwnProgram {
 
 /// Bevel95's own programs as the Programs menu lists them (the Help viewer is not one: it is
 /// opened from Help).
-pub const OWN_PROGRAMS: [OwnProgram; 5] = [
+pub const OWN_PROGRAMS: [OwnProgram; 6] = [
     OwnProgram {
         name: crate::minefield::form::TITLE,
         file: "minefield.exe",
@@ -142,6 +142,15 @@ pub const OWN_PROGRAMS: [OwnProgram; 5] = [
         file: "explorer-web.exe",
         folder: |era| if era == Era::Win2000 { &[] } else { &["Internet Explorer"] },
         icon: crate::web::art::program_picture,
+    },
+    // Paint (`programs/paint`, Windows 98's MSPAINT): under Accessories in 95, 98 and 2000 alike,
+    // with 98's pencil cup; the 95 and 2000 looks show the 98 version for now (PROVISIONAL, as
+    // Internet Explorer's under 95: its frame and controls follow the look, its own art is 98's).
+    OwnProgram {
+        name: "Paint",
+        file: "paint.exe",
+        folder: |_| &[ACCESSORIES],
+        icon: |_| crate::paint_app::art::icon(16),
     },
 ];
 

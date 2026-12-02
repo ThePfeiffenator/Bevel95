@@ -9995,3 +9995,25 @@ untitled?"), the title after a save, Exit's question; Open needs Bevel95's pictu
   (the bytes on the disk are 98's 126-byte bitmap, also against 98's own p24.bmp when the private files are
   there; a read-only file, a file held open without sharing and a folder in the way: the old file whole, no
   temporary file left), `winkit::off_thread` (answers come back to the asking thread, each to its own).
+**Step 6: Paint a member of Bevel95** (after this the owner's child can start it from the Start menu).
+- `core::programs::OWN_PROGRAMS` lists Paint (paint.exe) under Accessories with 98's pencil cup (its 16 x 16
+  4-bit picture, the same as the exe's file icon); from that one list come the Programs menu, Quick Search
+  ("paint" finds it, Bevel95's own before today's Paint app of the same name), Setup's companions (install,
+  update, remove: `start_menu::companions`) and Remove's check that no program is running.
+  `log::OWN_PROGRAMS` (the portable flag), `tools\install.ps1` and `tools\release.ps1` (seven companions now)
+  carry paint.exe; `core::package` takes any number. Not under the XP and 7 styles (Bevel95's own programs are
+  left out there).
+- Looks: offered under the 98 look; under 95 and 2000 Paint shows the 98 version for now (PROVISIONAL, as
+  Internet Explorer shows 98's under 95): the frame and controls follow the look, Paint's own art is 98's
+  (the survey found the tool strip and options pixel-identical in the four Paints).
+- The save question breaks a long path after its backslashes (a saved picture's full path made the box as
+  wide as the screen in the live try): lines of at most 400 pixels.
+- Live (installed build, `tools\dev\paint.ps1`, scratch data, files only in `private\scratch\paint-live\saved`):
+  Pencil, Ellipse, Brush in red, Fill in yellow, Rectangle in teal drawn (`caps/tools2-main.png`); Ctrl+N
+  on the changed picture asked "Save changes to untitled?" (`caps/ask-box.png`), Esc kept it; Ctrl+S opened
+  Windows' Save As, "kid drawing" typed without an ending saved `kid drawing.bmp` (360,054 bytes: 400 x 300
+  at 24 bits) and the title became "kid drawing - Paint"; Ctrl+N then asked nothing; Ctrl+O opened in the
+  saved folder and brought the drawing back (`caps/opened-main.png`); a file that is no picture got the
+  message and the picture stayed (`caps/broken-box.png`); the close message on a changed picture asked
+  again, No closed Paint; paint.txt kept the recent file and the folder. The Start menu entry itself was
+  not opened (the owner's menus are never opened by a builder): the owner's checklist has it.
