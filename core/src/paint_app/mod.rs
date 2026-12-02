@@ -351,6 +351,30 @@ enum Draw {
     Line(i32),
     /// A shape whose box runs from the start to the pointer, drawn afresh at every move.
     Shape(tools::Shape),
+    /// The Airbrush: random dots in a disc of this diameter, these many at each sample or tick,
+    /// these many more the first time (the click's burst), the random sequence's state.
+    Spray(i32, u32, u32, u32),
+}
+
+/// A Polygon or a Curve, built over several clicks (notes §4.9, §4.12).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MultiKind {
+    Polygon,
+    Curve,
+}
+
+/// A Polygon's corners so far, or a Curve's start, end and bends: the picture before it, its
+/// colors and line width, and whether the button is down on its newest point.
+#[derive(Clone, Debug)]
+struct Multi {
+    kind: MultiKind,
+    points: Vec<(i32, i32)>,
+    before: Picture,
+    color: u32,
+    inside: u32,
+    width: i32,
+    shown: Rect,
+    held: bool,
 }
 
 /// A drag of a drawing tool: what it draws, its colors (the line's and the inside's), which
@@ -408,6 +432,10 @@ pub struct PaintWindow {
     drag: Option<Drag>,
     /// The Pencil's or the Brush's stroke while a button is held.
     stroke: Option<Stroke>,
+    /// A Polygon or Curve being built.
+    multi: Option<Multi>,
+    /// The Airbrush's random sequence goes on from stroke to stroke.
+    spray_seed: u32,
     /// The only parts the last event changed, when it knows them (Form::take_dirty).
     dirty: Option<Vec<Rect>>,
     icon: Icon,
@@ -446,6 +474,8 @@ impl PaintWindow {
             pointer_at: None,
             drag: None,
             stroke: None,
+            multi: None,
+            spray_seed: 0x2545_F491,
             dirty: None,
             icon: art::window_icon(16),
             title: String::new(),
@@ -473,6 +503,7 @@ impl PaintWindow {
     fn take_picture(&mut self, picture: Picture, path: Option<String>) {
         self.drag = None;
         self.stroke = None;
+        self.multi = None;
         self.picture = picture;
         self.history.clear();
         self.saved_changes = self.history.changes();
@@ -849,6 +880,11 @@ impl PaintWindow {
             Tool::Rectangle => Draw::Shape(tools::Shape::Rectangle),
             Tool::Ellipse => Draw::Shape(tools::Shape::Ellipse),
             Tool::RoundRect => Draw::Shape(tools::Shape::RoundRect),
+            Tool::Airbrush => {
+                let i = self.options.airbrush.min(2);
+                // The click's own burst first; each sample or tick after it adds fewer dots.
+                Draw::Spray(tools::SPRAY_SIZES[i], tools::SPRAY_EACH[i], tools::SPRAY_CLICK[i] - tools::SPRAY_EACH[i], self.spray_seed)
+            }
             Tool::Fill => {
                 let before = self.picture.clone();
                 let changed = tools::flood_fill(&mut self.picture, at, color);
@@ -890,7 +926,12 @@ impl PaintWindow {
     /// Draws the stroke on to `at`: a pen's segment, or the line or shape afresh (its last place
     /// put back from the picture before the drag). Returns the picture's rectangle that changed.
     fn draw_segment(p: &mut Picture, s: &mut Stroke, at: (i32, i32), style: usize, width: i32) -> Rect {
-        let seg = match &s.draw {
+        let seg = match &mut s.draw {
+            Draw::Spray(d, each, extra, seed) => {
+                let r = tools::spray(p, at, *d, *each + *extra, s.color, seed);
+                *extra = 0;
+                r
+            }
             Draw::Pen(pen) => pen.stroke(p, s.last, at, s.color),
             Draw::ColorErase(pen) => pen.replace(p, s.last, at, s.inside, s.color),
             Draw::Line(_) | Draw::Shape(_) => {
@@ -938,8 +979,153 @@ impl PaintWindow {
     /// The button came up: the stroke is one step for Undo.
     fn end_stroke(&mut self) {
         if let Some(s) = self.stroke.take() {
+            if let Draw::Spray(_, _, _, seed) = s.draw {
+                self.spray_seed = seed;
+            }
             self.history.record(&s.before, &self.picture, s.changed);
         }
+    }
+
+    /// Whether the Airbrush is held down now (its timer runs only then).
+    pub fn spraying(&self) -> bool {
+        self.stroke.as_ref().is_some_and(|s| matches!(s.draw, Draw::Spray(..)))
+    }
+
+    /// The Airbrush's timer: it keeps spraying where the pointer stands. True if it drew.
+    pub fn spray_tick(&mut self) -> bool {
+        let Some(mut s) = self.stroke.take() else { return false };
+        if !matches!(s.draw, Draw::Spray(..)) {
+            self.stroke = Some(s);
+            return false;
+        }
+        let at = s.last;
+        let seg = Self::draw_segment(&mut self.picture, &mut s, at, 0, 1);
+        self.stroke = Some(s);
+        self.dirty = Some(self.parts_for(seg));
+        true
+    }
+
+    /// The Polygon's or Curve's lines as they stand (the picture before it put back first).
+    /// Returns the rectangle that changed.
+    fn draw_multi(&mut self, closed: bool) -> Rect {
+        let Some(m) = self.multi.as_mut() else { return Rect::new(0, 0, 0, 0) };
+        let old = m.shown;
+        restore(&mut self.picture, &m.before, old);
+        let pts = &m.points;
+        let mut line: Vec<(i32, i32)> = Vec::new();
+        let (style, w) = (self.options.fill, m.width);
+        let new = match m.kind {
+            MultiKind::Polygon => {
+                let mut inside = Vec::new();
+                if closed && pts.len() > 2 && style > 0 {
+                    inside = tools::polygon_inside(pts);
+                    let c = if style == 2 { m.color } else { m.inside };
+                    for &(x, y) in &inside {
+                        self.picture.set(x, y, c);
+                    }
+                }
+                if !(closed && style == 2) {
+                    let n = pts.len();
+                    let sides = if closed { n } else { n - 1 };
+                    for i in 0..sides {
+                        line.extend(tools::wide_line_points(pts[i], pts[(i + 1) % n], w));
+                    }
+                }
+                tools::union(bounds(&line), bounds(&inside))
+            }
+            MultiKind::Curve => {
+                let (a, b) = (pts[0], pts[1]);
+                let (c1, c2) = match pts.len() {
+                    2 => (a, b),
+                    3 => (pts[2], pts[2]),
+                    _ => (pts[2], pts[3]),
+                };
+                let flat = tools::bezier_points(a, c1, c2, b);
+                for pair in flat.windows(2) {
+                    line.extend(tools::wide_line_points(pair[0], pair[1], w));
+                }
+                if flat.len() == 1 {
+                    line.extend(tools::wide_line_points(flat[0], flat[0], w));
+                }
+                bounds(&line)
+            }
+        };
+        for &(x, y) in &line {
+            self.picture.set(x, y, m.color);
+        }
+        m.shown = new;
+        tools::union(old, new)
+    }
+
+    /// A press on the canvas with the Polygon or the Curve: the first side's start, a new corner,
+    /// or the Curve's next bend. True if it took the press.
+    fn multi_press(&mut self, x: i32, y: i32, right: bool) -> bool {
+        let kind = match self.tool {
+            Tool::Polygon => MultiKind::Polygon,
+            Tool::Curve => MultiKind::Curve,
+            _ => return false,
+        };
+        let at = self.picture_point(x, y);
+        match self.multi.as_mut() {
+            Some(m) if m.kind == kind => {
+                m.points.push(at);
+                m.held = true;
+            }
+            _ => {
+                let (color, inside) = if right { (self.bg, self.fg) } else { (self.fg, self.bg) };
+                let width = if kind == MultiKind::Polygon { self.options.width as i32 + 1 } else { self.options.width as i32 + 1 };
+                self.multi = Some(Multi { kind, points: vec![at, at], before: self.picture.clone(), color, inside, width, shown: Rect::new(0, 0, 0, 0), held: true });
+            }
+        }
+        let r = self.draw_multi(false);
+        self.pointer_at = Some(at);
+        self.dirty = Some(self.parts_for(r));
+        true
+    }
+
+    /// The button held on the newest point moves it.
+    fn multi_drag(&mut self, x: i32, y: i32) -> bool {
+        let at = self.picture_point(x, y);
+        let Some(m) = self.multi.as_mut().filter(|m| m.held) else { return false };
+        if m.points.last() == Some(&at) {
+            return false;
+        }
+        *m.points.last_mut().unwrap() = at;
+        let r = self.draw_multi(false);
+        self.pointer_at = Some(at);
+        self.dirty = Some(self.parts_for(r));
+        true
+    }
+
+    /// The button came up: a Curve's second bend ends it; a Polygon waits for its next corner.
+    fn multi_drop(&mut self, x: i32, y: i32) {
+        self.multi_drag(x, y);
+        let Some(m) = self.multi.as_mut() else { return };
+        m.held = false;
+        if m.kind == MultiKind::Curve && m.points.len() >= 4 {
+            self.finish_multi();
+        }
+    }
+
+    /// The Polygon closes (a double click, another tool) or the Curve ends as it stands: one
+    /// step for Undo.
+    fn finish_multi(&mut self) {
+        if self.multi.is_none() {
+            return;
+        }
+        let r = self.draw_multi(true);
+        if let Some(m) = self.multi.take() {
+            self.history.record(&m.before, &self.picture, tools::union(r, m.shown));
+            self.dirty = Some(self.parts_for(tools::union(r, m.shown)));
+        }
+    }
+
+    /// Esc: the Polygon or Curve goes. True if there was one.
+    fn cancel_multi(&mut self) -> bool {
+        let Some(m) = self.multi.take() else { return false };
+        restore(&mut self.picture, &m.before, m.shown);
+        self.dirty = Some(self.parts_for(m.shown));
+        true
     }
 
     /// Esc, or the other button, during a line or a shape: it goes, as on 98 (notes §4.15). A
@@ -1500,6 +1686,7 @@ impl Form for PaintWindow {
         }
         if key == Key::Escape {
             self.drag = None;
+            self.cancel_multi();
             self.cancel_stroke();
             return Some(Vec::new());
         }
@@ -1552,6 +1739,7 @@ impl Form for PaintWindow {
             Some(p @ (Part::Minimize | Part::Maximize | Part::Close)) => Press::Hold(p),
             Some(p @ (Part::Icon | Part::Menu(_))) => Press::Act(p),
             Some(Part::Tool(i)) => {
+                self.finish_multi();
                 self.tool = Tool::ALL[i];
                 Press::Done
             }
@@ -1596,6 +1784,7 @@ impl Form for PaintWindow {
                 self.cancel_stroke();
                 Press::Done
             }
+            Some(Part::Canvas) if self.multi_press(x, y, false) => Press::Grab(Part::Canvas, 0),
             Some(Part::Canvas) if self.start_stroke(x, y, false) && self.stroke.is_some() => Press::Grab(Part::Canvas, 0),
             Some(Part::Canvas) => Press::Done,
             None => Press::Nothing,
@@ -1611,6 +1800,12 @@ impl Form for PaintWindow {
     }
 
     fn double_click(&mut self, x: i32, y: i32) -> Option<Vec<Effect<Part>>> {
+        // A double click closes the Polygon back to its first corner (notes §4.12).
+        if self.multi.as_ref().is_some_and(|m| m.kind == MultiKind::Polygon) {
+            self.dirty = None;
+            self.finish_multi();
+            return Some(Vec::new());
+        }
         if self.hit(x, y) == Some(Part::Icon) {
             return Some(vec![Effect::Close]);
         }
@@ -1622,6 +1817,9 @@ impl Form for PaintWindow {
 
     fn drag(&mut self, _part: Part, _grab_y: i32, _value: i32, x: i32, y: i32) -> bool {
         self.dirty = None;
+        if self.multi.as_ref().is_some_and(|m| m.held) {
+            return self.multi_drag(x, y);
+        }
         if self.stroke.as_ref().is_some_and(|s| !s.right) {
             return self.continue_stroke(x, y);
         }
@@ -1654,6 +1852,10 @@ impl Form for PaintWindow {
 
     fn dropped(&mut self, _part: Part, x: i32, y: i32) -> Vec<Effect<Part>> {
         self.dirty = None;
+        if self.multi.as_ref().is_some_and(|m| m.held) {
+            self.multi_drop(x, y);
+            return Vec::new();
+        }
         if self.stroke.as_ref().is_some_and(|s| !s.right) {
             self.continue_stroke(x, y);
             self.end_stroke();
@@ -1804,6 +2006,84 @@ impl Intersect for Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The Polygon closes at a double click into one Undo step (style 2: the inside in the other
+    /// color); the Curve ends at its second bend; Esc takes an unfinished one away; the Airbrush
+    /// sprays at the click and on at each tick, inside its disc, as one Undo step.
+    #[test]
+    fn polygon_curve_and_airbrush() {
+        let mut w = PaintWindow::new(Era::Win98, (60, 60));
+        w.set_size((400, 400), false);
+        let (ox, oy) = w.canvas_origin();
+        let at = |x: i32, y: i32| (ox + x, oy + y);
+        let blank = w.picture.clone();
+        // Polygon, style 2 (outline black, inside white→ choose a red background).
+        w.tool = Tool::Polygon;
+        w.options.fill = 1;
+        w.bg = 0xFF0000;
+        let (x, y) = at(10, 10);
+        assert!(matches!(w.press(Some(Part::Canvas), x, y), Press::Grab(..)));
+        let (x, y) = at(40, 10);
+        w.drag(Part::Canvas, 0, 0, x, y);
+        w.dropped(Part::Canvas, x, y);
+        let (x, y) = at(40, 40);
+        w.press(Some(Part::Canvas), x, y);
+        w.dropped(Part::Canvas, x, y);
+        assert_eq!(w.history.len(), 0, "still open");
+        w.double_click(x, y);
+        assert_eq!(w.history.len(), 1, "one step");
+        assert_eq!(w.picture.get(10, 10), Some(0xFF00_0000), "a corner in the line's color");
+        assert_eq!(w.picture.get(35, 20), Some(0xFFFF_0000), "inside in the other color");
+        assert_eq!(w.picture.get(15, 35), Some(0xFFFF_FFFF), "outside untouched");
+        w.command(Command::Undo);
+        assert_eq!(w.picture, blank);
+        // Curve: a line, one bend, a second bend at the same place: ends.
+        w.tool = Tool::Curve;
+        let (x, y) = at(5, 50);
+        w.press(Some(Part::Canvas), x, y);
+        let (x, y) = at(55, 50);
+        w.dropped(Part::Canvas, x, y);
+        let (x, y) = at(30, 20);
+        w.press(Some(Part::Canvas), x, y);
+        w.dropped(Part::Canvas, x, y);
+        assert_eq!(w.history.len(), 0);
+        w.press(Some(Part::Canvas), x, y);
+        w.dropped(Part::Canvas, x, y);
+        assert_eq!(w.history.len(), 1, "the second bend ends it");
+        assert_eq!(w.picture.get(5, 50), Some(0xFF00_0000));
+        assert_eq!(w.picture.get(30, 50), Some(0xFFFF_FFFF), "bent away from the straight line");
+        // Esc takes an unfinished curve away.
+        let before = w.picture.clone();
+        let (x, y) = at(5, 5);
+        w.press(Some(Part::Canvas), x, y);
+        let (x, y) = at(50, 5);
+        w.dropped(Part::Canvas, x, y);
+        w.key(Key::Escape, Mods::default());
+        assert_eq!(w.picture, before);
+        // Airbrush: a click sprays, a tick sprays more, all inside the small disc; one step.
+        w.tool = Tool::Airbrush;
+        let n0 = w.history.len();
+        let (x, y) = at(30, 30);
+        w.press(Some(Part::Canvas), x, y);
+        assert!(w.spraying());
+        let count = |p: &Picture| p.px.iter().zip(&before.px).filter(|(a, b)| a != b).count();
+        let first = count(&w.picture);
+        assert!((1..=10).contains(&first), "{first}");
+        for _ in 0..10 {
+            assert!(w.spray_tick());
+        }
+        let later = count(&w.picture);
+        assert!(later > first);
+        for (i, (a, b)) in w.picture.px.iter().zip(&before.px).enumerate() {
+            if a != b {
+                let (px, py) = (i as i32 % 60 - 30, i as i32 / 60 - 30);
+                assert!(px * px + py * py <= 4 * 4 + 4, "({px},{py}) outside the disc");
+            }
+        }
+        w.dropped(Part::Canvas, x, y);
+        assert!(!w.spraying() && !w.spray_tick());
+        assert_eq!(w.history.len(), n0 + 1);
+    }
 
     /// A change marks the picture; Undo back to the start still counts (as 98's MFC did); New, an
     /// opened file and a save clear the mark; the title follows the file.

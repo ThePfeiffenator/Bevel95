@@ -10017,3 +10017,33 @@ untitled?"), the title after a save, Exit's question; Open needs Bevel95's pictu
   message and the picture stayed (`caps/broken-box.png`); the close message on a changed picture asked
   again, No closed Paint; paint.txt kept the recent file and the folder. The Start menu entry itself was
   not opened (the owner's menus are never opened by a builder): the owner's checklist has it.
+**Step 7, first part: Airbrush, Polygon, Curve** (the rest of the drawing tools' list is left: below).
+- **Airbrush** (`tools::spray`, `Draw::Spray`): random dots of the color inside a disc of 9, 17 or 23 pixels
+  (`SPRAY_SIZES`; notes §4.7); a click sprays 10, 10 or 20 dots (`SPRAY_CLICK`), every mouse sample and every
+  tick of 100 ms while the button is held 3, 5 or 5 more (`SPRAY_EACH`, `SPRAY_TICK_MS`). The timer runs only
+  while the Airbrush is held: paint.exe sets it when the form says `spraying()` after an input and kills it
+  at the release (and at a tick that finds nothing held). The kit's WM_TIMER now paints only the parts a form
+  names (`take_dirty`), as after an event, so the spray held still repaints a few hundred screen pixels.
+  98's random pattern and tick cannot be known: the numbers give its measured look. **Live**: the small
+  spray held 1.5 s still gave 44 distinct pixels (98: 31 at 1 s, ~40 at 1.5 s, saturating towards ~50):
+  PROVISIONAL, close. A stroke is one Undo step; the random sequence goes on from stroke to stroke.
+- **Polygon** (`Multi`, `MultiKind::Polygon`): drag the first side, each click (or drag) adds a corner, a
+  double click closes it back to the first corner (also choosing another tool closes it; Esc takes it away);
+  the fill styles as the shapes (outline; outline and the inside in the other color; the inside alone in the
+  line's color), the outline as wide as the line width; one Undo step. The inside: pixel centres by the
+  even-odd rule (`tools::polygon_inside`, PROVISIONAL: 98's edge pixels not measured). The right button does
+  not start a Polygon or Curve yet (PROVISIONAL).
+- **Curve** (`MultiKind::Curve`): drag a straight line; the first click or drag bends it, the second ends it
+  (a cubic Bezier: start, first bend, second bend, end; one bend: click twice at the same place); width = the
+  line width; Esc takes an unfinished one away, another tool ends it as it stands. Flattening
+  (`tools::bezier_points`: about one point per two pixels of the control polygon, joined by the line rule):
+  PROVISIONAL, 98's own flattening (12 of 100 pixels one row off against Windows 11's PolyBezier) not fitted.
+- Tests: `paint_app::tests::polygon_curve_and_airbrush` (the polygon open until the double click, its inside
+  in the other color, one Undo step; the curve ends at its second bend and bends away from the line; Esc; the
+  spray inside its disc, more at each tick, one step). Live (`caps/tools3-main.png`, `tools4-main.png`,
+  `tools5-main.png`, scratch data): the spray held and dragged, an S-curve, a four-cornered polygon closed by
+  a double click.
+- **Left of step 3 of the round** (for the next builder): the Magnifier's box under the pointer, View > Zoom >
+  Custom... (dialog) and the grid's state with Custom, the tools' own pointers over the canvas (98's 32 x 32
+  cursors in `files/win98/res/.rsrc/CURSOR`: which is which still to work out from the captures), and the
+  PROVISIONAL shapes (lines 2 to 5 wide, rounded rectangles over 15).

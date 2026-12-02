@@ -609,10 +609,27 @@ impl<H: Hosted> Host<H> {
             }
             WM_TIMER => {
                 let changed = self.hosted.timer(wparam);
-                if changed {
-                    self.relayout();
+                if !changed {
+                    return (Some(0), Vec::new());
                 }
-                return (Some(0), if changed { vec![Later::Repaint] } else { Vec::new() });
+                // A form that names the parts its timer changed (Paint's Airbrush, held still)
+                // gets only those painted again, as after an event; every other form as before.
+                if let Some(parts) = self.hosted.form_mut().take_dirty()
+                    && self.uses_parts.get()
+                    && self.kept.borrow().is_some()
+                    && self.plain()
+                {
+                    let mut later = Vec::new();
+                    for r in parts {
+                        if let Some(p) = self.screen_part(r) {
+                            self.parts.borrow_mut().push(r);
+                            later.push(Later::RepaintPart(RECT { left: p.x, top: p.y, right: p.right(), bottom: p.bottom() }));
+                        }
+                    }
+                    return (Some(0), later);
+                }
+                self.relayout();
+                return (Some(0), vec![Later::Repaint]);
             }
             WM_SETFOCUS | WM_KILLFOCUS => {
                 self.caret_on = msg == WM_SETFOCUS;

@@ -19,6 +19,8 @@ use bevel_winkit::menu::{self, Outcome, Request};
 use bevel_winkit::{look, state_file};
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect};
+use std::cell::Cell;
+use windows_sys::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowPlacement, GetWindowRect, IsZoomed, SW_MINIMIZE, ShowWindow, WINDOWPLACEMENT, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
 };
@@ -28,6 +30,15 @@ pub(crate) struct Paint {
     form: PaintWindow,
     settings: Settings,
     scale: bevel_core::scale::Scale,
+}
+
+/// The Airbrush's timer id (1 is the kit's caret).
+const SPRAY_TIMER: usize = 2;
+
+thread_local! {
+    /// Paint's main window (for its Airbrush timer, set while the window is borrowed).
+    static OWN_HWND: Cell<HWND> = const { Cell::new(std::ptr::null_mut()) };
+    static SPRAYING: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Closes Paint for good (after the question, or when nothing changed).
@@ -60,6 +71,36 @@ impl Hosted for Paint {
             Part::KeyMenu => menu::track_window::<Paint>(Part::Icon, |f| f.era, false, true),
             Part::Ask(command) => run(command),
             _ => {}
+        }
+    }
+    /// The Airbrush's timer (`SPRAY_TIMER`, set only while it is held): it keeps spraying.
+    fn timer(&mut self, id: usize) -> bool {
+        if id != SPRAY_TIMER {
+            return false;
+        }
+        if self.form.spray_tick() {
+            return true;
+        }
+        // Let go without an input this window heard (the button came up elsewhere): it stops.
+        self.input_changed();
+        false
+    }
+    /// After each input: the Airbrush's timer runs exactly while the Airbrush is held.
+    fn input_changed(&mut self) {
+        let want = self.form.spraying();
+        if want != SPRAYING.with(Cell::get) {
+            SPRAYING.with(|s| s.set(want));
+            let hwnd = OWN_HWND.with(Cell::get);
+            if !hwnd.is_null() {
+                // SAFETY: our own window and its own timer id.
+                unsafe {
+                    if want {
+                        SetTimer(hwnd, SPRAY_TIMER, bevel_core::paint_app::tools::SPRAY_TICK_MS, None);
+                    } else {
+                        KillTimer(hwnd, SPRAY_TIMER);
+                    }
+                }
+            }
         }
     }
     /// Alt+F4, the window menu's Close, the taskbar's Close: the same question as Exit.
@@ -318,10 +359,11 @@ fn main() {
         let work = look::main_screen().0;
         on_screen(at.unwrap_or((work.left, work.top)), w, h)
     };
-    if kit::open_as(kind, Paint { form, settings, scale }, paints, place).is_none() {
+    let Some(hwnd) = kit::open_as(kind, Paint { form, settings, scale }, paints, place) else {
         log("Paint: its window could not be made");
         return;
-    }
+    };
+    OWN_HWND.with(|h| h.set(hwnd));
     if maximized {
         kit::toggle_maximize::<Paint>();
     }

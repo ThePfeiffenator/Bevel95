@@ -369,6 +369,96 @@ impl Pen {
     }
 }
 
+/// The Airbrush's three sizes (notes §4.7: discs of about 9, 17 and 23 pixels), the dots of a
+/// click, and the dots each tick (`SPRAY_TICK_MS`) or mouse sample adds. 98's own random pattern
+/// and tick rate cannot be known: these give its measured look (held still for a second: about
+/// 31, 52 and 65 distinct pixels; PROVISIONAL).
+pub const SPRAY_SIZES: [i32; 3] = [9, 17, 23];
+pub const SPRAY_CLICK: [u32; 3] = [10, 10, 20];
+pub const SPRAY_EACH: [u32; 3] = [3, 5, 5];
+pub const SPRAY_TICK_MS: u32 = 100;
+
+/// The next of a small random sequence (xorshift: the dots need only look random).
+pub fn next_random(state: &mut u32) -> u32 {
+    let mut x = (*state).max(1);
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    *state = x;
+    x
+}
+
+/// `count` random dots of `color` inside the disc of diameter `d` around `at`. Returns the
+/// rectangle that may have changed.
+pub fn spray(p: &mut Picture, at: (i32, i32), d: i32, count: u32, color: u32, state: &mut u32) -> Rect {
+    let r = (d - 1) / 2;
+    let mut n = 0;
+    while n < count {
+        let dx = (next_random(state) % (2 * r as u32 + 1)) as i32 - r;
+        let dy = (next_random(state) % (2 * r as u32 + 1)) as i32 - r;
+        if dx * dx + dy * dy <= r * r + r {
+            p.set(at.0 + dx, at.1 + dy, color);
+            n += 1;
+        }
+    }
+    Rect::new(at.0 - r, at.1 - r, 2 * r + 1, 2 * r + 1)
+}
+
+/// The pixels inside a closed polygon (`pts` its corners): a pixel is in when its centre is, by
+/// the even-odd rule (a crossing loop leaves holes, as GDI's ALTERNATE fill). PROVISIONAL: 98's
+/// own fill of the polygon's edge pixels is not measured; the outline is drawn over it.
+pub fn polygon_inside(pts: &[(i32, i32)]) -> Vec<(i32, i32)> {
+    let mut out = Vec::new();
+    if pts.len() < 3 {
+        return out;
+    }
+    let y0 = pts.iter().map(|p| p.1).min().unwrap_or(0);
+    let y1 = pts.iter().map(|p| p.1).max().unwrap_or(0);
+    for y in y0..=y1 {
+        let cy = y as f64 + 0.5;
+        let mut xs: Vec<f64> = Vec::new();
+        for i in 0..pts.len() {
+            let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+            let (ay, by) = (a.1 as f64 + 0.5, b.1 as f64 + 0.5);
+            if (ay <= cy) != (by <= cy) {
+                let t = (cy - ay) / (by - ay);
+                xs.push(a.0 as f64 + 0.5 + t * (b.0 - a.0) as f64);
+            }
+        }
+        xs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        for pair in xs.chunks(2) {
+            if let [l, r] = pair {
+                let (from, to) = ((l - 0.5).ceil() as i32, (r - 0.5).floor() as i32);
+                out.extend((from..=to).map(|x| (x, y)));
+            }
+        }
+    }
+    out
+}
+
+/// A cubic Bezier from `a` to `b` bent towards `c1` and `c2`, flattened into points to join with
+/// straight lines (one point every two pixels or so of its control polygon). PROVISIONAL: 98
+/// flattened slightly differently (12 of 100 pixels one row off against Windows 11's PolyBezier).
+pub fn bezier_points(a: (i32, i32), c1: (i32, i32), c2: (i32, i32), b: (i32, i32)) -> Vec<(i32, i32)> {
+    let d = |p: (i32, i32), q: (i32, i32)| (p.0 - q.0).abs() + (p.1 - q.1).abs();
+    let steps = ((d(a, c1) + d(c1, c2) + d(c2, b)) / 2).clamp(1, 1000);
+    let f = |p: (i32, i32)| (p.0 as f64, p.1 as f64);
+    let (p0, p1, p2, p3) = (f(a), f(c1), f(c2), f(b));
+    let mut out: Vec<(i32, i32)> = Vec::new();
+    for i in 0..=steps {
+        let t = i as f64 / steps as f64;
+        let u = 1.0 - t;
+        let (w0, w1, w2, w3) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
+        let x = w0 * p0.0 + w1 * p1.0 + w2 * p2.0 + w3 * p3.0;
+        let y = w0 * p0.1 + w1 * p1.1 + w2 * p2.1 + w3 * p3.1;
+        let p = (x.round() as i32, y.round() as i32);
+        if out.last() != Some(&p) {
+            out.push(p);
+        }
+    }
+    out
+}
+
 /// The smallest rectangle holding both.
 pub fn union(a: Rect, b: Rect) -> Rect {
     if a.w <= 0 || a.h <= 0 {
