@@ -10216,3 +10216,31 @@ tests `dialogs::tests`, `picture::tests`, `file::tests`, `core/tests/paint_image
 - Left (PROVISIONAL, not done this round): lines 2 to 5 wide and rounded rectangles larger than 15 exact from
   the captures (the counts in step 3 stand); the dialogs' last pixels; 98's question before a pasted picture
   grows the picture.
+
+## Notepad (2026-12-01; the owner: "we should get agents tracing basic notepad (single font / size, single format)")
+
+Windows 98's NOTEPAD.EXE 4.10.1998 first, with one font at one size (the look's own) and one file format. The
+plan and every measurement: `private/probes/notepad/plan.md` and `notes.md` (the survey of Notepad on the owner's
+Reference PCs, 48 captures `win98-truecolor-notepad-*`; the notes name the 16 whose names do not say what they
+show, and the good ones beside them). Built in steps, each a commit; this section grows with them.
+
+**Step 1: the letters (Fixedsys 8 x 15).**
+- 98's Notepad draws in **Fixedsys**, the bitmap font of VGAFIX.FON: cells 8 x 15, baseline 12 rows down, the 224
+  characters 0x20..0xFF of code page 1252, one weight. Windows 11 still has the file (`C:\Windows\Fonts\vgafix.fon`),
+  and its 224 letters are 98's own (the survey: 2000's, XP's and Windows 11's files are byte for byte the same,
+  98's holds the same glyphs). So the stored face is read from **this PC's vgafix.fon** by `fon.rs` (as MS Sans
+  Serif is checked against SSERIFE.FON): `fon::fixedsys_1252`, the stored file `art/assets/fonts/fixedsys-15px.glyphs`
+  (`letters/fixedsys-15px`, `text::stored("Fixedsys", 15, false)`, `core::notepad::fixedsys()`). Made once by
+  `BEVEL95_REGEN_FACE=Fixedsys cargo regen-letters` (that face only: no other stored face was made again).
+- Its characters: the bytes' 1252 characters, and the five bytes 1252 leaves unassigned (0x81, 0x8D, 0x8F, 0x90,
+  0x9D) as U+0081 and so on, as Windows' own conversion has them (`notepad::encoding::cp1252_char`): every one of
+  the 224 glyphs is reachable. Fixedsys has no other alphabet (98's Notepad had none either in a Western Windows):
+  a character it lacks is drawn as Bevel95's letters draw any missing character (its best-fit stand-in, else "?";
+  `text::Font::glyph`). 0x80..0x9F are 98's solid blocks (except the quotes 0x91, 0x92), the euro sign among them,
+  as 98 drew them.
+- **Proof**: `core/tests/notepad_pc.rs` `every_fixedsys_letter_is_98s` (ignored, needs the captures): the survey's
+  ALL.TXT (14 lines, "20 " and 0x20..0x2F up to "F0 " and 0xF0..0xFF) drawn with the stored letters at 98's text
+  origin against `all-chars-opened`: **31,890 pixels compared, 0 differ** (the caret's 30 pixels left out).
+  `font::gdi::tests::fixedsys_is_windows_98s_own` (ignored, needs 98's file): 98's own VGAFIX.FON gives the same 224
+  letters as the stored face. `the_stored_letters_are_what_windows_draws` checks the stored face against this PC's
+  file on every run, and `every_stored_font_reads` its 224 letters, each 8 wide.

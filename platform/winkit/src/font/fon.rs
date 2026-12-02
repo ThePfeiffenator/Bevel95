@@ -52,6 +52,61 @@ pub(super) fn ms_sans_serif_1252(bold: bool) -> Result<Cell1252, String> {
     Ok(Cell1252 { glyphs, height: i32::from(CELL), ascent: i32::from(fnt.ascent), overhang: i32::from(bold) })
 }
 
+/// Fixedsys's cell (Notepad's font in Windows 95 and 98: VGAFIX.FON, 8 x 15).
+pub(super) const FIXEDSYS_CELL: u16 = 15;
+/// Its baseline, rows below the cell's top.
+const FIXEDSYS_ASCENT: u16 = 12;
+
+/// The 224 characters of Fixedsys (bytes 0x20..=0xFF of code page 1252, in the bytes' order): the
+/// five bytes 1252 leaves unassigned (0x81, 0x8D, 0x8F, 0x90, 0x9D) stand for themselves as
+/// U+0081 and so on, as Windows' own conversion has them, and 0x7F is U+007F.
+pub(super) fn fixedsys_charset() -> Vec<char> {
+    (0x20u8..=0xFF).map(cp1252_char).collect()
+}
+
+/// The character of code page 1252 for `byte` (an unassigned byte as the same code point).
+fn cp1252_char(byte: u8) -> char {
+    bevel_core::notepad::encoding::cp1252_char(byte)
+}
+
+/// Fixedsys, the 8 x 15 bitmap font Notepad drew with in Windows 95 and 98, from Windows' own
+/// vgafix.fon (Windows 11 still has it; 2000's and XP's files are byte for byte the same, and 98's
+/// holds the same 224 letters: the survey of 2026-12-01). One weight, every letter 8 wide, no
+/// other alphabet (the file is code page 1252's).
+pub(super) fn fixedsys_1252() -> Result<Cell1252, String> {
+    let path = windows_font_file("vgafix.fon").ok_or("Windows' folder was not found")?;
+    let bytes = std::fs::read(&path).map_err(|e| format!("vgafix.fon: {e}"))?;
+    fixedsys_from(&bytes)
+}
+
+/// `fixedsys_1252` from a vgafix.fon's bytes (also 98's own file in the tests).
+pub(super) fn fixedsys_from(bytes: &[u8]) -> Result<Cell1252, String> {
+    let fnt = fonts(bytes)?.into_iter().find(|f| f.height == FIXEDSYS_CELL).ok_or("vgafix.fon holds no 15-pixel font")?;
+    if fnt.ascent != FIXEDSYS_ASCENT || fnt.first != 0x20 || fnt.last != 0xFF {
+        return Err(format!("vgafix.fon is not the Fixedsys known (baseline {}, letters {:#04X}..{:#04X})", fnt.ascent, fnt.first, fnt.last));
+    }
+    let mut glyphs = Vec::new();
+    for byte in 0x20u8..=0xFF {
+        let (width, rows) = fnt.glyph(byte).ok_or_else(|| format!("vgafix.fon has no letter {byte:#04X}"))?;
+        if width != 8 {
+            return Err(format!("vgafix.fon's letter {byte:#04X} is {width} wide, not 8"));
+        }
+        let columns: Vec<usize> = (0..8).filter(|&x| rows.iter().any(|r| r[x])).collect();
+        let (ink_x, ink_w) = match (columns.first(), columns.last()) {
+            (Some(&a), Some(&b)) => (a as i32, (b - a + 1) as i32),
+            _ => (0, 0),
+        };
+        let mut ink = Vec::with_capacity((ink_w * i32::from(FIXEDSYS_CELL)) as usize);
+        for r in &rows {
+            for x in ink_x..ink_x + ink_w {
+                ink.push(r[x as usize]);
+            }
+        }
+        glyphs.push(Glyph { ch: cp1252_char(byte), advance: 8, ink_x, ink_w, ink });
+    }
+    Ok(Cell1252 { glyphs, height: i32::from(FIXEDSYS_CELL), ascent: i32::from(FIXEDSYS_ASCENT), overhang: 0 })
+}
+
 /// The byte of code page 1252 for `ch` (`charset_1252`'s order).
 fn cp1252_byte(ch: char) -> Option<u8> {
     const HIGH: [(u32, u8); 27] = [

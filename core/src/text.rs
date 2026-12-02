@@ -25,7 +25,10 @@ pub(crate) fn ms_sans_serif() -> &'static Font {
 /// (`bevel_winkit::font::gdi::charset`), as Windows 11's own fonts draw them at 96 DPI without
 /// smoothing (made again by `cargo regen-letters`, and checked letter for letter against Windows
 /// on the PC, by `bevel_winkit::font::gdi`'s tests). Kept in bevel-art (`art/assets/fonts`).
-const STORED: [(&str, i32, bool, &[u8]); 15] = [
+const STORED: [(&str, i32, bool, &[u8]); 16] = [
+    // Notepad's letters in the 95 and 98 looks (2026-12-01): Fixedsys 8 x 15 from Windows' own
+    // vgafix.fon, code page 1252's 224 letters only (`core::notepad::fixedsys`).
+    ("Fixedsys", 15, false, crate::art::bytes("letters/fixedsys-15px", crate::art::ANY)),
     // The Windows 7 style's letters at its larger scales (brief 118; `seven::Dpi::letters_px`).
     ("Tahoma", 13, false, crate::art::bytes("letters/tahoma-13px", crate::art::ANY)),
     ("Tahoma", 15, false, crate::art::bytes("letters/tahoma-15px", crate::art::ANY)),
@@ -852,7 +855,13 @@ mod stored_tests {
     fn every_stored_font_reads() {
         for (face, px, bold) in stored_list() {
             let font = stored(face, px, bold).unwrap();
-            assert_eq!(font.glyphs().len(), 468, "{face} {px} {bold}");
+            // Fixedsys is code page 1252's 224 letters, each 8 wide (Notepad's font file).
+            if face == "Fixedsys" {
+                assert_eq!(font.glyphs().len(), 224);
+                assert!(font.glyphs().iter().all(|g| g.advance == 8));
+            } else {
+                assert_eq!(font.glyphs().len(), 468, "{face} {px} {bold}");
+            }
             assert_eq!(font.glyph('?').ch, '?');
             assert!(font.ascent <= font.height);
             assert_eq!(Font::from_stored(&font.to_stored().unwrap(), face, bold).unwrap(), font, "round trip");

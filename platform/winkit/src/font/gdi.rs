@@ -129,6 +129,9 @@ pub fn charset() -> Vec<char> {
 /// measured against the Reference PCs' captures (`private/reference/refs/vm/*-truecolor-web-*`, no smoothing):
 /// 98's text in Verdana 8pt and its bold, its title Verdana 16pt bold (21 px); 2000's text is the
 /// menu font (Tahoma 8pt, the look's own), its title Tahoma 13pt bold (17 px).
+/// Notepad's face in the 95 and 98 looks (the stored letters' name for it).
+pub const FIXEDSYS: &str = "Fixedsys";
+
 pub const WEB_FONTS: [(&str, i32, bool); 4] = [("Verdana", 11, false), ("Verdana", 11, true), ("Verdana", 21, true), ("Tahoma", 17, true)];
 
 thread_local! {
@@ -144,6 +147,15 @@ thread_local! {
 /// every program drew with until 0.1.5; now what the stored letters are made from and checked against.
 pub fn render(face: &str, px: i32, bold: bool) -> Result<Font, String> {
     ASKED.with(|a| a.set(a.get() + 1));
+    // Fixedsys (Notepad's 8 x 15 letters in Windows 95 and 98) is Windows' own bitmap font file,
+    // read as it is: one size, one weight, code page 1252's 224 letters (`fon::fixedsys_1252`).
+    if face.eq_ignore_ascii_case(FIXEDSYS) {
+        if px != i32::from(fon::FIXEDSYS_CELL) || bold {
+            return Err(format!("Fixedsys has only its {}-pixel regular letters", fon::FIXEDSYS_CELL));
+        }
+        let cell = fon::fixedsys_1252()?;
+        return Font::new(FIXEDSYS.to_string(), false, cell.height, cell.ascent, cell.glyphs);
+    }
     load_own_files(face);
     let _dpi = DpiUnaware::enter();
     let cell = cell_1252(face, px, bold)?;
@@ -810,7 +822,7 @@ mod tests {
             assert_eq!((stored.height, stored.ascent, stored.overhang), (windows.height, windows.ascent, windows.overhang), "{face} {px} {bold}");
             assert_eq!(stored.glyphs().len(), windows.glyphs().len(), "{face} {px} {bold}");
             let mut held: Vec<char> = stored.glyphs().iter().map(|g| g.ch).collect();
-            let mut wanted = charset();
+            let mut wanted = if face == FIXEDSYS { fon::fixedsys_charset() } else { charset() };
             held.sort_unstable();
             wanted.sort_unstable();
             wanted.dedup();
@@ -820,6 +832,22 @@ mod tests {
             }
             // And the stored form gives back exactly what it was made of.
             assert!(bevel_core::text::Font::from_stored(&windows.to_stored().unwrap(), face, bold).unwrap() == windows);
+        }
+    }
+
+    /// Windows 98's own VGAFIX.FON (copied off the owner's Reference PC by the Notepad survey) holds
+    /// the same 224 letters as this PC's vgafix.fon, which the stored Fixedsys is made of. Ignored:
+    /// 98's file is private.
+    #[test]
+    #[ignore = "needs the private copy of Windows 98's VGAFIX.FON"]
+    fn fixedsys_is_windows_98s_own() {
+        let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../private/probes/notepad/files/fonts/win98/VGAFIX.FON");
+        let theirs = fon::fixedsys_from(&std::fs::read(&file).unwrap()).unwrap();
+        let stored = bevel_core::text::stored(FIXEDSYS, 15, false).unwrap();
+        assert_eq!(theirs.glyphs.len(), 224);
+        assert_eq!((stored.height, stored.ascent), (theirs.height, theirs.ascent));
+        for g in &theirs.glyphs {
+            assert!(stored.glyph(g.ch) == g, "U+{:04X} differs from 98's", g.ch as u32);
         }
     }
 

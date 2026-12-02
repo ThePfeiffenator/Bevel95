@@ -55,6 +55,9 @@ pub(crate) const ENTRIES: &[Entry] = &[
     file!("letters/cleartype-blend", EVERY_LOOK, TrueColor, "fonts/cleartype-blend.bin"),    file!("letters/verdana-11px", EVERY_LOOK, TrueColor, "fonts/verdana-11px.glyphs"),
     file!("letters/verdana-11px-bold", EVERY_LOOK, TrueColor, "fonts/verdana-11px-bold.glyphs"),
     file!("letters/verdana-21px-bold", EVERY_LOOK, TrueColor, "fonts/verdana-21px-bold.glyphs"),
+    // Notepad's letters in Windows 95 and 98: Fixedsys, 8 x 15, read from Windows' own vgafix.fon
+    // (the same 224 letters as 98's VGAFIX.FON: the Notepad survey of 2026-12-01).
+    file!("letters/fixedsys-15px", EVERY_LOOK, TrueColor, "fonts/fixedsys-15px.glyphs"),
     // Calculator: CALC.EXE's 16- and 32-pixel icon (the same bytes in all three).
     file!("calculator/icons", EVERY_LOOK, TrueColor, "calculator/icons.rgba"),
     // HTML Help (98, 2000): the viewer's fonts as Windows drew them, its pages' pictures.

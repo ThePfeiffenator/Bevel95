@@ -2067,3 +2067,10 @@ Drawn by `core::folder::xp_bar`; window rows (XP's, the frame's 30 included), 80
   (8, 22), dropper 1204 (8, 23), airbrush 8029 (7, 22), brush 1202 (8, 7). The Magnifier's box: black, one
   pixel, a quarter of the view each way (184 x 114 at 800 x 600), its corner at the hot spot minus half
   its size (`magnifier-hover`).
+
+## Notepad, Windows 98 (measured 2026-12-01, `private/probes/notepad/notes.md`; equal to the captures: `core/tests/notepad_pc.rs`)
+- The font: Fixedsys (VGAFIX.FON), cells 8 x 15, ascent 12, internal leading 3, characters 0x20..0xFF of code page
+  1252, default character 0x80 (a solid block, as are 0x80..0x9F except 0x91 and 0x92). The same 224 glyphs in 95,
+  98, 2000, XP and Windows 11's vgafix.fon.
+- The text's first cell: one pixel in from the edit area's inner corner (window (7, 45) at the first start: the
+  client edge 808080/000000 at window x 4/5, y 42/43, white from (6, 44)).
