@@ -4734,6 +4734,10 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
         // Signing out or shutting down: put the Windows taskbar setting back while Explorer
         // is surely still running. The 100 ms tick leaves it alone from here on, or it would
         // hide it again (and switch its auto-hide back on) before the session ends.
+        // While the stand-in for the notification area is up, the setting is asked for through
+        // it and the record stays (`explorer::Kept::StandIn`); the record goes only at
+        // WM_ENDSESSION, once the stand-in is gone and Windows' taskbar itself read back the
+        // setting (the audit of 2026-12-02, finding 2).
         WM_QUERYENDSESSION => {
             log("the session may end: restoring the Windows taskbar");
             with_app(|app| app.ending = true);
@@ -4743,9 +4747,25 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
             return 1;
         }
         WM_ENDSESSION => {
+            // Restart Manager asks this program to close (an installer, an update): the bar
+            // ends the ordinary way (the audit of 2026-12-02: it gave the taskbar back and ran
+            // on, both taskbars showing).
+            if wparam != 0 && (lparam as u32) & windows_sys::Win32::UI::WindowsAndMessaging::ENDSESSION_CLOSEAPP != 0 {
+                log("Windows asks Bevel95 to close (Restart Manager): the bar ends");
+                // SAFETY: our own window, on its own thread.
+                unsafe { DestroyWindow(bar) };
+                return 0;
+            }
             if wparam != 0 {
-                // Once more (safe to repeat), in case anything changed it since.
-                explorer::restore();
+                // The session ends for certain: the stand-in goes first, so the setting is put
+                // back by Windows' taskbar itself and read back before the record goes.
+                tray::stop();
+                match explorer::restore() {
+                    explorer::Restored::Kept { why, .. } => {
+                        log(&format!("the session ends: the Windows taskbar's setting was not put back ({why:?}); the record stays for the next start"));
+                    }
+                    _ => log("the session ends: the Windows taskbar's setting is back"),
+                }
             } else {
                 with_app(|app| app.ending = false);
                 if ours() {

@@ -423,11 +423,25 @@ pub fn hide() {
         // Never: the bar runs only once its data folder is known. Nothing is hidden then.
         return;
     }
-    let found = find_counted(&places);
+    hide_with(&Windows, &places);
+    for h in trays() {
+        // SAFETY: hiding another process's window; harmless if it has gone away. Posted, so a
+        // hung Explorer cannot hang us.
+        unsafe { ShowWindowAsync(h, SW_HIDE) };
+    }
+}
+
+/// `hide`'s record and setting, through the seam `taskbar`: the original is recorded first when
+/// no record counts, and only a record that is there for certain lets auto-hide be switched on. A
+/// record left from an earlier run (a sign-out whose restore did not take, a power cut) counts as
+/// it is: the state Windows has now, perhaps auto-hide switched on by Bevel95, is never recorded
+/// as the person's own (the audit of 2026-12-02, finding 2). True when auto-hide may be on.
+fn hide_with(taskbar: &dyn Taskbar, places: &[Place]) -> bool {
+    let found = find_counted(places);
     let recorded = match hide_plan(&found) {
         HidePlan::Recorded => true,
         HidePlan::Record => {
-            let original = state(tray);
+            let original = taskbar.state();
             match record(&places[0], original) {
                 Ok(()) => {
                     log(&format!("saved the Windows taskbar's original state ({original})"));
@@ -452,58 +466,215 @@ pub fn hide() {
             false
         }
     };
-    if recorded && state(tray) & ABS_AUTOHIDE == 0 {
-        set_state(tray, ABS_AUTOHIDE);
+    if recorded && taskbar.state() & ABS_AUTOHIDE == 0 {
+        taskbar.set_state(ABS_AUTOHIDE);
     }
-    for h in trays() {
-        // SAFETY: hiding another process's window; harmless if it has gone away. Posted, so a
-        // hung Explorer cannot hang us.
-        unsafe { ShowWindowAsync(h, SW_HIDE) };
+    recorded
+}
+
+/// What `restore` needs of Windows' taskbar: the seam the tests replace (the owner's own
+/// auto-hide setting is never changed by a test).
+pub(crate) trait Taskbar {
+    /// Explorer's taskbar window is there.
+    fn present(&self) -> bool;
+    /// Bevel95's own stand-in (tray.rs) is the first "Shell_TrayWnd", so SHAppBarMessage reaches it
+    /// rather than Explorer: it passes the call on with a 2-second limit, and an answer through it
+    /// cannot be trusted (it says 0 when Explorer did not answer in time).
+    fn stand_in_in_the_way(&self) -> bool;
+    /// The taskbar's state bits (ABM_GETSTATE).
+    fn state(&self) -> u32;
+    /// Sets them (ABM_SETSTATE, the documented call).
+    fn set_state(&self, state: u32);
+    /// A short wait before looking again.
+    fn pause(&self) {}
+}
+
+/// Windows' own taskbar.
+struct Windows;
+
+impl Taskbar for Windows {
+    fn present(&self) -> bool {
+        !main_tray().is_null()
+    }
+    fn stand_in_in_the_way(&self) -> bool {
+        stand_in_first()
+    }
+    fn state(&self) -> u32 {
+        state(main_tray())
+    }
+    fn set_state(&self, value: u32) {
+        set_state(main_tray(), value);
+    }
+    fn pause(&self) {
+        std::thread::sleep(std::time::Duration::from_millis(200));
     }
 }
 
-/// Puts the Windows taskbar back: its original auto-hide setting (if we changed it) and its
-/// windows. Never panics; safe to call any number of times, from any of our processes.
-pub fn restore() {
-    // Waits for a `hide` running on another thread (at most `RECORD_WAIT`, then goes on as
-    // before); inside `hide` on this very thread (its panic) it goes on at once.
-    let _held = hold(RECORD_LOCK, RECORD_WAIT);
-    let tray = main_tray();
-    let Places { list: places, writes, .. } = places();
-    match restore_plan(&find_counted(&places), writes) {
-        RestorePlan::Nothing => {}
-        // Keep the records: whoever restores next (e.g. `--restore` later) can still use them.
-        RestorePlan::Restore { .. } if tray.is_null() => {
-            log("restore: the Windows taskbar window was not found; setting not restored yet");
+/// Whether the first "Shell_TrayWnd" Windows finds (the one SHAppBarMessage talks to) is one of
+/// Bevel95's stand-ins.
+fn stand_in_first() -> bool {
+    let class = wide("Shell_TrayWnd");
+    let mark = wide(STAND_IN_MARK);
+    // SAFETY: valid null-terminated strings; GetPropW takes any handle.
+    unsafe {
+        let first = FindWindowExW(null_mut(), null_mut(), class.as_ptr(), null());
+        !first.is_null() && !GetPropW(first, mark.as_ptr()).is_null()
+    }
+}
+
+/// Why a restore kept the record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kept {
+    /// Explorer's taskbar was not found (Explorer down or restarting).
+    NoTaskbar,
+    /// Bevel95's own stand-in was in the way: the setting was asked for, but the record stays
+    /// until a restore that reaches Explorer itself and sees it took (the stand-in is stopped
+    /// first at the end of a session and in `on_destroy`).
+    StandIn,
+    /// Explorer's taskbar was told, but read back otherwise.
+    NotTaken,
+}
+
+/// What a restore did about the setting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Restored {
+    /// No record: Bevel95 had not changed the setting.
+    Nothing,
+    /// The setting is as the record says (put back and read back, or it was already), and the
+    /// records were retired.
+    PutBack,
+    /// The record stays, for the next restore. `autohide`: what the person's own setting is (for
+    /// the words that say how to set it by hand).
+    Kept { why: Kept, autohide: bool },
+}
+
+/// How many times the setting is asked for and read back before a restore gives up.
+const TRIES: usize = 3;
+
+/// The record's decision carried out through the seam `taskbar` (the caller holds the lock): the
+/// setting is put back and READ BACK, and the records are retired only once it took or was found
+/// already right (the audit of 2026-12-02, findings 1 and 2: the record was removed even when the
+/// call went nowhere). Through Bevel95's own stand-in the setting is asked for, but the record
+/// stays. Never panics.
+fn restore_with(taskbar: &dyn Taskbar, places: &[Place], writes: bool) -> Restored {
+    let RestorePlan::Restore { original, remove, used } = restore_plan(&find_counted(places), writes) else {
+        return Restored::Nothing;
+    };
+    if !taskbar.present() {
+        // Keep the records: whoever restores next (the watchdog's next look, `--restore` later,
+        // the next start) can still use them.
+        log("restore: the Windows taskbar window was not found; setting not restored yet");
+        return Restored::Kept { why: Kept::NoTaskbar, autohide: original.is_some_and(|o| o & ABS_AUTOHIDE != 0) };
+    }
+    let before = taskbar.state();
+    // The original, or when it cannot be understood auto-hide off (Windows' default; the other
+    // bits as they are).
+    let wanted = original.unwrap_or(before & !ABS_AUTOHIDE);
+    let autohide = wanted & ABS_AUTOHIDE != 0;
+    if taskbar.stand_in_in_the_way() {
+        taskbar.set_state(wanted);
+        log(&format!(
+            "restore: asked for the Windows taskbar's original state ({wanted}) through Bevel95's own notification area; \
+             the record stays until a restore reaches Windows' taskbar itself"
+        ));
+        return Restored::Kept { why: Kept::StandIn, autohide };
+    }
+    let took = (0..TRIES).any(|i| {
+        if i > 0 {
+            taskbar.pause();
         }
-        RestorePlan::Restore { original, remove, used } => {
-            match original {
-                Some(original) => {
-                    set_state(tray, original);
-                    log(&format!("restored the Windows taskbar's original state ({original})"));
-                }
-                None => {
-                    set_state(tray, state(tray) & !ABS_AUTOHIDE);
-                    log("restore: the record of the Windows taskbar's original state could not be understood; its auto-hide \
-                         setting is switched off (Windows' default), and the record is removed");
-                }
-            }
-            for path in remove {
-                let _ = fs::remove_file(path);
-            }
-            // The installed copy's record (which a portable copy may not remove) decides once:
-            // noted, it no longer counts for this copy (the second safety review of 2026-11-18,
-            // B2: it was used at the end of every portable run, over a setting made later).
-            // Also when this run's data folder is not known (the sixth review, B1): beside the
-            // program, the one file a not-known restore writes.
-            if let (Some(note), Some(path)) = (used, note_path(&places)) {
-                match state_file::write_whole_even_if_not_known(&path, note.as_bytes()) {
-                    Ok(()) => log("restore: the installed copy's record was used; noted, so it no longer counts for this portable copy"),
-                    Err(e) => log(&format!("restore: could not note the installed copy's record as used ({e})")),
-                }
-            }
+        taskbar.set_state(wanted);
+        taskbar.state() & ABS_AUTOHIDE == wanted & ABS_AUTOHIDE
+    });
+    if !took {
+        log(&format!("restore: Windows' taskbar did not take its original state ({wanted}) after {TRIES} tries; the record stays"));
+        return Restored::Kept { why: Kept::NotTaken, autohide };
+    }
+    match original {
+        Some(original) => log(&format!("restored the Windows taskbar's original state ({original}), and read it back")),
+        None => log("restore: the record of the Windows taskbar's original state could not be understood; its auto-hide \
+                     setting is switched off (Windows' default), and the record is removed"),
+    }
+    for path in remove {
+        if let Err(e) = fs::remove_file(&path) && e.kind() != std::io::ErrorKind::NotFound {
+            log(&format!("restore: could not remove the record ({e})"));
         }
     }
+    // The installed copy's record (which a portable copy may not remove) decides once:
+    // noted, it no longer counts for this copy (the second safety review of 2026-11-18,
+    // B2: it was used at the end of every portable run, over a setting made later).
+    // Also when this run's data folder is not known (the sixth review, B1): beside the
+    // program, the one file a not-known restore writes.
+    if let (Some(note), Some(path)) = (used, note_path(places)) {
+        match state_file::write_whole_even_if_not_known(&path, note.as_bytes()) {
+            Ok(()) => log("restore: the installed copy's record was used; noted, so it no longer counts for this portable copy"),
+            Err(e) => log(&format!("restore: could not note the installed copy's record as used ({e})")),
+        }
+    }
+    Restored::PutBack
+}
+
+/// Remove's restore (the audit of 2026-12-02, finding 1): the installed folder `dir`'s record, if
+/// there is one, is put back FIRST, under the record's lock, by the same code as `--restore`, and
+/// read back; only then may the record be deleted. In Setup's test mode (`BEVEL95_SETUP_TEST`: a
+/// scratch folder) Windows' taskbar is never touched: a stand-in taskbar that takes every change
+/// answers instead.
+pub fn restore_before_remove(dir: &Path) -> Restored {
+    let _held = hold(RECORD_LOCK, RECORD_WAIT);
+    let places = [Place { path: dir.join(STATE_FILE), own: true }];
+    if std::env::var_os("BEVEL95_SETUP_TEST").is_some() {
+        return restore_with(&Pretend::default(), &places, true);
+    }
+    let done = restore_with(&Windows, &places, true);
+    show_trays();
+    done
+}
+
+/// A taskbar that takes every change (Setup's test mode, and the tests).
+#[derive(Default)]
+struct Pretend(std::cell::Cell<u32>);
+
+impl Taskbar for Pretend {
+    fn present(&self) -> bool {
+        true
+    }
+    fn stand_in_in_the_way(&self) -> bool {
+        false
+    }
+    fn state(&self) -> u32 {
+        self.0.get()
+    }
+    fn set_state(&self, value: u32) {
+        self.0.set(value);
+    }
+}
+
+/// The plain words of what to do by hand when Windows' taskbar could not be given its auto-hide
+/// setting back (Remove's message).
+pub fn by_hand(autohide: bool) -> String {
+    format!(
+        "Windows' taskbar could not be given its own setting back just now. To set it by hand, open Settings > \
+         Personalization > Taskbar > Taskbar behaviors and {} \"Automatically hide the taskbar\".",
+        if autohide { "tick" } else { "untick" }
+    )
+}
+
+/// Puts the Windows taskbar back: its original auto-hide setting (if we changed it) and its
+/// windows. Never panics; safe to call any number of times, from any of our processes. The record
+/// is removed only once the setting was read back as the record says (`restore_with`).
+pub fn restore() -> Restored {
+    // Waits for a `hide` running on another thread (at most `RECORD_WAIT`, then goes on as
+    // before); inside `hide` on this very thread (its panic) it goes on at once.
+    let held = hold(RECORD_LOCK, RECORD_WAIT);
+    let Places { list: places, writes, .. } = places();
+    let done = restore_with(&Windows, &places, writes);
+    drop(held);
+    show_trays();
+    done
+}
+
+/// Shows Windows' taskbar windows again.
+fn show_trays() {
     for h in trays() {
         // SAFETY: showing another process's window without activating it. It goes back above
         // every window, as the Windows taskbar always is (our stand-in for its notification
@@ -537,6 +708,116 @@ mod tests {
         let own = Place { path: dir.join("portable").join(STATE_FILE), own: true };
         let other = Place { path: dir.join("installed").join(STATE_FILE), own: false };
         (dir, [own, other])
+    }
+
+    /// A taskbar for the tests (the seam): whether Explorer's is there, whether Bevel95's stand-in is
+    /// in the way, whether it takes a change, and what it was told.
+    struct Fake {
+        present: std::cell::Cell<bool>,
+        stand_in: bool,
+        takes: bool,
+        state: std::cell::Cell<u32>,
+        told: std::cell::RefCell<Vec<u32>>,
+    }
+
+    impl Fake {
+        fn new(state: u32) -> Fake {
+            Fake { present: true.into(), stand_in: false, takes: true, state: state.into(), told: Vec::new().into() }
+        }
+    }
+
+    impl Taskbar for Fake {
+        fn present(&self) -> bool {
+            self.present.get()
+        }
+        fn stand_in_in_the_way(&self) -> bool {
+            self.stand_in
+        }
+        fn state(&self) -> u32 {
+            self.state.get()
+        }
+        fn set_state(&self, value: u32) {
+            self.told.borrow_mut().push(value);
+            if self.takes && !self.stand_in {
+                self.state.set(value);
+            }
+        }
+    }
+
+    /// The audit of 2026-12-02, findings 1, 2 and 10, through the seam: the record goes only once
+    /// Windows' taskbar itself read the setting back. Before, `restore` removed it whatever came of
+    /// the call (a sign-out through a stand-in that did not answer, a taskbar that did not take
+    /// it), and the next start saved "auto-hide on" as the person's own setting.
+    #[test]
+    fn the_record_goes_only_once_the_setting_is_read_back() {
+        let (dir, places) = scratch("readback");
+        let own = &places[..1];
+        // Remove with no bar running: auto-hide still on (Bevel95's), the record says off.
+        fs::write(&own[0].path, "0\n").unwrap();
+        let taskbar = Fake::new(ABS_AUTOHIDE);
+        assert_eq!(restore_with(&taskbar, own, true), Restored::PutBack);
+        assert_eq!(taskbar.state(), 0, "put back");
+        assert!(!own[0].path.exists(), "the record goes after it took");
+        // Nothing to do without a record.
+        assert_eq!(restore_with(&taskbar, own, true), Restored::Nothing);
+        // A sign-out with the stand-in in the way (it did not answer in time): asked for, kept.
+        fs::write(&own[0].path, "0\n").unwrap();
+        let busy = Fake { stand_in: true, ..Fake::new(ABS_AUTOHIDE) };
+        assert_eq!(restore_with(&busy, own, true), Restored::Kept { why: Kept::StandIn, autohide: false });
+        assert_eq!(busy.told.borrow().as_slice(), [0], "asked once through the stand-in");
+        assert!(own[0].path.exists(), "the record stays");
+        // A taskbar that does not take the change: tried three times, the record stays.
+        let stubborn = Fake { takes: false, ..Fake::new(ABS_AUTOHIDE) };
+        assert_eq!(restore_with(&stubborn, own, true), Restored::Kept { why: Kept::NotTaken, autohide: false });
+        assert_eq!(stubborn.told.borrow().len(), TRIES);
+        assert!(own[0].path.exists());
+        // Explorer down: nothing asked, the record stays; back: put back, the record goes.
+        let down = Fake::new(ABS_AUTOHIDE);
+        down.present.set(false);
+        assert_eq!(restore_with(&down, own, true), Restored::Kept { why: Kept::NoTaskbar, autohide: false });
+        assert!(down.told.borrow().is_empty());
+        down.present.set(true);
+        assert_eq!(restore_with(&down, own, true), Restored::PutBack);
+        assert!(!own[0].path.exists());
+        // The person's own auto-hide on (the record says so): put back as on, nothing to change.
+        fs::write(&own[0].path, format!("{ABS_AUTOHIDE}\n")).unwrap();
+        let already = Fake::new(ABS_AUTOHIDE);
+        assert_eq!(restore_with(&already, own, true), Restored::PutBack);
+        assert_eq!(already.state(), ABS_AUTOHIDE);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A record left by a sign-out whose restore did not take: the next start keeps it as it is and
+    /// never records the state Windows has now (auto-hide on, Bevel95's doing) as the person's own.
+    #[test]
+    fn a_leftover_record_is_kept_at_the_next_start() {
+        let (dir, places) = scratch("leftover");
+        let own = &places[..1];
+        fs::write(&own[0].path, "0\n").unwrap();
+        let taskbar = Fake::new(ABS_AUTOHIDE);
+        assert!(hide_with(&taskbar, own), "auto-hide may be on: the original is recorded");
+        assert_eq!(fs::read_to_string(&own[0].path).unwrap(), "0\n", "the person's own setting, not today's");
+        assert!(taskbar.told.borrow().is_empty(), "auto-hide is on already");
+        // Without a record the state now is recorded first, then auto-hide switched on.
+        fs::remove_file(&own[0].path).unwrap();
+        let fresh = Fake::new(0);
+        assert!(hide_with(&fresh, own));
+        assert_eq!(fs::read_to_string(&own[0].path).unwrap(), "0\n");
+        assert_eq!(fresh.state(), ABS_AUTOHIDE);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Remove's restore in Setup's test mode takes a stand-in taskbar (never Windows' own) and the
+    /// record goes; the words for doing it by hand name the box to tick or untick.
+    #[test]
+    fn removes_restore_and_its_words() {
+        let (dir, places) = scratch("remove");
+        fs::write(&places[0].path, "0\n").unwrap();
+        assert_eq!(restore_with(&Pretend::default(), &places[..1], true), Restored::PutBack);
+        assert!(!places[0].path.exists());
+        assert!(by_hand(false).contains("Taskbar behaviors and untick \"Automatically hide the taskbar\""));
+        assert!(by_hand(true).contains("and tick"));
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -172,7 +172,30 @@ pub fn run(bar_pid: u32, bar_hwnd: usize) -> u32 {
         }
     }
     appbar::remove(bar_hwnd as HWND);
-    explorer::restore();
+    let restored = explorer::restore();
+    // Explorer down when the bar ended (it crashed or restarts): the watchdog keeps looking for
+    // Windows' taskbar, and restores once it is back (the audit of 2026-12-02, finding 10: one
+    // try only, and Explorer came back auto-hidden). Not for a Restart: its new bar takes the
+    // record over as it is.
+    if matches!(restored, explorer::Restored::Kept { why: explorer::Kept::NoTaskbar, .. }) && !seen.restart() {
+        let place = wide(crate::bar::PLACE_NAME);
+        let outcome = wait_for_explorer(
+            EXPLORER_WAIT,
+            // SAFETY: a null-terminated name; a handle opened is closed at once.
+            || unsafe {
+                let held = OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, 0, place.as_ptr());
+                let taken = !held.is_null();
+                if taken {
+                    CloseHandle(held);
+                }
+                taken
+            },
+            || !explorer::main_tray().is_null(),
+            explorer::restore,
+            || std::thread::sleep(EXPLORER_LOOK),
+        );
+        log(&format!("watchdog: Windows' taskbar was not there when the bar ended; {outcome}"));
+    }
     // A bar killed while switched to Windows' taskbar leaves its notification icon there:
     // Windows' taskbar takes it away when the pointer passes over it, and refuses to be asked
     // sooner (a delete naming the dead window fails: tried 2026-11-17,
@@ -197,6 +220,43 @@ pub fn run(bar_pid: u32, bar_hwnd: usize) -> u32 {
         log(&format!("watchdog: started a new bar (pid {pid})"));
     }
     0
+}
+
+/// How long the watchdog keeps looking for Windows' taskbar after the bar ended without it: two
+/// minutes (Explorer restarts in a few seconds; a longer absence is a broken Explorer, and the
+/// record stays for the next start or `--restore`).
+const EXPLORER_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
+/// How often it looks.
+const EXPLORER_LOOK: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// The watchdog's wait for Windows' taskbar to come back (`run`): every look, it stops when a bar
+/// holds its place again (a new bar takes the record over), else restores once the taskbar is
+/// there; it stops after `limit` (counted in looks of `EXPLORER_LOOK`) with the record left.
+/// `restore` is tried again on the next look while it keeps the record. What came of it, in words.
+fn wait_for_explorer(
+    limit: std::time::Duration,
+    mut bar_running: impl FnMut() -> bool,
+    mut taskbar_there: impl FnMut() -> bool,
+    mut restore: impl FnMut() -> explorer::Restored,
+    mut pause: impl FnMut(),
+) -> String {
+    let looks = (limit.as_millis() / EXPLORER_LOOK.as_millis()).max(1);
+    for look in 0..looks {
+        if bar_running() {
+            return "a new bar runs and takes its record over".into();
+        }
+        if taskbar_there() {
+            match restore() {
+                explorer::Restored::Kept { why: explorer::Kept::NoTaskbar, .. } => {}
+                explorer::Restored::Kept { why, .. } => {
+                    return format!("it came back after about {} ms, but its setting was not put back ({why:?}); the record stays", look as u64 * EXPLORER_LOOK.as_millis() as u64);
+                }
+                _ => return format!("it came back after about {} ms and was restored", look as u64 * EXPLORER_LOOK.as_millis() as u64),
+            }
+        }
+        pause();
+    }
+    format!("it did not come back within {} s; the record stays for the next start or --restore", limit.as_secs())
 }
 
 /// True if process `pid` is still running.
@@ -254,6 +314,37 @@ fn wait_for_place_named(pid: u32, name: &str, limit: std::time::Duration) -> (bo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Explorer down when the bar ended, then back after a few looks: the watchdog restores once it
+    /// is there (the audit of 2026-12-02, finding 10: one try only); a new bar that starts
+    /// meanwhile takes the record over; an Explorer that never comes back leaves the record after
+    /// the limit.
+    #[test]
+    fn the_watchdog_waits_for_explorer_to_come_back() {
+        use std::cell::Cell;
+        let looks = Cell::new(0);
+        let restores = Cell::new(0);
+        let said = wait_for_explorer(
+            std::time::Duration::from_secs(120),
+            || false,
+            || looks.get() >= 3,
+            || {
+                restores.set(restores.get() + 1);
+                explorer::Restored::PutBack
+            },
+            || looks.set(looks.get() + 1),
+        );
+        assert_eq!(restores.get(), 1, "restored once, when it was back");
+        assert!(said.contains("came back after about 1500 ms and was restored"), "{said}");
+        let said = wait_for_explorer(std::time::Duration::from_secs(120), || true, || true, || panic!("not restored"), || {});
+        assert!(said.contains("a new bar runs"), "{said}");
+        let pauses = Cell::new(0);
+        let said = wait_for_explorer(std::time::Duration::from_secs(120), || false, || false, || panic!("never there"), || {
+            pauses.set(pauses.get() + 1)
+        });
+        assert_eq!(pauses.get(), 240, "two minutes of looks every half second");
+        assert!(said.contains("did not come back within 120 s"), "{said}");
+    }
 
     /// The watchdog's look: a process that ended is "ended" with its code; a window gone while
     /// the process runs is a bar that gave up its place, and a Restart's new bar starts at once.

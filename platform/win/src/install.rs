@@ -1147,6 +1147,20 @@ fn remove(dir: &Path, here_installed: bool) {
         return;
     }
     log(&format!("setup: Remove waited {waited} ms for the bar and its watchdog to end"));
+    // Windows' taskbar setting is put back from the record FIRST, also when no bar ran (a power
+    // cut, a bar and watchdog both killed), and the record goes only once that took (the audit of
+    // 2026-12-02, finding 1: it was deleted unread, and the taskbar stayed auto-hidden for good).
+    let kept_record = match crate::explorer::restore_before_remove(dir) {
+        crate::explorer::Restored::Kept { why, autohide } => {
+            log(&format!("setup: Remove could not put Windows' taskbar setting back ({why:?}); its record is kept"));
+            Some(autohide)
+        }
+        crate::explorer::Restored::PutBack => {
+            log("setup: Remove put Windows' taskbar setting back from its record");
+            None
+        }
+        crate::explorer::Restored::Nothing => None,
+    };
     if autostart::points_to(&installed) {
         autostart::set(false);
     }
@@ -1182,7 +1196,11 @@ fn remove(dir: &Path, here_installed: bool) {
     } else if has_mail {
         log("setup: Outlook Express's play mailbox (Mail) was kept, as the person answered");
     }
-    clear_data(dir, has_web_data, take_web_data, &mut errors, &mut |line| log(line));
+    let keep: &[&str] = if kept_record.is_some() { &[RECORD] } else { &[] };
+    clear_data(dir, has_web_data, take_web_data, keep, &mut errors, &mut |line| log(line));
+    if let Some(autohide) = kept_record {
+        message(&kept_record_words(dir, autohide), MB_OK | MB_ICONWARNING);
+    }
     if here_installed {
         if !delete_after_exit(dir) {
             errors.push(format!("Could not schedule removal of {}", installed.display()));
@@ -1216,7 +1234,7 @@ fn remove(dir: &Path, here_installed: bool) {
 /// of earlier versions and a cut-short save's temporary files, and the data files last, the log
 /// among them. `log` is the log (a stand-in in the tests): it is never called once the data files
 /// are being deleted, so no line makes a new bevel95.log in a folder that should go (brief 130).
-fn clear_data(dir: &Path, has_web_data: bool, take_web_data: bool, errors: &mut Vec<String>, log: &mut dyn FnMut(&str)) {
+fn clear_data(dir: &Path, has_web_data: bool, take_web_data: bool, keep: &[&str], errors: &mut Vec<String>, log: &mut dyn FnMut(&str)) {
     let web_data = dir.join(WEB_DATA);
     if take_web_data {
         match remove_web_data(&web_data) {
@@ -1230,7 +1248,7 @@ fn clear_data(dir: &Path, has_web_data: bool, take_web_data: bool, errors: &mut 
     // A save cut short left its temporary file (its own names only, a minute old): it goes too, so
     // the folder can go. (It logs what it cleared: still before the log file goes.)
     state_file::clear_leftovers(dir, std::time::Duration::from_secs(60));
-    for name in DATA_FILES {
+    for name in DATA_FILES.iter().filter(|name| !keep.contains(name)) {
         let file = dir.join(name);
         if fs::symlink_metadata(&file).is_ok_and(|m| m.is_file() && m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0)
             && let Err(e) = fs::remove_file(&file)
@@ -1239,6 +1257,21 @@ fn clear_data(dir: &Path, has_web_data: bool, take_web_data: bool, errors: &mut 
             errors.push(format!("{} ({e})", file.display()));
         }
     }
+}
+
+/// The record of Windows' taskbar setting (`explorer.rs`): kept by Remove when the setting could
+/// not be put back from it.
+const RECORD: &str = "windows-taskbar-state.txt";
+
+/// Remove's words when the taskbar's record had to be kept: what to do by hand, and why the
+/// folder stays.
+fn kept_record_words(dir: &Path, autohide: bool) -> String {
+    format!(
+        "{}\n\nThe record of your own taskbar setting was kept in\n{}\nso that folder stays. Delete it once the taskbar \
+         is as you want it.",
+        crate::explorer::by_hand(autohide),
+        dir.display()
+    )
 }
 
 /// The web engine's data folder (brief 124, R6).
@@ -1908,7 +1941,7 @@ mod tests {
                 lines.push(line.to_string());
             };
             let mut errors = Vec::new();
-            clear_data(&dir, true, take, &mut errors, &mut log);
+            clear_data(&dir, true, take, &[], &mut errors, &mut log);
             assert!(errors.is_empty(), "{errors:?}");
             assert_eq!(lines.len(), 1, "the answer about Web data is logged once");
             let left: Vec<String> = fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
@@ -1919,6 +1952,29 @@ mod tests {
             }
             let _ = fs::remove_dir_all(&dir);
         }
+    }
+
+    /// Remove with a record of Windows' taskbar setting that could not be put back (the audit of
+    /// 2026-12-02, finding 1): the record stays, everything else goes; the words say what to do.
+    /// (The restore itself is tested through the seam in `explorer::tests`, never on Windows'
+    /// own taskbar.)
+    #[test]
+    fn remove_keeps_a_record_it_could_not_put_back() {
+        let dir = std::env::temp_dir().join(format!("bevel95-kept-record-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        for name in [RECORD, "settings.txt", "bevel95.log"] {
+            fs::write(dir.join(name), b"0\n").unwrap();
+        }
+        let mut errors = Vec::new();
+        clear_data(&dir, false, false, &[RECORD], &mut errors, &mut |_| {});
+        assert!(errors.is_empty(), "{errors:?}");
+        let left: Vec<String> = fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(left, [RECORD]);
+        assert!(DATA_FILES.contains(&RECORD));
+        let words = kept_record_words(&dir, false);
+        assert!(words.contains("Taskbar behaviors") && words.contains("untick"), "{words}");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

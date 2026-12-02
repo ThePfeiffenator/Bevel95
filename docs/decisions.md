@@ -316,6 +316,48 @@ it, but write nothing).
   rundll32's wizard, the person's own programs and what they type into Run, which keeps
   Windows' own way).
 
+### Repairs after the audit of 2026-12-02 (`private/review/audit-code-20261202.md`)
+- **Windows' taskbar is always given back as it was** (findings 1, 2 and 10, each confirmed in
+  the code). The record of the person's own auto-hide setting is now removed only once the
+  setting was READ BACK from Windows' taskbar itself (`explorer::restore_with`: ABM_SETSTATE,
+  then ABM_GETSTATE, up to three tries 200 ms apart; `explorer::Restored`: `Nothing`, `PutBack`,
+  `Kept { why, autohide }`). Before, `restore` removed it whatever came of the call.
+  - **The seam** (`explorer::Taskbar`: present, stand-in in the way, state, set state): the
+    tests replace Windows' taskbar; no test changes the owner's setting.
+  - **Bevel95's own stand-in in the way** (`Kept::StandIn`): SHAppBarMessage talks to the first
+    "Shell_TrayWnd", which is the stand-in while the bar runs; it passes the call on with a
+    2-second limit and answers 0 when Explorer did not answer, so neither the change nor its read
+    back can be trusted. Then the setting is asked for and the record STAYS. The stand-in is
+    stopped before the final restores (`on_destroy`, switching to Windows' taskbar, and now
+    WM_ENDSESSION).
+  - **Sign-out and shutdown**: WM_QUERYENDSESSION asks for the setting (the record stays: the
+    session may still go on); WM_ENDSESSION(TRUE) stops the stand-in, then restores through
+    Windows' taskbar itself and reads it back; only then does the record go. A record left
+    behind (Explorer busy at sign-out) is kept by the next start as it is: `hide` takes it as
+    the original and never records the state Windows has then, auto-hide switched on by
+    Bevel95, as the person's own (`explorer::tests::a_leftover_record_is_kept_at_the_next_start`).
+    Restart Manager's "close this app" (ENDSESSION_CLOSEAPP) now ends the bar the ordinary way
+    (before, it gave the taskbar back and ran on, both taskbars showing).
+  - **Remove** (`install::remove`, `explorer::restore_before_remove`): after the bar and its
+    watchdog have ended, the installed folder's record, if any, is put back FIRST, under the
+    record's lock, by the same code `--restore` uses, also when no bar was running (a power cut,
+    a bar and watchdog both killed). When it cannot be put back, the record is kept (the folder
+    stays with it) and a message says in plain words how to set auto-hide by hand (Settings >
+    Personalization > Taskbar > Taskbar behaviors, tick or untick "Automatically hide the
+    taskbar" as the record says). In Setup's test mode a stand-in taskbar answers; Windows' own
+    is never touched. Update deletes no data file and needed nothing.
+  - **The watchdog** (finding 10): when Windows' taskbar is not there as the bar ends (Explorer
+    crashed or restarts), it looks again every half second for at most two minutes
+    (`watchdog::EXPLORER_WAIT`) and restores once it is back; it stops at once when a new bar
+    holds its place (the new bar takes the record over as it is), and does not wait for a
+    Restart. After two minutes the record stays for the next start or `--restore`.
+  - Tests: `explorer::tests::the_record_goes_only_once_the_setting_is_read_back` (Remove with no
+    bar, a stand-in that did not answer, a taskbar that does not take it, Explorer down then
+    back), `a_leftover_record_is_kept_at_the_next_start`, `removes_restore_and_its_words`,
+    `watchdog::tests::the_watchdog_waits_for_explorer_to_come_back`,
+    `install::tests::remove_keeps_a_record_it_could_not_put_back`. Not tried live: a real
+    sign-out, and Explorer killed while the bar ends (both would change the owner's setting).
+
 ## Milestone 2 decisions
 - Grouping logic lives in `core::tasks` (`TaskList`): button order is the order
   windows first appeared (at startup: least recently used first) and stays
