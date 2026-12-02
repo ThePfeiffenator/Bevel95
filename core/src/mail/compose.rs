@@ -1352,7 +1352,7 @@ mod tests {
         assert_eq!(w.title(), "New Message");
         assert_eq!(w.focus, Field::To);
         assert!(!w.modified(), "nothing written yet");
-        type_text(&mut w, "a@example.invalid");
+        type_text(&mut w, "Ann Smith");
         for _ in 0..3 {
             w.key(Key::Tab, Mods::default());
         }
@@ -1365,7 +1365,7 @@ mod tests {
         let d = w.current();
         assert_eq!(
             (d.to.as_str(), d.subject.as_str(), d.body.as_str()),
-            ("a@example.invalid", "Hello there", "Line one\nLine two")
+            ("Ann Smith", "Hello there", "Line one\nLine two")
         );
         assert!(w.modified());
         w.saved(MessageId("Drafts/1.mail".into()), d.clone());
