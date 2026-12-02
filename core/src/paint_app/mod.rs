@@ -770,10 +770,9 @@ impl PaintWindow {
             Paste | SelectAll | PasteFrom | DrawOpaque => true,
             TextToolbar => self.text.is_some(),
             FlipRotate | InvertColors | Attributes | ClearImage | CustomZoom => true,
-            // View Bitmap works (Ctrl+F), but its menu entry stays grayed until the golden picture
-            // `win98-paint-brush` (View's menu open) may be drawn again: lighting it changes 421 of its
-            // pixels, and golden pictures are redrawn only at the owner's word (private/todo.md).
-            ViewBitmap => false,
+            // View Bitmap (Ctrl+F) lit (the owner, 2026-12-01: "Sure ungray it"; the golden picture
+            // `win98-paint-brush`, View's menu open, drawn again at that word).
+            ViewBitmap => true,
             // 98 grays Set As Wallpaper until the picture has a file (notes §6).
             WallpaperTiled | WallpaperCentered => self.path.is_some(),
             Undo => self.history.can_undo() || self.selection.as_ref().is_some_and(|s| s.lifted()),

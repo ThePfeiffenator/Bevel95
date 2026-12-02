@@ -10216,6 +10216,10 @@ tests `dialogs::tests`, `picture::tests`, `file::tests`, `core/tests/paint_image
 - Left (PROVISIONAL, not done this round): lines 2 to 5 wide and rounded rectangles larger than 15 exact from
   the captures (the counts in step 3 stand); the dialogs' last pixels; 98's question before a pasted picture
   grows the picture.
+**Paint: View > View Bitmap lit (2026-12-01; the owner: "Sure ungray it").** Its menu entry had stayed grey
+although Ctrl+F worked, because lighting it changes the golden picture `win98-paint-brush` (View's menu open);
+at the owner's word the entry is lit (`PaintWindow::enabled`) and that one golden picture was drawn again
+(`cargo regen-golden`: no other golden picture changed, by git).
 
 ## Notepad (2026-12-01; the owner: "we should get agents tracing basic notepad (single font / size, single format)")
 
