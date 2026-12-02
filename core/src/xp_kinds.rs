@@ -4,8 +4,11 @@
 
 use crate::art::Look;
 
+/// One size of a kind's picture: its size in pixels and its bytes.
+pub type KindSize = (i32, &'static [u8]);
+
 #[rustfmt::skip]
-pub const KINDS: &[(&str, &[(i32, &[u8])])] = &[
+pub const KINDS: &[(&str, &[KindSize])] = &[
     ("explorer-100", &[(16, crate::art::bytes("xp4/kind/explorer-100-16", Look::WinXp)), (32, crate::art::bytes("xp4/kind/explorer-100-32", Look::WinXp)), (48, crate::art::bytes("xp4/kind/explorer-100-48", Look::WinXp))]),
     ("explorer-103", &[(16, crate::art::bytes("xp4/kind/explorer-103-16", Look::WinXp)), (32, crate::art::bytes("xp4/kind/explorer-103-32", Look::WinXp)), (48, crate::art::bytes("xp4/kind/explorer-103-48", Look::WinXp))]),
     ("iexplore-32528", &[(16, crate::art::bytes("xp4/kind/iexplore-32528-16", Look::WinXp)), (32, crate::art::bytes("xp4/kind/iexplore-32528-32", Look::WinXp)), (48, crate::art::bytes("xp4/kind/iexplore-32528-48", Look::WinXp))]),

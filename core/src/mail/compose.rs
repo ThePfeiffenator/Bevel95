@@ -776,16 +776,16 @@ impl ComposeWindow {
 /// The body's effects as the window's.
 fn map_effects(v: Vec<Effect<BodyPart>>) -> Vec<Effect<Part>> {
     v.into_iter()
-        .filter_map(|e| match e {
-            Effect::Activate(p) => Some(Effect::Activate(Part::Body(p))),
-            Effect::Capture => Some(Effect::Capture),
-            Effect::Release => Some(Effect::Release),
-            Effect::MoveWindow => Some(Effect::MoveWindow),
-            Effect::Close => Some(Effect::Close),
-            Effect::Paste => Some(Effect::Paste),
-            Effect::Copy => Some(Effect::Copy),
-            Effect::FieldMenu => Some(Effect::FieldMenu),
-            Effect::FieldMenuKey => Some(Effect::FieldMenuKey),
+        .map(|e| match e {
+            Effect::Activate(p) => Effect::Activate(Part::Body(p)),
+            Effect::Capture => Effect::Capture,
+            Effect::Release => Effect::Release,
+            Effect::MoveWindow => Effect::MoveWindow,
+            Effect::Close => Effect::Close,
+            Effect::Paste => Effect::Paste,
+            Effect::Copy => Effect::Copy,
+            Effect::FieldMenu => Effect::FieldMenu,
+            Effect::FieldMenuKey => Effect::FieldMenuKey,
         })
         .collect()
 }

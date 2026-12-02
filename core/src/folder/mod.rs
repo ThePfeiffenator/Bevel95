@@ -77,6 +77,9 @@ const WHEEL: i32 = 3 * LINE;
 const MARGIN: i32 = 2;
 
 /// Windows' virtual keys the window knows besides the kit's own.
+/// The task pane laid out: its place, its boxes, and its scroll bar's (thumb top, length).
+type TasksLaid = (Rect, xp_tasks::Laid, Option<(i32, i32)>);
+
 const VK_BACK: u16 = 0x08;
 const VK_APPS: u16 = 0x5D;
 const VK_F2: u16 = 0x71;
@@ -1087,7 +1090,7 @@ impl FolderWindow {
     }
 
     /// The task pane laid out, and its scroll bar's (thumb top, length) when its boxes are taller.
-    fn tasks_laid(&self) -> Option<(Rect, xp_tasks::Laid, Option<(i32, i32)>)> {
+    fn tasks_laid(&self) -> Option<TasksLaid> {
         let r = self.tasks_rect()?;
         let fonts = self.web.fonts.as_ref()?;
         let boxes = self.task_boxes();

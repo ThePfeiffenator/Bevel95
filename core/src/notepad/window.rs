@@ -578,7 +578,7 @@ impl NotepadWindow {
     }
 
     /// Cut or Copy: the selection for the clipboard (Cut takes it away).
-    fn to_clipboard(&mut self, cut: bool) -> Vec<Effect<Part>> {
+    fn selection_to_clipboard(&mut self, cut: bool) -> Vec<Effect<Part>> {
         if !self.has_selection() || (cut && !self.editable()) {
             return Vec::new();
         }
@@ -803,9 +803,9 @@ impl NotepadWindow {
             }
             c = next;
         }
+        // A wrapped row's last space hangs: the caret stops at the row's end, before the next
+        // row's start (`row_end` stops before the hanging space; `at_row_end` keeps it on this row).
         let row_end = byte == re && k + 1 < starts.len();
-        // A wrapped row's last space hangs: the caret stops before the next row's start.
-        let byte = if row_end && byte > rs { byte } else { byte };
         self.caret = Pos::new(line, byte);
         if !extend {
             self.anchor = self.caret;
@@ -865,7 +865,7 @@ impl NotepadWindow {
                 let e = self.row_end(self.caret.line, &starts, k);
                 self.go(Pos::new(self.caret.line, e), ext, k + 1 < starts.len());
             }
-            Key::Delete if mods.shift => return Some(self.to_clipboard(true)),
+            Key::Delete if mods.shift => return Some(self.selection_to_clipboard(true)),
             Key::Delete if !mods.ctrl => {
                 self.delete();
             }
@@ -873,7 +873,7 @@ impl NotepadWindow {
                 self.backspace();
             }
             // Ctrl+Insert copies, Shift+Insert pastes (the old pairs).
-            Key::Other(0x2D) if mods.ctrl && !mods.shift => return Some(self.to_clipboard(false)),
+            Key::Other(0x2D) if mods.ctrl && !mods.shift => return Some(self.selection_to_clipboard(false)),
             Key::Other(0x2D) if mods.shift && !mods.ctrl => return Some(self.paste_effect()),
             // Enter and Tab come as characters (`typed`); the dialog rules of the kit must not take them.
             Key::Enter | Key::Tab => {}
@@ -918,8 +918,8 @@ impl NotepadWindow {
             Command::Redo => {
                 self.redo();
             }
-            Command::Cut => return self.to_clipboard(true),
-            Command::Copy => return self.to_clipboard(false),
+            Command::Cut => return self.selection_to_clipboard(true),
+            Command::Copy => return self.selection_to_clipboard(false),
             Command::Paste => return self.paste_effect(),
             Command::Delete => {
                 self.put(vec![String::new()], Kind::Other);
@@ -1306,14 +1306,16 @@ impl NotepadWindow {
 
     /// The caret: the screen inverted (while it blinks on).
     fn paint_caret(&self, fb: &mut Framebuffer, clip: Rect) {
-        if self.caret_on && self.active && !self.reading {
-            if let Some(r) = self.caret_rect() {
-                let r = r.intersect(clip);
-                for yy in r.y..r.bottom() {
-                    for xx in r.x..r.right() {
-                        let v = fb.get(xx, yy);
-                        fb.set(xx, yy, 0xFF00_0000 | (!v & 0xFF_FFFF));
-                    }
+        if self.caret_on
+            && self.active
+            && !self.reading
+            && let Some(r) = self.caret_rect()
+        {
+            let r = r.intersect(clip);
+            for yy in r.y..r.bottom() {
+                for xx in r.x..r.right() {
+                    let v = fb.get(xx, yy);
+                    fb.set(xx, yy, 0xFF00_0000 | (!v & 0xFF_FFFF));
                 }
             }
         }

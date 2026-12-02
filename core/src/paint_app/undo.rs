@@ -181,7 +181,7 @@ mod tests {
     /// Draws a dot at step `i` and records it.
     fn stroke(h: &mut History, p: &mut Picture, i: i32) {
         let before = p.clone();
-        p.set(i % p.w, i / p.w, 0x00_0000 + i as u32);
+        p.set(i % p.w, i / p.w, i as u32);
         h.record(&before, p, Rect::new(i % p.w, i / p.w, 1, 1));
     }
 
@@ -199,9 +199,9 @@ mod tests {
             assert_eq!(p, seen[k]);
         }
         assert!(!h.undo(&mut p));
-        for k in 1..=50 {
+        for later in &seen[1..=50] {
             assert!(h.redo(&mut p));
-            assert_eq!(p, seen[k]);
+            assert_eq!(&p, later);
         }
         assert!(!h.redo(&mut p));
     }

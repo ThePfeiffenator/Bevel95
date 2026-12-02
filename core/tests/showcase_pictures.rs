@@ -427,7 +427,8 @@ fn write_showcase_pictures() {
     std::fs::create_dir_all(&dir).unwrap();
     let programs = programs();
     // (scene, screen at 1x, the folder window's place and size, the Start menu open, the part cut)
-    let scenes: [(&str, (i32, i32), Rect, bool, Rect); 4] = [
+    type Scene<'a> = (&'a str, (i32, i32), Rect, bool, Rect);
+    let scenes: [Scene; 4] = [
         // A: a 640x480 screen whole (the XP Start menu is 478 rows: it and the bar fit no smaller
         // part of a larger screen), the window at the right running off the screen's edge.
         ("A-start", (640, 480), Rect::new(400, 12, 580, 300), true, Rect::new(0, 0, 640, 480)),

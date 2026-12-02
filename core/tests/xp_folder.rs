@@ -934,7 +934,8 @@ fn xp_views_match_the_owners_xp() {
 #[test]
 #[ignore = "needs the private captures of the owner's XP"]
 fn xp_folder_matches_the_owners_xp() {
-    let scenes: [(&str, fn(&mut FolderWindow), Option<Rect>); 8] = [
+    type Scene<'a> = (&'a str, fn(&mut FolderWindow), Option<Rect>);
+    let scenes: [Scene; 8] = [
         ("folder-mycomputer", |_| {}, None),
         ("folder-menubar-hot-file", |w| w.bar.hot_title = Some(0), Some(Rect::new(20, 40, 14, 24))),
         ("folder-toolbar-hot-up", |w| w.bar.hot_tool = Some((Tool::Up, false)), Some(Rect::new(150, 70, 30, 46))),

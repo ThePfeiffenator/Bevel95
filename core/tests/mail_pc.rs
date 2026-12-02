@@ -105,7 +105,7 @@ fn the_new_message_window_is_98s() {
     for y in 0..wh {
         for x in 0..ww {
             let (a, t) = (o.get(x, y) & 0xFF_FFFF, theirs.get(x + ox, y + oy) & 0xFF_FFFF);
-            diff.set(x, y, 0xFF00_0000 | ((t >> 2) & 0x3F3F3F) + 0x404040);
+            diff.set(x, y, 0xFF00_0000 | (((t >> 2) & 0x3F3F3F) + 0x404040));
             if apart.contains(x, y) {
                 apart_n += 1;
                 apart_bad += usize::from(a != t);
@@ -162,7 +162,7 @@ fn the_main_window_is_98s() {
             let (a, t) = (o.get(x, y) & 0xFF_FFFF, theirs.get(x, y) & 0xFF_FFFF);
             let is_masked = masked.iter().any(|r| r.contains(x, y));
             let is_grey = grey.iter().any(|r| r.contains(x, y));
-            let dim = 0xFF00_0000 | ((t >> 2) & 0x3F3F3F) + 0x404040;
+            let dim = 0xFF00_0000 | (((t >> 2) & 0x3F3F3F) + 0x404040);
             diff.set(x, y, dim);
             if is_masked {
                 diff.set(x, y, 0xFF20_2060);

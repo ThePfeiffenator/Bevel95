@@ -99,7 +99,7 @@ impl PlayStore {
         Ok(MessageId(format!("{}/{name}", kind.name())))
     }
 
-    fn from_draft(&self, d: &Draft, read: bool) -> StoredMessage {
+    fn message_of_draft(&self, d: &Draft, read: bool) -> StoredMessage {
         let mut m = StoredMessage { from: "You".into(), to: d.to.clone(), cc: d.cc.clone(), bcc: d.bcc.clone(), subject: d.subject.clone(), date: (self.now)(), body: d.body.clone(), ..Default::default() };
         m.flags.read = read;
         m
@@ -163,7 +163,7 @@ impl Store for PlayStore {
     }
 
     fn save_draft(&mut self, draft: &Draft, replacing: Option<&MessageId>) -> Result<MessageId, StoreError> {
-        let m = self.from_draft(draft, true);
+        let m = self.message_of_draft(draft, true);
         let id = self.add(FolderKind::Drafts, &m)?;
         if let Some(old) = replacing {
             let _ = self.delete_forever(old);
@@ -172,7 +172,7 @@ impl Store for PlayStore {
     }
 
     fn queue(&mut self, draft: &Draft) -> Result<MessageId, StoreError> {
-        let m = self.from_draft(draft, true);
+        let m = self.message_of_draft(draft, true);
         self.add(FolderKind::Outbox, &m)
     }
 }

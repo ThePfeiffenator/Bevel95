@@ -38,6 +38,7 @@ pub struct Op {
 
 /// `pic` laid by the theme rule over a strip one row taller than `h` (over nothing), with its row
 /// rows `cut` (a range of the strip's rows) left out: `h` rows `w` wide.
+#[allow(clippy::too_many_arguments)] // the theme rule's inputs as `xp::paint_part` takes them, and the strip's size
 fn without_rows(
     pic: &Icon,
     states: i32,
@@ -51,12 +52,11 @@ fn without_rows(
     let mut strip = Framebuffer::new(w, tall, 0);
     crate::xp::paint_part(&mut strip, pic, states, state, margins, Rect::new(0, 0, w, tall), false);
     let mut out = Framebuffer::new(w, h, 0);
-    let mut y = 0;
-    for sy in (0..tall).filter(|r| !cut.contains(r)) {
+    for (y, sy) in (0..tall).filter(|r| !cut.contains(r)).enumerate() {
+        let y = y as i32;
         if y < h {
             out.blit_part(&strip, Rect::new(0, sy, w, 1), 0, y);
         }
-        y += 1;
     }
     out
 }
@@ -129,6 +129,7 @@ pub fn snapshot(fb: &Framebuffer, r: Rect) -> Framebuffer {
     under
 }
 
+#[allow(clippy::too_many_arguments)] // the theme rule's inputs as `xp::paint_part` takes them, and where
 fn note(
     fb: &Framebuffer,
     part: Part,

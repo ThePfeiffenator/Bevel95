@@ -708,9 +708,8 @@ mod tests {
                 }
                 for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                     let (nx, ny) = (x + dx, y + dy);
-                    if nx < 0 || ny < 0 || nx >= art.width || ny >= art.height {
-                        missing += 1;
-                    } else if !opaque(art, nx, ny) && !opaque(done, nx, ny) {
+                    let outside = nx < 0 || ny < 0 || nx >= art.width || ny >= art.height;
+                    if outside || (!opaque(art, nx, ny) && !opaque(done, nx, ny)) {
                         missing += 1;
                     }
                 }
@@ -819,11 +818,11 @@ mod tests {
             outline_cells(&art, OUTLINE_TOP_LEFT, OUTLINE_BOTTOM_RIGHT).into_iter().collect();
         // Left of the square: 128 × 0.70 = 89.6 -> 89 (59); right of it: 128 × 0.12 = 15.36 -> 15.
         assert_eq!(cells[&(3 * 8 + 1)], 0x595959);
-        assert_eq!(cells[&(1 * 8 + 3)], 0x595959);
+        assert_eq!(cells[&(8 + 3)], 0x595959);
         assert_eq!(cells[&(3 * 8 + 6)], 0x0F0F0F);
         assert_eq!(cells[&(6 * 8 + 3)], 0x0F0F0F);
         // Diagonal corners are no outline (four neighbours only); 4 sides × 4 cells.
-        assert!(!cells.contains_key(&(1 * 8 + 1)));
+        assert!(!cells.contains_key(&(8 + 1)));
         assert_eq!(cells.len(), 16);
         // Snapped: 595959 -> 666666, 0F0F0F -> black.
         let out = convert_icon(&art, None);

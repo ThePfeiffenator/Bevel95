@@ -313,7 +313,7 @@ fn over_straight(dst: &mut Icon, src: &Icon) {
             let (sc, dc) = ((s >> k) & 0xFF, (*d >> k) & 0xFF);
             ((sc * sa * 255 + dc * da * (255 - sa) + oa / 2) / oa).min(255) << k
         };
-        *d = (oa + 127) / 255 << 24 | ch(16) | ch(8) | ch(0);
+        *d = ((oa + 127) / 255) << 24 | ch(16) | ch(8) | ch(0);
     }
 }
 
@@ -366,7 +366,7 @@ fn unpremultiply(c: u32) -> u32 {
 /// closest rule found, 137 to 372 of 1024 pixels a level off, at most 2).
 fn over(s: u32, a: u32, bg: u32) -> u32 {
     let s = if s <= 128 { s + 1 } else { s };
-    ((s * a + bg * (255 - a) + 254) / 255).min(255)
+    (s * a + bg * (255 - a)).div_ceil(255).min(255)
 }
 
 /// The same, selected: a pixel more than half opaque is half picture, half 316AC5 (notes.md:
@@ -520,6 +520,7 @@ fn intersects(a: Rect, b: Rect) -> bool {
 /// the whole desktop at the screen's own pixels (`scale` times the 1x area), from `ground` (the
 /// same size: `ground()`): the wallpaper, every icon that reaches into it, the selection rectangle,
 /// the dragged icons and the rename box. Returns the screen pixels painted.
+#[allow(clippy::too_many_arguments)] // a painter's inputs, as `paint_with`'s: a struct would only rename them
 pub fn paint(out: &mut Framebuffer, ground: &Framebuffer, d: &Desktop, theme: &Theme, font: &Font, scale: Scale, upscaled: bool, region: Rect) -> Rect {
     paint_with(out, ground, d, theme, font, scale, upscaled, region, &|_, _| None)
 }

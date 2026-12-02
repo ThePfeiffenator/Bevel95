@@ -383,9 +383,9 @@ fn orientation(image: *mut GpImage) -> u16 {
     }
 }
 
-/// The tests' own pictures; also for the bar's tests of its picture slots (	est-scratch).
 #[cfg(any(test, feature = "test-scratch"))]
 pub mod tests {
+    //! The tests' own pictures; also for the bar's tests of its picture slots (`test-scratch`).
     //! The tests write their own pictures into the scratch folder: never a picture of anyone's.
     use super::*;
     use std::ptr::null;

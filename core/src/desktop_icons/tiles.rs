@@ -90,6 +90,9 @@ impl Group {
     }
 }
 
+/// Every item's tile (from the area's corner) and the groups' titles' pens with their groups.
+pub(super) type TileLayout = (Vec<(i32, i32)>, Vec<(i32, Group)>);
+
 /// A name's lines within `width`: words as they fit, a word too long for a line cut with "...".
 fn wrap_within(font: &Font, text: &str, width: i32) -> Vec<String> {
     let mut lines = Vec::new();
@@ -117,7 +120,7 @@ impl Desktop {
 
     /// Every item's tile (from the area's corner) and the groups' titles' pens (rows from the area's
     /// top), in item order.
-    pub(super) fn tile_layout(&self) -> (Vec<(i32, i32)>, Vec<(i32, Group)>) {
+    pub(super) fn tile_layout(&self) -> TileLayout {
         let n = self.items.len();
         if !self.grouped() {
             let cols = (self.area.w / TILE_W).max(1) as usize;

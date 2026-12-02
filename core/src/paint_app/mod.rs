@@ -1330,7 +1330,8 @@ impl PaintWindow {
             }
             _ => {
                 let (color, inside) = if right { (self.bg, self.fg) } else { (self.fg, self.bg) };
-                let width = if kind == MultiKind::Polygon { self.options.width as i32 + 1 } else { self.options.width as i32 + 1 };
+                // The polygon's and the curve's lines alike: the chosen width and one.
+                let width = self.options.width as i32 + 1;
                 self.multi = Some(Multi { kind, points: vec![at, at], before: self.picture.clone(), color, inside, width, shown: Rect::new(0, 0, 0, 0), held: true });
             }
         }
@@ -2037,9 +2038,9 @@ impl PaintWindow {
         match self.tool.options() {
             OptionKind::Nothing => {}
             OptionKind::Opaque => {
-                for i in 0..2 {
+                for (i, &r) in rects.iter().enumerate().take(2) {
                     if chosen == Some(i) {
-                        fb.fill(at(rects[i]), NAVY);
+                        fb.fill(at(r), NAVY);
                     }
                     art::opaque(fb, i, o.x + 2 - i as i32, o.y + 5 + 32 * i as i32);
                 }
@@ -2067,8 +2068,7 @@ impl PaintWindow {
                 }
             }
             OptionKind::Brush => {
-                for i in 0..12 {
-                    let (x0, y0, n) = BRUSH_PLACES[i];
+                for (i, &(x0, y0, n)) in BRUSH_PLACES.iter().enumerate().take(12) {
                     let on = chosen == Some(i);
                     if on {
                         // PROVISIONAL beyond the default: the band behind round 4 as measured.
@@ -2104,10 +2104,10 @@ impl PaintWindow {
                 }
             }
             OptionKind::Fill => {
-                for i in 0..3 {
+                for (i, &place) in rects.iter().enumerate().take(3) {
                     let on = chosen == Some(i);
                     if on {
-                        fb.fill(at(rects[i]), NAVY);
+                        fb.fill(at(place), NAVY);
                     }
                     let r = Rect::new(o.x + 7, o.y + 8 + 20 * i as i32, 27, 10);
                     let line = if on { c.highlight } else { black };

@@ -193,11 +193,14 @@ fn paint_matches_the_owners_windows_98() {
     assert_eq!(total, 0, "pixels differ:\n{}", report.join("\n"));
 }
 
+/// A blob: its top-left and its rows.
+type Blob = ((i32, i32), Vec<Vec<u8>>);
+
 /// The blobs a survey script cut from a capture (`private/probes/paint/scratch/*-blobs.txt`): each
 /// shape's top-left, size and rows ('.' empty, any other character a color).
-fn blobs(name: &str) -> Vec<((i32, i32), Vec<Vec<u8>>)> {
+fn blobs(name: &str) -> Vec<Blob> {
     let text = std::fs::read_to_string(private().join("probes").join("paint").join("scratch").join(name)).unwrap();
-    let mut out: Vec<((i32, i32), Vec<Vec<u8>>)> = Vec::new();
+    let mut out: Vec<Blob> = Vec::new();
     for line in text.lines() {
         if let Some(rest) = line.trim_start_matches('\u{feff}').strip_prefix("blob at (") {
             let (xy, _) = rest.split_once(')').unwrap();
@@ -211,7 +214,7 @@ fn blobs(name: &str) -> Vec<((i32, i32), Vec<Vec<u8>>)> {
 }
 
 /// The blob whose top-left is `at`.
-fn blob(all: &[((i32, i32), Vec<Vec<u8>>)], at: (i32, i32)) -> &Vec<Vec<u8>> {
+fn blob(all: &[Blob], at: (i32, i32)) -> &Vec<Vec<u8>> {
     &all.iter().find(|b| b.0 == at).unwrap_or_else(|| panic!("no blob at {at:?}")).1
 }
 

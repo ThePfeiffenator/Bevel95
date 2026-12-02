@@ -49,6 +49,7 @@ fn fonts() -> (bevel_core::text::Font, bevel_core::text::Font) {
 /// A classic sizable window `w` x `h` (the classic picture, `TALLER` rows shorter than XP's
 /// window), its contents a plain white area, framed by XP's frame. `hot`: the button under the
 /// pointer; `pressed`: the one held.
+#[allow(clippy::too_many_arguments)] // a scene's facts, each one a test varies
 fn sizable(w: i32, h: i32, title: &str, icon: &Icon, active: bool, maximized: bool, hot: Option<TitleButton>, pressed: Option<TitleButton>) -> Framebuffer {
     let (regular, bold) = fonts();
     let f = Fonts { regular: &regular, bold: &bold };
@@ -265,7 +266,8 @@ fn corners(w: i32) -> Vec<Rect> {
 fn xp_frame_matches_the_owners_xp() {
     let icon = my_computer();
     let mut worst = 0;
-    let scenes: [(&str, bool, bool, Option<TitleButton>, Option<TitleButton>); 7] = [
+    type Scene<'a> = (&'a str, bool, bool, Option<TitleButton>, Option<TitleButton>);
+    let scenes: [Scene; 7] = [
         ("folder-mycomputer", true, false, None, None),
         ("folder-mycomputer-inactive", false, false, None, None),
         ("folder-mycomputer-maximized", true, true, None, None),

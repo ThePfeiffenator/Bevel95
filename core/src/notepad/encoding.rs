@@ -182,7 +182,7 @@ pub fn decode(bytes: &[u8], ansi: &Ansi) -> Decoded {
 
 fn utf16(rest: &[u8], encoding: Encoding) -> (Encoding, String, Option<Unfaithful>) {
     let odd = rest.len() % 2 == 1;
-    let units = rest.chunks_exact(2).map(|p| if encoding == Encoding::Utf16Le { u16::from_le_bytes([p[0], p[1]]) } else { u16::from_be_bytes([p[0], p[1]]) });
+    let units = rest.as_chunks::<2>().0.iter().map(|&p| if encoding == Encoding::Utf16Le { u16::from_le_bytes(p) } else { u16::from_be_bytes(p) });
     let mut text = String::with_capacity(rest.len() / 2);
     let mut bad = odd;
     for r in char::decode_utf16(units) {

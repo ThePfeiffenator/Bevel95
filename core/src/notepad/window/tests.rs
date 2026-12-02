@@ -280,7 +280,8 @@ fn painting_in_parts_equals_painting_whole() {
         fb
     };
     let mut kept = whole(&w);
-    let mut steps: Vec<Box<dyn Fn(&mut NotepadWindow)>> = Vec::new();
+    type Step = Box<dyn Fn(&mut NotepadWindow)>;
+    let mut steps: Vec<Step> = Vec::new();
     for k in [Key::Down, Key::Down, Key::End, Key::Right, Key::PageDown, Key::Up, Key::Home, BACK, Key::Delete] {
         steps.push(Box::new(move |w| {
             w.key(k, Mods::default());
@@ -335,7 +336,7 @@ fn ctrl_s_saves_in_notepads_own_window_only() {
     let mut w = window("text");
     assert_eq!(ctrl(&mut w, Key::Other(u16::from(b'S'))), vec![Effect::Activate(Part::Ask(Command::Save))]);
     assert_eq!(all(&w), "text", "nothing typed");
-    for l in [b'O', b'N'] {
+    for l in *b"ON" {
         assert!(ctrl(&mut w, Key::Other(u16::from(l))).is_empty(), "Ctrl+{} does nothing", l as char);
     }
     assert!(w.key(Key::Other(u16::from(b'S')), Mods { shift: true, ctrl: true }).unwrap_or_default().is_empty(), "Ctrl+Shift+S is no Save");

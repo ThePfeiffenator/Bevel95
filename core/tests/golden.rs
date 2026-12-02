@@ -4590,7 +4590,7 @@ fn modern_icon(kind: usize, size: i32) -> Icon {
                     }
                 }
             }
-            pixels.push(if n == 0 { 0 } else { ((n * 255 + 8) / 16) << 24 | (sum[0] / n) << 16 | (sum[1] / n) << 8 | sum[2] / n });
+            pixels.push(if n == 0 { 0 } else { (((n * 255 + 8) / 16) << 24) | ((sum[0] / n) << 16) | ((sum[1] / n) << 8) | (sum[2] / n) });
         }
     }
     Icon { width: size, height: size, pixels }

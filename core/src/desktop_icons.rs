@@ -2786,7 +2786,7 @@ impl Desktop {
 
     /// The rename box, drawn into `tmp`, whose top-left is `region`'s (desktop pixels at 1x).
     pub(crate) fn paint_rename(&self, out: &mut Framebuffer, theme: &Theme, font: &Font, region: Rect) {
-        let mut tmp = out;
+        let tmp = out;
         let c = &theme.colors;
         if let (Some(r), Some((b, starts))) = (&self.rename, self.rename_box(font))
             && intersects(b, region)
@@ -2801,14 +2801,14 @@ impl Desktop {
                 let (x, y) = (x - region.x, y - region.y);
                 let shown_end = if end < r.text.len() && r.text[end - 1] == ' ' { end - 1 } else { end };
                 let text: String = r.text[a..shown_end].iter().collect();
-                font.draw(&mut tmp, x, y, &text, 0xFF00_0000);
+                font.draw(tmp, x, y, &text, 0xFF00_0000);
                 // The selected part, white on the selection color.
                 let (s0, s1) = (lo.clamp(a, shown_end), hi.clamp(a, shown_end));
                 if s0 < s1 {
                     let x0 = x + font.measure(&r.text[a..s0].iter().collect::<String>());
                     let part: String = r.text[s0..s1].iter().collect();
                     tmp.fill(Rect::new(x0, y, font.measure(&part), LINE_H), c.menu_highlight);
-                    font.draw(&mut tmp, x0, y, &part, c.menu_highlight_text);
+                    font.draw(tmp, x0, y, &part, c.menu_highlight_text);
                 }
                 let last = end == r.text.len();
                 // The caret on this line (at a wrapped line's end it is before the space).

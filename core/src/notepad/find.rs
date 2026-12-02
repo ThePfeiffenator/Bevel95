@@ -85,6 +85,7 @@ impl FindDialog {
         Search { what: self.field.text.clone(), match_case: self.match_case, down: self.down }
     }
 
+    #[allow(clippy::too_many_arguments)] // a painter's inputs: a struct would only rename them
     fn radio(&self, fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, part: Part, at: Rect, label: &str, on: bool) {
         let col = &theme.colors;
         let (x, y) = (at.x, at.y + (at.h - 12) / 2);

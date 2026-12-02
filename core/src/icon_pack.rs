@@ -288,7 +288,7 @@ mod tests {
         assert_eq!(package_name("MadeUp.App_1a2b3c4d5e6f7!App"), Some("MadeUp.App"));
         assert!(for_program_in(&pack, &app("MadeUp.App_1a2b3c4d5e6f7!App")).is_some());
         assert!(for_program_in(&pack, &app("madeup.app_1a2b3c4d5e6f7!Main")).is_some(), "any case, any app of the package");
-        assert!(for_program_in(&pack, &"shell:appsfolder\\MadeUp.App_1a2b3c4d5e6f7!App".to_string()).is_some());
+        assert!(for_program_in(&pack, "shell:appsfolder\\MadeUp.App_1a2b3c4d5e6f7!App").is_some());
         assert!(for_program_in(&pack, &app("MadeUp.AppBeta_1a2b3c4d5e6f7!App")).is_none(), "another app of the same publisher");
         assert!(for_program_in(&pack, &app("MadeUp_1a2b3c4d5e6f7!App")).is_none(), "a part of the name is not the name");
         for bad in ["MadeUp.App", "MadeUp.App!App", "MadeUp.App_1a2b!App", "MadeUp.App_1a2b3c4d5e6f7!", "_1a2b3c4d5e6f7!App", "MadeUp.App_1a2b3c4d5e6f7"] {
