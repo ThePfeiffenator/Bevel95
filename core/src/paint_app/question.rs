@@ -56,12 +56,19 @@ const GAP: i32 = 6;
 const LEFT: i32 = 14;
 /// The width the three buttons need: 14 + 3 x 75 + 2 x 6 + 15.
 const MIN_W: i32 = 266;
-const RIGHT: i32 = 15;
+/// The margin right of the widest line (at most 13: Notepad's question, whose first line is 191
+/// wide, stays 266 wide in 98's capture; 12 PROVISIONAL).
+const RIGHT: i32 = 12;
 const MAX_LINE: i32 = 400;
 
 /// Lines of at most `MAX_LINE` pixels, broken after a space or a backslash (a long path has no
 /// spaces to break at).
 fn wrap_path(text: &str, width: impl Fn(&str) -> i32) -> Vec<String> {
+    // A line break in the question (Notepad's "...has changed.\n\nDo you want...") starts a line.
+    text.split('\n').flat_map(|p| if p.is_empty() { vec![String::new()] } else { wrap_line(p, &width) }).collect()
+}
+
+fn wrap_line(text: &str, width: &dyn Fn(&str) -> i32) -> Vec<String> {
     let mut pieces = Vec::new();
     let mut start = 0;
     for (i, c) in text.char_indices() {
@@ -86,6 +93,10 @@ fn wrap_path(text: &str, width: impl Fn(&str) -> i32) -> Vec<String> {
 
 pub struct SaveQuestion {
     pub era: Era,
+    /// The box's title: the program's name (TITLE for Paint).
+    title: &'static str,
+    /// A message with OK alone (Notepad's messages), not the question.
+    ok_only: bool,
     text: String,
     lines: Vec<String>,
     size: (i32, i32),
@@ -103,6 +114,8 @@ impl SaveQuestion {
     pub fn new(era: Era, text: &str, by_keyboard: bool) -> SaveQuestion {
         SaveQuestion {
             era,
+            title: TITLE,
+            ok_only: false,
             text: text.to_string(),
             lines: vec![text.to_string()],
             size: (MIN_W, 119),
@@ -115,6 +128,18 @@ impl SaveQuestion {
         }
     }
 
+    /// The same question under another program's name (Notepad's).
+    pub fn titled(mut self, title: &'static str) -> SaveQuestion {
+        self.title = title;
+        self
+    }
+
+    /// A message with OK alone (the same box, its OK where Yes would be, in the middle; Enter, Esc,
+    /// Space and the X close it).
+    pub fn message(era: Era, text: &str, title: &'static str) -> SaveQuestion {
+        SaveQuestion { ok_only: true, ..SaveQuestion::new(era, text, false).titled(title) }
+    }
+
     pub fn text(&self) -> &str {
         &self.text
     }
@@ -124,7 +149,7 @@ impl Form for SaveQuestion {
     type Part = Part;
 
     fn title(&self) -> &str {
-        TITLE
+        self.title
     }
     fn size(&self) -> (i32, i32) {
         self.size
@@ -146,13 +171,14 @@ impl Form for SaveQuestion {
             pressed: self.pressed == Some(Part::Close),
             enabled: true,
         };
-        window::paint_frame(fb, theme, fonts, &Frame { era: self.era, title: TITLE, active: self.active, icon: None, buttons: &[close] });
+        window::paint_frame(fb, theme, fonts, &Frame { era: self.era, title: self.title, active: self.active, icon: None, buttons: &[close] });
         crate::colors16::draw_picture(fb, theme, &crate::icons::WARNING.icon(), ICON_AT.0, ICON_AT.1);
         let font = fonts.regular;
         for (n, line) in self.lines.iter().enumerate() {
             font.draw(fb, TEXT_X, self.text_y + 13 * n as i32, line, theme.colors.text);
         }
-        for (part, label) in [(Part::Yes, "&Yes"), (Part::No, "&No"), (Part::Cancel, "Cancel")] {
+        let buttons: &[(Part, &str)] = if self.ok_only { &[(Part::Yes, "OK")] } else { &[(Part::Yes, "&Yes"), (Part::No, "&No"), (Part::Cancel, "Cancel")] };
+        for &(part, label) in buttons {
             let focused = self.focus == part;
             dialog::push_button(
                 fb,
@@ -172,6 +198,9 @@ impl Form for SaveQuestion {
         // The buttons stand at the box's middle when the box is wider than they need.
         let x0 = LEFT + (self.size.0 - MIN_W) / 2;
         let at = |k: i32| Rect::new(x0 + k * (BUTTON.0 + GAP), self.buttons_y, BUTTON.0, BUTTON.1);
+        if self.ok_only && part != Part::Close {
+            return (part == Part::Yes).then(|| Rect::new((self.size.0 - BUTTON.0) / 2, self.buttons_y, BUTTON.0, BUTTON.1));
+        }
         Some(match part {
             Part::Yes => at(0),
             Part::No => at(1),
@@ -180,7 +209,7 @@ impl Form for SaveQuestion {
         })
     }
     fn hit(&self, x: i32, y: i32) -> Option<Part> {
-        [Part::Yes, Part::No, Part::Cancel, Part::Close].into_iter().find(|&p| self.rect(p).is_some_and(|r| r.contains(x, y)))
+        [Part::Yes, Part::No, Part::Cancel, Part::Close].into_iter().find(|&p| self.rect(p).is_some_and(|r| r.contains(x, y)) && (!self.ok_only || matches!(p, Part::Yes | Part::Close)))
     }
     fn enabled(&self, _: Part) -> bool {
         true
@@ -194,6 +223,9 @@ impl Form for SaveQuestion {
         }
     }
     fn tab_stops(&self) -> Vec<Part> {
+        if self.ok_only {
+            return vec![Part::Yes];
+        }
         vec![Part::Yes, Part::No, Part::Cancel]
     }
     fn set_pressed(&mut self, part: Option<Part>) {
@@ -209,9 +241,12 @@ impl Form for SaveQuestion {
         self.focus
     }
     fn escape(&self) -> Part {
-        Part::Cancel
+        if self.ok_only { Part::Yes } else { Part::Cancel }
     }
     fn key(&mut self, key: Key, _: Mods) -> Option<Vec<Effect<Part>>> {
+        if self.ok_only {
+            return None;
+        }
         // The arrows go from button to button, as in Windows' message boxes.
         let order = [Part::Yes, Part::No, Part::Cancel];
         let i = order.iter().position(|&p| p == self.focus).unwrap_or(0);
@@ -223,6 +258,9 @@ impl Form for SaveQuestion {
         Some(Vec::new())
     }
     fn access(&mut self, ch: char) -> Vec<Effect<Part>> {
+        if self.ok_only {
+            return Vec::new();
+        }
         match ch.to_ascii_lowercase() {
             'y' => vec![Effect::Activate(Part::Yes)],
             'n' => vec![Effect::Activate(Part::No)],
@@ -273,5 +311,7 @@ mod tests {
         assert!(lines.len() > 1 && lines.iter().all(|l| w(l) <= MAX_LINE), "{lines:?}");
         assert_eq!(lines.concat().replace(' ', ""), text.replace(' ', ""));
         assert_eq!(wrap_path("Save changes to untitled?", w), vec!["Save changes to untitled?"]);
+        // Notepad's question: a line break starts a line, an empty line stays.
+        assert_eq!(wrap_path("has changed.\n\nDo you want", w), vec!["has changed.", "", "Do you want"]);
     }
 }

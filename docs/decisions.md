@@ -10323,3 +10323,96 @@ show, and the good ones beside them). Built in steps, each a commit; this sectio
   the top when it finds nothing 1.9 s (it reads and case-folds every line on the window's thread; Match case
   0.56 s), Select All + Copy 0.24 s for the text (and Windows' own copy of 100 MB to the clipboard after that),
   the bytes of a save 0.06 s. The 100 MB text undone back comes out byte for byte the file.
+
+**Step 3: the program (`programs/notepad`, notepad.exe, shown as "Notepad").**
+- The window as 98's: 600 x 411 at the first start near the work area's corner (98's came at Windows' next
+  cascade place, (4, 0) on its first start), title "Untitled - Notepad" or "<name> - Notepad" (the file's name
+  without its extension, in its own case: 98 showed an 8.3 name in capitals as "Long", Windows 11 gives the
+  real case), the caption's picture **group 2's 8-bit 16x16 of NOTEPAD.EXE** (equal to the capture's caption; the
+  file's and the Start menu's picture is group 1's 4-bit one, `notepad::icon`), menus File (New, Open..., Save,
+  Save As..., Exit), Edit (Undo, Cut, Copy, Paste, Delete, Select All, Time/Date, Word Wrap), Search (Find...,
+  Find Next), Help (About Notepad). **Left out, not shown** (departures): Page Setup and Print (printing waits for
+  every program together), Set Font (one font), Help Topics (no Help book yet).
+- **Proof**: `core/tests/notepad_pc.rs` `the_window_is_98s` now with the caption's picture: **0 pixels differ** of
+  246,570 in each of the five whole windows. `the_question_and_the_find_window_are_98s`: the question **0 differ**
+  of 33,516 (`msg-save-changes`); **the Find window 1,534 differ of 45,360** (`dlg-find-2`: the default button's
+  frame, the group box, the labels' places: PROVISIONAL, the next round).
+- **The question** is Paint's box (`paint_app::question::SaveQuestion`) with Notepad's title (`titled`) and 98's
+  words, "The text in the Untitled file has changed." (a named file by its whole path), a blank line, "Do you
+  want to save the changes?", Yes/No/Cancel: a line break in a question starts a line now, and the margin right
+  of the widest line is 12 (it was 15; Notepad's question is 266 wide in 98's capture; Paint's questions are
+  unchanged: no golden picture changed). Asked on New, Open, Exit, the window's X, Alt+F4, the taskbar's Close
+  and **when Windows ends**: the window host gained `Hosted::query_end_session` (WM_QUERYENDSESSION; every
+  other window answers yes, as Windows' default did); Notepad with changed text answers **not yet** and posts
+  itself a close, so the question comes up while Windows' own screen says that Notepad keeps it from ending;
+  the person answers there (Yes saves first, No ends, Cancel stays), or chooses Windows' "end anyway", which is
+  their choice, not a silent loss. Unchanged text lets Windows end at once.
+- **Notepad's messages** use the same box with OK alone (`SaveQuestion::message`): 98's words where 98 had them
+  ("Cannot find "x"", "The <file> file is too large for Notepad. Use another editor to edit the file.", "Cannot
+  find the <file> file.", "Cannot open the <file> file. Make sure a disk is in the drive you specified.",
+  "Cannot create the <file> file. Make sure that the path and filename are correct." with "The file on the disk
+  has not been changed." added), Bevel95's own for what 98 never said (read-only, changed on the disk, a
+  character the encoding cannot hold). The warning picture for all (98's information and question pictures
+  are not in `art/` yet: PROVISIONAL).
+- **Files** (`programs/notepad/src/files.rs`, as Paint's): Windows 11's own Open and Save As windows on a thread
+  of their own ("Text Documents (*.txt)", "All Files (*.*)", 98's words; ".txt" added when no extension is
+  typed; Save As starts with "*.txt" for a new text, as 98); reading and writing on a thread of their own, the
+  window disabled meanwhile (its title says "(reading...)"), the text shown kept until the new one is read; the
+  keyboard given back to the window after (a disabled window loses it: found live, `SetFocus`).
+  - **Reading**: the whole file, refused above 512 MB or when memory cannot hold it (`try_reserve`, never a
+    crash) with 98's too-large words; then `notepad::encoding::decode` with the PC's ANSI code page as a table
+    (`pc_ansi`: 1252 on a Western Windows; another single-byte code page byte by byte from Windows'
+    `MultiByteToWideChar`; a code page of several bytes a character falls back to 1252, which gives every byte
+    back: PROVISIONAL).
+  - **The encodings rule, spelled out**: a file with the UTF-8 mark is UTF-8 and keeps its mark; FF FE or FE FF
+    in front is UTF-16 little or big endian and keeps it; a file that is valid UTF-8 without a mark is UTF-8
+    without one (plain ASCII is that too, and its bytes are the same either way); anything else is the PC's ANSI
+    code page. A new text is saved as UTF-8 without a mark with CRLF. A file read in another encoding is saved
+    back in that encoding, with its own line endings (LF only stays LF only, CR only stays CR only) and its own
+    mark or none. Before a file is shown its text is encoded again: when the bytes would not come back exactly,
+    it is **opened read-only** with a plain message. Opened read-only, for example: a program's file or a
+    picture (a NUL inside); a file with CRLF and LF mixed, or one stray lone CR; a UTF-8 marked file with an
+    invalid byte; a UTF-16 file with an unpaired half or an odd last byte; on a PC whose code page has holes, a
+    byte it has no letter for. Read-only text can be read, searched and copied; nothing changes it; Save says it
+    was opened read-only and offers Save As, which writes UTF-8 and never over the file it came from.
+  - **Saving**: the text encoded on the window's thread (60 ms for 100 MB), written under a temporary name in
+    the same folder and put in place (`state_file::write_whole`): a read-only file, a file another program holds
+    open, a folder in the way, a full disk leave the old file whole and no temporary file, and say so. A
+    character the file's encoding cannot hold (a Cyrillic letter typed into an ANSI file) is **never replaced
+    by "?"**: Save refuses and says to use Save As, which then writes UTF-8. **A file changed on the disk** by
+    another program since it was read or saved (its size or time differ) is not written over: Save says so and
+    offers Save As. After a save the title names the file and the text is unchanged from then on.
+  - A file on the command line is opened at the start (a missing one: "Cannot find the <file> file.", an
+    untitled text; 98 asked whether to create it: PROVISIONAL).
+- **notepad.txt** (`notepad::settings`, through `state_file`, in OWN_FILES and DATA_FILES, docs/files.md): the
+  restored window (its corner in screen pixels, its size in 1x pixels), maximized, Word Wrap, the last folder.
+  95's and 98's Notepad remembered nothing; Bevel95's rule "state persists" keeps these (XP kept them too).
+- **Word Wrap's background measuring** runs on a timer of the window (15 ms, about 4 MB of lines a tick) only
+  while blocks are left; a selection held past the text's edge scrolls on a 50 ms timer.
+- **Find** opens 98's Find window beside Notepad (`Kind::Owned`: both stay usable), at 98's place for the first
+  window ((54, 162) on the screen); Find Next (F3) with nothing searched yet opens it (98's).
+- **About Notepad**: the shell's About box, as the other programs' (`calculator::dialogs::About`).
+- The log gets no file names and no text: only that a file was opened read-only, refused, could not be read
+  or saved (with Windows' error number), that Windows asked to end with changed text.
+- windows-sys features of `notepad`: `Win32_Foundation`, `Win32_Globalization` (GetACP, GetCPInfo,
+  MultiByteToWideChar), `Win32_Graphics_Gdi`, `Win32_System_SystemInformation` (GetLocalTime,
+  GlobalMemoryStatusEx), `Win32_UI_Input_KeyboardAndMouse`, `Win32_UI_WindowsAndMessaging`. None added elsewhere.
+- **Tests that a file is never damaged**: `notepad::encoding::tests` (each encoding found and given back byte for
+  byte; what would not come back is read-only: NUL, mixed endings, a lone CR, invalid UTF-8 behind its mark,
+  unpaired UTF-16, an odd byte, a code page's hole; a character the file cannot hold refused, never replaced),
+  `programs/notepad/tests/saving.rs` (six files read and saved unchanged are on the disk byte for byte, 98's own
+  T1.TXT too; an edit keeps UTF-8 and LF only; a read-only file, a file held open without sharing and a folder in
+  the way: the old file whole, no temporary file), `window::tests::a_read_only_file_is_never_changed` (typing,
+  Backspace, Delete, Cut, Paste, Time/Date change nothing, the text stays unmodified), `notepad_big.rs` (100 MB
+  undone back is the file byte for byte).
+- **Live** (`tools/dev/notepad.ps1`, a Notepad built in this folder with scratch data in
+  `private/scratch/notepad-live`, files only in its `files` folder, each window photographed alone; the clipboard
+  never touched): a file given on the command line opened (`caps/opened-main.png`); Ctrl+End, " ok", Enter,
+  "new" typed and Word Wrap on by Alt+E W (`caps/typed-main.png`); Alt+F S saved it: the file on the disk is the
+  old bytes and " ok" CRLF "new", byte for byte; a change and the close message: the question with the whole
+  path (`caps/ask-box.png`), No closed it and the file stayed as saved; a file with a NUL opened read-only with
+  its message (`caps/readonly-box.png`), typing and Backspace did nothing, Save refused, its bytes unchanged;
+  Find for "zzz": 98's Find window at 98's place and "Cannot find" (`caps/find-box.png`); WM_QUERYENDSESSION
+  posted to Notepad alone with changed text: the question came up (`caps/queryend-box.png`), Esc kept it running,
+  the log line written; notepad.txt kept the window, Word Wrap and the folder. Not tried live: a real shut-down,
+  the clipboard (Cut, Copy, Paste), Save As over a file (Windows' own window asks), a 100 MB file in the window.

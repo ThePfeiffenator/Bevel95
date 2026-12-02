@@ -49,7 +49,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     ICONINFO, IsIconic, SetWindowPlacement, WINDOWPLACEMENT,
     KillTimer, PostMessageW, RegisterWindowMessageW, SC_KEYMENU, SIZE_MINIMIZED, SW_SHOW, SWP_NOACTIVATE,
     SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow, WA_CLICKACTIVE, WA_INACTIVE, WM_ACTIVATE,
-    WM_CAPTURECHANGED, WM_CHAR, WM_CLOSE, WM_ERASEBKGND, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
+    WM_CAPTURECHANGED, WM_CHAR, WM_CLOSE, WM_QUERYENDSESSION, WM_ERASEBKGND, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
     WM_LBUTTONUP, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCLBUTTONDOWN,
     WM_PAINT, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETFOCUS, WM_SETICON, WM_SIZE, WM_SYSCHAR,
     WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_TIMER, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_MINIMIZEBOX,
@@ -80,6 +80,11 @@ pub trait Hosted: Sized + 'static {
     /// Handles a user close request (Alt+F4 or WM_CLOSE). A dialog can treat it as Cancel.
     fn request_close() {
         close::<Self>();
+    }
+    /// Windows asks whether the session may end (WM_QUERYENDSESSION). False: not yet (unsaved work;
+    /// the window asks the person itself, after this returns). Called with the window borrowed.
+    fn query_end_session(&mut self) -> bool {
+        true
     }
     /// The window's own timers: (id, milliseconds); id 1 is the caret's.
     fn timers() -> &'static [(usize, u32)] {
@@ -688,6 +693,12 @@ impl<H: Hosted> Host<H> {
                 let (x, y) = point(lparam);
                 form.set_screen(s.old(x) + ox, s.old(y) + oy);
                 (None, Vec::new(), true)
+            }
+            // Windows is ending (shutting down, signing out): a window holding a person's unsaved work
+            // may say not yet and ask (Notepad); every other window lets it end, as Windows' default.
+            WM_QUERYENDSESSION => {
+                let ok = self.hosted.query_end_session();
+                return (Some(LRESULT::from(ok)), Vec::new());
             }
             WM_CLOSE => (Some(0), vec![Effect::Close], false),
             _ => return (None, Vec::new()),

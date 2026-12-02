@@ -80,7 +80,7 @@ const LEGACY_FILES: &str = include_str!("../../../tools/legacy-files.txt");
 /// The files Bevel95 and its programs write into the data folder, which Remove deletes (and
 /// with them gone, the folder itself goes; files the owner put there stay, and so does it).
 /// docs/files.md lists the same.
-const DATA_FILES: [&str; 24] = [
+const DATA_FILES: [&str; 25] = [
     "settings.txt",
     "desktop.txt",
     "background.txt",
@@ -97,6 +97,7 @@ const DATA_FILES: [&str; 24] = [
     "solitaire.txt",
     "calculator.txt",
     "paint.txt",
+    "notepad.txt",
     "explorer-web.txt",
     "update-check.txt",
     // A portable copy's record of its own desktop shortcuts (brief 128, `portable_links::RECORD`).

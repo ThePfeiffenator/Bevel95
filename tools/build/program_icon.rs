@@ -34,6 +34,8 @@ fn main() {
         "explorer-web" => bevel_core::web::art::exe_icon(),
         // Paint's pencil cup, its 4-bit 16x16 and 32x32 pictures (Windows 98's MSPAINT.EXE, group 2).
         "paint" => (bevel_core::paint_app::art::icon(16), bevel_core::paint_app::art::icon(32)),
+        // Notepad's notepad, its 4-bit 16x16 and 32x32 pictures (Windows 98's NOTEPAD.EXE, group 1).
+        "notepad" => (bevel_core::notepad::icon(16), bevel_core::notepad::icon(32)),
         _ => panic!("no executable icon for {program}"),
     };
 

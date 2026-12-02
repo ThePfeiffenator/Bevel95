@@ -31,6 +31,8 @@ stay, and so does the folder then.
 - `paint.txt`: where Paint's window was, how big, and whether maximized; the size of the last
   picture (a new picture takes it); which of the tool box, color box and status bar show; the
   four recent pictures (their full paths) and the folder the last one was opened from or saved in.
+- `notepad.txt`: where Notepad's window was, how big, and whether maximized; Word Wrap on or off;
+  the folder a file was last opened from or saved in (its full path). Never the text or a file's name.
 - `explorer-web.txt`: where the Internet Explorer window was and how big, and its View menu's
   Status Bar and Classic Scroll Bars.
 - `update-check.txt`: the newer version the check for a new version found, so that the menu

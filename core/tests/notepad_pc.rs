@@ -93,8 +93,8 @@ pub fn compare_window(ours: &Framebuffer, theirs: &Framebuffer, skip: &[bevel_co
 #[ignore = "needs the private captures"]
 fn the_window_is_98s() {
     use bevel_core::fb::Rect;
-    let icon = || bevel_core::fb::Icon { width: 16, height: 16, pixels: vec![0; 256] };
-    let skip = [Rect::new(6, 5, 16, 16), Rect::new(7, 45, 2, 15)];
+    let icon = || bevel_core::notepad::window_icon(16);
+    let skip = [Rect::new(7, 45, 2, 15)];
     let cases: [(&str, Option<&str>, bool); 5] = [
         ("first-start-window", None, false),
         ("long-line", Some("LONG.TXT"), false),
@@ -129,6 +129,68 @@ fn the_window_is_98s() {
         total_bad += bad;
     }
     assert_eq!(total_bad, 0);
+}
+
+/// A form painted alone, compared with a capture where it stands best within `near` +- 6 pixels:
+/// (where, compared, differing).
+fn best_place<F: bevel_core::kit::Form>(form: &mut F, theirs: &Framebuffer, near: (i32, i32)) -> ((i32, i32), usize, usize) {
+    let r = bevel_core::text::stored("MS Sans Serif", 11, false).unwrap();
+    let b = bevel_core::text::stored("MS Sans Serif", 11, true).unwrap();
+    let fonts = bevel_core::text::Fonts { regular: &r, bold: &b };
+    form.layout(&fonts);
+    let (w, h) = form.size();
+    let mut ours = Framebuffer::new(w, h, 0);
+    form.paint(&mut ours, &bevel_core::theme::WIN98, &fonts);
+    let mut best = ((0, 0), 0, usize::MAX);
+    for dy in -6..=6 {
+        for dx in -6..=6 {
+            let (x0, y0) = (near.0 + dx, near.1 + dy);
+            let bad = (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).filter(|&(x, y)| ours.get(x, y) & 0xFF_FFFF != theirs.get(x0 + x, y0 + y) & 0xFF_FFFF).count();
+            if bad < best.2 {
+                best = ((x0, y0), (w * h) as usize, bad);
+            }
+        }
+    }
+    // BEVEL95_NOTEPAD_DIFF=1: the rows that differ, ours and 98's ('#' black, '.' white, '-' face, 'o' grey).
+    if std::env::var("BEVEL95_NOTEPAD_DIFF").is_ok() {
+        let key = |c: u32| match c & 0xFF_FFFF {
+            0xFFFFFF => '.',
+            0x000000 => '#',
+            0xC0C0C0 => '-',
+            0x808080 => 'o',
+            _ => '?',
+        };
+        let (x0, y0) = best.0;
+        for y in 0..h {
+            let a: String = (0..w).map(|x| key(ours.get(x, y))).collect();
+            let t: String = (0..w).map(|x| key(theirs.get(x0 + x, y0 + y))).collect();
+            let n = (0..w).filter(|&x| ours.get(x, y) & 0xFF_FFFF != theirs.get(x0 + x, y0 + y) & 0xFF_FFFF).count();
+            if n > 0 {
+                let first = (0..w).find(|&x| ours.get(x, y) & 0xFF_FFFF != theirs.get(x0 + x, y0 + y) & 0xFF_FFFF).unwrap();
+                let at = |x: i32| format!("{:06X}/{:06X}", ours.get(x, y) & 0xFF_FFFF, theirs.get(x0 + x, y0 + y) & 0xFF_FFFF);
+                println!("{y:3}: {n} differ, first at x {first} ({})", at(first));
+                if a.contains('?') && t.contains('?') {
+                    continue;
+                }
+                println!("    {a}\n    {t}");
+            }
+        }
+    }
+    best
+}
+
+/// 98's "Save changes?" question and its Find window against the captures (`msg-save-changes`,
+/// `dlg-find-2`). The question is Paint's box with Notepad's title and lines.
+#[test]
+#[ignore = "needs the private captures"]
+fn the_question_and_the_find_window_are_98s() {
+    let mut q = bevel_core::paint_app::question::SaveQuestion::new(bevel_core::theme::Era::Win98, "The text in the Untitled file has changed.\n\nDo you want to save the changes?", false).titled("Notepad");
+    let (at, n, bad) = best_place(&mut q, &capture("msg-save-changes"), (269, 244));
+    println!("the question: at {at:?}, {n} pixels compared, {bad} differ");
+    let mut f = bevel_core::notepad::find::FindDialog::new(bevel_core::theme::Era::Win98, &Default::default());
+    bevel_core::kit::Form::set_active(&mut f, true);
+    let (at, n, bad2) = best_place(&mut f, &capture("dlg-find-2"), (54, 162));
+    println!("the Find window: at {at:?}, {n} pixels compared, {bad2} differ");
 }
 
 /// Where 98's Notepad put its first cell on the screen (`first-start-window`: the edit area's

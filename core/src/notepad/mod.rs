@@ -11,6 +11,7 @@ use crate::text::Font;
 pub mod encoding;
 pub mod find;
 pub mod menus;
+pub mod settings;
 pub mod text;
 pub mod window;
 
@@ -20,6 +21,27 @@ pub use window::{NotepadWindow, Part};
 pub fn fixedsys() -> &'static Font {
     static FONT: LazyLock<Font> = LazyLock::new(|| crate::text::stored(FACE, CELL_H, false).expect("the stored Fixedsys letters"));
     &FONT
+}
+
+/// 98's notepad pictures, 16x16 then 32x32, R G B A: icon group 1 (4-bit) and group 2 (8-bit).
+const PROGRAM: &[u8] = crate::art::bytes("notepad/program", crate::art::ANY);
+const WINDOW: &[u8] = crate::art::bytes("notepad/window", crate::art::ANY);
+
+/// Notepad's picture at 16 or 32 for its file, the Start menu and Quick Search (group 1).
+pub fn icon(size: i32) -> crate::fb::Icon {
+    icon_from(PROGRAM, size)
+}
+
+/// The window's caption and taskbar button (group 2's 8-bit pictures, as 98's caption shows).
+pub fn window_icon(size: i32) -> crate::fb::Icon {
+    icon_from(WINDOW, size)
+}
+
+fn icon_from(data: &[u8], size: i32) -> crate::fb::Icon {
+    const SMALL: usize = 16 * 16 * 4;
+    let (width, rgba) = if size == 32 { (32, &data[SMALL..]) } else { (16, &data[..SMALL]) };
+    let pixels = rgba.as_chunks::<4>().0.iter().map(|&[r, g, b, a]| u32::from_be_bytes([a, r, g, b])).collect();
+    crate::fb::Icon { width, height: width, pixels }
 }
 
 /// The face's name among the stored letters.
