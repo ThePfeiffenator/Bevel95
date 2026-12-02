@@ -5222,6 +5222,27 @@ it, but write nothing).
   job runs (the same give-up path; `--after` by its test), Setup's Update and Remove against a
   finishing bar (their words by the test), install.ps1's mark check (its "finishing" branch).
 
+### Repairs after the audit of 2026-12-02 (finding 6: every drive letter read on a window's thread)
+- **Empty Recycle Bin** (confirmed in the code: `confirm::ask_empty` counted the Recycle Bin and
+  read each drive's `$Recycle.Bin` for the one item's name on the bar's or the desktop's thread):
+  both are read on a thread of their own now (`off_thread::run`); the question comes when the
+  answer is in, as before. The name is read only on the drives Windows lists
+  (`file_ops::drive_letters`), a fixed drive at once, any other (removable, network, CD) on a
+  thread of its own given at most 2 s (`file_ops::within_time`): a drive that does not answer is
+  skipped (logged without its letter), and the question then counts instead of naming. The
+  emptying itself was already off the thread and counted as a file job (`file_ops::on_thread`).
+- **The same fault in folders.exe**: `read_my_computer` asked every drive for its label
+  (GetVolumeInformationW) and free space (GetDiskFreeSpaceExW) also when called on a window's
+  thread (the address bar's list, a typed drive's name, the drive of a missing disc, the
+  Recycle Bin's item), so a mapped drive whose server is away held the window. On a window's
+  thread it now asks no drive: the label is the one the reading threads last read
+  (`DRIVE_LABELS`), and those callers use no free space. A drive not read yet shows without
+  its label until a folder or the tree has read My Computer once.
+- Other walks of every drive: Bevel95's BitLocker check runs only on reading threads; none other
+  was found on a window's or the bar's thread.
+- Test: `file_ops::tests::a_drive_that_does_not_answer_is_skipped`. Not tried live with an
+  unreachable network drive (none on this PC).
+
 ## Settings and state files are written whole and never replaced unread (2026-11-18, the safety review)
 - **Why** (found by the safety review of 2026-11-18, B1 and suspected 4): a settings.txt the bar
   could not read (saved by Notepad as UTF-16, an ANSI file with an accented letter, a moment's

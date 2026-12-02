@@ -124,7 +124,7 @@ pub fn open_name(target: &Target) -> String {
 /// done, so the program does not end in the middle of it.
 pub fn on_thread(name: &str, job: impl FnOnce() + Send + 'static) -> bool {
     let running = crate::jobs::Running::start();
-    let spawned = std::thread::Builder::new().name(name.into()).spawn(move || {
+    let spawned = crate::worker::spawn(name, move || {
         let _running = running;
         // SAFETY: COM for this thread.
         unsafe { CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32) };
@@ -1180,25 +1180,74 @@ pub fn recycle_bin_count() -> i64 {
 /// The name of the one item in the Recycle Bin, for the question before emptying it: read from
 /// the Recycle Bin's own record of it ($I file: its original path), on each drive's
 /// $Recycle.Bin, in the folders this user may read. Only read, never changed.
+///
+/// Never on a window's thread (it asks every drive). Only the drives Windows lists are read; a
+/// fixed drive at once, any other (removable, network, CD) on a thread of its own, given at most
+/// `SLOW_DRIVE_WAIT`: a drive that does not answer by then is skipped (the audit of 2026-12-02,
+/// finding 6).
 pub fn recycle_bin_single_name() -> Option<String> {
+    use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
+    const DRIVE_FIXED: u32 = 3;
+    // SAFETY: a plain query.
+    let drives = unsafe { GetLogicalDrives() };
     let mut names = Vec::new();
-    for letter in b'A'..=b'Z' {
-        let root = PathBuf::from(format!("{}:\\$Recycle.Bin", letter as char));
-        let Ok(users) = std::fs::read_dir(&root) else { continue };
-        for user in users.flatten() {
-            let Ok(entries) = std::fs::read_dir(user.path()) else { continue };
-            for e in entries.flatten() {
-                let file = e.file_name().to_string_lossy().into_owned();
-                if !file.starts_with("$I") {
-                    continue;
-                }
-                if let Ok(bytes) = std::fs::read(e.path()) {
-                    names.extend(original_name(&bytes));
-                }
-            }
+    for letter in drive_letters(drives) {
+        let root = wide(&format!("{letter}:\\"));
+        // SAFETY: a null-terminated root path; the type comes from Windows' own list (no disk is
+        // asked).
+        let fixed = unsafe { GetDriveTypeW(root.as_ptr()) } == DRIVE_FIXED;
+        let read = move || recycle_names_on(letter);
+        if fixed {
+            names.extend(read());
+        } else if let Some(found) = within_time(SLOW_DRIVE_WAIT, read) {
+            names.extend(found);
+        } else {
+            log("Empty Recycle Bin: a drive that is not fixed did not answer within 2 s; skipped");
+        }
+        if names.len() > 1 {
+            break;
         }
     }
     (names.len() == 1).then(|| names.remove(0))
+}
+
+/// How long a drive that is not fixed may take to show its Recycle Bin.
+const SLOW_DRIVE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// The letters of the drives in Windows' bit mask of them (GetLogicalDrives: bit 0 is A).
+fn drive_letters(mask: u32) -> Vec<char> {
+    (0..26u8).filter(|n| mask & (1 << n) != 0).map(|n| (b'A' + n) as char).collect()
+}
+
+/// The original names of the items in drive `letter`'s Recycle Bin that this user may read.
+fn recycle_names_on(letter: char) -> Vec<String> {
+    let mut names = Vec::new();
+    let root = PathBuf::from(format!("{letter}:\\$Recycle.Bin"));
+    let Ok(users) = std::fs::read_dir(&root) else { return names };
+    for user in users.flatten() {
+        let Ok(entries) = std::fs::read_dir(user.path()) else { continue };
+        for e in entries.flatten() {
+            let file = e.file_name().to_string_lossy().into_owned();
+            if !file.starts_with("$I") {
+                continue;
+            }
+            if let Ok(bytes) = std::fs::read(e.path()) {
+                names.extend(original_name(&bytes));
+            }
+        }
+    }
+    names
+}
+
+/// `work` on a thread of its own, its answer if it came within `limit` (else it is left to end
+/// by itself and None comes back).
+pub fn within_time<T: Send + 'static>(limit: std::time::Duration, work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    crate::worker::spawn("slow drive", move || {
+        let _ = tx.send(work());
+    })
+    .ok()?;
+    rx.recv_timeout(limit).ok()
 }
 
 /// The original file name in a Recycle Bin record ($I file): version 1 has the path at byte 24
@@ -1240,6 +1289,18 @@ pub fn empty_recycle_bin() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The Recycle Bin's reading asks only the drives Windows lists, and a drive that does not answer
+    /// is given its limit and skipped (the audit of 2026-12-02, finding 6).
+    #[test]
+    fn a_drive_that_does_not_answer_is_skipped() {
+        assert_eq!(drive_letters((1 << 25) | 0b101), ['A', 'C', 'Z']);
+        assert!(drive_letters(0).is_empty());
+        let started = std::time::Instant::now();
+        assert_eq!(within_time(std::time::Duration::from_millis(200), || std::thread::sleep(std::time::Duration::from_secs(3600))), None);
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        assert_eq!(within_time(std::time::Duration::from_secs(5), || vec!["one item".to_string()]), Some(vec!["one item".to_string()]));
+    }
 
     /// A live test's command takes from the clipboard only a test's own items (the third safety
     /// review of 2026-11-18, C4: a test's Paste took whatever was there); outside a test, anything.

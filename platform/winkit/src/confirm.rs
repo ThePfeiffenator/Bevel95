@@ -189,15 +189,32 @@ pub fn close_asked() {
     kit::close::<ConfirmHost>();
 }
 
-/// Empty Recycle Bin: the look's question (one item by its name, several by their number).
+/// Empty Recycle Bin: the look's question (one item by its name, several by their number). The
+/// Recycle Bin is read on a thread of its own, never on the window's (the audit of 2026-12-02,
+/// finding 6: it read every drive letter there, and a network drive whose server is away held the
+/// bar or the desktop for its network timeout); the question comes when the answer is in.
 pub fn ask_empty(place: Place, by_keyboard: bool) {
-    let n = file_ops::recycle_bin_count();
-    let question = match (n, file_ops::recycle_bin_single_name()) {
-        (0, _) => return,
-        (1, Some(name)) => Question::EmptyOne(name),
-        (n, _) => Question::EmptySeveral(n.max(1) as usize),
-    };
-    ask(place, question, Pending::EmptyRecycleBin, by_keyboard);
+    let started = crate::off_thread::run(
+        "recycle bin question",
+        || (file_ops::recycle_bin_count(), file_ops::recycle_bin_single_name()),
+        move |(n, name): (i64, Option<String>)| {
+            if let Some(question) = empty_question(n, name) {
+                ask(place, question, Pending::EmptyRecycleBin, by_keyboard);
+            }
+        },
+    );
+    if !started {
+        log("Empty Recycle Bin: the Recycle Bin could not be read off the window's thread; no question");
+    }
+}
+
+/// The question for a Recycle Bin of `n` items (`name`: the one item's name, when read).
+fn empty_question(n: i64, name: Option<String>) -> Option<Question> {
+    match (n, name) {
+        (0, _) => None,
+        (1, Some(name)) => Some(Question::EmptyOne(name)),
+        (n, _) => Some(Question::EmptySeveral(n.max(1) as usize)),
+    }
 }
 
 thread_local! {

@@ -497,6 +497,10 @@ fn read_desktop(era: Era) -> Option<(Vec<Seen>, usize, u64)> {
     Some((seen, hidden, total))
 }
 
+/// The drives' labels as the reading threads last read them, for a window's thread, which asks no
+/// drive (`read_my_computer`).
+static DRIVE_LABELS: std::sync::Mutex<Option<HashMap<char, String>>> = std::sync::Mutex::new(None);
+
 /// This PC's drives as My Computer shows them, with their free space, then (in each look's order)
 /// Control Panel and Printers (Windows 2000 had no Printers there). `ask_lock`: a drive that cannot
 /// be read is asked whether it is locked by BitLocker (on a reading thread only: false on a
@@ -526,7 +530,16 @@ fn read_my_computer(era: Era, ask_lock: bool) -> Snapshot {
         };
         let mut label = [0u16; 261];
         let mut label_text = String::new();
-        if kind != DriveKind::Floppy {
+        // On a window's thread (`ask_lock` false) no drive is asked anything: a network drive whose
+        // server is away, or a slow disc, would hold the window for its timeout (the audit of
+        // 2026-12-02, finding 6, the same fault). The label is the one a reading thread last read.
+        if !ask_lock {
+            if let Ok(known) = DRIVE_LABELS.lock()
+                && let Some(l) = known.as_ref().and_then(|k| k.get(&letter))
+            {
+                label_text = l.clone();
+            }
+        } else if kind != DriveKind::Floppy {
             // SAFETY: a null-terminated root and a buffer of the length given.
             let ok = unsafe {
                 GetVolumeInformationW(w.as_ptr(), label.as_mut_ptr(), label.len() as u32, null_mut(), null_mut(), null_mut(), null_mut(), 0)
@@ -534,8 +547,11 @@ fn read_my_computer(era: Era, ask_lock: bool) -> Snapshot {
             if ok != 0 {
                 let len = label.iter().position(|&c| c == 0).unwrap_or(0);
                 label_text = String::from_utf16_lossy(&label[..len]);
+                if let Ok(mut known) = DRIVE_LABELS.lock() {
+                    known.get_or_insert_with(HashMap::new).insert(letter, label_text.clone());
+                }
                 note_lock(letter, false);
-            } else if ask_lock {
+            } else {
                 // SAFETY: a plain query, right after the call that failed.
                 lock_after_failed_read(letter, drive_type, unsafe { GetLastError() });
             }
@@ -622,7 +638,7 @@ fn xp_computer_folders() -> Vec<Item> {
 fn start_reader(id: usize, shows: Shows, era: Era, stop: Arc<AtomicBool>, hub: HWND, by: StartedBy) {
     let hub = hub as usize;
     let generation = GENERATIONS.lock().map(|mut g| g.get_or_insert_with(Generations::default).start(id)).unwrap_or(0);
-    let spawned = std::thread::Builder::new().name("folder reader".into()).spawn(move || {
+    let spawned = bevel_winkit::worker::spawn("folder reader", move || {
         bevel_winkit::com::init();
         let mut last: Option<(Vec<Seen>, usize, u64)> = None;
         let mut last_drives: Option<Vec<(String, String)>> = None;
@@ -1393,7 +1409,7 @@ fn apply_web(h: &mut FolderHost, era: Era) {
 /// Opens Windows' own window for `target` (a shell: place or a Control Panel item) on a thread of
 /// its own.
 fn shell_open(target: String) {
-    let spawned = std::thread::Builder::new().name("folder open".into()).spawn(move || {
+    let spawned = bevel_winkit::worker::spawn("folder open", move || {
         bevel_winkit::com::init();
         let file = wide(&target);
         // SAFETY: a null-terminated name; a null verb is its default command.
@@ -1750,7 +1766,7 @@ fn ask(what: Ask) {
     let serial = NEXT_ASK.with(|n| n.replace(n.get() + 1));
     ASKED.with(|a| a.borrow_mut().push(Asked { serial, what: what.clone(), deadline: std::time::Instant::now() + PATIENCE, opened: None }));
     let hub = HUB_FOR_THREADS.load(Ordering::SeqCst);
-    let spawned = std::thread::Builder::new().name("folder place".into()).spawn(move || {
+    let spawned = bevel_winkit::worker::spawn("folder place", move || {
         let mut answer = Answer { serial, hub, reading: None };
         bevel_winkit::com::init();
         let found = resolve(&what, era);
@@ -2205,7 +2221,7 @@ fn read_tab_facts(hwnd: HWND, tab: u64, id: usize, shows: Shows) {
 
 fn read_place_facts_as(id: usize, shows: Shows, tab: Option<FactsFor>) {
     let hub = HUB_FOR_THREADS.load(Ordering::SeqCst);
-    let spawned = std::thread::Builder::new().name("folder place".into()).spawn(move || {
+    let spawned = bevel_winkit::worker::spawn("folder place", move || {
         bevel_winkit::com::init();
         if let Shows::Folder(p) = &shows
             && !p.is_dir()
@@ -2420,7 +2436,7 @@ fn read_tree_rows(hwnd: HWND, era: Era, ids: Vec<String>, by: OpenedBy) {
         return;
     }
     let (w, hub) = (hwnd as usize, HUB_FOR_THREADS.load(Ordering::SeqCst));
-    let spawned = std::thread::Builder::new().name("tree reader".into()).spawn(move || {
+    let spawned = bevel_winkit::worker::spawn("tree reader", move || {
         bevel_winkit::com::init();
         for id in ids {
             let rows = tree_rows(era, &id);
@@ -3880,7 +3896,7 @@ fn open_target_from(t: Target, here: Option<(usize, usize)>) {
             let target = if name.starts_with("::") { format!("shell:{name}") } else { name };
             let link = bevel_core::folder::shortcut::is_shortcut(&target);
             let hub = HUB_FOR_THREADS.load(Ordering::SeqCst);
-            let spawned = std::thread::Builder::new().name("folder open".into()).spawn(move || {
+            let spawned = bevel_winkit::worker::spawn("folder open", move || {
                 if link && let Some(folder) = bevel_winkit::shortcut::folder_of(&target, bevel_winkit::shortcut::PATIENCE) {
                     log("folders: a shortcut to a folder opens in a folder window");
                     if let Ok(mut f) = LINKS_FOUND.lock() {
@@ -5007,7 +5023,7 @@ fn go_typed(hwnd: HWND) {
             // The tab that typed it: its message's OK acts only there (the second review's N2).
             let tab = kit::with::<FolderHost, _>(|h| h.tab).unwrap_or(0);
             let hub = HUB.with(Cell::get) as isize;
-            let spawned = std::thread::Builder::new().name("folder address".into()).spawn(move || {
+            let spawned = bevel_winkit::worker::spawn("folder address", move || {
                 bevel_winkit::com::init();
                 let (file, folder) = (wide(&target), wide(&start_in));
                 // One of a portable copy's own programs is told where its data is (`log::flag_for`).
