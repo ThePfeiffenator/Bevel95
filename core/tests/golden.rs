@@ -1036,6 +1036,20 @@ fn display_scene(theme: &Theme, era: Era, fonts: &Fonts, which: &str) -> Framebu
             p.set_shown(Choice { wallpaper: Some("Windows 2000".into()), show: Show::Center, pattern: None });
             p.focus = bevel_core::display::form::Part::List(bevel_core::display::form::Which::Wallpaper);
         }
+        // The Effects page with the look's own icons and Bevel95's three, the list with the
+        // keyboard; "-hidden": My Documents taken off on the page and selected.
+        "display-effects" | "display-effects-hidden" => {
+            use bevel_core::desktop_icons::{System, own_icon_list};
+            p.set_icons(own_icon_list(era, false).into_iter().map(|s| (s, true)).collect());
+            p.show_page(1);
+            p.focus = bevel_core::display::form::Part::IconList;
+            p.show_keys = true;
+            if which == "display-effects-hidden" {
+                let at = own_icon_list(era, false).iter().position(|&s| s == System::MyDocuments).unwrap_or(0);
+                p.select_icon(at);
+                p.toggle_icon();
+            }
+        }
         _ => {}
     }
     let mut fb = Framebuffer::new(404, 448, 0);
@@ -2099,6 +2113,18 @@ fn scenes() -> Vec<Scene> {
             "Display Properties with a picture of the person's own chosen with Browse... (a test picture): in the list by its name where Windows' order puts it, on the monitor scaled as each Windows scaled its pictures",
             display_scene(theme, era, &fonts, "display-own-picture"),
         );
+        if era != Era::Win95 {
+            add(
+                "display-effects",
+                "Display Properties' Effects page (98, 2000; GitHub issue 18): Bevel95's own desktop icons in the original's list, Hide Icon and Show All where Change Icon... and Default Icon stood, the other boxes grayed with the original's ticks",
+                display_scene(theme, era, &fonts, "display-effects"),
+            );
+            add(
+                "display-effects-hidden",
+                "The Effects page with My Documents taken off (faded) and selected: its button reads Show Icon, Show All and Apply usable",
+                display_scene(theme, era, &fonts, "display-effects-hidden"),
+            );
+        }
         if era == Era::Win2000 {
             add(
                 "display-jpeg-list",

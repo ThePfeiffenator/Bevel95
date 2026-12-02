@@ -3357,8 +3357,11 @@ it, but write nothing).
     folder windows' tree keeps it too. The bar asks with the look's confirm window
     (`delete_confirm::Question::TakeOff` / `TakeOffSeveral`, title "Bevel95", the warning picture,
     PROVISIONAL words: "Take 'My Computer' off the desktop? Nothing is deleted. You can put it back
-    in Bevel95 Settings > Desktop > Desktop Icons."); Yes hands the icons to the desktop's thread.
-  - **The Desktop Icons window** (`core::own_icons`, `platform/win/src/own_icons_window.rs`): Bevel95
+    in Bevel95 Settings > Desktop > Desktop Icons."; in 98 and 2000 "... in Display Properties >
+    Effects." since the same day, below); Yes hands the icons to the desktop's thread.
+  - **The Desktop Icons window** (`core::own_icons`, `platform/win/src/own_icons_window.rs`; since
+    the same day only in the 95 look and under XP: 98 and 2000 have Display Properties > Effects,
+    below): Bevel95
     Settings' Desktop page was full (its three groups end at y 308 of 361), so a button "Desktop
     &Icons..." stands 8 below them at their right edge (grayed while Bevel95's desktop is switched
     off; `Part::DesktopIcons`). It opens a small kit window over Bevel95 Settings (placed as Remove
@@ -3391,6 +3394,95 @@ it, but write nothing).
     `*-desktop-icons-window` (95, 98, 2000) and `win98-desktop-icons-taken-off`. Not tried live: the
     owner's desktop is not touched by a builder (private/checklists.md, "Desktop icons taken off and
     put back").
+- **The classic place: Display Properties > Effects in the 98 and 2000 looks (2026-12-02, the
+  same day; the owner, showing Windows 98's own Effects page: "This is about the issue the person
+  posted: the desktop icons, controlled by a classic like setting rather than a new setting." and
+  "yes I would like to go toward that faithful settings box since it does exactly what we need in
+  the old system and new. We can choose the defaults we want also. About the change icon but not
+  hide, let's replace change icon with show/hide or something like that, since changing icons isn't
+  really something people will want anyway.")**.
+  - **What the originals' page was**: 98's PLUSTAB.DLL dialog 101 and 2000's plustab.dll dialog 2
+    (read off the Reference PCs' disks: `private/probes/effects/dialogs-*-plustab.txt`), the
+    captures `win98-truecolor-display-effects` and `win2000-truecolor-display-effects`. A group
+    "&Desktop icons" with a list view (LVS_ICON, single selection, aligned left: one row of icons
+    with a horizontal scroll bar) of My Computer, My Documents, Network Neighborhood (2000: My
+    Network Places), Recycle Bin (full) and (empty); "&Change Icon..." and "D&efault Icon" under
+    it; 98's "&Hide icons when the desktop is viewed as a Web page"; a group "Visual effects": 98's
+    five boxes (Use large icons, Show icons using all possible colors (ticked), Animate windows,
+    menus and lists (ticked), Smooth edges of screen fonts, Show window contents while dragging),
+    2000's six and a list (Use transition effects (ticked) with "Fade effect", Smooth edges, Use
+    large icons, Show icons using all possible colors (ticked), Show window contents while dragging
+    (ticked), Hide keyboard navigation indicators until I use the Alt key (ticked)).
+  - **Built** (`core::display::effects`, the page in `display::form`): each look's own page from its
+    own template (dialog units from the page's origin 13, 51, as the Background page), compared
+    with each capture by `core/tests/effects_pc.rs` (ignored: it needs the captures): **0 pixels of
+    the page's chrome differ** in either look (window, title, page, both groups, the list's frame,
+    the buttons' frames, OK, Cancel, Apply: 109,542 and 112,678 pixels); in 98 the first two icons
+    (the original's own My Computer and My Documents) have every pixel in its place, their colors
+    being the desktop's pictures (984 pixels: the shell's image list changes nearly every color
+    slightly, the page's list drew the files' own). Found on the PCs: the list draws a selected
+    icon as a checkerboard of the selection color even in True Color (its own top-left pixel
+    colored), not the desktop's half and half; the selected icon has no focus rectangle as the page
+    comes up (a click or a key in the list gives it one); the list counts the last icon's cell 71
+    wide (the thumb: 262 of 296 for five icons). An arrow of its scroll bar moves it 16 pixels
+    (PROVISIONAL, not measured). Keys: Left, Right, Home, End, a first letter; Up and Down find
+    nothing (one row). The page comes up with the keyboard in the list (the captures).
+  - **The tab row**: only the tabs that work show (the owner, 2026-11-21), so the sheet has two,
+    Background and Effects, side by side from the left with the originals' tab metrics (the words
+    plus 6 on each side, the chosen tab 2 larger); the originals had six (98: Background, Screen
+    Saver, Appearance, Effects, Web, Settings; 2000 with Web before Effects). Effects shows only
+    while Bevel95's desktop is there (it holds the icons); 95's Display Properties never has it (95
+    had no Effects page: each look stays pure).
+  - **What departs from the originals, on purpose and as small as possible**:
+    - The list shows every icon Bevel95 itself can put on the look's desktop
+      (`desktop_icons::own_icon_list`: the look's own and Internet Explorer, Windows Explorer,
+      Outlook Express) in the desktop's order, an icon whose program file is missing left out; the
+      two Recycle Bins are one "Recycle Bin" (nothing changes its picture here: the empty one is
+      drawn). An icon taken off the desktop is drawn faded, as the look drew a cut icon
+      (`desktop_icons::cut_picture` over the list's white), so the state shows at a glance.
+    - The first button reads "Hide I&con" while the selected icon shows and "Show I&con" while it
+      is taken off, the second "Sh&ow All" (puts every icon back), in the places and sizes of
+      Change Icon... and Default Icon (90 x 24: the words fit, nothing wider). "Show All" because
+      it says what it does in the fewest words; "Default Icon" would have promised the default set
+      (`default_hidden`), which it does not restore. Access keys: C on the same letter in both
+      states (where &Change Icon had it), O (the page's other letters D, E, H, I, L, M, S, T, W
+      and A of Apply are taken). Show All is grayed while every icon on the page shows. A double
+      click on an icon does what the first button does (the original's did nothing).
+    - Nothing changes on the desktop until Apply or OK (as the Background page): Apply lights when
+      something changed on either page; OK and Apply hand only the icons changed since the last
+      Apply to the desktop (`desktop::change_own_icons`, as the Desktop Icons window), Cancel and
+      the X leave the desktop as it is.
+    - "Hide icons when the desktop is viewed as a Web page" and the "Visual effects" boxes (and
+      2000's list) are drawn as the original drew them, with the original's ticks, but grayed:
+      Bevel95 has none of these yet, and a box that can be ticked and does nothing is never shown
+      (as Windows 2000's Start Menu Settings' boxes). None of them is trivially true to wire: "Use
+      large icons" and "Show icons using all possible colors" would need the desktop's 48-pixel and
+      16-color pictures chosen by a setting, "Show window contents while dragging" and "Smooth
+      edges" are Windows' own settings (never changed by Bevel95), the rest have no Bevel95
+      counterpart. They stay grayed.
+  - **The same state as Delete and the Desktop Icons window**: desktop.txt's `hidden =` line (its
+    form unchanged), the place kept. Delete's question names the place by look
+    (`desktop_icons::put_back_place`): "... You can put it back in Display Properties > Effects."
+    in 98 and 2000, "... in Bevel95 Settings > Desktop > Desktop Icons." in 95 and under XP.
+  - **The old button**: in the 98 and 2000 looks "Desktop Icons..." left Bevel95 Settings' Desktop
+    page (`Properties::has_desktop_icons_button`): its golden pictures `win98-` and
+    `win2000-bevel95-settings-desktop` are again byte for byte those before 99664e3. In the 95
+    look and under the XP style the button and the window stay as built (95 had no Effects page;
+    XP's own Customize Desktop window waits for the owner to see XP's original).
+  - **The default set** (the owner: "We can choose the defaults we want also"):
+    `desktop_icons::default_hidden(era, xp)`, one table, one line per look; today every look shows
+    everything. A desktop.txt without a `hidden` line takes the table; the line is written only
+    when the set differs from it (an empty `hidden =` then means "every icon shown"), so with
+    today's empty table desktop.txt is exactly as before. Show All shows every icon, not the table.
+  - Tests: `display::form::tests::the_effects_page_is_98s_and_2000s_own_and_95_has_none` (the pages,
+    the tabs, the template's places, the stops), `the_icon_list_keys_move_the_selection_and_scroll_it_into_view`,
+    `hide_and_show_wait_for_apply_or_ok_and_the_button_follows_the_selection`,
+    `an_icon_taken_off_is_drawn_faded`; `properties::tests::the_desktop_page_switches_the_desktop`
+    (the button in 95 and XP only); `desktop_icons::tests::delete_on_own_icons_is_a_desktop_entry`
+    (the question's place), `the_default_set_is_one_table_per_look`; the comparison
+    `core/tests/effects_pc.rs`. Golden pictures: new `win98-` and `win2000-display-effects` and
+    `-display-effects-hidden`; `win98-` and `win2000-bevel95-settings-desktop` back to their
+    pre-99664e3 bytes; no other changed.
 ## One installed copy (2026-11-12, the owner: "the desktop links open a version without many settings")
 - What the owner saw: after Exit, the desktop shortcut started a bar without the Desktop and
   Programs pages and with old settings, although every install of the day before had been
@@ -6394,7 +6486,10 @@ Display Properties' Background page chooses them.
   F4 and Alt+Down on the Display list). Each list's names in Windows' order: "(None)", then by name
   without case (`display::windows_order`; an entry added later takes its place by the same rule).
   **Only the tabs that work show, Background for now: the owner's decision of 2026-11-21 ("Yes only
-  show tabs that work")**; the tab strip takes more pages without changing the window.
+  show tabs that work")**; the tab strip takes more pages without changing the window. Since
+  2026-12-02 the 98 and 2000 looks have a second tab, **Effects** (`display::effects`: Bevel95's own
+  desktop icons taken off and put back, GitHub issue 18; while Bevel95's desktop is there), described
+  in "Desktop icons", "The classic place: Display Properties > Effects".
 - **Found on the PCs while making it exact** (18 comparison cases `display-*`, every one exact
   outside the masks): Windows 2000's Display Properties uses MS Sans Serif ("MS Shell Dlg"), not
   Tahoma (`text::ms_sans_serif`); the lists' focus dots and scroll bars line up with the list's own

@@ -41,13 +41,13 @@ use crate::theme::{Era, Theme};
 /// Windows' icon spacing: one icon every 75 pixels, down and across.
 pub const CELL: i32 = 75;
 /// The picture's place in its cell.
-const ICON_X: i32 = 21;
-const ICON_Y: i32 = 2;
+pub(crate) const ICON_X: i32 = 21;
+pub(crate) const ICON_Y: i32 = 2;
 const ICON: i32 = 32;
 /// The label box's top, from the cell's top.
-const LABEL_Y: i32 = 38;
+pub(crate) const LABEL_Y: i32 = 38;
 /// One line of a label.
-const LINE_H: i32 = 13;
+pub(crate) const LINE_H: i32 = 13;
 /// Lines wrap to fit this width (the label box adds 2 pixels on each side).
 const WRAP_W: i32 = 71;
 /// How far the pointer must go with the button held before an icon is dragged: Windows' drag
@@ -173,6 +173,31 @@ pub fn own_icon_list(era: Era, xp: bool) -> Vec<System> {
         return XP_ICONS.to_vec();
     }
     system_icons(era).iter().chain(NEWCOMERS.iter()).copied().collect()
+}
+
+/// Where a person puts Bevel95's own icons back, in the words of Delete's question: Display
+/// Properties' Effects page in the 98 and 2000 looks (their Windows' own place for the desktop's
+/// icons), Bevel95 Settings' Desktop Icons window in 95's (which had no Effects page) and under
+/// the XP style (XP's own Customize Desktop is not built yet).
+pub fn put_back_place(era: Era, xp: bool) -> &'static str {
+    if !xp && era != Era::Win95 { "Display Properties > Effects" } else { "Bevel95 Settings > Desktop > Desktop Icons" }
+}
+
+/// The default set: which of Bevel95's own icons a desktop leaves off until the person chooses
+/// (desktop.txt has no `hidden =` line yet). ONE table per look, so the default can be changed in
+/// one line (the owner, 2026-12-02: "We can choose the defaults we want also"); today every look
+/// shows everything. Show All (Display Properties > Effects) shows every icon, not this table. The
+/// classic looks keep one `hidden` line for all three (their places are shared): a default that
+/// differed between them would apply to whichever look reads the file without a line.
+pub fn default_hidden(era: Era, xp: bool) -> &'static [System] {
+    if xp {
+        return &[];
+    }
+    match era {
+        Era::Win95 => &[],
+        Era::Win98 => &[],
+        Era::Win2000 => &[],
+    }
 }
 
 /// Where an icon view is: the classic desktop, or the inside of a folder window. Both are
@@ -733,6 +758,7 @@ impl Desktop {
             tile_heads: Vec::new(),
             other_lines: Vec::new(),
         };
+        d.taken_off = d.default_taken_off();
         d.items = d.with_own(Vec::new());
         d.selected = vec![false; d.items.len()];
         d.relayout();
@@ -805,6 +831,14 @@ impl Desktop {
         newcomer_index(system).is_none_or(|i| self.newcomer_shown[i])
     }
 
+    /// The look's default set of icons left off (`default_hidden`), by id; none in a folder window.
+    fn default_taken_off(&self) -> HashSet<String> {
+        if self.host != Host::Desktop {
+            return HashSet::new();
+        }
+        default_hidden(self.era, self.xp).iter().map(|s| s.id().to_string()).collect()
+    }
+
     /// Whether own icon `system` was taken off the desktop.
     pub fn is_taken_off(&self, system: System) -> bool {
         self.taken_off.contains(system.id())
@@ -854,6 +888,7 @@ impl Desktop {
     pub fn new_xp(area: Rect) -> Desktop {
         let mut d = Desktop::hosted(Host::Desktop, Era::Win2000, area);
         d.xp = true;
+        d.taken_off = d.default_taken_off();
         let items = d.with_own(Vec::new());
         d.replace_items(items);
         d
@@ -1901,11 +1936,14 @@ impl Desktop {
                 text += &format!("{} = arranged\n", system.arranged_key());
             }
         }
-        if !self.taken_off.is_empty() {
-            // Bevel95's own icons taken off the desktop (an older Bevel95 skips the line).
+        if self.taken_off != self.default_taken_off() {
+            // Bevel95's own icons taken off the desktop (an older Bevel95 skips the line); written
+            // only when it differs from the look's default set (`default_hidden`), so an empty
+            // line stands for "every icon shown" where the default hides some.
             let mut ids: Vec<&str> = self.taken_off.iter().map(String::as_str).collect();
             ids.sort_unstable();
-            text += &format!("{p}{HIDDEN_KEY} = {}\n", ids.join(" "));
+            text += format!("{p}{HIDDEN_KEY} = {}", ids.join(" ")).trim_end();
+            text += "\n";
         }
         if let Some(places) = &self.places {
             let mut lines: Vec<(&String, &(i32, i32))> = places.iter().collect();
@@ -1926,6 +1964,7 @@ impl Desktop {
         self.newcomer_arranged = [false; NEWCOMERS.len()];
         self.other_lines.clear();
         self.taken_off.clear();
+        let mut hidden_line = false;
         for line in text.lines() {
             let line = line.trim_end_matches('\r');
             if line.starts_with('#') || line.trim().is_empty() {
@@ -1947,6 +1986,7 @@ impl Desktop {
                     ("auto_arrange", v) => self.auto_arrange = v == "yes",
                     (HIDDEN_KEY, v) if self.host == Host::Desktop => {
                         // Only ids of Bevel95's own icons ("::..."); anything else is skipped.
+                        hidden_line = true;
                         self.taken_off.extend(v.split_whitespace().filter(|id| id.starts_with("::")).map(str::to_string));
                     }
                     (k, v) if NEWCOMERS.iter().any(|s| s.arranged_key() == k) => {
@@ -1967,6 +2007,10 @@ impl Desktop {
             {
                 places.insert(id.to_string(), (x, y));
             }
+        }
+        if !hidden_line {
+            // No line yet: the look's default set.
+            self.taken_off = self.default_taken_off();
         }
         let in_file: HashSet<String> = places.keys().cloned().collect();
         self.places = (!places.is_empty()).then_some(places);
@@ -2688,18 +2732,7 @@ impl Desktop {
         }
         let art = |a: Art| desktop_art::picture(self.era, a, selected, highlight);
         let mut icon = match &item.picture {
-            Picture::System(System::MyComputer) => art(Art::MyComputer)?,
-            Picture::System(System::MyDocuments) => art(Art::MyDocuments).or_else(|| art(Art::Folder))?,
-            Picture::System(System::RecycleBin) => art(if self.recycle_full { Art::RecycleFull } else { Art::RecycleEmpty })?,
-            Picture::System(System::InternetExplorer) => art(Art::InternetExplorer)?,
-            Picture::System(System::WindowsExplorer) => art(Art::WindowsExplorer)?,
-            // MSIMN.EXE's 32 x 32 4-bit picture (98's desktop icons were 16-color by default).
-            Picture::System(System::OutlookExpress) => {
-                let icon = crate::mail::file_icon(32);
-                if selected { desktop_art::selected(&icon, highlight) } else { icon }
-            }
-            // Only the XP desktop has it, and it draws its own pictures (`xp_desktop`).
-            Picture::System(System::MyNetworkPlaces) => return None,
+            Picture::System(s) => system_picture(self.era, *s, self.recycle_full, selected, highlight)?,
             Picture::Folder => art(Art::Folder)?,
             Picture::Art(a) => art(*a)?,
             // Today's live pictures, in the old style where it applies (`icon_style`).
@@ -2976,6 +3009,27 @@ impl Desktop {
                 fb.set(fx, fy, out);
             }
         }
+    }
+}
+
+/// One of Bevel95's own icons in the look's own 32x32 picture (selected: as the look drew a
+/// selected icon), as the classic desktop shows it; also Display Properties > Effects' list
+/// (`display::effects`). `None` for XP's My Network Places (only the XP desktop has it, and it
+/// draws its own pictures: `xp_desktop`).
+pub(crate) fn system_picture(era: Era, system: System, recycle_full: bool, selected: bool, highlight: u32) -> Option<Icon> {
+    let art = |a: Art| desktop_art::picture(era, a, selected, highlight);
+    match system {
+        System::MyComputer => art(Art::MyComputer),
+        System::MyDocuments => art(Art::MyDocuments).or_else(|| art(Art::Folder)),
+        System::RecycleBin => art(if recycle_full { Art::RecycleFull } else { Art::RecycleEmpty }),
+        System::InternetExplorer => art(Art::InternetExplorer),
+        System::WindowsExplorer => art(Art::WindowsExplorer),
+        // MSIMN.EXE's 32 x 32 4-bit picture (98's desktop icons were 16-color by default).
+        System::OutlookExpress => {
+            let icon = crate::mail::file_icon(32);
+            Some(if selected { desktop_art::selected(&icon, highlight) } else { icon })
+        }
+        System::MyNetworkPlaces => None,
     }
 }
 
@@ -3941,8 +3995,29 @@ mod tests {
         assert!(has(desktop_item_entries(&[ItemKind::File, ItemKind::Folder])));
         assert!(!has(desktop_item_entries(&[ItemKind::File, ItemKind::System(System::MyComputer)])), "two kinds of Delete");
         assert_eq!(desktop_item_entries(&[ItemKind::File]), item_entries(&[ItemKind::File]));
-        let q = crate::delete_confirm::Question::TakeOff("My Computer".into());
-        assert!(q.text().contains("Nothing is deleted") && q.text().contains("Desktop Icons"));
+        // The question says where they come back: Display Properties' Effects page in 98 and 2000,
+        // Bevel95 Settings' Desktop Icons window in 95 and under XP.
+        let q = crate::delete_confirm::Question::TakeOff("My Computer".into(), put_back_place(Era::Win98, false));
+        assert!(q.text().contains("Nothing is deleted") && q.text().ends_with("put it back in Display Properties > Effects."), "{}", q.text());
+        assert_eq!(put_back_place(Era::Win2000, false), "Display Properties > Effects");
+        assert_eq!(put_back_place(Era::Win95, false), "Bevel95 Settings > Desktop > Desktop Icons");
+        assert_eq!(put_back_place(Era::Win2000, true), "Bevel95 Settings > Desktop > Desktop Icons");
+        let q = crate::delete_confirm::Question::TakeOffSeveral(2, put_back_place(Era::Win95, false));
+        assert!(q.text().contains("these 2 icons") && q.text().contains("Desktop Icons"));
+    }
+
+    /// The default set (`default_hidden`): today every look shows everything, so a desktop.txt
+    /// without a `hidden` line shows every icon and none is written; Show All shows every icon.
+    #[test]
+    fn the_default_set_is_one_table_per_look() {
+        for era in [Era::Win95, Era::Win98, Era::Win2000] {
+            assert!(default_hidden(era, false).is_empty());
+        }
+        assert!(default_hidden(Era::Win2000, true).is_empty());
+        let mut d = desktop(&[]);
+        d.load_places("arrange = name\n");
+        assert!(own_icon_list(Era::Win98, false).iter().all(|&s| !d.is_taken_off(s)));
+        assert!(!d.places_text().contains("hidden"));
     }
 
     #[test]

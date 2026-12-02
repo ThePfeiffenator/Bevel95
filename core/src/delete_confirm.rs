@@ -51,10 +51,11 @@ pub enum Question {
     MailForever,
     /// Delete on one of Bevel95's own desktop icons (its name: My Computer, the Recycle Bin, ...):
     /// it is only taken off the desktop (GitHub issue 18, the owner's choice of 2026-12-02). The
-    /// one-item window with the look's warning picture and Bevel95's own words (PROVISIONAL).
-    TakeOff(String),
+    /// one-item window with the look's warning picture and Bevel95's own words (PROVISIONAL); the
+    /// second: where they are put back (`desktop_icons::put_back_place`).
+    TakeOff(String, &'static str),
     /// The same for several of Bevel95's own icons at once.
-    TakeOffSeveral(usize),
+    TakeOffSeveral(usize, &'static str),
 }
 
 impl Question {
@@ -63,7 +64,7 @@ impl Question {
             Question::File(_) | Question::EmptyOne(_) | Question::RemoveFromBand(_) => "Confirm File Delete",
             Question::Folder(_) => "Confirm Folder Delete",
             Question::Several(_) | Question::EmptySeveral(_) => "Confirm Multiple File Delete",
-            Question::KeepSize | Question::TakeOff(_) | Question::TakeOffSeveral(_) => crate::about::NAME,
+            Question::KeepSize | Question::TakeOff(..) | Question::TakeOffSeveral(..) => crate::about::NAME,
             Question::CloseWindow => "Microsoft Internet Explorer",
             Question::MailForever => "Outlook Express",
         }
@@ -87,12 +88,10 @@ impl Question {
             }
             Question::CloseWindow => "The Web page you are viewing is trying to close the window. Do you want to close this window?".into(),
             Question::MailForever => "Are you sure you wish to permanently delete these message(s)?".into(),
-            Question::TakeOff(name) => format!(
-                "Take '{name}' off the desktop? Nothing is deleted. You can put it back in Bevel95 Settings > Desktop > Desktop Icons."
-            ),
-            Question::TakeOffSeveral(n) => format!(
-                "Take these {n} icons off the desktop? Nothing is deleted. You can put them back in Bevel95 Settings > Desktop > Desktop Icons."
-            ),
+            Question::TakeOff(name, place) => format!("Take '{name}' off the desktop? Nothing is deleted. You can put it back in {place}."),
+            Question::TakeOffSeveral(n, place) => {
+                format!("Take these {n} icons off the desktop? Nothing is deleted. You can put them back in {place}.")
+            }
         }
     }
 
@@ -104,7 +103,7 @@ impl Question {
             Question::Folder(_) => Some(1),
             Question::Several(_) => Some(2),
             Question::EmptyOne(_) | Question::EmptySeveral(_) => Some(3),
-            Question::KeepSize | Question::CloseWindow | Question::MailForever | Question::TakeOff(_) | Question::TakeOffSeveral(_) => None,
+            Question::KeepSize | Question::CloseWindow | Question::MailForever | Question::TakeOff(..) | Question::TakeOffSeveral(..) => None,
         }
     }
 
@@ -116,8 +115,8 @@ impl Question {
             | Question::KeepSize
             | Question::CloseWindow
             | Question::MailForever
-            | Question::TakeOff(_)
-            | Question::TakeOffSeveral(_) => &ONE,
+            | Question::TakeOff(..)
+            | Question::TakeOffSeveral(..) => &ONE,
             Question::Folder(_) => &FOLDER,
             Question::Several(_) | Question::EmptySeveral(_) => &SEVERAL,
         }

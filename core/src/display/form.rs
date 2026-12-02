@@ -9,12 +9,16 @@
 //!   Stretch.
 //!
 //! The 404x448 window with OK, Cancel and Apply (grayed until something changes). It shows only
-//! the tabs that work, Background for now (the owner's decision, 2026-11-21: "Yes only show tabs
-//! that work"); the tab strip takes more pages without changing the window. Browse... chooses a
-//! person's own picture (the host opens Windows' file window); Edit Pattern... is grayed for now
-//! (the Pattern Editor, a later step).
+//! the tabs that work (the owner's decision, 2026-11-21: "Yes only show tabs that work"):
+//! Background, and in 98 and 2000 Effects (`effects`: Bevel95's own desktop icons taken off and
+//! put back, GitHub issue 18) while Bevel95's desktop is there; the tab strip keeps the
+//! originals' tab metrics, so the two tabs stand where Background and Screen Saver stood. Browse...
+//! chooses a person's own picture (the host opens Windows' file window); Edit Pattern... is grayed
+//! for now (the Pattern Editor, a later step).
 
+use crate::desktop_icons::System;
 use crate::dialog::{self, OPTION_OFF, OPTION_ON, TitleButtons};
+use crate::display::effects::{self, Effects};
 use crate::display::{self, Choice, Show};
 use crate::fb::{Framebuffer, Rect};
 use crate::kit::{self, Effect, Key, Mods, Press};
@@ -34,7 +38,7 @@ const PAGE: Rect = Rect::new(9, 49, 386, 360);
 const BUTTONS: [(Part, i32); 3] = [(Part::Ok, 158), (Part::Cancel, 239), (Part::Apply, 320)];
 const BUTTONS_Y: i32 = 415;
 /// Where the page's dialog template starts in the window.
-const ORIGIN: (i32, i32) = (13, 51);
+pub(crate) const ORIGIN: (i32, i32) = (13, 51);
 /// A list box's rows (95's lists, the Pattern window's) and a list view's (98's and 2000's).
 pub(crate) const BOX_ROW: i32 = 13;
 const VIEW_ROW: i32 = 17;
@@ -49,16 +53,19 @@ pub(crate) fn du(origin: (i32, i32), x: i32, y: i32, w: i32, h: i32) -> Rect {
     Rect::new(origin.0 + across(x), origin.1 + down(y), across(w), down(h))
 }
 
-/// The window's pages, in tab order (only Background for now).
+/// The window's pages, in tab order (only those that work: Background, and 98's and 2000's
+/// Effects while Bevel95's desktop is there).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     Background,
+    Effects,
 }
 
 impl Page {
     pub fn title(self) -> &'static str {
         match self {
             Page::Background => "Background",
+            Page::Effects => "Effects",
         }
     }
 }
@@ -99,6 +106,15 @@ pub enum Part {
     EditPattern,
     /// 98's and 2000's Pattern... (opens the Pattern window).
     PatternButton,
+    /// The Effects page: the list of desktop icons (one stop for the keyboard), an icon of it, its
+    /// horizontal scroll bar (`Bar::Up` the left button, `Bar::Down` the right one).
+    IconList,
+    Icon(usize),
+    IconScroll(Bar),
+    /// "Hide Icon" / "Show Icon" (where the originals had Change Icon...), and "Show All" (where
+    /// they had Default Icon).
+    ToggleIcon,
+    ShowAll,
     Ok,
     Cancel,
     Apply,
@@ -106,7 +122,10 @@ pub enum Part {
 
 impl Part {
     pub fn is_push_button(self) -> bool {
-        matches!(self, Part::Browse | Part::EditPattern | Part::PatternButton | Part::Ok | Part::Cancel | Part::Apply)
+        matches!(
+            self,
+            Part::Browse | Part::EditPattern | Part::PatternButton | Part::ToggleIcon | Part::ShowAll | Part::Ok | Part::Cancel | Part::Apply
+        )
     }
 }
 
@@ -373,6 +392,8 @@ pub struct DisplayProperties {
     /// way of showing (not at every paint).
     bmp_layer: std::cell::RefCell<Option<((&'static str, Show), display::Picture)>>,
     pattern_names: Vec<String>,
+    /// The Effects page (98, 2000), while Bevel95's desktop is there (`set_icons`).
+    pub effects: Option<Effects>,
 }
 
 const NONE: &str = "(None)";
@@ -418,10 +439,74 @@ impl DisplayProperties {
             read: None,
             bmp_layer: std::cell::RefCell::new(None),
             pattern_names,
+            effects: None,
         };
         d.sync_lists();
         d.applied = d.shown.clone();
         d
+    }
+
+    /// Adds the Effects page (98 and 2000; 95 had none) for Bevel95's own desktop icons `icons`
+    /// (those its desktop can show, in its order), each with whether it shows now.
+    pub fn set_icons(&mut self, icons: Vec<(System, bool)>) {
+        if self.era == Era::Win95 {
+            return;
+        }
+        self.effects = Some(Effects::new(self.era, icons));
+        if !self.pages.contains(&Page::Effects) {
+            self.pages.push(Page::Effects);
+        }
+    }
+
+    /// The page shown.
+    pub fn current_page(&self) -> Page {
+        self.pages.get(self.page).copied().unwrap_or(Page::Background)
+    }
+
+    /// The Effects page's list's place.
+    fn icon_list(&self) -> Rect {
+        effects::layout(self.era).list
+    }
+
+    /// The Effects page's icons that change with OK or Apply (put back, taken off), now taken as
+    /// applied.
+    pub fn apply_icons(&mut self) -> (Vec<System>, Vec<System>) {
+        let Some(e) = self.effects.as_mut() else { return (Vec::new(), Vec::new()) };
+        let changes = e.changes();
+        e.applied_now();
+        changes
+    }
+
+    /// The Background page shows something else than what is in effect.
+    pub fn background_changed(&self) -> bool {
+        self.shown != self.applied
+    }
+
+    /// The Effects page's first button or a double click on an icon: it is taken off or put back
+    /// on the page (nothing changes on the desktop before Apply or OK).
+    pub fn toggle_icon(&mut self) -> bool {
+        self.effects.as_mut().is_some_and(Effects::toggle)
+    }
+
+    /// Show All: every icon on the page shown.
+    pub fn show_all_icons(&mut self) -> bool {
+        self.effects.as_mut().is_some_and(Effects::show_all)
+    }
+
+    /// Selects icon `i` of the Effects page's list and scrolls it into view.
+    pub fn select_icon(&mut self, i: usize) {
+        let list = self.icon_list();
+        if let Some(e) = self.effects.as_mut() {
+            e.select(list, i);
+        }
+    }
+
+    /// Scrolls the Effects page's list by `dx` pixels.
+    pub fn scroll_icons(&mut self, dx: i32) {
+        let list = self.icon_list();
+        if let Some(e) = self.effects.as_mut() {
+            e.set_left(list, e.left + dx);
+        }
     }
 
     /// The window's title.
@@ -530,12 +615,13 @@ impl DisplayProperties {
         self.read.as_ref().is_some_and(|(i, _)| i == id)
     }
 
-    /// Apply is usable once the page shows something else than what is in effect.
+    /// Apply is usable once a page shows something else than what is in effect.
     pub fn changed(&self) -> bool {
-        self.shown != self.applied
+        self.background_changed() || self.effects.as_ref().is_some_and(Effects::changed)
     }
 
-    /// OK or Apply: what the page shows is now in effect; returned for the host to save and show.
+    /// OK or Apply: what the Background page shows is now in effect; returned for the host to save
+    /// and show (the Effects page's part: `apply_icons`).
     pub fn apply(&mut self) -> Choice {
         self.applied = self.shown.clone();
         self.applied.clone()
@@ -604,6 +690,9 @@ impl DisplayProperties {
             Part::PatternButton => self.shown.wallpaper.is_none() || self.shown.show == Show::Center,
             // Grayed (showing Center) while no wallpaper is chosen.
             Part::ShowList | Part::ShowRow(_) => self.shown.wallpaper.is_some(),
+            Part::ToggleIcon | Part::IconList => self.effects.as_ref().is_some_and(|e| !e.icons.is_empty()),
+            // Show All: while an icon is taken off on the page.
+            Part::ShowAll => self.effects.as_ref().is_some_and(Effects::any_hidden),
             _ => true,
         }
     }
@@ -620,6 +709,11 @@ impl DisplayProperties {
 
     pub fn tab_stops(&self) -> Vec<Part> {
         let mut stops = vec![Part::Tab(self.page)];
+        if self.current_page() == Page::Effects {
+            stops.extend([Part::IconList, Part::ToggleIcon, Part::ShowAll, Part::Ok, Part::Cancel, Part::Apply]);
+            stops.retain(|&p| self.enabled(p));
+            return stops;
+        }
         match self.era {
             Era::Win95 => {
                 stops.extend([Part::List(Which::Pattern), Part::EditPattern, Part::List(Which::Wallpaper), Part::Browse]);
@@ -641,6 +735,18 @@ impl DisplayProperties {
     /// The part an access key reaches (Alt+letter, or a letter outside the lists).
     pub fn access_key(&self, ch: char) -> Option<Part> {
         let ch = ch.to_ascii_lowercase();
+        if self.current_page() == Page::Effects {
+            // "&Desktop icons", "Hide I&con" / "Show I&con", "Sh&ow All", "&Apply" (the grayed
+            // boxes' keys do nothing).
+            let part = match ch {
+                'd' => Part::IconList,
+                'c' => Part::ToggleIcon,
+                'o' => Part::ShowAll,
+                'a' => Part::Apply,
+                _ => return None,
+            };
+            return self.enabled(part).then_some(part);
+        }
         let on = if self.shown.show == Show::Tile { Part::Tile } else { Part::Center };
         let part = match (self.era, ch) {
             (Era::Win95, 'p') => Part::List(Which::Pattern),
@@ -761,6 +867,27 @@ impl DisplayProperties {
             let r = if i == self.page { Rect::new(t.x - 2, t.y - 2, t.w + 4, t.h + 2) } else { t };
             parts.push((Part::Tab(i), r));
         }
+        if let (Page::Effects, Some(e)) = (self.current_page(), self.effects.as_ref()) {
+            let l = effects::layout(self.era);
+            if let Some([left, right, thumb, page_left, page_right]) = e.bar_parts(l.list) {
+                parts.extend([
+                    (Part::IconScroll(Bar::Up), left),
+                    (Part::IconScroll(Bar::Down), right),
+                    (Part::IconScroll(Bar::Thumb), thumb),
+                    (Part::IconScroll(Bar::PageUp), page_left),
+                    (Part::IconScroll(Bar::PageDown), page_right),
+                ]);
+            }
+            let focused = self.focus == Part::IconList;
+            parts.extend(e.icon_rects(font, l.list, focused).into_iter().map(|(i, r)| (Part::Icon(i), r)));
+            parts.push((Part::IconList, l.list));
+            parts.push((Part::ToggleIcon, l.toggle));
+            parts.push((Part::ShowAll, l.show_all));
+            for (part, x) in BUTTONS {
+                parts.push((part, Rect::new(x, BUTTONS_Y, 75, 23)));
+            }
+            return parts;
+        }
         for which in [Which::Wallpaper, Which::Pattern] {
             if let Some(list) = self.list(which) {
                 parts.extend(list.scroll_parts(which));
@@ -828,10 +955,6 @@ impl DisplayProperties {
             }
         }
 
-        let (mx, my) = self.monitor_at();
-        self.paint_monitor(fb, theme, mx, my);
-
-        let o = ORIGIN;
         let framed = self.default_button();
         let button = |fb: &mut Framebuffer, part: Part, label: &str| {
             if let Some(r) = rect(part) {
@@ -839,6 +962,23 @@ impl DisplayProperties {
                 dialog::push_button(fb, theme, font, r, label, framed == part, held(part), focused, self.enabled(part), keys);
             }
         };
+        if let (Page::Effects, Some(e)) = (self.current_page(), self.effects.as_ref()) {
+            let l = effects::layout(self.era);
+            effects::paint_static(fb, theme, font, &l, keys);
+            let focused = self.focus == Part::IconList;
+            e.paint_list(fb, theme, font, l.list, focused, held(Part::IconScroll(Bar::Up)), held(Part::IconScroll(Bar::Down)));
+            button(fb, Part::ToggleIcon, e.toggle_label());
+            button(fb, Part::ShowAll, effects::SHOW_ALL);
+            for (part, label) in [(Part::Ok, "OK"), (Part::Cancel, "Cancel"), (Part::Apply, "&Apply")] {
+                button(fb, part, label);
+            }
+            return;
+        }
+
+        let (mx, my) = self.monitor_at();
+        self.paint_monitor(fb, theme, mx, my);
+
+        let o = ORIGIN;
         let text = |fb: &mut Framebuffer, r: Rect, label: &str, enabled: bool| {
             if enabled {
                 font.draw_label(fb, (r.x, r.y), label, i32::MAX, c.text, keys);
@@ -1045,12 +1185,14 @@ impl DisplayProperties {
 pub struct DisplayWindow {
     pub props: DisplayProperties,
     parts: Vec<(Part, Rect)>,
+    /// Where the Effects page's scroll thumb was grabbed (x).
+    grab_x: i32,
 }
 
 impl DisplayWindow {
     pub fn new(props: DisplayProperties, fonts: &Fonts) -> DisplayWindow {
         let parts = props.parts(fonts);
-        DisplayWindow { props, parts }
+        DisplayWindow { props, parts, grab_x: 0 }
     }
 
     fn open_or_close_drop(&mut self) {
@@ -1065,6 +1207,27 @@ impl DisplayWindow {
         match self.props.focus {
             Part::List(w) => Some(w),
             _ => None,
+        }
+    }
+
+    /// Carries out a push button: the Effects page's two act on the page itself, the others go to
+    /// the host.
+    fn act(&mut self, part: Part) -> Vec<Effect<Part>> {
+        if !self.props.enabled(part) {
+            return Vec::new();
+        }
+        match part {
+            Part::ToggleIcon => {
+                self.props.toggle_icon();
+                Vec::new()
+            }
+            Part::ShowAll => {
+                self.props.show_all_icons();
+                // Grayed now: the keyboard goes to the list (as Windows moves it off a grayed button).
+                self.props.focus = Part::IconList;
+                Vec::new()
+            }
+            p => vec![Effect::Activate(p)],
         }
     }
 }
@@ -1120,6 +1283,29 @@ impl kit::Form for DisplayWindow {
     }
 
     fn key(&mut self, key: Key, _mods: Mods) -> Option<Vec<Effect<Part>>> {
+        if self.props.current_page() == Page::Effects {
+            let p = &mut self.props;
+            match (p.focus, key) {
+                // The list's keys: Left and Right to the icon beside, Home and End to the first and
+                // last (one row: Up and Down find nothing above or below).
+                (Part::IconList, Key::Left | Key::Right | Key::Home | Key::End | Key::Up | Key::Down) => {
+                    if let Some(e) = p.effects.as_ref() {
+                        let (sel, last) = (e.sel, e.icons.len().saturating_sub(1));
+                        let to = match key {
+                            Key::Left => sel.saturating_sub(1),
+                            Key::Right => (sel + 1).min(last),
+                            Key::Home => 0,
+                            Key::End => last,
+                            _ => sel,
+                        };
+                        p.select_icon(to);
+                    }
+                    return Some(Vec::new());
+                }
+                (part @ (Part::ToggleIcon | Part::ShowAll), Key::Enter) => return Some(self.act(part)),
+                _ => {}
+            }
+        }
         if self.props.focus == Part::ShowList && self.props.enabled(Part::ShowList) {
             let p = &mut self.props;
             let n = p.show_choices().len();
@@ -1187,6 +1373,19 @@ impl kit::Form for DisplayWindow {
             return Vec::new();
         }
         self.props.show_keys = true;
+        // In the Effects page's list a letter goes to the next icon whose name starts with it.
+        if self.props.focus == Part::IconList {
+            if let Some(e) = self.props.effects.as_ref() {
+                let n = e.icons.len();
+                let found = (1..=n)
+                    .map(|k| (e.sel + k) % n)
+                    .find(|&i| e.icons[i].name_in(e.era).chars().next().is_some_and(|c| c.eq_ignore_ascii_case(&ch)));
+                if let Some(i) = found {
+                    self.props.select_icon(i);
+                }
+            }
+            return Vec::new();
+        }
         // In a list a letter goes to the next entry that starts with it.
         if let Some(which) = self.focused_list() {
             let names = self.props.names(which).to_vec();
@@ -1218,7 +1417,11 @@ impl kit::Form for DisplayWindow {
                 p.focus = part;
                 p.choose(part);
             }
-            Some(part @ (Part::List(_) | Part::ShowList)) => p.focus = part,
+            Some(part @ (Part::List(_) | Part::ShowList | Part::IconList)) => p.focus = part,
+            Some(part @ (Part::ToggleIcon | Part::ShowAll)) => {
+                p.focus = part;
+                return self.act(part);
+            }
             Some(part) => {
                 p.focus = part;
                 return kit::activate(self, part);
@@ -1234,13 +1437,14 @@ impl kit::Form for DisplayWindow {
             Part::Tile | Part::Center => {
                 self.props.choose(f);
             }
+            Part::ToggleIcon | Part::ShowAll => return self.act(f),
             f if f.is_push_button() => return kit::activate(self, f),
             _ => {}
         }
         Vec::new()
     }
 
-    fn press(&mut self, part: Option<Part>, _x: i32, _y: i32) -> Press<Part> {
+    fn press(&mut self, part: Option<Part>, x: i32, _y: i32) -> Press<Part> {
         // While the Display list is open a press takes its entry, or closes it.
         if self.props.drop.take().is_some() {
             if let Some(Part::ShowRow(i)) = part {
@@ -1255,7 +1459,40 @@ impl kit::Form for DisplayWindow {
             }
             Some(Part::Tab(i)) => {
                 self.props.show_page(i);
-                self.props.focus = Part::Tab(i);
+                // The Effects page came up with the keyboard in its list (the Reference PCs'
+                // captures: its selected icon drawn selected); a page without icons keeps it on the tab.
+                self.props.focus = if self.props.current_page() == Page::Effects && self.props.enabled(Part::IconList) {
+                    Part::IconList
+                } else {
+                    Part::Tab(i)
+                };
+            }
+            Some(Part::Icon(i)) => {
+                self.props.focus = Part::IconList;
+                self.props.select_icon(i);
+            }
+            Some(Part::IconList) => {
+                if self.props.enabled(Part::IconList) {
+                    self.props.focus = Part::IconList;
+                }
+            }
+            Some(part @ Part::IconScroll(bar)) => {
+                let list = self.props.icon_list();
+                let width = self.props.effects.as_ref().map_or(0, |e| e.area(list).w);
+                match bar {
+                    Bar::Up | Bar::Down => {
+                        self.props.scroll_icons(if bar == Bar::Up { -effects::LINE } else { effects::LINE });
+                        return Press::Hold(part);
+                    }
+                    Bar::PageUp => self.props.scroll_icons(-width),
+                    Bar::PageDown => self.props.scroll_icons(width),
+                    Bar::Thumb => {
+                        // The thumb follows the pointer across (`drag` reads x from where it was
+                        // grabbed).
+                        self.grab_x = x;
+                        return Press::Grab(part, self.props.effects.as_ref().map_or(0, |e| e.left));
+                    }
+                }
             }
             Some(Part::Row(which, i)) => {
                 self.props.focus = Part::List(which);
@@ -1293,12 +1530,34 @@ impl kit::Form for DisplayWindow {
                 self.props.choose(part);
                 Vec::new()
             }
+            Part::ToggleIcon | Part::ShowAll => self.act(part),
             p if p.is_push_button() || matches!(p, Part::TitleHelp | Part::TitleClose) => vec![Effect::Activate(p)],
             _ => Vec::new(),
         }
     }
 
-    fn drag(&mut self, part: Part, grab_y: i32, grab_top: i32, _x: i32, y: i32) -> bool {
+    /// A double click on an icon of the Effects page's list: it is taken off or put back on the
+    /// page, as the first button does (ours: the original's double click did nothing).
+    fn double_click(&mut self, x: i32, y: i32) -> Option<Vec<Effect<Part>>> {
+        if self.props.current_page() != Page::Effects {
+            return None;
+        }
+        let Some(Part::Icon(i)) = kit::Form::hit(self, x, y) else { return None };
+        self.props.focus = Part::IconList;
+        self.props.select_icon(i);
+        self.props.toggle_icon();
+        Some(Vec::new())
+    }
+
+    fn drag(&mut self, part: Part, grab_y: i32, grab_top: i32, x: i32, y: i32) -> bool {
+        if part == Part::IconScroll(Bar::Thumb) {
+            let list = self.props.icon_list();
+            let Some(e) = self.props.effects.as_mut() else { return false };
+            let left = e.dragged(list, grab_top, x - self.grab_x);
+            let changed = left != e.left;
+            e.set_left(list, left);
+            return changed;
+        }
         let Part::Scroll(which, Bar::Thumb) = part else { return false };
         let Some(list) = self.props.list_mut(which) else { return false };
         let Some(bar) = list.scroll() else { return false };
@@ -1339,6 +1598,10 @@ impl kit::Form for DisplayWindow {
     }
 
     fn wheel(&mut self, notches: i32) {
+        if self.props.current_page() == Page::Effects {
+            self.props.scroll_icons(-3 * effects::LINE * notches);
+            return;
+        }
         let which = self.focused_list().unwrap_or(Which::Wallpaper);
         self.props.scroll(which, -3 * notches);
     }
@@ -1556,6 +1819,162 @@ mod tests {
         // Only its small copies are kept, not the picture (a photo may be large).
         assert_eq!(std::sync::Arc::strong_count(&p), 1);
     }
+
+    /// The Effects page's window: 98's or 2000's own icons, Outlook Express already taken off.
+    fn effects_window(era: Era) -> DisplayWindow {
+        let mut props = DisplayProperties::new(era, Choice::plain());
+        let icons = crate::desktop_icons::own_icon_list(era, false).into_iter().map(|s| (s, s != System::OutlookExpress)).collect();
+        props.set_icons(icons);
+        let (r, b) = fonts();
+        let mut w = DisplayWindow::new(props, &Fonts { regular: &r, bold: &b });
+        let tab = w.rect(Part::Tab(1)).expect("the Effects tab");
+        let mut c = Controller::default();
+        c.mouse_down(&mut w, tab.x + 4, tab.y + 4);
+        c.mouse_up(&mut w, tab.x + 4, tab.y + 4);
+        relayout(&mut w);
+        w
+    }
+
+    #[test]
+    fn the_effects_page_is_98s_and_2000s_own_and_95_has_none() {
+        // 95 had no Effects page: nothing is added (each look stays pure).
+        let mut p = DisplayProperties::new(Era::Win95, Choice::plain());
+        p.set_icons(vec![(System::MyComputer, true)]);
+        assert_eq!((p.pages.clone(), p.effects.is_some()), (vec![Page::Background], false));
+        // Without the desktop's icons (Bevel95's desktop off) only Background shows.
+        assert_eq!(DisplayProperties::new(Era::Win98, Choice::plain()).pages, vec![Page::Background]);
+        for era in [Era::Win98, Era::Win2000] {
+            let w = effects_window(era);
+            assert_eq!(w.props.pages, vec![Page::Background, Page::Effects]);
+            assert_eq!((w.props.current_page(), w.props.focus), (Page::Effects, Part::IconList), "it comes up with the keyboard in the list");
+            // The two tabs keep the originals' metrics: side by side from the left, the chosen one larger.
+            let (r, b) = fonts();
+            let both = Fonts { regular: &r, bold: &b };
+            let font = dialog_font(era, &both);
+            let tabs = w.props.tabs(font);
+            assert_eq!(tabs[0].x, TAB_X);
+            assert_eq!(tabs[1].x, tabs[0].right());
+            assert_eq!(tabs[1].w, font.measure("Effects") + 2 * TAB_PAD);
+            // The template's places (dialog units from the page's origin).
+            assert_eq!(w.rect(Part::IconList), Some(Rect::new(36, 79, 332, 91)));
+            let y = if era == Era::Win98 { 179 } else { 176 };
+            assert_eq!(w.rect(Part::ToggleIcon), Some(Rect::new(180, y, 90, 24)));
+            assert_eq!(w.rect(Part::ShowAll), Some(Rect::new(277, y, 90, 24)));
+            assert_eq!(w.rect(Part::Ok), Some(Rect::new(158, 415, 75, 23)));
+            // No Background part is there to click.
+            assert!(w.rect(Part::Browse).is_none() && w.rect(Part::List(Which::Wallpaper)).is_none());
+            assert_eq!(w.tab_stops(), vec![Part::Tab(1), Part::IconList, Part::ToggleIcon, Part::ShowAll, Part::Ok, Part::Cancel]);
+            // The other page's controls are there again on Background.
+            let mut w = w;
+            let tab = w.rect(Part::Tab(0)).unwrap();
+            let mut c = Controller::default();
+            c.mouse_down(&mut w, tab.x + 4, tab.y + 4);
+            relayout(&mut w);
+            assert!(w.rect(Part::Browse).is_some() && w.rect(Part::IconList).is_none());
+        }
+    }
+
+    #[test]
+    fn the_icon_list_keys_move_the_selection_and_scroll_it_into_view() {
+        let mut w = effects_window(Era::Win98);
+        let mut c = Controller::default();
+        let e = |w: &DisplayWindow| w.props.effects.clone().unwrap();
+        assert_eq!((e(&w).sel, e(&w).left), (0, 0));
+        assert_eq!(e(&w).icons.len(), 6);
+        c.key(&mut w, Key::Right, Mods::default());
+        assert_eq!(e(&w).sel, 1);
+        c.key(&mut w, Key::End, Mods::default());
+        // The last cell's right edge at the list's right edge: 5 * 75 + 71 - 328 = 118.
+        assert_eq!((e(&w).sel, e(&w).left), (5, 118));
+        c.key(&mut w, Key::Right, Mods::default());
+        assert_eq!(e(&w).sel, 5, "no further");
+        c.key(&mut w, Key::Left, Mods::default());
+        c.key(&mut w, Key::Left, Mods::default());
+        assert_eq!(e(&w).sel, 3);
+        c.key(&mut w, Key::Home, Mods::default());
+        assert_eq!((e(&w).sel, e(&w).left), (0, 0));
+        c.key(&mut w, Key::Up, Mods::default());
+        assert_eq!(e(&w).sel, 0, "one row: nothing above");
+        // A first letter: the next icon whose name starts with it.
+        w.typed('w');
+        assert_eq!(e(&w).icons[e(&w).sel], System::WindowsExplorer);
+        // A click on an icon selects it.
+        relayout(&mut w);
+        let r = w.rect(Part::Icon(1)).expect("My Documents shows");
+        c.mouse_down(&mut w, r.x + 2, r.y + 2);
+        assert_eq!(e(&w).sel, 1);
+        // The scroll bar's right button moves the list without moving the selection.
+        let right = w.rect(Part::IconScroll(Bar::Down)).expect("six icons are wider than the list");
+        let before = e(&w).left;
+        c.mouse_down(&mut w, right.x + 4, right.y + 4);
+        c.mouse_up(&mut w, right.x + 4, right.y + 4);
+        assert_eq!((e(&w).sel, e(&w).left), (1, before + effects::LINE));
+    }
+
+    #[test]
+    fn hide_and_show_wait_for_apply_or_ok_and_the_button_follows_the_selection() {
+        let mut w = effects_window(Era::Win2000);
+        let mut c = Controller::default();
+        let e = |w: &DisplayWindow| w.props.effects.clone().unwrap();
+        assert!(!w.props.enabled(Part::Apply), "nothing changed yet");
+        assert_eq!(e(&w).toggle_label(), "Hide I&con");
+        assert!(w.props.enabled(Part::ShowAll), "Outlook Express is taken off");
+        // Alt+C on My Documents (2000's first): taken off on the page only.
+        assert!(c.access(&mut w, 'c').is_empty(), "the page acts itself; nothing reaches the host");
+        assert!(!e(&w).shown[0]);
+        assert_eq!(e(&w).toggle_label(), "Show I&con");
+        assert!(w.props.enabled(Part::Apply));
+        // Apply hands on only the changes, once.
+        assert_eq!(w.props.apply_icons(), (vec![], vec![System::MyDocuments]));
+        assert!(!w.props.enabled(Part::Apply));
+        assert_eq!(w.props.apply_icons(), (vec![], vec![]));
+        // A double click on My Computer takes it off too; Show All puts every icon back.
+        relayout(&mut w);
+        let r = w.rect(Part::Icon(1)).unwrap();
+        assert_eq!(w.double_click(r.x + 2, r.y + 2), Some(Vec::new()));
+        assert_eq!((e(&w).sel, e(&w).shown[1]), (1, false));
+        relayout(&mut w);
+        let all = w.rect(Part::ShowAll).unwrap();
+        c.mouse_down(&mut w, all.x + 5, all.y + 5);
+        assert!(c.mouse_up(&mut w, all.x + 5, all.y + 5).iter().all(|e| !matches!(e, Effect::Activate(_))));
+        assert!(e(&w).shown.iter().all(|&on| on));
+        assert!(!w.props.enabled(Part::ShowAll));
+        assert_eq!(w.props.apply_icons(), (vec![System::MyDocuments, System::OutlookExpress], vec![]));
+        // OK and Cancel reach the host (OK applies, Cancel leaves the desktop as it is).
+        assert!(c.key(&mut w, Key::Enter, Mods::default()) == vec![Effect::Activate(Part::Ok)]);
+        assert!(c.key(&mut w, Key::Escape, Mods::default()) == vec![Effect::Activate(Part::Cancel)]);
+        // The Background page's choice is not touched by the Effects page.
+        assert!(!w.props.background_changed());
+    }
+
+    #[test]
+    fn an_icon_taken_off_is_drawn_faded() {
+        let w = effects_window(Era::Win98);
+        let (r, b) = fonts();
+        let fonts = Fonts { regular: &r, bold: &b };
+        let paint = |w: &DisplayWindow| {
+            let mut fb = Framebuffer::new(SIZE.0, SIZE.1, 0);
+            w.paint(&mut fb, &crate::theme::WIN98, &fonts);
+            fb
+        };
+        // My Documents (the second icon) shown, then taken off.
+        let mut w = w;
+        let shown = paint(&w);
+        w.props.effects.as_mut().unwrap().shown[1] = false;
+        let faded = paint(&w);
+        let pic = Rect::new(38 + CELL_FOR_TEST + 21, 81 + 2, 32, 32);
+        let differ = |a: &Framebuffer, b: &Framebuffer| (pic.y..pic.bottom()).flat_map(|y| (pic.x..pic.right()).map(move |x| (x, y))).filter(|&(x, y)| a.get(x, y) != b.get(x, y)).count();
+        assert!(differ(&shown, &faded) > 100, "its picture is faded");
+        // Every faded pixel is lighter (half the picture, half the list's white).
+        for y in pic.y..pic.bottom() {
+            for x in pic.x..pic.right() {
+                let (a, b) = (shown.get(x, y), faded.get(x, y));
+                assert!((b & 0xFF) >= (a & 0xFF), "({x},{y})");
+            }
+        }
+    }
+
+    const CELL_FOR_TEST: i32 = crate::desktop_icons::CELL;
 
     #[test]
     fn the_pattern_window_hands_back_its_choice() {

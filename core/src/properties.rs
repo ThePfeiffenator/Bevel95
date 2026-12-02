@@ -607,6 +607,14 @@ impl Properties {
         self.values.bar_style == BarStyle::Seven
     }
 
+    /// The Desktop page has its "Desktop Icons..." button (GitHub issue 18) in the 95 look (which
+    /// had no Effects page) and under the XP style (XP's own Customize Desktop is not built yet);
+    /// in the 98 and 2000 looks the icons are taken off and put back in Display Properties > Effects,
+    /// their Windows' own place (the owner, 2026-12-02), and the page is as it was before the button.
+    pub fn has_desktop_icons_button(&self) -> bool {
+        self.era == Era::Win95 || self.xp()
+    }
+
     /// The choices of drop-down list `list` as it offers them now.
     pub fn choices(&self, list: Part) -> Vec<String> {
         list_choices(list, self.quarters, self.values.bar_style)
@@ -806,8 +814,9 @@ impl Properties {
             Part::Apply => self.changed,
             Part::Clear => !self.documents_empty,
             Part::UsePcTime => self.values.clock_offset != 0,
-            // Bevel95's desktop holds the icons: usable while it is chosen.
-            Part::DesktopIcons => self.values.desktop,
+            // Bevel95's desktop holds the icons: usable while it is chosen (and there only in 95's
+            // look and under XP: `has_desktop_icons_button`).
+            Part::DesktopIcons => self.values.desktop && self.has_desktop_icons_button(),
             Part::Check(Check::PersonalizedMenus) => false,
             // How a size is drawn matters only between whole numbers, and never under 7 (every
             // size drawn by Windows 7's own rule: brief 118), nor under XP drawn upscaled (its own
@@ -1632,7 +1641,9 @@ pub fn layout(p: &Properties, fonts: &Fonts) -> PropertiesLayout {
                 let part = Part::Lines(strength);
                 parts.push((part, Rect::new(x, LINES_ROW_Y, 17 + label_w(part) + 1, 16)));
             }
-            parts.push((Part::DesktopIcons, desktop_icons_button(font, p)));
+            if p.has_desktop_icons_button() {
+                parts.push((Part::DesktopIcons, desktop_icons_button(font, p)));
+            }
         }
         Page::Programs => {
             for (shown, x, y) in SHOWN_ROWS {
@@ -2065,7 +2076,9 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, p: &Properties,
                 option(fb, Part::Lines(strength), p.values.monitor_lines == strength, x, LINES_ROW_Y);
             }
             lines(fb, 36, LINES_ROW_Y + 22, &[LINES_TEXT]);
-            button(fb, Part::DesktopIcons);
+            if p.has_desktop_icons_button() {
+                button(fb, Part::DesktopIcons);
+            }
         }
         Page::Programs => {
             group_box(fb, c, font, PROGRAMS_GROUP, "The Programs menu shows", false);
@@ -3389,18 +3402,31 @@ mod tests {
                 Part::Check(Check::Desktop),
                 Part::Check(Check::WindowsDisplay),
                 Part::Lines(Strength::Off),
-                Part::DesktopIcons,
                 Part::Ok,
                 Part::Cancel
             ]
         );
         assert_eq!(p.access_key('s'), Some(Part::Check(Check::Desktop)));
-        // Desktop Icons... (GitHub issue 18): below the groups, grayed while the desktop is off.
-        assert_eq!(p.access_key('i'), Some(Part::DesktopIcons));
+        // Desktop Icons... (GitHub issue 18): not in the 98 and 2000 looks (Display Properties >
+        // Effects is the place there); in 95's look and under XP below the groups, grayed while
+        // the desktop is off.
         let font = one_glyph_font();
-        let r = layout(&p, &Fonts { regular: &font, bold: &font }).rect(Part::DesktopIcons).expect("laid out");
-        assert!(r.y >= LINES_GROUP.bottom() + 8 && r.bottom() <= 361 && r.right() == LINES_GROUP.right(), "{r:?}");
-        let off = Properties::new(Sheet::Bevel95, Era::Win2000, Values { desktop: false, ..values() });
+        let fonts = Fonts { regular: &font, bold: &font };
+        assert_eq!(p.access_key('i'), None);
+        assert!(layout(&p, &fonts).rect(Part::DesktopIcons).is_none());
+        let mut p98 = Properties::new(Sheet::Bevel95, Era::Win98, values());
+        p98.show_page(3);
+        assert!(!p98.tab_stops().contains(&Part::DesktopIcons) && layout(&p98, &fonts).rect(Part::DesktopIcons).is_none());
+        for q in [Properties::new(Sheet::Bevel95, Era::Win95, values()), Properties::new(Sheet::Bevel95, Era::Win2000, Values { bar_style: BarStyle::Xp, ..values() })] {
+            let mut q = q;
+            q.show_page(3);
+            assert_eq!(q.current_page(), Page::Desktop);
+            assert!(q.tab_stops().contains(&Part::DesktopIcons));
+            assert_eq!(q.access_key('i'), Some(Part::DesktopIcons));
+            let r = layout(&q, &fonts).rect(Part::DesktopIcons).expect("laid out");
+            assert!(r.y >= LINES_GROUP.bottom() + 8 && r.bottom() <= 361 && r.right() == LINES_GROUP.right(), "{r:?}");
+        }
+        let off = Properties::new(Sheet::Bevel95, Era::Win95, Values { desktop: false, ..values() });
         assert!(!off.enabled(Part::DesktopIcons));
         // What the desktop's Properties opens: Bevel95's Display Properties unless ticked.
         assert_eq!(p.access_key('o'), Some(Part::Check(Check::WindowsDisplay)));

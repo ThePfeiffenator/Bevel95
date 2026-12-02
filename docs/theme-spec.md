@@ -1890,6 +1890,20 @@ All on the Reference PCs at 800x600 True Color, Small Fonts; every value checked
 - **Pattern window** (98, 2000): 318x205, template from (3, 22); list at (14, 110, 120, 81) rows 13;
   preview (144, 110, 75, 81) black frame, the pattern lined up with the window's inside (3, 22); OK,
   Cancel, Edit Pattern... at (230, 33 / 63 / 92), 75x23.
+- **Effects page** (98, 2000; measured 2026-12-02 on `vm/<pc>-truecolor-display-effects`, templates
+  98 PLUSTAB.DLL 101 and 2000 plustab.dll 2 in `private/probes/effects/`; 0 chrome pixels differ:
+  `core/tests/effects_pc.rs`). Window pixels from the page's origin (13, 51) by the dialog units:
+  group "Desktop icons" 98 (24, 59, 356, 184), 2000 (24, 59, 356, 153), its frame 6 below the top;
+  the list (36, 79, 332, 91) in both, sunken 2, inside (38, 81, 328, 87): icons in 75 cells from
+  the inside's corner, the picture at (21, 2), the label box at 38 (the words' width + 4, 13 a line
+  + 2, centered in the cell), the horizontal scroll bar the inside's last 16 rows (buttons 16, the
+  checkerboard counted from the list's corner), the last cell 71 wide for the scroll range (thumb
+  262 of 296 for five icons); a selected icon a checkerboard of the selection color from its own
+  top-left pixel, its label in a box of the selection color; buttons 90x24 at (180, 179) and (277,
+  179) in 98, (180, 176) and (277, 176) in 2000; check boxes 13x13 at the control's left, 1 below
+  its top (controls 16 high), words 18 in; 98's web box (36, 217); "Visual effects" 98 (24, 257,
+  356, 125) with the box controls at y 277, 296, 316, 335, 355; 2000 (24, 223, 356, 161) with the
+  box controls at y 243, 266, 288, 311, 334, 357 (boxes 1 lower) and the list (273, 240, 96, 21).
 
 ## Pictures for kinds of file (measured 2026-11-23, `private/probes/file-icons/survey.md`)
 

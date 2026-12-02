@@ -933,9 +933,14 @@ pub fn change_own_icons(back: bool, systems: Vec<System>) {
 /// Bevel95's words; Yes takes them off the desktop.
 pub fn ask_take_off(targets: &[Target], by_keyboard: bool) {
     let systems: Vec<System> = targets.iter().filter_map(|t| if let ItemKind::System(s) = t.kind { Some(s) } else { None }).collect();
+    // Where they come back: Display Properties > Effects in 98 and 2000, Desktop Icons in 95 and XP.
+    let place = crate::bar::with_app(|app| {
+        bevel_core::desktop_icons::put_back_place(app.era, app.bar_style == bevel_core::theme::BarStyle::Xp)
+    })
+    .unwrap_or_else(|| bevel_core::desktop_icons::put_back_place(bevel_core::theme::Era::Win95, false));
     let question = match targets {
-        [one] => bevel_core::delete_confirm::Question::TakeOff(one.name.clone()),
-        _ => bevel_core::delete_confirm::Question::TakeOffSeveral(targets.len()),
+        [one] => bevel_core::delete_confirm::Question::TakeOff(one.name.clone(), place),
+        _ => bevel_core::delete_confirm::Question::TakeOffSeveral(targets.len(), place),
     };
     crate::confirm_window::ask_then(question, by_keyboard, Box::new(move || change_own_icons(false, systems)));
 }

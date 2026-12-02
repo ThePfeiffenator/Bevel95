@@ -384,7 +384,12 @@ pub fn open() {
         return;
     }
     let Some(era) = with_app(|app| app.era) else { return };
-    let props = DisplayProperties::new(era, saved(era));
+    let mut props = DisplayProperties::new(era, saved(era));
+    // The Effects page (98, 2000: Bevel95's own desktop icons, GitHub issue 18), while Bevel95's
+    // desktop is there; an icon whose program file is missing is not listed.
+    if let Some(now) = crate::desktop::own_icons() {
+        props.set_icons(now.into_iter().filter(|&(_, _, available)| available).map(|(system, shown, _)| (system, shown)).collect());
+    }
     let Some(form) = with_app(|app| DisplayWindow::new(props, &app.fonts())) else { return };
     // Near the main screen's top left, as Bevel95's other property windows (Date/Time).
     let place = |w: i32, h: i32| {
@@ -447,16 +452,26 @@ fn drop_test() -> bool {
     gone
 }
 
+/// OK and Apply: the Background page's choice (when it changed) and the Effects page's icons
+/// changed since the last Apply (handed to the desktop's thread, which keeps them in desktop.txt).
 fn apply() {
     let mut applied = None;
+    let mut icons = (Vec::new(), Vec::new());
     kit::update::<DisplayHost>(|h| {
-        if h.form.props.changed() {
+        if h.form.props.background_changed() {
             applied = Some((h.form.props.era, h.form.props.apply()));
         }
+        icons = h.form.props.apply_icons();
     });
     if let Some((era, choice)) = applied {
         put_in_effect(era, choice);
     }
+    let (back, off) = icons;
+    if !back.is_empty() || !off.is_empty() {
+        log(&format!("display: Effects puts {} icons back and takes {} off the desktop", back.len(), off.len()));
+    }
+    crate::desktop::change_own_icons(true, back);
+    crate::desktop::change_own_icons(false, off);
 }
 
 fn activate(part: Part) {
