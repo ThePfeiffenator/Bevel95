@@ -1,6 +1,11 @@
 # release.ps1: makes the one file a stranger downloads (docs/decisions.md, "Bevel95 Setup").
+#   - REFUSES when the working tree differs from the commit (a changed tracked file, or a file git
+#     does not know that is not ignored: either could enter the build), and when HEAD changed
+#     while it built (the audit of 2026-12-02, finding 4: it only warned, and a release could hold
+#     code that no commit holds, under a commit's name)
+#   - runs `cargo test --workspace` and Clippy as GitHub's check does, and refuses on a failure
 #   - builds every program in release mode
-#   - appends the eight companions to the bar's own program, each with its SHA-256 fingerprint
+#   - appends the nine companions to the bar's own program, each with its SHA-256 fingerprint
 #     (core/src/package.rs says how; core/examples/pack.rs does it and reads the result back)
 #   - writes it to private\dist\<build>\Bevel95-<version>.exe and prints its size and SHA-256
 # Nothing is installed, started or published, and nothing that is already in private\ is changed:
@@ -8,6 +13,9 @@
 #
 # Run it (from anywhere):
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\release.ps1
+# A rehearsal (-Rehearsal) skips the tests, Clippy and the refusals, and writes its files to
+# private\dist\<build>-rehearsal instead: never a file to publish.
+param([switch]$Rehearsal)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -21,15 +29,31 @@ $meta = & $cargo metadata --format-version 1 --no-deps --manifest-path $manifest
 $version = ($meta.packages | Where-Object { $_.name -eq "bevel95" }).version
 $build = (& git -C $root rev-parse --short=7 HEAD).Trim()
 if ($LASTEXITCODE -ne 0 -or !$build) { $build = "unknown" }
-if (& git -C $root status --porcelain --untracked-files=no) {
-    Write-Warning "The working tree has changes that are not committed: the programs will say build $build, but hold more than that commit."
+$head = (& git -C $root rev-parse HEAD).Trim()
+# What differs from the commit: changed tracked files and files git does not know (ignored ones,
+# private\ and target\ among them, are not listed).
+function Get-Differences { @(& git -C $root -c core.quotepath=off status --porcelain --untracked-files=all) }
+if (-not $Rehearsal) {
+    $differences = Get-Differences
+    if ($differences.Count -gt 0) {
+        throw "Refused: the working tree differs from commit $build in $($differences.Count) file(s) (git status shows which). Commit or put them away first; a release holds exactly one commit. (A rehearsal: -Rehearsal.)"
+    }
+    & $cargo test --workspace --manifest-path $manifest
+    if ($LASTEXITCODE -ne 0) { throw "Refused: cargo test --workspace failed; no release was made." }
+    & $cargo clippy --workspace --all-targets --manifest-path $manifest -- -D warnings
+    if ($LASTEXITCODE -ne 0) { throw "Refused: Clippy found something (as GitHub's check would); no release was made." }
 }
-$dist = Join-Path $root "private\dist\$build"
+$dist = Join-Path $root ("private\dist\" + $(if ($Rehearsal) { "$build-rehearsal" } else { $build }))
 $out = Join-Path $dist "Bevel95-$version.exe"
 if (Test-Path -LiteralPath $out) { throw "$out exists already; move it away first (nothing was changed)." }
 
 & $cargo build --workspace --release --manifest-path $manifest
 if ($LASTEXITCODE -ne 0) { throw "The build failed; no release was made." }
+# What was built is still that commit, and nothing changed meanwhile.
+if (-not $Rehearsal) {
+    if ((& git -C $root rev-parse HEAD).Trim() -ne $head) { throw "Refused: HEAD changed while the programs were built; run the release again." }
+    if ((Get-Differences).Count -gt 0) { throw "Refused: the working tree changed while the programs were built; run the release again." }
+}
 $release = Join-Path $meta.target_directory "release"
 $companions = @("bevel-help.exe", "folders.exe", "minefield.exe", "solitaire.exe", "calculator.exe", "explorer-web.exe", "paint.exe", "notepad.exe", "mail.exe")
 $files = @("bevel95.exe") + $companions | ForEach-Object { Join-Path $release $_ }
@@ -52,7 +76,7 @@ Write-Host "  SHA-256 $hash"
 
 # The portable zip beside it (the owner, 2026-11-23: "Yes, add the zip"): unzipped, exactly the
 # folder Setup's Portable choice makes (docs/decisions.md, "Bevel95 Setup"): bevel95.exe (the bar as
-# a plain program), programs\ with the eight companions, and settings.txt with Bevel95's mark
+# a plain program), programs\ with the nine companions, and settings.txt with Bevel95's mark
 # (Bevel95's defaults, as Setup writes it: `pack --settings`). Made with .NET's own zip classes, the
 # entries in a fixed order and dated with the commit's time, so the same commit gives the same zip.
 # It is written under a temporary name and gets its real name only once its own checks below

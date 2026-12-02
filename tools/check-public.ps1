@@ -16,6 +16,8 @@
 #   3. The commits not yet pushed (those that no remote branch known here holds): every author
 #      and committer must be the public identity, and no message may hold a private word or a
 #      note about an AI helper (Co-Authored-By, "Generated with").
+#   4. Every line those commits add, file by file, against the same list (a private word committed
+#      and then removed in a later commit would still go public in the history).
 # Exit code 0 when all is clean, 1 when anything was found.
 param(
     [string]$Name = 'madkmedia',
@@ -93,13 +95,32 @@ if ($LASTEXITCODE -ne 0) {
         if ($p -ceq $public) { Write-Host "  $p" }
         else { Write-Host "  NOT THE PUBLIC IDENTITY: one author or committer (not shown here: see git log)" -ForegroundColor Red; $failed++ }
     }
+    $added = 0
     foreach ($hash in @(git -C $root rev-list @range)) {
         $message = (git -C $root log -1 --format=%B $hash) -join "`n"
         $failed += Scan $message "the message of $($hash.Substring(0, 7))"
         if ($message -match '(?im)^\s*co-authored-by:|generated with') {
             Write-Host "  AI NOTE in the message of $($hash.Substring(0, 7))" -ForegroundColor Red; $failed++
         }
+        # 4. Every line each unpushed commit ADDS (the audit of 2026-12-02, finding 9): a private
+        # word committed and removed again in a later commit is gone from the working files, but
+        # it would go public in the history. Per file, so the picture data keeps its exemption;
+        # binary files (git shows no lines of them) are covered by the working files' scan.
+        $file = ''
+        $lines = @{}
+        foreach ($line in @(git -C $root -c core.quotepath=off show --format= --unified=0 --no-color --no-ext-diff --no-renames $hash)) {
+            if ($line.StartsWith('+++ ')) { $file = $line.Substring(4) -replace '^b/', ''; continue }
+            if ($line.StartsWith('+') -and $file) {
+                if (-not $lines.ContainsKey($file)) { $lines[$file] = New-Object Text.StringBuilder }
+                [void]$lines[$file].AppendLine($line.Substring(1))
+            }
+        }
+        foreach ($f in $lines.Keys) {
+            $failed += Scan $lines[$f].ToString() "the lines $($hash.Substring(0, 7)) adds to $f" ($f -match $pictureData)
+            $added++
+        }
     }
+    Write-Host "Scanned the added lines of every unpushed commit ($added file change(s))."
 }
 
 if ($failed) {

@@ -7160,6 +7160,31 @@ sharable").
   what to do ("An antivirus program may warn too", under Download and install), naming the
   behaviours such programs watch for and why Bevel95 has each.
 
+### Repairs after the audit of 2026-12-02 (findings 4, 5 and 9: the release tools)
+- **`tools\release.ps1` refuses** (finding 4, confirmed: it only warned) when the working tree
+  differs from the commit (a changed tracked file, or a file git does not know that is not
+  ignored: either could enter the build), runs `cargo test --workspace` and Clippy (`-D
+  warnings`, as GitHub's check) first and refuses on a failure, and checks after the build that
+  HEAD and the tree are still what was built. `-Rehearsal` skips the tests, Clippy and the
+  refusals and writes to `private\dist\<build>-rehearsal`: never a file to publish. Not done: the
+  programs are not byte-reproducible (the linker writes the build time into each program; no
+  `/Brepro`), as the audit noted.
+- **`tools\check-public.ps1` scans every unpushed commit's added lines** (finding 9, confirmed:
+  only the working files and the messages were scanned), file by file (the picture data keeps
+  its exemption), so a private word committed and removed in a later commit, which would still
+  go public in the history, is caught. Tried on a scratch clone in `private\` with a made-up
+  word list: a word added in one commit and removed in the next was reported by commit and
+  file, the working files clean; and release.ps1 refused a changed tracked file and a new
+  untracked source file before building anything (the test-and-build path was not run there:
+  it would build everything in the clone).
+- **The machine's fonts and the private captures** (finding 5): the five tests that compare the
+  stored letters with the fonts installed on the PC are `#[ignore]`d with that reason (the
+  stored letters stay checked against the fixtures by `the_fixtures_are_the_stored_letters`,
+  on every PC); `tools\proofs.ps1` runs, one by one, every ignored test whose reason says it
+  needs or reads the private captures or files or compares with this PC's fonts (never one that
+  writes, a probe, a measurement, `cargo compare-refs` or `cargo selftest`) and prints one line
+  per test with the counts it printed. It is the check before a release (CLAUDE.local.md).
+
 ## A menu longer than the screen (2026-11-24, brief 91; a user: "I noticed some glitches with the start menu when there's too much to fit the screen"; the owner: "Start menu is worth fixing")
 - **Each look as its own Windows did**, as the Reference PCs showed it (`private/probes/start-long/survey.md`, part 1; the numbers in theme-spec.md, "A menu longer than the screen"). Until now every look went on in further columns of the menu's widest width, which could run off a small screen (and the look's screen is small at Size 2 or 3).
   - **Windows 98 scrolls** every long menu of the Start menu's family: Programs and its folders, Favorites, the Start menu itself. One column the screen's whole height (over the bar, as measured), arrow strips at the top and bottom only where there is more, one entry per step, the first step 150 ms after the pointer came onto a strip and then one every 300 ms, the strip sunken without its arrow while the pointer rests there. A menu reopens where it was last scrolled to (measured), remembered while the bar runs. Keys: Up and Down go round (the view jumps to the other end), the entry chosen by a key is brought into view, sitting just above the bottom strip; a letter chooses the next entry starting with it and brings it into view; opened by a key, its first entry shows.
