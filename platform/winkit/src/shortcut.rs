@@ -307,7 +307,12 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("bevel95-shortcut-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        dir
+        // The temporary folder may be named by a short name (RUNNER~1 on GitHub's machines), and
+        // Windows gives a shortcut's target by its long name: the tests compare long names.
+        match std::fs::canonicalize(&dir) {
+            Ok(long) => PathBuf::from(long.to_string_lossy().trim_start_matches(r"\\?\")),
+            Err(_) => dir,
+        }
     }
 
     /// Writes a scratch shortcut `link` to the path `to` (or, with `shell`, to the shell item of
