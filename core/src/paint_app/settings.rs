@@ -19,6 +19,10 @@ pub struct Settings {
     pub undo_depth: Option<usize>,
     /// The folder the last picture was opened from or saved in (the file windows open there).
     pub folder: Option<String>,
+    /// View > Text Toolbar.
+    pub text_toolbar: bool,
+    /// The Text tool's size (1 to 8), Bold and Underline.
+    pub text: (i32, bool, bool),
 }
 
 impl Default for Settings {
@@ -33,6 +37,8 @@ impl Default for Settings {
             recent: Vec::new(),
             undo_depth: None,
             folder: None,
+            text_toolbar: true,
+            text: (1, false, false),
         }
     }
 }
@@ -71,6 +77,14 @@ impl Settings {
                 "paint_undo" => s.undo_depth = value.parse::<usize>().ok().filter(|&n| (1..=1000).contains(&n)),
                 "recent" if !value.is_empty() && s.recent.len() < 4 => s.recent.push(value.to_string()),
                 "folder" if !value.is_empty() => s.folder = Some(value.to_string()),
+                "text_toolbar" => s.text_toolbar = value != "0",
+                "text" => {
+                    if let Some(&[n, b, u]) = numbers(value).as_deref()
+                        && (1..=8).contains(&n)
+                    {
+                        s.text = (n, b == 1, u == 1);
+                    }
+                }
                 _ => {}
             }
         }
@@ -94,6 +108,7 @@ impl Settings {
         if let Some(f) = &self.folder {
             t += &format!("folder = {f}\r\n");
         }
+        t += &format!("text_toolbar = {}\r\ntext = {},{},{}\r\n", u8::from(self.text_toolbar), self.text.0, u8::from(self.text.1), u8::from(self.text.2));
         t
     }
 }
@@ -115,6 +130,8 @@ mod tests {
             recent: vec!["C:\\a.bmp".into(), "D:\\b c.bmp".into()],
             undo_depth: Some(3),
             folder: Some("D:\\Drawings".into()),
+            text_toolbar: false,
+            text: (4, true, false),
         };
         assert_eq!(Settings::parse(&s.to_text()), s);
         let odd = Settings::parse("picture = 0,5\nwindow = 1,2,0,4\npicture = 99999,3\nrecent = \n");

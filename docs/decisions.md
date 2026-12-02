@@ -10135,3 +10135,36 @@ untitled?"), the title after a save, Exit's question; Open needs Bevel95's pictu
   program, its pixel the pasted green); the clipboard's text was put back. The mouse tries of this step
   were not made: the owner's browser covered the whole screen at the time, and the helper refuses to click
   through another window; the tests drive every rule instead.
+**Step 10: the Text tool, as the owner cut it** (`paint_app::text_tool`, the window's `text`, `text_style`,
+`text_toolbar`; tests `text_tool::tests`, `core/tests/paint_text.rs`).
+- **The departure from 98, in the owner's words** (2026-12-01): "Let's just make the text tool have the font we
+  have saved and maybe the size can scale that only". So: no font list (the toolbar's font box shows the
+  look's one face, MS Sans Serif in 95 and 98, Tahoma in 2000, and cannot be changed), and the sizes are
+  **block sizes**: 8, 16, 24, 32, 40, 48, 56 and 64 points, each the stored 8-point letters with every letter
+  pixel drawn as a block of 1 to 8 picture pixels (crisp, never smoothed). **Bold** is honest (the stored
+  bold letters), **Underline** is honest (a line one block high on the row under the base line, as wide as
+  each letter's advance), **Italic is grayed** (no stored italic: a slanted copy would be invented); 98's
+  vertical-writing button is left out. A character the stored letters lack is not typed.
+- **The box**: dragged out with the cross (at least one letter high and four blocks wide: PROVISIONAL), the
+  selection's dashed outline and 8 handles; its text is drawn into the picture as it is typed (the
+  foreground color; opaque: the box filled with the background color, transparent: the picture shows), so
+  a change of color, of opaque/transparent, of size or Bold shows at once. Its edge (the outline and two
+  pixels round it) moves it, its handles resize it (the text wraps again at the new width: at the last space
+  of a line, else inside a long word; `text_tool::lines`); the box grows downward to hold its lines
+  (Bevel95's choice so that a child sees what is typed; 98's growing not measured). The caret: one pixel
+  wide, a line high, standing still (PROVISIONAL: 98's blinks).
+- **Typing** (the kit's edit rules as far as they apply): characters at the caret, Backspace, Delete, Enter
+  for a new line, Left/Right/Up/Down, Home/End; a click inside places the caret.
+- **Committing**: a click outside the box (which starts nothing else), another tool, any command but View's
+  toggles and zooms, a save: one Undo step; an empty box leaves nothing. **Esc** takes the box and its text
+  away with no step; **Undo** while a box is open does the same (PROVISIONAL: 98's not tried).
+- **The text toolbar** (98's "Fonts" toolbar as far as it applies; its buttons are 98's own pictures, bitmap
+  102, cut into `art/assets/paint/fonts-bar.rgb`): a caption "Fonts", the font box, the size box with its
+  list, Bold, Italic (grayed), Underline. Departure: it is drawn inside Paint's window at the view's top right
+  (over the picture, away from where a drawing usually starts) and cannot be dragged; 98's was a small window
+  of its own that appeared near the top left. It shows while a box is open and View > Text Toolbar is ticked
+  (grayed without a box, as 98's). paint.txt keeps `text_toolbar` and `text = size,bold,underline`.
+- Live (scratch data, size 2): a box dragged, "hi", Enter, "kid" typed (`caps/text-typed-main.png`); the size
+  list opened (`caps/text-list-main.png`), 32 chosen and Bold, a click outside committed it
+  (`caps/text-committed-main.png`: the letters as 4 x 4 blocks; this try showed the box hiding its second
+  line, which is why the box now grows).

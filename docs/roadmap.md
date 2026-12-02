@@ -66,8 +66,8 @@ here is promised, and an issue is the place to say what matters to you.
 ## Programs
 - Paint (Windows 98's) is being built in steps (decisions.md, "Paint"): the window, the first drawing
   tools and its files (New, Open, Save as 98's 24-bit bitmap), its place in the Start menu, the tools'
-  own pointers, zooming and the two Select tools (with the clipboard) are in; the Text tool and the
-  Image menu come next; then 95's, 2000's and XP's. More classic programs:
+  own pointers, zooming, the two Select tools (with the clipboard) and the Text tool are in; the Image
+  menu comes next; then 95's, 2000's and XP's. More classic programs:
   Notepad and others. Today there are Minesweeper, Solitaire and
   the Calculator (with their Help books, whose words are written anew for Bevel95).
 - Windows 95's small "Topics Found" window in Help's index.

@@ -161,6 +161,9 @@ fn remember_window(p: &mut Paint, hwnd: HWND) {
     p.settings.color_box = p.form.color_box;
     p.settings.status_bar = p.form.status_bar;
     p.settings.recent = p.form.recent.clone();
+    p.settings.text_toolbar = p.form.text_toolbar;
+    let t = p.form.text_style;
+    p.settings.text = (t.size, t.bold, t.underline);
 }
 
 fn save(p: &mut Paint) {
@@ -374,6 +377,9 @@ fn main() {
     form.color_box = settings.color_box;
     form.status_bar = settings.status_bar;
     form.recent = settings.recent.clone();
+    form.text_toolbar = settings.text_toolbar;
+    let (size, bold, underline) = settings.text;
+    form.text_style = bevel_core::paint_app::text_tool::Style { size, bold, underline };
     form.screen_w = screen_width(scale);
     if let Some(n) = settings.undo_depth {
         form.history.set_depth(n);

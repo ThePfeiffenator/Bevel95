@@ -17,6 +17,7 @@ pub mod picture;
 pub mod question;
 pub mod select;
 pub mod settings;
+pub mod text_tool;
 pub mod tools;
 pub mod undo;
 
@@ -45,6 +46,8 @@ const BAR: i32 = 16;
 /// The status bar's position and size panes.
 const PANE_W: i32 = 117;
 const DEFAULT_HELP: &str = "For Help, click Help Topics on the Help Menu.";
+/// The text toolbar's size (Bevel95's layout of 98's "Fonts" toolbar's controls).
+const TEXT_BAR: (i32, i32) = (245, 46);
 
 /// The 28 colors of the color box: the top row, then the bottom row (98's, measured).
 pub const PALETTE: [u32; 28] = [
@@ -214,6 +217,8 @@ pub enum Part {
     Canvas,
     Handle(Handle),
     Scroll(Axis, ScrollPart),
+    /// The text toolbar: 0 the size box, 1 Bold, 2 Italic, 3 Underline, 4.. the size list's rows.
+    TextBar(usize),
 }
 
 /// Where the window's parts are.
@@ -371,6 +376,17 @@ enum SelDrag {
     Stretch((i32, i32)),
 }
 
+/// What a drag of the Text tool does.
+#[derive(Clone, Copy, Debug)]
+enum TextDrag {
+    /// A new box dragged out from its first corner to the pointer.
+    Make((i32, i32), (i32, i32)),
+    /// The box moved by its edge: grabbed at this picture point with its corner there.
+    Move((i32, i32), (i32, i32)),
+    /// One of its handles dragged.
+    Resize((i32, i32)),
+}
+
 /// A Polygon or a Curve, built over several clicks (notes §4.9, §4.12).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MultiKind {
@@ -461,6 +477,16 @@ pub struct PaintWindow {
     sel_drag: Option<SelDrag>,
     /// Ctrl as it was at the last press (a Ctrl drag of a selection copies it).
     ctrl: bool,
+    /// The Text tool's box while it is being typed in.
+    pub text: Option<text_tool::TextBox>,
+    /// The text's size, Bold and Underline (the text toolbar).
+    pub text_style: text_tool::Style,
+    /// View > Text Toolbar: the toolbar shows while a text box is open.
+    pub text_toolbar: bool,
+    /// A drag of the Text tool: a new box, the box moved or resized.
+    text_drag: Option<TextDrag>,
+    /// The toolbar's size list is open.
+    size_list: bool,
     /// The only parts the last event changed, when it knows them (Form::take_dirty).
     dirty: Option<Vec<Rect>>,
     icon: Icon,
@@ -506,6 +532,11 @@ impl PaintWindow {
             clip: None,
             sel_drag: None,
             ctrl: false,
+            text: None,
+            text_style: text_tool::Style::default(),
+            text_toolbar: true,
+            text_drag: None,
+            size_list: false,
             dirty: None,
             icon: art::window_icon(16),
             title: String::new(),
@@ -526,7 +557,9 @@ impl PaintWindow {
 
     /// Whether the picture changed since it was new, opened or saved (Exit, New and Open ask then).
     pub fn modified(&self) -> bool {
-        self.history.changes() != self.saved_changes || self.selection.as_ref().is_some_and(|s| s.lifted())
+        self.history.changes() != self.saved_changes
+            || self.selection.as_ref().is_some_and(|s| s.lifted())
+            || self.text.as_ref().is_some_and(|t| !t.text.is_empty())
     }
 
     /// Lays a new picture in: what was drawn, dragged or undone before goes, and so does Undo.
@@ -536,6 +569,9 @@ impl PaintWindow {
         self.multi = None;
         self.selection = None;
         self.sel_drag = None;
+        self.text = None;
+        self.text_drag = None;
+        self.size_list = false;
         self.picture = picture;
         self.history.clear();
         self.saved_changes = self.history.changes();
@@ -731,6 +767,7 @@ impl PaintWindow {
             // Paste: PROVISIONAL, always offered (98 grayed it when the clipboard held no picture;
             // a Paste with none does nothing).
             Paste | SelectAll | PasteFrom | DrawOpaque => true,
+            TextToolbar => self.text.is_some(),
             Undo => self.history.can_undo() || self.selection.as_ref().is_some_and(|s| s.lifted()),
             Repeat => self.history.can_redo(),
             // Built in later steps of the first version (decisions.md, "Paint").
@@ -745,12 +782,30 @@ impl PaintWindow {
             Command::StatusBar => self.status_bar,
             Command::ShowGrid => self.grid,
             Command::DrawOpaque => self.options.opaque,
+            // Ticked only while a text box is open (98's grayed entry shows no tick: `menu-view-at-start`).
+            Command::TextToolbar => self.text_toolbar && self.text.is_some(),
             _ => false,
         }
     }
 
     /// Carries out a command that changes only the window; true if it was one.
     pub fn command(&mut self, c: Command) -> bool {
+        use Command::*;
+        match c {
+            // Undo while a text box is open takes the box away (PROVISIONAL: 98's not tried).
+            Undo if self.text.is_some() => {
+                self.cancel_text();
+                return true;
+            }
+            TextToolbar => {
+                self.text_toolbar = !self.text_toolbar;
+                self.size_list = false;
+                self.dirty = None;
+                return true;
+            }
+            ToolBox | ColorBox | StatusBar | NormalSize | LargeSize | ShowGrid | CustomZoom => {}
+            _ => self.commit_text(),
+        }
         if self.selection_command(c) {
             self.relayout();
             return true;
@@ -1292,6 +1347,8 @@ impl PaintWindow {
     /// everything from its lift to here is one Undo step. Called before anything else changes the
     /// picture, saves it or takes another tool.
     pub fn drop_selection(&mut self) {
+        // An open text box is committed too (another tool, a command, a save).
+        self.commit_text();
         self.sel_drag = None;
         let Some(mut s) = self.selection.take() else { return };
         if s.lifted() {
@@ -1501,10 +1558,12 @@ impl PaintWindow {
     /// selection, its 8 handles (3 x 3 navy).
     fn paint_selection_frame(&self, fb: &mut Framebuffer, clip: Rect) {
         const NAVY: u32 = 0xFF00_0080;
-        let (r, handles) = match (&self.sel_drag, &self.selection) {
-            (Some(SelDrag::Make(a, b)), _) => (select::between(*a, *b), false),
-            (Some(SelDrag::Free(_)), _) => return,
-            (_, Some(s)) => (s.rect, true),
+        let (r, handles) = match (&self.sel_drag, &self.selection, self.text_drag, &self.text) {
+            (Some(SelDrag::Make(a, b)), ..) => (select::between(*a, *b), false),
+            (Some(SelDrag::Free(_)), ..) => return,
+            (_, Some(s), ..) => (s.rect, true),
+            (_, _, Some(TextDrag::Make(a, b)), _) => (select::between(a, b), false),
+            (.., Some(t)) => (t.rect, true),
             _ => return,
         };
         let o = self.sel_outline(r);
@@ -1526,6 +1585,300 @@ impl PaintWindow {
         if handles {
             for h in select::HANDLES {
                 fb.fill(self.sel_handle_rect(r, h).intersect(clip), NAVY);
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The Text tool (`text_tool`).
+
+    fn text_font(&self) -> crate::text::Font {
+        text_tool::font(self.era, self.text_style.bold)
+    }
+
+    /// The box's text drawn into the picture afresh (its last place put back first), in the
+    /// foreground color, on the background color when opaque.
+    fn redraw_text(&mut self) {
+        let font = self.text_font();
+        let (style, fg, bg) = (self.text_style, self.fg, self.options.opaque.then_some(self.bg));
+        let Some(b) = self.text.as_mut() else { return };
+        restore(&mut self.picture, &b.before, b.shown);
+        // The box grows downward to hold its lines (Bevel95's choice, for a child typing on: a box
+        // too small for its text otherwise hides what is typed; 98's growing not measured).
+        let lines = text_tool::lines(&font, style.size, &b.text, b.rect.w).len() as i32;
+        b.rect.h = b.rect.h.max(lines * font.height * style.size);
+        b.shown = text_tool::render(&mut self.picture, b, &font, style, fg, bg);
+        self.dirty = None;
+    }
+
+    /// The box is committed (a click outside it, another tool, a command): one Undo step; an empty
+    /// box leaves nothing.
+    pub fn commit_text(&mut self) {
+        self.text_drag = None;
+        self.size_list = false;
+        let Some(b) = self.text.take() else { return };
+        if b.text.is_empty() {
+            restore(&mut self.picture, &b.before, b.shown);
+        } else {
+            self.history.record(&b.before, &self.picture, b.shown);
+        }
+        self.dirty = None;
+    }
+
+    /// Esc: the box and its text go.
+    fn cancel_text(&mut self) {
+        self.text_drag = None;
+        self.size_list = false;
+        if let Some(b) = self.text.take() {
+            restore(&mut self.picture, &b.before, b.shown);
+        }
+        self.dirty = None;
+    }
+
+    /// Where the window point (x, y) is on the open box: a handle, its edge (it moves the box), or
+    /// inside it.
+    fn text_at(&self, x: i32, y: i32) -> Option<Result<(i32, i32), bool>> {
+        let b = self.text.as_ref()?;
+        if let Some(h) = select::HANDLES.into_iter().find(|&h| self.sel_handle_rect(b.rect, h).contains(x, y)) {
+            return Some(Ok(h));
+        }
+        let (ox, oy) = self.canvas_origin();
+        let z = self.zoom;
+        let inner = Rect::new(ox + b.rect.x * z, oy + b.rect.y * z, b.rect.w * z, b.rect.h * z);
+        if inner.contains(x, y) {
+            return Some(Err(false));
+        }
+        self.sel_outline(b.rect).inset(-2, -2, -2, -2).contains(x, y).then_some(Err(true))
+    }
+
+    /// A press of the Text tool: on the open box (a handle resizes it, its edge moves it, inside
+    /// places the caret), or a new box after the open one is committed.
+    fn text_press(&mut self, x: i32, y: i32) -> bool {
+        if self.tool != Tool::Text {
+            return false;
+        }
+        let at = self.picture_point(x, y);
+        match self.text_at(x, y) {
+            Some(Ok(h)) => self.text_drag = Some(TextDrag::Resize(h)),
+            Some(Err(true)) => {
+                let r = self.text.as_ref().unwrap().rect;
+                self.text_drag = Some(TextDrag::Move(at, (r.x, r.y)));
+            }
+            Some(Err(false)) => {
+                let font = self.text_font();
+                let size = self.text_style.size;
+                let b = self.text.as_mut().unwrap();
+                b.caret = text_tool::index_at(&font, size, b, at.0, at.1);
+            }
+            // A click outside an open box commits it (and starts nothing); else a new box.
+            None if self.text.is_some() => self.commit_text(),
+            None => self.text_drag = Some(TextDrag::Make(at, at)),
+        }
+        self.size_list = false;
+        self.dirty = None;
+        true
+    }
+
+    fn text_drag_to(&mut self, x: i32, y: i32) -> bool {
+        let at = self.picture_point(x, y);
+        let Some(drag) = self.text_drag.as_mut() else { return false };
+        match drag {
+            TextDrag::Make(_, end) => {
+                if *end == at {
+                    return false;
+                }
+                *end = at;
+                self.dirty = None;
+                return true;
+            }
+            TextDrag::Move(grab, corner) => {
+                let to = (corner.0 + at.0 - grab.0, corner.1 + at.1 - grab.1);
+                let Some(b) = self.text.as_mut() else { return false };
+                if (b.rect.x, b.rect.y) == to {
+                    return false;
+                }
+                b.rect.x = to.0;
+                b.rect.y = to.1;
+            }
+            TextDrag::Resize(h) => {
+                let h = *h;
+                let (ox, oy) = self.canvas_origin();
+                let z = self.zoom;
+                let edge = ((x - ox + z / 2).div_euclid(z), (y - oy + z / 2).div_euclid(z));
+                let Some(b) = self.text.as_mut() else { return false };
+                let r = select::stretched(b.rect, h, edge.0, edge.1);
+                if r == b.rect {
+                    return false;
+                }
+                b.rect = r;
+            }
+        }
+        self.redraw_text();
+        true
+    }
+
+    /// The button came up: a dragged-out box opens (at least one letter high and a few wide:
+    /// PROVISIONAL, 98's smallest box not measured).
+    fn text_release(&mut self, x: i32, y: i32) {
+        self.text_drag_to(x, y);
+        if let Some(TextDrag::Make(a, b)) = self.text_drag.take() {
+            let font = self.text_font();
+            let n = self.text_style.size;
+            let mut r = select::between(a, b);
+            r.w = r.w.max(4 * n);
+            r.h = r.h.max(font.height * n);
+            self.text = Some(text_tool::TextBox { rect: r, text: Vec::new(), caret: 0, before: self.picture.clone(), shown: Rect::new(0, 0, 0, 0) });
+            self.redraw_text();
+        }
+        self.dirty = None;
+    }
+
+    /// A key while the box is open: typing keys are the box's (the kit's edit rules: Backspace,
+    /// Delete, Enter for a new line, the arrows, Home, End). True if it took the key.
+    fn text_key(&mut self, key: Key, mods: Mods) -> bool {
+        if self.text.is_none() || mods.ctrl {
+            return false;
+        }
+        let font = self.text_font();
+        let size = self.text_style.size;
+        let b = self.text.as_mut().unwrap();
+        match key {
+            Key::Enter => {
+                b.text.insert(b.caret, '\n');
+                b.caret += 1;
+            }
+            Key::Other(0x08) => {
+                if b.caret > 0 {
+                    b.caret -= 1;
+                    b.text.remove(b.caret);
+                }
+            }
+            Key::Delete => {
+                if b.caret < b.text.len() {
+                    b.text.remove(b.caret);
+                }
+            }
+            Key::Left | Key::Right | Key::Up | Key::Down | Key::Home | Key::End => {
+                b.caret = text_tool::moved(&font, size, b, key);
+                self.dirty = None;
+                return true;
+            }
+            Key::Escape => {
+                self.cancel_text();
+                return true;
+            }
+            _ => return false,
+        }
+        self.redraw_text();
+        true
+    }
+
+    /// A typed character goes into the box (one the stored letters have).
+    fn text_typed(&mut self, ch: char) -> bool {
+        if self.text.is_none() || ch < ' ' {
+            return false;
+        }
+        let font = self.text_font();
+        if text_tool::has(&font, ch) {
+            let b = self.text.as_mut().unwrap();
+            b.text.insert(b.caret, ch);
+            b.caret += 1;
+            self.redraw_text();
+        }
+        true
+    }
+
+    /// The text toolbar's place (Bevel95's: at the view's top right, over the picture, so that it
+    /// does not lie over where a drawing starts; 98's was a small window of its own the person
+    /// could move), when it shows.
+    pub fn text_bar(&self) -> Option<Rect> {
+        (self.text_toolbar && self.text.is_some()).then(|| {
+            let v = self.layout.view;
+            Rect::new((v.right() - 4 - TEXT_BAR.0).max(v.x), v.y + 4, TEXT_BAR.0, TEXT_BAR.1)
+        })
+    }
+
+    /// The toolbar's parts: the size box, Bold, Italic, Underline, then the open list's rows.
+    fn text_bar_parts(&self) -> Vec<Rect> {
+        let Some(t) = self.text_bar() else { return Vec::new() };
+        let (x, y) = (t.x + 4, t.y + 19);
+        let mut v = vec![Rect::new(x + 116, y, 44, 21)];
+        v.extend((0..3).map(|i| Rect::new(x + 166 + 24 * i, y, 23, 22)));
+        if self.size_list {
+            v.extend((0..text_tool::SIZES.len() as i32).map(|i| Rect::new(x + 117, y + 21 + 13 * i, 42, 13)));
+        }
+        v
+    }
+
+    fn text_bar_press(&mut self, i: usize) {
+        match i {
+            0 => {
+                self.size_list = !self.size_list;
+                self.dirty = None;
+                return;
+            }
+            1 => self.text_style.bold = !self.text_style.bold,
+            2 => {}
+            3 => self.text_style.underline = !self.text_style.underline,
+            _ => self.text_style.size = (i as i32 - 3).clamp(1, 8),
+        }
+        self.size_list = false;
+        self.redraw_text();
+    }
+
+    /// The text toolbar, 98's "Fonts" toolbar as far as it applies: its caption, the look's font
+    /// (one entry: it cannot be changed), the size list (8 to 64: whole-number enlargements), Bold,
+    /// Italic (grayed: no stored italic) and Underline.
+    fn paint_text_bar(&self, fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts) {
+        let Some(t) = self.text_bar() else { return };
+        let c = &theme.colors;
+        fb.fill(t, c.face);
+        fb.frame(t, c.light, c.dark_shadow);
+        fb.frame(t.inset(1, 1, 1, 1), c.highlight, c.shadow);
+        let cap = Rect::new(t.x + 3, t.y + 3, t.w - 6, 13);
+        fb.fill(cap, 0xFF80_8080);
+        fonts.bold.draw(fb, cap.x + 2, cap.y, "Fonts", c.face);
+        let parts = self.text_bar_parts();
+        let field = |fb: &mut Framebuffer, r: Rect| {
+            fb.fill(r, 0xFFFF_FFFF);
+            fb.frame(r, c.shadow, c.highlight);
+            fb.frame(r.inset(1, 1, 1, 1), c.dark_shadow, c.light);
+        };
+        let face = Rect::new(t.x + 4, parts[0].y, 110, 21);
+        field(fb, face);
+        fonts.regular.draw(fb, face.x + 4, face.y + 4, text_tool::face(self.era), c.text);
+        let size = parts[0];
+        field(fb, size);
+        fonts.regular.draw(fb, size.x + 4, size.y + 4, &text_tool::SIZES[(self.text_style.size - 1) as usize].to_string(), c.text);
+        let arrow = Rect::new(size.right() - 18, size.y + 2, 16, 17);
+        fb.fill(arrow, c.face);
+        fb.frame(arrow, c.light, c.dark_shadow);
+        fb.frame(arrow.inset(1, 1, 1, 1), c.highlight, c.shadow);
+        for k in 0..4 {
+            fb.hline(arrow.x + 4 + k, arrow.y + 7 + k, 7 - 2 * k, c.text);
+        }
+        for (i, on) in [(0, self.text_style.bold), (1, false), (2, self.text_style.underline)] {
+            let r = parts[1 + i];
+            if on {
+                fb.checker(r.inset(1, 1, 1, 1), (r.x, r.y), c.face, c.highlight);
+                fb.frame(r, c.shadow, c.highlight);
+            } else {
+                fb.frame(r, c.highlight, c.shadow);
+            }
+            let d = i32::from(on);
+            art::fonts_button(fb, i, r.x + 4 + d, r.y + 3 + d, i == 1);
+        }
+        if self.size_list {
+            let rows = &parts[4..];
+            let list = Rect::new(rows[0].x - 1, rows[0].y - 1, rows[0].w + 2, 13 * rows.len() as i32 + 2);
+            fb.fill(list, 0xFFFF_FFFF);
+            fb.frame(list, 0xFF00_0000, 0xFF00_0000);
+            for (k, r) in rows.iter().enumerate() {
+                let chosen = k as i32 + 1 == self.text_style.size;
+                if chosen {
+                    fb.fill(*r, c.menu_highlight);
+                }
+                fonts.regular.draw(fb, r.x + 2, r.y, &text_tool::SIZES[k].to_string(), if chosen { c.menu_highlight_text } else { c.text });
             }
         }
     }
@@ -1796,6 +2149,17 @@ impl PaintWindow {
             }
         }
         self.paint_selection_frame(fb, clip);
+        // The text box's caret: one pixel wide, a line high (PROVISIONAL: it does not blink).
+        if let Some(b) = &self.text {
+            let font = self.text_font();
+            let n = self.text_style.size;
+            let (k, x) = text_tool::caret_place(&font, n, b);
+            let lh = font.height * n;
+            if (k as i32 + 1) * lh <= b.rect.h && x <= b.rect.w {
+                let r = Rect::new(ox + (b.rect.x + x) * z, oy + (b.rect.y + k as i32 * lh) * z, 1, lh * z).intersect(clip);
+                fb.fill(r, 0xFF00_0000);
+            }
+        }
     }
 }
 
@@ -1982,6 +2346,7 @@ impl Form for PaintWindow {
             self.paint_tool_box(fb, theme, b);
         }
         self.paint_work(fb, theme);
+        self.paint_text_bar(fb, theme, fonts);
         if let Some(b) = self.layout.color_box {
             self.paint_color_box(fb, theme, b);
         }
@@ -2013,6 +2378,19 @@ impl Form for PaintWindow {
         }
         if let Some(i) = (0..PALETTE.len()).find(|&i| self.layout.color(i).is_some_and(|r| r.contains(x, y))) {
             return Some(Part::Color(i));
+        }
+        if let Some(t) = self.text_bar()
+            && (t.contains(x, y) || self.size_list)
+        {
+            if let Some(i) = self.text_bar_parts().iter().position(|r| r.contains(x, y)) {
+                return Some(Part::TextBar(i));
+            }
+            if t.contains(x, y) {
+                return Some(Part::TextBar(usize::MAX));
+            }
+        }
+        if self.tool == Tool::Text && self.text_at(x, y).is_some() && self.layout.view.contains(x, y) {
+            return Some(Part::Canvas);
         }
         // The selection's handles may stand over the margin (and over the canvas's own handles).
         if self.selecting() && (self.sel_handle_at(x, y).is_some() || self.sel_inside(x, y)) && self.layout.view.contains(x, y) {
@@ -2086,6 +2464,9 @@ impl Form for PaintWindow {
         if key != Key::Modifier {
             self.titles.keys = false;
         }
+        if self.text_key(key, mods) {
+            return Some(Vec::new());
+        }
         if key == Key::Escape {
             self.drag = None;
             self.cancel_multi();
@@ -2125,7 +2506,12 @@ impl Form for PaintWindow {
     }
 
     fn typed(&mut self, ch: char) -> Vec<Effect<Part>> {
-        if self.titles.chosen.is_some() && !self.titles.open && ch.is_ascii_alphabetic() { self.access(ch) } else { Vec::new() }
+        if self.titles.chosen.is_some() && !self.titles.open && ch.is_ascii_alphabetic() {
+            return self.access(ch);
+        }
+        self.dirty = None;
+        self.text_typed(ch);
+        Vec::new()
     }
 
     fn space(&mut self) -> Vec<Effect<Part>> {
@@ -2156,10 +2542,12 @@ impl Form for PaintWindow {
             }
             Some(Part::Option(i)) => {
                 self.choose_option(i);
+                self.redraw_text();
                 Press::Done
             }
             Some(Part::Color(i)) => {
                 self.fg = PALETTE[i];
+                self.redraw_text();
                 Press::Done
             }
             Some(Part::Handle(h)) => {
@@ -2195,6 +2583,13 @@ impl Form for PaintWindow {
                 self.cancel_stroke();
                 Press::Done
             }
+            Some(Part::TextBar(i)) => {
+                if i < 4 + text_tool::SIZES.len() {
+                    self.text_bar_press(i);
+                }
+                Press::Done
+            }
+            Some(Part::Canvas) if self.text_press(x, y) => Press::Grab(Part::Canvas, 0),
             Some(Part::Canvas) if self.sel_press(x, y) => Press::Grab(Part::Canvas, 0),
             Some(Part::Canvas) if self.multi_press(x, y, false) => Press::Grab(Part::Canvas, 0),
             Some(Part::Canvas) if self.start_stroke(x, y, false) && self.stroke.is_some() => Press::Grab(Part::Canvas, 0),
@@ -2229,6 +2624,9 @@ impl Form for PaintWindow {
 
     fn drag(&mut self, _part: Part, _grab_y: i32, _value: i32, x: i32, y: i32) -> bool {
         self.dirty = None;
+        if self.text_drag.is_some() {
+            return self.text_drag_to(x, y);
+        }
         if self.sel_drag.is_some() {
             return self.sel_drag_to(x, y);
         }
@@ -2267,6 +2665,10 @@ impl Form for PaintWindow {
 
     fn dropped(&mut self, _part: Part, x: i32, y: i32) -> Vec<Effect<Part>> {
         self.dirty = None;
+        if self.text_drag.is_some() {
+            self.text_release(x, y);
+            return Vec::new();
+        }
         if self.sel_drag.is_some() {
             self.sel_release(x, y);
             return Vec::new();
@@ -2315,6 +2717,7 @@ impl Form for PaintWindow {
         }
         if down && let Some(Part::Color(i)) = self.hit(x, y) {
             self.bg = PALETTE[i];
+            self.redraw_text();
             return Vec::new();
         }
         if !down && kit::TITLE_ROWS.contains(&y) && matches!(self.hit(x, y), None | Some(Part::Icon)) {
@@ -2392,6 +2795,15 @@ impl Form for PaintWindow {
     fn pointer(&self, x: i32, y: i32) -> Pointer {
         match self.hit(x, y) {
             Some(Part::Handle(Handle::Right)) => Pointer::SizeWE,
+            Some(Part::Canvas) if self.tool == Tool::Text => match self.text_at(x, y) {
+                Some(Ok((0, 0) | (2, 2))) => Pointer::Drawn(&art::CURSOR_SIZE_NWSE),
+                Some(Ok((2, 0) | (0, 2))) => Pointer::Drawn(&art::CURSOR_SIZE_NESW),
+                Some(Ok((_, 1))) => Pointer::Drawn(&art::CURSOR_SIZE_WE),
+                Some(Ok(_)) => Pointer::Drawn(&art::CURSOR_SIZE_NS),
+                Some(Err(true)) => Pointer::Drawn(&art::CURSOR_MOVE),
+                Some(Err(false)) => Pointer::Text,
+                None => self.tool_pointer(),
+            },
             Some(Part::Canvas) if self.selecting() => match self.sel_handle_at(x, y) {
                 Some((0, 0) | (2, 2)) => Pointer::Drawn(&art::CURSOR_SIZE_NWSE),
                 Some((2, 0) | (0, 2)) => Pointer::Drawn(&art::CURSOR_SIZE_NESW),
@@ -2418,6 +2830,9 @@ impl Form for PaintWindow {
         let within = |o: Rect| part.x >= o.x && part.y >= o.y && part.right() <= o.right() && part.bottom() <= o.bottom();
         if within(self.layout.view) {
             self.paint_canvas(fb, part);
+            if self.text_bar().is_some_and(|t| t.intersect(part).w > 0 && t.intersect(part).h > 0) {
+                self.paint_text_bar(fb, theme, fonts);
+            }
             return true;
         }
         match self.layout.status {

@@ -22,6 +22,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
     file!("paint/zoom", "zoom.rgb"),
     file!("paint/opaque", "opaque.rgb"),
     file!("paint/airbrush", "airbrush.rgb"),
+    file!("paint/fonts-bar", "fonts-bar.rgb"),
     file!("paint/document", "document.rgba"),
     file!("paint/program", "program.rgba"),
 ];

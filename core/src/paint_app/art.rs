@@ -66,6 +66,20 @@ pub fn airbrush(fb: &mut Framebuffer, i: usize, x: i32, y: i32, chosen: bool) {
     Strip { rgb: AIRBRUSH, width: 72 }.draw(fb, (24 * i as i32, 0, 24, 24), x, y, Some(0xFFFFFF), |c| if chosen && c == 0 { 0xFFFFFF } else { c });
 }
 
+const FONTS_BAR: &[u8; 186 * 15 * 3] = crate::art::exactly("paint/fonts-bar", crate::art::ANY);
+
+/// The text toolbar's button picture `i` (0 Bold, 1 Italic, 2 Underline: 98's bitmap 102, 16 x 15
+/// each on the face color) at (x, y); grayed, its black is drawn etched as a disabled button's.
+pub fn fonts_button(fb: &mut Framebuffer, i: usize, x: i32, y: i32, grayed: bool) {
+    let s = Strip { rgb: FONTS_BAR, width: 186 };
+    if grayed {
+        s.draw(fb, (16 * i as i32, 0, 16, 15), x + 1, y + 1, Some(0xC0C0C0), |c| if c == 0 { 0xFFFFFF } else { c });
+        s.draw(fb, (16 * i as i32, 0, 16, 15), x, y, Some(0xC0C0C0), |c| if c == 0 { 0x808080 } else { c });
+    } else {
+        s.draw(fb, (16 * i as i32, 0, 16, 15), x, y, Some(0xC0C0C0), |c| c);
+    }
+}
+
 /// One of Paint's own pointers (`art/src/paint_cursors.rs`: the hot spot is the palette's one
 /// entry, x * 256 + y).
 const fn cursor(what: &str) -> crate::kit::CursorArt {
