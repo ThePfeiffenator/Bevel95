@@ -327,3 +327,22 @@ fn painting_in_parts_equals_painting_whole() {
         assert!(kept.pixels == whole(&w).pixels, "step {n}: the parts differ from the whole");
     }
 }
+
+#[test]
+fn ctrl_s_saves_in_notepads_own_window_only() {
+    // The owner's (2026-12-02): Ctrl+S is File > Save. Not Ctrl+O, not Ctrl+N (98's had none of
+    // the three), and the menu's Save keeps 98's label without "Ctrl+S".
+    let mut w = window("text");
+    assert_eq!(ctrl(&mut w, Key::Other(u16::from(b'S'))), vec![Effect::Activate(Part::Ask(Command::Save))]);
+    assert_eq!(all(&w), "text", "nothing typed");
+    for l in [b'O', b'N'] {
+        assert!(ctrl(&mut w, Key::Other(u16::from(l))).is_empty(), "Ctrl+{} does nothing", l as char);
+    }
+    assert!(w.key(Key::Other(u16::from(b'S')), Mods { shift: true, ctrl: true }).unwrap_or_default().is_empty(), "Ctrl+Shift+S is no Save");
+    assert_eq!(Command::Save.label(), "&Save", "98's menu shows no shortcut beside Save");
+    // Embedded (Outlook Express's New Message), the edit box leaves Save to the embedding form.
+    let mut e = window("text");
+    e.embed(Rect::new(0, 0, 200, 100), Widths::Cells);
+    let r = ctrl(&mut e, Key::Other(u16::from(b'S')));
+    assert!(!r.contains(&Effect::Activate(Part::Ask(Command::Save))), "embedded: {r:?}");
+}

@@ -1483,10 +1483,13 @@ fn button_for(part: Part) -> Option<TitleButton> {
     }
 }
 
-/// The window's own shortcut keys (98's accelerators; Ctrl+A as every Bevel95 field, Ctrl+Y for Redo).
+/// The window's own shortcut keys (98's accelerators; Ctrl+A as every Bevel95 field, Ctrl+Y for Redo;
+/// Ctrl+S for Save, the owner's, 2026-12-02: 98's had none and its menu shows none, so the File
+/// menu's Save stays without it. Embedded, `key_body` keeps Save away: the embedding form has its own).
 fn shortcut(key: Key, mods: Mods) -> Option<Command> {
     let letter = |l: u8| key == Key::Other(u16::from(l));
     Some(match (mods.ctrl, mods.shift) {
+        (true, false) if letter(b'S') => Command::Save,
         (true, false) if letter(b'Z') => Command::Undo,
         (true, false) if letter(b'Y') => Command::Redo,
         (true, false) if letter(b'X') => Command::Cut,

@@ -10319,8 +10319,14 @@ show, and the good ones beside them). Built in steps, each a commit; this sectio
   Page Down (a page of rows, the view moving with the caret), Ctrl+Left and Ctrl+Right by words (a run without
   spaces; at a line's end to the next line), Shift with any of them selecting; Ctrl+Z, Alt+Backspace (Undo),
   Ctrl+X, Ctrl+C, Ctrl+V, Shift+Delete, Ctrl+Insert, Shift+Insert, Del, F3 (Find Next), F5 (Time/Date);
-  **Ctrl+A selects all** as in every Bevel95 field (98 did nothing: the known deliberate difference). Ctrl+N,
-  Ctrl+O and Ctrl+S are NOT given (98 had none; 2000 and XP had them): a question for the owner. Up and Down
+  **Ctrl+A selects all** as in every Bevel95 field (98 did nothing: the known deliberate difference). **Ctrl+S
+  is File > Save** (the owner, 2026-12-02: "Ctrl S is fine in notepad"): a departure, since 98's Notepad had
+  no Ctrl+S, and a hidden convenience: the File menu's Save keeps 98's label without "Ctrl+S" (its golden
+  pictures unchanged). Only in Notepad's own window: embedded in Outlook Express's New Message window the edit
+  box leaves it to that window (`key_body`'s `own`), whose File > Save already answers Ctrl+S (98's menu
+  resource, MSIMNUI.DLL menu 11, shows "&Save" without a key; the key was there before this job and is left
+  as it is). Ctrl+N and Ctrl+O stay NOT given (98 had none; 2000 and XP had them). Test:
+  `notepad::window::tests::ctrl_s_saves_in_notepads_own_window_only`. Up and Down
   keep the cell they started from. A Ctrl shortcut never counts with AltGr (the kit's rule).
 - **The mouse**: a press places the caret (Shift: the selection grows), a drag selects, past the text's edge it
   scrolls a row or a cell per move and per tick of the Windows side's timer while held outside
@@ -10484,8 +10490,8 @@ show, and the good ones beside them). Built in steps, each a commit; this sectio
   menu, Replace, Go To) and XP's come later.
 - **Folder windows and the desktop keep opening .txt files as they do today** (Windows' choice): the owner has
   not decided whether Bevel95's Notepad becomes the opener (three choices in private/todo.md).
-- Left out by design in this first version (departures): Page Setup, Print, Set Font, Help Topics; Ctrl+N, O and
-  S (98 had none; a question for the owner).
+- Left out by design in this first version (departures): Page Setup, Print, Set Font, Help Topics; Ctrl+N and O
+  (98 had none). Ctrl+S was added on the owner's word (2026-12-02), without showing in the menu.
 - PROVISIONAL points of the whole job: the Find window's last pixels (1,534 of 45,360 differ); the "?" in its
   title bar does nothing; 98's information and question pictures in messages (the warning picture is shown);
   the scroll arrows step once per press (no repeat while held); the selection's scroll past the edge (a row or a
