@@ -90,6 +90,9 @@ pub const XP_CELL: i32 = 81;
 const XP_ICON_X: i32 = 24;
 /// The start of the XP desktop's lines in desktop.txt.
 const XP_PREFIX: &str = "xp ";
+/// desktop.txt's line of Bevel95's own icons taken off the desktop: `hidden = ::id ::id`
+/// (XP's: `xp hidden = ...`).
+const HIDDEN_KEY: &str = "hidden";
 
 impl System {
     pub fn name(self) -> &'static str {
@@ -159,6 +162,17 @@ pub fn system_icons(era: Era) -> &'static [System] {
         Era::Win98 => &[System::MyComputer, System::MyDocuments, System::RecycleBin],
         Era::Win2000 => &[System::MyDocuments, System::MyComputer, System::RecycleBin],
     }
+}
+
+/// Every icon Bevel95 itself puts on the desktop of `era` (or XP's, `xp`), in its order: the
+/// look's own (`system_icons`, XP's `XP_ICONS`) and on the classic desktops Bevel95's additions
+/// (`NEWCOMERS`). These, and only these, can be taken off and put back (Delete on the icon,
+/// Bevel95 Settings > Desktop > Desktop Icons); the person's own files never are.
+pub fn own_icon_list(era: Era, xp: bool) -> Vec<System> {
+    if xp {
+        return XP_ICONS.to_vec();
+    }
+    system_icons(era).iter().chain(NEWCOMERS.iter()).copied().collect()
 }
 
 /// Where an icon view is: the classic desktop, or the inside of a folder window. Both are
@@ -418,6 +432,10 @@ pub struct Desktop {
     /// The hidden items shown (by id: Windows shows hidden items): their pictures show faded too,
     /// whatever happens to a cut (crate::hidden; PROVISIONAL).
     hidden: HashSet<String>,
+    /// Bevel95's own desktop icons the person took off the desktop (by `System::id`; Delete on
+    /// the icon, or Bevel95 Settings > Desktop > Desktop Icons): left out by `with_own`, their
+    /// places kept (desktop.txt's `hidden` line, XP's `xp hidden`).
+    taken_off: HashSet<String>,
     /// The label being renamed.
     rename: Option<Rename>,
     /// The items stay in the order given (`keep_order`).
@@ -683,6 +701,7 @@ impl Desktop {
             changed: false,
             cut: HashSet::new(),
             hidden: HashSet::new(),
+            taken_off: HashSet::new(),
             rename: None,
             keep_order: false,
             dots_origin: (0, 0),
@@ -726,20 +745,26 @@ impl Desktop {
     /// came, else after the files (the first free place: its coming moves none of the person's
     /// icons).
     fn with_own(&self, files: Vec<Item>) -> Vec<Item> {
+        let on = |s: &System| !self.taken_off.contains(s.id());
         if self.xp && self.host == Host::Desktop {
             // XP's own icons, the Internet icon while its program is there; no newcomers.
             let ie = newcomer_index(System::InternetExplorer).is_some_and(|k| self.newcomer_shown[k]);
-            let mut items: Vec<Item> =
-                XP_ICONS.iter().filter(|&&s| s != System::InternetExplorer || ie).map(|&s| Item::system_in(s, self.era)).collect();
+            let mut items: Vec<Item> = XP_ICONS
+                .iter()
+                .filter(|&&s| (s != System::InternetExplorer || ie) && on(&s))
+                .map(|&s| Item::system_in(s, self.era))
+                .collect();
             items.extend(files);
             return items;
         }
-        let mut items: Vec<Item> = own_icons(self.host, self.era).iter().map(|&s| Item::system_in(s, self.era)).collect();
+        let mut items: Vec<Item> = own_icons(self.host, self.era).iter().filter(|s| on(s)).map(|&s| Item::system_in(s, self.era)).collect();
         let shown = |arranged: bool| {
             NEWCOMERS
                 .iter()
                 .enumerate()
-                .filter(move |&(i, _)| self.host == Host::Desktop && self.newcomer_shown[i] && self.newcomer_arranged[i] == arranged)
+                .filter(move |&(i, s)| {
+                    self.host == Host::Desktop && self.newcomer_shown[i] && self.newcomer_arranged[i] == arranged && on(s)
+                })
                 .map(|(_, &s)| Item::system_in(s, self.era))
         };
         items.extend(shown(true));
@@ -763,6 +788,65 @@ impl Desktop {
             let items = self.with_own(files);
             self.replace_items(items);
         }
+    }
+
+    /// Every icon of Bevel95's own this desktop can show, in its order (Bevel95 Settings > Desktop >
+    /// Desktop Icons lists them): `own_icon_list`.
+    pub fn own_list(&self) -> Vec<System> {
+        if self.host != Host::Desktop {
+            return Vec::new();
+        }
+        own_icon_list(self.era, self.xp)
+    }
+
+    /// Whether own icon `system` can show here at all: a newcomer only while its program is there
+    /// (`show_newcomer`); the look's own always.
+    pub fn own_available(&self, system: System) -> bool {
+        newcomer_index(system).is_none_or(|i| self.newcomer_shown[i])
+    }
+
+    /// Whether own icon `system` was taken off the desktop.
+    pub fn is_taken_off(&self, system: System) -> bool {
+        self.taken_off.contains(system.id())
+    }
+
+    /// Takes Bevel95's own icons `systems` off the desktop (Delete on them, or their boxes
+    /// unticked in Desktop Icons): every icon first keeps the place it stands in (`freeze`:
+    /// nothing moves), and theirs is kept for when they come back; nothing is deleted.
+    pub fn take_off(&mut self, systems: &[System]) {
+        let new: Vec<&System> = systems.iter().filter(|s| !self.is_taken_off(**s)).collect();
+        if new.is_empty() || self.host != Host::Desktop {
+            return;
+        }
+        self.freeze();
+        self.taken_off.extend(new.into_iter().map(|s| s.id().to_string()));
+        let files = self.files();
+        let items = self.with_own(files);
+        self.replace_items(items);
+        self.changed = true;
+    }
+
+    /// Puts Bevel95's own icons `systems` back on the desktop: each where it stood, unless
+    /// another icon lies there now (then the first free place, as a new icon takes).
+    pub fn put_back(&mut self, systems: &[System]) {
+        let back: Vec<System> = systems.iter().copied().filter(|&s| self.is_taken_off(s)).collect();
+        if back.is_empty() {
+            return;
+        }
+        let (cw, ch) = self.cell_size();
+        for s in &back {
+            let taken = self.places.as_ref().and_then(|p| p.get(s.id())).is_some_and(|&(x, y)| {
+                self.cells.iter().any(|&(px, py)| (px - x).abs() < cw && (py - y).abs() < ch)
+            });
+            if taken && let Some(places) = self.places.as_mut() {
+                places.remove(s.id());
+            }
+            self.taken_off.remove(s.id());
+        }
+        let files = self.files();
+        let items = self.with_own(files);
+        self.replace_items(items);
+        self.changed = true;
     }
 
     /// The XP desktop (the Windows XP style), in the 2000 look's era for everything that is not
@@ -1817,6 +1901,12 @@ impl Desktop {
                 text += &format!("{} = arranged\n", system.arranged_key());
             }
         }
+        if !self.taken_off.is_empty() {
+            // Bevel95's own icons taken off the desktop (an older Bevel95 skips the line).
+            let mut ids: Vec<&str> = self.taken_off.iter().map(String::as_str).collect();
+            ids.sort_unstable();
+            text += &format!("{p}{HIDDEN_KEY} = {}\n", ids.join(" "));
+        }
         if let Some(places) = &self.places {
             let mut lines: Vec<(&String, &(i32, i32))> = places.iter().collect();
             lines.sort_by_key(|&(id, &(x, y))| (x, y, id.as_str()));
@@ -1835,6 +1925,7 @@ impl Desktop {
         let mut places = HashMap::new();
         self.newcomer_arranged = [false; NEWCOMERS.len()];
         self.other_lines.clear();
+        self.taken_off.clear();
         for line in text.lines() {
             let line = line.trim_end_matches('\r');
             if line.starts_with('#') || line.trim().is_empty() {
@@ -1854,6 +1945,10 @@ impl Desktop {
                 match (key.trim(), value.trim()) {
                     ("arrange", v) => self.arrange = Arrange::from_word(v).unwrap_or(self.arrange),
                     ("auto_arrange", v) => self.auto_arrange = v == "yes",
+                    (HIDDEN_KEY, v) if self.host == Host::Desktop => {
+                        // Only ids of Bevel95's own icons ("::..."); anything else is skipped.
+                        self.taken_off.extend(v.split_whitespace().filter(|id| id.starts_with("::")).map(str::to_string));
+                    }
                     (k, v) if NEWCOMERS.iter().any(|s| s.arranged_key() == k) => {
                         if let Some(i) = NEWCOMERS.iter().position(|s| s.arranged_key() == k) {
                             self.newcomer_arranged[i] = v == "arranged";
@@ -3743,6 +3838,111 @@ mod tests {
         let mut w = Desktop::in_window(Era::Win98, Rect::new(0, 0, 400, 300));
         w.show_internet(true);
         assert!(w.items.is_empty());
+    }
+
+    /// GitHub issue 18: Bevel95's own icons taken off (Delete, or Desktop Icons' boxes) and put
+    /// back where they stood; nothing else moves, their place waits, desktop.txt keeps it all.
+    #[test]
+    fn own_icons_are_taken_off_and_put_back_in_their_place() {
+        let mut d = desktop(&["a", "b"]);
+        assert_eq!(d.own_list(), own_icon_list(Era::Win98, false));
+        let before = (cell_of(&d, "a"), cell_of(&d, "b"));
+        d.take_changed();
+        d.take_off(&[System::MyDocuments]);
+        assert!(!names(&d).contains(&"My Documents") && d.is_taken_off(System::MyDocuments));
+        assert_eq!((cell_of(&d, "a"), cell_of(&d, "b")), before, "nothing moves up into its place");
+        assert!(d.take_changed());
+        let text = d.places_text();
+        assert!(text.contains("hidden = ::my-documents\n") && text.contains("0 75 ::my-documents\n"), "{text}");
+        // A new file does not take the place that waits.
+        d.set_files(vec![file("a", false), file("b", false), file("c", false)]);
+        assert_ne!(cell_of(&d, "c"), (0, 75));
+        d.put_back(&[System::MyDocuments]);
+        assert_eq!(cell_of(&d, "My Documents"), (0, 75), "back where it stood");
+        assert!(!d.places_text().contains("hidden ="));
+        // The next run reads it.
+        let mut e = desktop(&[]);
+        e.load_places(&text);
+        e.set_files(vec![file("a", false), file("b", false)]);
+        assert!(!names(&e).contains(&"My Documents"));
+        assert_eq!((cell_of(&e, "a"), cell_of(&e, "b")), before);
+        e.put_back(&[System::MyDocuments]);
+        assert_eq!(cell_of(&e, "My Documents"), (0, 75));
+        // The Recycle Bin and My Computer too; a newcomer as well, and twice changes nothing.
+        e.show_newcomer(System::OutlookExpress, true);
+        e.take_off(&[System::RecycleBin, System::MyComputer, System::OutlookExpress]);
+        assert_eq!(names(&e), ["My Documents", "a", "b"]);
+        e.take_changed();
+        e.take_off(&[System::RecycleBin]);
+        assert!(!e.take_changed(), "already off");
+        // In a folder window there is nothing to take off.
+        let mut w = Desktop::in_window(Era::Win98, Rect::new(0, 0, 400, 300));
+        w.take_off(&[System::MyComputer]);
+        assert!(w.own_list().is_empty() && !w.is_taken_off(System::MyComputer));
+    }
+
+    /// Put back where another icon lies now: the first free place, as a new icon takes.
+    #[test]
+    fn an_own_icon_whose_place_is_taken_comes_back_in_the_first_free_place() {
+        let mut d = desktop(&["a", "b"]);
+        d.take_off(&[System::MyComputer]);
+        // a (at 0,225) dragged onto My Computer's old place.
+        drag(&mut d, 30, 240, 0, -225);
+        assert_eq!(cell_of(&d, "a"), (0, 0));
+        d.put_back(&[System::MyComputer]);
+        assert_eq!(cell_of(&d, "a"), (0, 0), "the person's icon stays");
+        assert_eq!(cell_of(&d, "My Computer"), (0, 225), "the first free cell (a's old one)");
+        assert!(d.take_changed() && d.places_text().contains("0 225 ::my-computer\n"));
+    }
+
+    /// Each look's own list; XP's lines stay XP's, the classic ones the classic looks'; an older
+    /// Bevel95 skips the new line (an unknown `key = value`), and a line without own ids is nothing.
+    #[test]
+    fn each_desktop_keeps_its_own_taken_off_icons() {
+        assert_eq!(own_icon_list(Era::Win95, false), [System::MyComputer, System::RecycleBin, System::InternetExplorer, System::WindowsExplorer, System::OutlookExpress]);
+        assert_eq!(own_icon_list(Era::Win2000, false)[..3], [System::MyDocuments, System::MyComputer, System::RecycleBin]);
+        assert_eq!(own_icon_list(Era::Win2000, true), XP_ICONS);
+        let area = Rect::new(0, 0, 800, 570);
+        let mut xp = Desktop::new_xp(area);
+        assert!(!xp.own_available(System::InternetExplorer), "its program is not there");
+        xp.take_off(&[System::MyNetworkPlaces, System::RecycleBin]);
+        assert_eq!(names(&xp), ["My Documents", "My Computer"]);
+        let text = xp.places_text();
+        assert!(text.contains("xp hidden = ::my-network-places ::recycle-bin\n"), "{text}");
+        // The classic desktop reads the same file: all its icons, XP's lines kept as they were.
+        let mut classic = desktop(&[]);
+        classic.load_places(&text);
+        assert_eq!(names(&classic), ["My Computer", "My Documents", "Recycle Bin"]);
+        assert!(classic.places_text().contains("xp hidden = ::my-network-places ::recycle-bin\n"));
+        let mut xp_again = Desktop::new_xp(area);
+        xp_again.load_places(&classic.places_text());
+        assert!(xp_again.is_taken_off(System::MyNetworkPlaces) && !names(&xp_again).contains(&"Recycle Bin"));
+        // The line an older Bevel95 reads: `key = value`, not a place.
+        let line = text.lines().find(|l| l.contains("hidden")).unwrap().trim_start_matches("xp ");
+        assert!(line.contains('=') && !line.starts_with(|c: char| c.is_ascii_digit() || c == '-'));
+        // Only own ids count; a file there is not hidden by it.
+        let mut odd = desktop(&["a"]);
+        odd.load_places("hidden = C:\\Desktop\\a ::nothing\n");
+        odd.set_files(vec![file("a", false)]);
+        assert!(names(&odd).contains(&"a") && names(&odd).contains(&"My Computer"));
+    }
+
+    /// The menu on Bevel95's own icons has Delete on the desktop (it takes them off), never in the
+    /// comparisons' `item_menu`, nor for own icons mixed with files.
+    #[test]
+    fn delete_on_own_icons_is_a_desktop_entry() {
+        use crate::desktop::{DesktopCommand, ItemKind, desktop_item_entries, item_entries};
+        let has = |entries: Vec<Option<DesktopCommand>>| entries.contains(&Some(DesktopCommand::Delete));
+        for s in [System::MyComputer, System::RecycleBin, System::MyDocuments, System::MyNetworkPlaces, System::InternetExplorer, System::OutlookExpress] {
+            assert!(has(desktop_item_entries(&[ItemKind::System(s)])), "{s:?}");
+            assert!(!has(item_entries(&[ItemKind::System(s)])), "{s:?}: the originals' menu stays");
+        }
+        assert!(has(desktop_item_entries(&[ItemKind::System(System::MyComputer), ItemKind::System(System::RecycleBin)])));
+        assert!(has(desktop_item_entries(&[ItemKind::File, ItemKind::Folder])));
+        assert!(!has(desktop_item_entries(&[ItemKind::File, ItemKind::System(System::MyComputer)])), "two kinds of Delete");
+        assert_eq!(desktop_item_entries(&[ItemKind::File]), item_entries(&[ItemKind::File]));
+        let q = crate::delete_confirm::Question::TakeOff("My Computer".into());
+        assert!(q.text().contains("Nothing is deleted") && q.text().contains("Desktop Icons"));
     }
 
     #[test]

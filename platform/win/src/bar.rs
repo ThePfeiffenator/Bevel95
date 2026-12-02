@@ -1390,7 +1390,7 @@ fn run_desktop_command_now(code: usize, by_keyboard: bool, ticket: u32) {
         && matches!(c, Open | Explore | Cut | Copy | CreateShortcut | Delete | Rename | ItemProperties | EmptyRecycleBin)
     {
         let kinds: Vec<_> = targets.iter().map(|t| t.kind).collect();
-        let offered = bevel_core::desktop::item_entries(&kinds).contains(&Some(c));
+        let offered = bevel_core::desktop::desktop_item_entries(&kinds).contains(&Some(c));
         // Alt+Enter with nothing selected: the desktop's own Properties.
         if c == ItemProperties && targets.is_empty() {
             properties_window::open_settings_on(Page::Desktop);
@@ -1426,6 +1426,11 @@ fn run_desktop_command_now(code: usize, by_keyboard: bool, ticket: u32) {
             if let Some(dir) = crate::desktop_items::desktop_folder() {
                 crate::file_ops::create_shortcuts(&targets, dir, desktop::select_when_shown);
             }
+        }
+        // Bevel95's own icons are only taken off the desktop (GitHub issue 18; `desktop_item_entries`
+        // offers Delete for them alone or for files alone).
+        Some(Delete) if targets.iter().all(|t| matches!(t.kind, bevel_core::desktop::ItemKind::System(_))) => {
+            desktop::ask_take_off(&targets, by_keyboard);
         }
         Some(Delete) => crate::confirm_window::ask_delete(targets, by_keyboard),
         Some(EmptyRecycleBin) => crate::confirm_window::ask_empty(by_keyboard),

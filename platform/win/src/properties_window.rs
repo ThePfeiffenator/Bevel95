@@ -190,6 +190,7 @@ fn place<const OWN: bool>(w: i32, h: i32) -> (i32, i32) {
 /// Properties' Remove... button opened over it.
 pub fn close() {
     crate::remove_window::close();
+    crate::own_icons_window::close();
     kit::close::<PropertiesHost>();
     kit::close::<SettingsHost>();
 }
@@ -229,6 +230,7 @@ fn follow_era(p: &mut Properties, era: bevel_core::theme::Era) {
 /// the new look or size as the one chosen (so its OK or Apply does not put the old one back).
 pub fn look_changed() {
     crate::remove_window::look_changed();
+    crate::own_icons_window::look_changed();
     follow_bar::<false>();
     follow_bar::<true>();
 }
@@ -326,6 +328,8 @@ fn activate<const OWN: bool>(part: Part) {
         Part::Add => crate::add_shortcut::start(),
         // Windows' own "Remove Shortcuts/Folders" window, over this one (`remove_window`).
         Part::Remove => crate::remove_window::open(),
+        // Which of Bevel95's own desktop icons show (GitHub issue 18), over this one.
+        Part::DesktopIcons => crate::own_icons_window::open(),
         Part::Advanced => match start_menu::start_menu_folder() {
             Some(dir) => launch(&dir.display().to_string()),
             None => log("Advanced...: the Start Menu folder was not found"),

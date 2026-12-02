@@ -47,6 +47,7 @@ pub mod mail;
 pub mod minefield;
 pub mod monitor_lines;
 pub mod notepad;
+pub mod own_icons;
 pub mod package;
 pub mod paint;
 pub mod paint_app;

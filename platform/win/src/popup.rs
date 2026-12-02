@@ -365,7 +365,7 @@ pub fn open_desktop_item_menu(bar: HWND, x: i32, y: i32, ticket: u32) {
     if kinds.is_empty() {
         return;
     }
-    let menu = Menu { show_keys: era.always_shows_keys(), ..bevel_core::desktop::item_menu(era, &kinds, crate::desktop::recycle_full()) };
+    let menu = Menu { show_keys: era.always_shows_keys(), ..bevel_core::desktop::desktop_item_menu(era, &kinds, crate::desktop::recycle_full()) };
     open_root(bar, Kind::DesktopItem(kinds, ticket), menu, MenuStyle::Popup, At::Point(x, y));
 }
 
@@ -1532,7 +1532,7 @@ fn choose(level: usize, index: usize) {
             Some(command) => Action::Desktop(command, 0),
             None => return,
         },
-        Kind::DesktopItem(kinds, ticket) => match bevel_core::desktop::item_at(&kinds, index) {
+        Kind::DesktopItem(kinds, ticket) => match bevel_core::desktop::desktop_item_at(&kinds, index) {
             Some(command) => Action::Desktop(command, ticket),
             None => return,
         },

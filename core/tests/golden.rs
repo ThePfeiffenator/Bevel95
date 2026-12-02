@@ -886,6 +886,51 @@ fn desktop_icons_scene(theme: &Theme, era: Era, fonts: &Fonts) -> Framebuffer {
     screen
 }
 
+/// The Desktop Icons window (GitHub issue 18): the look's own list, the Recycle Bin unticked and
+/// Outlook Express grayed, the keyboard on Windows Explorer's box.
+fn own_icons_window_scene(theme: &Theme, era: Era, fonts: &Fonts) -> Framebuffer {
+    use bevel_core::desktop_icons::{System, own_icon_list};
+    use bevel_core::kit::Form;
+    use bevel_core::own_icons::{DesktopIconsWindow, Part, Row};
+    let rows: Vec<(Row, bool)> = own_icon_list(era, false)
+        .into_iter()
+        .map(|s| (Row { system: s, available: s != System::OutlookExpress }, s != System::RecycleBin))
+        .collect();
+    let explorer = rows.iter().position(|(r, _)| r.system == System::WindowsExplorer).expect("listed");
+    let mut window = DesktopIconsWindow::new(era, rows, true);
+    window.set_focus(Part::Row(explorer));
+    window.layout(fonts);
+    let (w, h) = window.size();
+    let mut fb = Framebuffer::new(w, h, 0);
+    window.paint(&mut fb, theme, fonts);
+    fb
+}
+
+/// The classic desktop with two of its own icons taken off (GitHub issue 18): the person's items
+/// keep their places, the free places wait.
+fn taken_off_desktop_scene(theme: &Theme, era: Era, fonts: &Fonts) -> Framebuffer {
+    use bevel_core::desktop_icons::{Desktop, Item as DeskItem, Picture, System};
+    let mut screen = Framebuffer::new(WIDTH, SCREEN_H, desktop(era));
+    let bar = bar_image(theme, fonts, false, vec![]);
+    let item = |name: &str, picture: Picture, folder: bool| DeskItem {
+        id: format!("C:\\Users\\Owner\\Desktop\\{name}"),
+        name: name.to_string(),
+        picture,
+        shortcut: false,
+        folder,
+        type_name: String::new(),
+        size: 0,
+        modified: 0,
+    };
+    let mut d = Desktop::new(era, Rect::new(0, 0, WIDTH, SCREEN_H - bar.height));
+    d.show_internet(true);
+    d.set_files(vec![item("Projects", Picture::Folder, true), item("todo.txt", Picture::Own(Some(icon(&MAIL, 2))), false)]);
+    d.take_off(&[System::MyDocuments, System::RecycleBin]);
+    d.paint(&mut screen, theme, fonts, Rect::new(0, 0, WIDTH, SCREEN_H - bar.height));
+    screen.blit(&bar, 0, SCREEN_H - bar.height);
+    screen
+}
+
 /// The classic desktop with a wallpaper or a pattern of the look's own (`display::background`
 /// over the whole screen), the look's icons and two of the owner's items, My Computer selected
 /// with the keyboard.
@@ -2017,6 +2062,18 @@ fn scenes() -> Vec<Scene> {
             "Bevel95's desktop icons: the look's own (Recycle Bin full), then the owner's items in columns (test pictures); the long name is selected and has the keyboard focus, so it shows in full",
             desktop_icons_scene(theme, era, &fonts),
         );
+        add(
+            "desktop-icons-window",
+            "Desktop Icons (Bevel95 Settings, Desktop page, Desktop Icons...; GitHub issue 18): one box per icon of Bevel95's own, the Recycle Bin unticked, Outlook Express grayed (its program missing)",
+            own_icons_window_scene(theme, era, &fonts),
+        );
+        if era == Era::Win98 {
+            add(
+                "desktop-icons-taken-off",
+                "The classic desktop with My Documents and the Recycle Bin taken off (Delete on them, or Desktop Icons): the other icons stay where they stood",
+                taken_off_desktop_scene(theme, era, &fonts),
+            );
+        }
         for (state, caption) in [
             ("desktop-wallpaper-tile", "The classic desktop with a wallpaper tiled from the top-left corner (Display Properties, Background); each name in a box of the desktop color, My Computer selected"),
             ("desktop-pattern", "The classic desktop with a pattern: its 8x8 bits from the screen's corner, black on the desktop color; My Computer selected"),

@@ -899,6 +899,55 @@ pub fn line_up() {
     post_layout(LAYOUT_LINE_UP);
 }
 
+use bevel_core::desktop_icons::System;
+
+/// Posted to the desktop window: Bevel95's own icons to take off or put back are waiting in
+/// `OWN_ICON_CHANGES` (GitHub issue 18).
+static WM_OWN_ICONS: Private = Private::new("Bevel95.Desktop.OwnIcons");
+/// Changes for the desktop's thread, in order: (put back, the icons).
+static OWN_ICON_CHANGES: Mutex<Vec<(bool, Vec<System>)>> = Mutex::new(Vec::new());
+/// Bevel95's own icons of the desktop as it is now, for the Desktop Icons window (on the bar's
+/// thread): each with whether it shows and whether it can (its program is there). Written by the
+/// desktop's thread after every change (`save_if_changed`).
+static OWN_ICONS: Mutex<Option<Vec<(System, bool, bool)>>> = Mutex::new(None);
+
+/// The desktop's own icons now (`OWN_ICONS`), or None while Bevel95's desktop is not there.
+pub fn own_icons() -> Option<Vec<(System, bool, bool)>> {
+    window()?;
+    OWN_ICONS.lock().ok().and_then(|o| o.clone())
+}
+
+/// Takes Bevel95's own icons `systems` off the desktop (their places kept, nothing deleted), or
+/// puts them back (`back`), on the desktop's thread.
+pub fn change_own_icons(back: bool, systems: Vec<System>) {
+    if systems.is_empty() {
+        return;
+    }
+    if let Ok(mut c) = OWN_ICON_CHANGES.lock() {
+        c.push((back, systems));
+    }
+    post_to_desktop(WM_OWN_ICONS.id());
+}
+
+/// Delete on Bevel95's own icons (`targets`, all of them own icons): the look's question in
+/// Bevel95's words; Yes takes them off the desktop.
+pub fn ask_take_off(targets: &[Target], by_keyboard: bool) {
+    let systems: Vec<System> = targets.iter().filter_map(|t| if let ItemKind::System(s) = t.kind { Some(s) } else { None }).collect();
+    let question = match targets {
+        [one] => bevel_core::delete_confirm::Question::TakeOff(one.name.clone()),
+        _ => bevel_core::delete_confirm::Question::TakeOffSeveral(targets.len()),
+    };
+    crate::confirm_window::ask_then(question, by_keyboard, Box::new(move || change_own_icons(false, systems)));
+}
+
+/// Writes `OWN_ICONS` from the desktop's state.
+fn publish_own_icons(view: &Desktop) {
+    let now: Vec<(System, bool, bool)> = view.own_list().into_iter().map(|s| (s, !view.is_taken_off(s), view.own_available(s))).collect();
+    if let Ok(mut o) = OWN_ICONS.lock() {
+        *o = Some(now);
+    }
+}
+
 /// New > Folder or New > Text Document: makes it in the owner's Desktop folder under Windows'
 /// own default name ("New folder", "New Text Document.txt", then "(2)" and so on), nothing else;
 /// once the desktop shows it, it is selected, its picture where the menu was opened. Renaming it
@@ -1020,6 +1069,7 @@ fn with_state_value<R>(hwnd: HWND, change: impl FnOnce(&mut State, &Font) -> (R,
 /// Writes the places file when the places, the arrangement or Auto Arrange changed.
 fn save_if_changed(view: &mut Desktop) {
     AUTO_ARRANGE.store(view.auto_arrange(), Ordering::SeqCst);
+    publish_own_icons(view);
     if view.take_changed()
         && let Err(e) = bevel_winkit::state_file::save(&places_file(), &view.places_text())
         && !bevel_winkit::state_file::is_read_only(&e)
@@ -2466,6 +2516,19 @@ pub unsafe extern "system" fn desktop_proc(hwnd: HWND, msg: u32, wparam: WPARAM,
             });
             return 0;
         }
+        m if m == WM_OWN_ICONS.id() => {
+            let changes = OWN_ICON_CHANGES.lock().map(|mut c| std::mem::take(&mut *c)).unwrap_or_default();
+            with_state(hwnd, |st, font| {
+                let mut dirty = Vec::new();
+                for (back, systems) in changes {
+                    let (_, d) = st.view.update(font, |v| if back { v.put_back(&systems) } else { v.take_off(&systems) });
+                    log(&format!("desktop: {} of Bevel95's own icons {}", systems.len(), if back { "put back" } else { "taken off" }));
+                    dirty.extend(d);
+                }
+                dirty
+            });
+            return 0;
+        }
         WM_TIMER if wparam == ITEMS_LATER_TIMER => {
             // SAFETY: our own window's timer.
             unsafe {
@@ -2708,6 +2771,7 @@ mod tests {
             &super::WM_DESKTOP_PRESS, &super::WM_DESKTOP_MENU, &super::WM_DESKTOP_ITEM_MENU, &super::WM_DESKTOP_RENAME_ASK,
             &super::WM_RENAME_ANSWER, &super::WM_RENAME, &super::WM_CUT, &super::WM_RENAMED, &super::WM_CHECK, &super::WM_GO,
             &super::WM_LOOK, &super::WM_ITEMS, &super::WM_ARRANGE, &super::WM_ICON_AT, &super::WM_ICON_PLACE, &super::WM_TEST_COMMAND,
+            &super::WM_OWN_ICONS,
         ];
         let mut ids: Vec<u32> = all.iter().map(|m| m.id()).collect();
         assert!(ids.iter().all(|&id| (0xC000..=0xFFFF).contains(&id)), "registered messages: {ids:x?}");

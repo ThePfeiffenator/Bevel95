@@ -274,6 +274,9 @@ pub enum Part {
     ProgramRow(usize),
     /// Bevel95 Settings: puts Bevel95's clock back to the PC's time.
     UsePcTime,
+    /// Bevel95 Settings, Desktop page: opens the Desktop Icons window (`core::own_icons`: which of
+    /// Bevel95's own desktop icons show; GitHub issue 18).
+    DesktopIcons,
     Ok,
     Cancel,
     Apply,
@@ -289,6 +292,7 @@ impl Part {
                 | Part::ReSort
                 | Part::Clear
                 | Part::UsePcTime
+                | Part::DesktopIcons
                 | Part::Ok
                 | Part::Cancel
                 | Part::Apply
@@ -450,6 +454,7 @@ fn button_label(era: Era, part: Part) -> &'static str {
         (Part::ReSort, _) => "Re-&sort",
         (Part::Clear, _) => "&Clear",
         (Part::UsePcTime, _) => "&Use the PC's Time",
+        (Part::DesktopIcons, _) => "Desktop &Icons...",
         (Part::Ok, _) => "OK",
         (Part::Cancel, _) => "Cancel",
         (Part::Apply, _) => "&Apply",
@@ -801,6 +806,8 @@ impl Properties {
             Part::Apply => self.changed,
             Part::Clear => !self.documents_empty,
             Part::UsePcTime => self.values.clock_offset != 0,
+            // Bevel95's desktop holds the icons: usable while it is chosen.
+            Part::DesktopIcons => self.values.desktop,
             Part::Check(Check::PersonalizedMenus) => false,
             // How a size is drawn matters only between whole numbers, and never under 7 (every
             // size drawn by Windows 7's own rule: brief 118), nor under XP drawn upscaled (its own
@@ -1170,6 +1177,7 @@ fn controls(era: Era, page: Page) -> Vec<Part> {
         Page::Desktop => [Part::Check(Check::Desktop), Part::Check(Check::WindowsDisplay)]
             .into_iter()
             .chain(Strength::ALL.iter().map(|&s| Part::Lines(s)))
+            .chain([Part::DesktopIcons])
             .collect(),
         Page::Programs => Shown::ALL.iter().map(|&s| Part::Shown(s)).chain([Part::Programs]).collect(),
         Page::Folders => vec![Part::TabsList, Part::TabsCloseList],
@@ -1501,6 +1509,14 @@ fn clock_button(font: &Font, p: &Properties) -> Rect {
     Rect::new(CLOCK_GROUP.right() - 12 - w, CLOCK_BUTTON_Y, w, 23)
 }
 
+/// The Desktop page's "Desktop Icons..." button (ours, GitHub issue 18; PROVISIONAL): the page's
+/// three groups fill it to y 308, so the button stands 8 below them, at their right edge, as wide
+/// as the Clock group's button rule makes it.
+fn desktop_icons_button(font: &Font, p: &Properties) -> Rect {
+    let w = (font.measure_label(button_label(p.era, Part::DesktopIcons)) + 24).max(75);
+    Rect::new(LINES_GROUP.right() - w, LINES_GROUP.bottom() + 8, w, 23)
+}
+
 /// What the Clock group says about Bevel95's clock, in two lines.
 pub fn clock_lines(offset: i64) -> [String; 2] {
     if offset == 0 {
@@ -1616,6 +1632,7 @@ pub fn layout(p: &Properties, fonts: &Fonts) -> PropertiesLayout {
                 let part = Part::Lines(strength);
                 parts.push((part, Rect::new(x, LINES_ROW_Y, 17 + label_w(part) + 1, 16)));
             }
+            parts.push((Part::DesktopIcons, desktop_icons_button(font, p)));
         }
         Page::Programs => {
             for (shown, x, y) in SHOWN_ROWS {
@@ -2048,6 +2065,7 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, p: &Properties,
                 option(fb, Part::Lines(strength), p.values.monitor_lines == strength, x, LINES_ROW_Y);
             }
             lines(fb, 36, LINES_ROW_Y + 22, &[LINES_TEXT]);
+            button(fb, Part::DesktopIcons);
         }
         Page::Programs => {
             group_box(fb, c, font, PROGRAMS_GROUP, "The Programs menu shows", false);
@@ -3371,11 +3389,19 @@ mod tests {
                 Part::Check(Check::Desktop),
                 Part::Check(Check::WindowsDisplay),
                 Part::Lines(Strength::Off),
+                Part::DesktopIcons,
                 Part::Ok,
                 Part::Cancel
             ]
         );
         assert_eq!(p.access_key('s'), Some(Part::Check(Check::Desktop)));
+        // Desktop Icons... (GitHub issue 18): below the groups, grayed while the desktop is off.
+        assert_eq!(p.access_key('i'), Some(Part::DesktopIcons));
+        let font = one_glyph_font();
+        let r = layout(&p, &Fonts { regular: &font, bold: &font }).rect(Part::DesktopIcons).expect("laid out");
+        assert!(r.y >= LINES_GROUP.bottom() + 8 && r.bottom() <= 361 && r.right() == LINES_GROUP.right(), "{r:?}");
+        let off = Properties::new(Sheet::Bevel95, Era::Win2000, Values { desktop: false, ..values() });
+        assert!(!off.enabled(Part::DesktopIcons));
         // What the desktop's Properties opens: Bevel95's Display Properties unless ticked.
         assert_eq!(p.access_key('o'), Some(Part::Check(Check::WindowsDisplay)));
         assert!(!p.is_checked(Check::WindowsDisplay));

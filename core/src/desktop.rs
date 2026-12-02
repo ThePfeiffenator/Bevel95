@@ -349,10 +349,43 @@ fn item_label(era: Era, command: DesktopCommand) -> &'static str {
 /// selected icon has (Windows showed only what applies to all of them), without Rename when
 /// several are selected.
 pub fn item_entries(kinds: &[ItemKind]) -> Vec<Option<DesktopCommand>> {
+    entries_with(kinds, |k, c| k.commands().contains(&c))
+}
+
+/// The menu on the classic or XP desktop's selected icons: `item_entries`, and Delete on
+/// Bevel95's own icons, which takes them off the desktop (nothing is deleted; Bevel95 Settings >
+/// Desktop > Desktop Icons puts them back): the owner's choice of 2026-12-02 (GitHub issue 18), a
+/// departure from the originals, whose My Computer and Recycle Bin had no Delete. Delete shows
+/// for own icons alone or files alone, not for a mix of both (the two Deletes do different
+/// things). The comparisons with the Reference PCs' menus keep `item_menu`.
+pub fn desktop_item_entries(kinds: &[ItemKind]) -> Vec<Option<DesktopCommand>> {
+    let own = kinds.iter().filter(|k| matches!(k, ItemKind::System(_))).count();
+    let mixed = own > 0 && own < kinds.len();
+    entries_with(kinds, |k, c| {
+        if c == DesktopCommand::Delete {
+            return !mixed && (matches!(k, ItemKind::System(_)) || k.commands().contains(&c));
+        }
+        k.commands().contains(&c)
+    })
+}
+
+/// `desktop_item_entries` as a menu in `era` (as `item_menu`).
+pub fn desktop_item_menu(era: Era, kinds: &[ItemKind], recycle_full: bool) -> Menu {
+    menu_of(era, desktop_item_entries(kinds), recycle_full)
+}
+
+/// What entry `index` of `desktop_item_menu` does.
+pub fn desktop_item_at(kinds: &[ItemKind], index: usize) -> Option<DesktopCommand> {
+    desktop_item_entries(kinds).get(index).copied().flatten()
+}
+
+/// The entries every selected icon has by `has` (Windows showed only what applies to all of
+/// them), without Rename when several are selected, in Windows' groups.
+fn entries_with(kinds: &[ItemKind], holds: impl Fn(ItemKind, DesktopCommand) -> bool) -> Vec<Option<DesktopCommand>> {
     let has = |c: DesktopCommand| {
         // Rename, and Unlock Drive (Windows registers it `MultiSelectModel = Single`), for one icon.
         let one_only = matches!(c, DesktopCommand::Rename | DesktopCommand::UnlockDrive);
-        !kinds.is_empty() && kinds.iter().all(|k| k.commands().contains(&c)) && !(one_only && kinds.len() > 1)
+        !kinds.is_empty() && kinds.iter().all(|&k| holds(k, c)) && !(one_only && kinds.len() > 1)
     };
     let mut out: Vec<Option<DesktopCommand>> = Vec::new();
     for group in ITEM_GROUPS {
@@ -371,7 +404,11 @@ pub fn item_entries(kinds: &[ItemKind]) -> Vec<Option<DesktopCommand>> {
 /// The menu on the selected icons (`item_entries`) in `era`: Open in bold, Empty Recycle Bin
 /// grayed while the Recycle Bin is empty.
 pub fn item_menu(era: Era, kinds: &[ItemKind], recycle_full: bool) -> Menu {
-    let entries = item_entries(kinds)
+    menu_of(era, item_entries(kinds), recycle_full)
+}
+
+fn menu_of(era: Era, commands: Vec<Option<DesktopCommand>>, recycle_full: bool) -> Menu {
+    let entries = commands
         .into_iter()
         .map(|e| match e {
             Some(c) => {

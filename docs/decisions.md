@@ -3199,7 +3199,7 @@ it, but write nothing).
     - to the desktop window (class `Bevel95Desktop`): `Bevel95.Desktop.TestCommand` (was
       `WM_APP + 11`), `.IconAt` (+ 6), `.IconPlace` (+ 7), `.Arrange` (+ 5), `.Check` (+ 1),
       `.Go` (+ 2), `.Look` (+ 3), `.Items` (+ 4), `.Rename` (+ 8), `.Cut` (+ 9), `.Renamed`
-      (+ 10), `.RenameAnswer` (+ 17);
+      (+ 10), `.RenameAnswer` (+ 17), `.OwnIcons` (new on 2026-12-02, never a number);
     - from the desktop to the bar: `Bevel95.Desktop.Command` (the bar's `WM_DESKTOP_COMMAND`,
       was + 10), `.Press` (+ 14), `.Menu` (+ 15), `.ItemMenu` (+ 30), `.RenameAsk` (+ 31);
     - to folders.exe's hidden window (class `Bevel95Folders`): `Bevel95.Folders.TestCommand`
@@ -3332,6 +3332,65 @@ it, but write nothing).
     end, the 98 and 2000 looks.
   - Shift+Del was captured on the same runs (file, folder, two items: `*-renext-shiftdel-*`),
     for the owner's open question; nothing built.
+- **Bevel95's own icons taken off and put back (2026-12-02, GitHub issue 18; the owner: "that's a
+  natural place to allow those to be hidden or more to be added ... 95 through XP are the
+  priority")**.
+  - **What the originals had**: Windows XP's Display Properties > Desktop > Customize Desktop...
+    had tick boxes under "Desktop icons": My Documents, My Computer, My Network Places, and Internet
+    Explorer up to SP1 (the XP survey, `private/probes/xp-desktop/notes.md`: SP3 had no Internet
+    Explorer box); never one for the Recycle Bin. Windows 98's and 2000's Display Properties >
+    Effects listed the desktop's icons (My Computer, My Documents, Network Neighborhood / My Network
+    Places, Recycle Bin full and empty) only to change their pictures (Change Icon..., Default
+    Icon), read again on the captures `win98-truecolor-display-effects` and
+    `win2000-truecolor-display-effects`; 98's only hiding was "Hide icons when the desktop is viewed
+    as a Web page", all of them at once. Windows 95 had neither. 98's own extra icons (MSN, Connect
+    to the Internet, My Briefcase, Online Services) were files or shell items with Delete.
+  - **The owner's choice, Bevel95's own way in every look**: every icon Bevel95 itself puts on a
+    desktop (`desktop_icons::own_icon_list`: the look's own, `system_icons`, then the newcomers
+    Internet Explorer / The Internet, Windows Explorer, Outlook Express; XP's `XP_ICONS`) can be
+    taken off and put back. The person's own files and shortcuts are not part of it (their Delete
+    stays Windows' Recycle Bin).
+  - **Delete on the icon** (its menu, the Del key): `desktop::desktop_item_entries` adds Delete for
+    Bevel95's own icons on the desktop (alone, or several of them; not mixed with files, since the
+    two Deletes do different things). A departure from the originals (their My Computer and Recycle
+    Bin had no Delete): the comparisons with the PCs' menus keep `item_menu` unchanged, and the
+    folder windows' tree keeps it too. The bar asks with the look's confirm window
+    (`delete_confirm::Question::TakeOff` / `TakeOffSeveral`, title "Bevel95", the warning picture,
+    PROVISIONAL words: "Take 'My Computer' off the desktop? Nothing is deleted. You can put it back
+    in Bevel95 Settings > Desktop > Desktop Icons."); Yes hands the icons to the desktop's thread.
+  - **The Desktop Icons window** (`core::own_icons`, `platform/win/src/own_icons_window.rs`): Bevel95
+    Settings' Desktop page was full (its three groups end at y 308 of 361), so a button "Desktop
+    &Icons..." stands 8 below them at their right edge (grayed while Bevel95's desktop is switched
+    off; `Part::DesktopIcons`). It opens a small kit window over Bevel95 Settings (placed as Remove
+    Shortcuts/Folders over Taskbar Properties): a group "Show on the desktop" with one tick box per
+    icon the desktop in use can show (ticked = shown), a two-line note, OK / Cancel / Apply. An icon
+    whose program file is missing is grayed (it cannot show: `Desktop::own_available`). OK and Apply
+    hand on only the boxes changed since the last Apply (`DesktopIconsWindow::changes`), so an icon
+    taken off by Delete meanwhile is not put back by a stale box. Under the XP style the same window
+    with XP's frame (the window host's); XP's own Customize Desktop window belongs to XP's Display
+    Properties, a later job (private/todo.md).
+  - **The rule** (`Desktop::take_off`, `put_back`, `with_own`): taking off first `freeze`s (columns
+    become places: nothing moves), then leaves the icon out; its place stays in the places and stays
+    blocked for new icons ("95 hides My Documents; its place waits" already did this for ids not
+    shown). Putting back puts it at its place, unless an icon lies less than a cell from it now (a
+    person dragged one there): then its place is dropped and it takes the first free place, as a new
+    icon does. Between the desktop's thread and the bar's: `desktop::change_own_icons` (the
+    registered message `Bevel95.Desktop.OwnIcons`, never a number) and `desktop::own_icons` (what the
+    desktop shows now, written after every change).
+  - **Remembered** in desktop.txt like the arrangement, per desktop: `hidden = ::my-computer
+    ::recycle-bin` for the classic looks (one line for all three, as their places are shared), `xp
+    hidden = ...` for XP's. Only `::` ids are read. An older Bevel95 skips the line (an unknown `key =
+    value`) and shows every icon; nothing of an existing desktop.txt is lost (XP's lines and the
+    classic ones are each written back as read).
+  - Tests: `desktop_icons::tests::own_icons_are_taken_off_and_put_back_in_their_place`,
+    `an_own_icon_whose_place_is_taken_comes_back_in_the_first_free_place`,
+    `each_desktop_keeps_its_own_taken_off_icons`, `delete_on_own_icons_is_a_desktop_entry`,
+    `own_icons::tests` (each look's list, flipping, Apply's changes, a grayed row),
+    `properties::tests::the_desktop_page_switches_the_desktop` (the button). Golden pictures: the
+    three `*-bevel95-settings-desktop` redrawn for the button (intended, no other changed), new
+    `*-desktop-icons-window` (95, 98, 2000) and `win98-desktop-icons-taken-off`. Not tried live: the
+    owner's desktop is not touched by a builder (private/checklists.md, "Desktop icons taken off and
+    put back").
 ## One installed copy (2026-11-12, the owner: "the desktop links open a version without many settings")
 - What the owner saw: after Exit, the desktop shortcut started a bar without the Desktop and
   Programs pages and with old settings, although every install of the day before had been
