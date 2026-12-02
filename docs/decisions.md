@@ -10357,6 +10357,12 @@ file window, the panic rule) are described under "Notepad", "Repairs after the r
 - Not changed: the smaller points about Paste of a selection over 4096 (Paint's own copy is not used as a
   fallback) and the "too large" words for a compressed clipboard picture.
 
+- **Repairs after the review of 2026-12-02** (`private/review/pre-0.1.10-review.md`). Finding 12: Save As onto
+  an existing file that is not a bitmap (its name does not end in .bmp or .dib, or its first bytes are not "BM",
+  as Open judges a file by its bytes) is refused with Bevel95's words, offering the .bmp name; a new name of any
+  ending and an existing bitmap are written as before (`files::not_a_bitmap`, read on the Save As window's own
+  thread; test `files::tests::save_as_writes_only_over_a_bitmap`). Finding 2 (shared with Notepad): see
+  "Notepad", the repairs of 2026-12-02.
 ## Notepad (2026-12-01; the owner: "we should get agents tracing basic notepad (single font / size, single format)")
 
 Windows 98's NOTEPAD.EXE 4.10.1998 first, with one font at one size (the look's own) and one file format. The
@@ -10658,6 +10664,22 @@ The reader's findings (`private/review/paint-notepad-review.md`); Paint's own on
   it. Not changed: a pasted unpaired UTF-16 half becomes U+FFFD in the text (never in a file unasked); Find on
   100 MB cannot be cancelled; two Paints on one file (the later save wins).
 
+- **Repairs after the review of 2026-12-02** (`private/review/pre-0.1.10-review.md`).
+  - Finding 2, a save's backup cleared at once (`winkit::document`): an `.bevel95-old-...tmp` backup (the
+    person's old document moved aside by ReplaceFileW, which keeps its old date) is never cleared by Bevel95
+    any more; a `-save-` leftover only when made more than a day ago by its creation time, its process (the
+    number in its name) is gone and its document is there (`may_clear`, `process_alive`). After ReplaceFileW's
+    1177 the old file is moved back; if that is refused, the new words are moved into the name (the save is done,
+    the old copy stays beside it); if that is refused too, both copies are kept and the message names both
+    (`Refusal::Parted`, `parted_words`: "nothing is under that name now"). Every other failure leaves the document
+    as it was, so "has not been changed" is true where it is said. Tests: `every_failed_replace_keeps_the_old_document_and_the_new_words`
+    (a scripted Windows, the `Calls` seam: 1175, 1177 with the move back, with only the new words moved, with
+    neither), `only_old_leftovers_of_exactly_that_form_are_cleared` (an old backup with a 400-day-old date kept,
+    a running process's leftover kept, new words without their document kept).
+  - Finding 13: the "changed by another program?" check reads the file on the saving thread, never the window's;
+    a stamp that cannot be read before saving refuses with a plain message ("cannot tell whether another program
+    changed it ... has not been changed"); one that cannot be read back after saving is tried five more times and
+    then said ("will not notice if another program changes it before the next Save").
 ## Outlook Express (the look, over a play mailbox) (2026-12-01; the owner: "outlook (basics only; i have an idea about how to power the mail stuff)")
 
 Windows 98's Outlook Express 4.72 first, its look and its basic handling, over a mailbox reached only through a
@@ -10919,6 +10941,31 @@ menu entry does); its menu holds only Open. The picture is MSIMN.EXE's 32 x 32 4
 2000's desktop did not show one: the owner may prefer it only in the 98 look); not under XP's desktop. Test:
 `desktop_icons::tests::outlook_express_comes_to_the_first_free_place_and_opens_only`.
 
+- **Repairs after the review of 2026-12-02** (`private/review/pre-0.1.10-review.md`).
+  - Finding 1: "delete for good?" acts on the message it asked about: Delete in Deleted Items keeps the selected
+    message's id, and Yes deletes that id only while the list shown still holds it (`MailWindow::delete_forever`);
+    Empty Folder deletes only the ids listed when it asked (`Request::EmptyFolder(folder, ids)`, `listed_ids`; the
+    store also only what it lists). While the question is open the message window's Previous, Next and Delete do
+    nothing (`main::asking`). Test: `a_message_dragged_onto_a_folder_moves_there_and_deleted_items_asks` (the
+    selection moves between the question and Yes; Yes deletes the one asked about; gone meanwhile: nothing).
+  - Finding 3: one mail.exe per copy (`one_at_a_time`: the named mutex `Local\Bevel95.Mail.<copy>`; a second
+    start brings the first one's frontmost window forward; the copy's mark `Mail`); a new message's file is
+    written whole under a temporary name and put in place by MoveFileExW without replacing, a taken number
+    skipped (`play::place`, `add_in`); a move the same way (Rust's rename replaced; the wrong comment went). The
+    read mark still rewrites the message's own file (`write_whole`). windows-sys features added to mail:
+    Win32_Storage_FileSystem, Win32_System_Threading.
+  - Finding 4: `off_thread::on_failure(store_failed)`: a store call that fails inside lets the queue go on, says
+    so, and gives every waiting New Message window back with its words (`compose::store_failed`); a lock poisoned
+    by such a call is taken as it is (the play mailbox holds nothing in memory).
+  - Findings 5, 6: the store answers a Save with the words as it keeps them (trimmed), which the next Save and Send
+    compare (`ComposeWindow::saved(id, typed, stored)`), so a draft is replaced, not doubled, and Send removes the
+    draft it came from; while a Save is with the store a second Save waits, Send follows its answer, and the X
+    closes the window when it comes if nothing was typed since (`Compose::saving`, `send_after_save`).
+  - Finding 7: with a mailbox that could not be opened, Save and Send say so (the opening error) and the window
+    keeps the words.
+  - Finding 14: a message file over 4 MB is not read (`MAX_MESSAGE`); folder counts count only what the list shows;
+    temporary files a killed Outlook Express left (`<n>.mail.<pid>.<k>.tmp`, made more than a day ago) are cleared
+    when the mailbox opens. Test: `play::tests::nothing_is_written_over_and_only_what_is_listed_counts`.
 ## When Bevel95 cannot start (2026-12-02, GitHub issue 16: "nothing opens at all")
 
 A user on Windows 11 Home, Insider 26H2 build 26300.9974, double-clicked both the installer and the
@@ -11016,6 +11063,9 @@ numbers and fixed words only), after the version and build line:
   (`place_refused`), still as an ordinary second start without a box; any other refusal stays a
   failed start.
 
+- **Repair after the review of 2026-12-02**, finding 11: when the bar's window cannot be made, its place (the
+  mutex) is freed before the box waits, so another start is not ended quietly while the box is unseen. Left: Setup's
+  Update and Remove still see the waiting bevel95.exe as running (its file is in use until the box is answered).
 ## A shortcut to a folder opens Bevel95's folder window (2026-12-02, GitHub issue 18: "I would love if I could make custom folders on the Windows XP desktop that also open the Windows XP file explorer")
 
 The cause: a real folder on the XP desktop already opened Bevel95's XP folder window; the user's
@@ -11060,3 +11110,12 @@ The cause: a real folder on the XP desktop already opened Bevel95's XP folder wi
   (scratch shortcuts in a scratch folder under the temp folder: to a folder, a drive, a file, with
   arguments, a target gone, the Recycle Bin, a damaged file, a missing one, a junction; and the junction
   listed as a folder). Nothing was made on the owner's desktop.
+- **Repairs after the review of 2026-12-02** (`private/review/pre-0.1.10-review.md`). Finding 8: the bar sets
+  `SetErrorMode(SEM_FAILCRITICALERRORS)` at its start (the folder program already did), and the shortcut-reading
+  thread `SetThreadErrorMode` in every program (winkit gained the windows-sys feature
+  Win32_System_Diagnostics_Debug): an empty drive fails the reading instead of showing Windows' "no disk" box.
+  Finding 9: a shortcut that is not a folder's, started from the "shortcut open" thread, goes through
+  `window_list::launch_and_wait` (ShellExecuteExW with SEE_MASK_NOASYNC: the call returns once Windows started it).
+  Finding 10, left as known: a shortcut to a server that does not answer leaves its reading thread waiting until
+  Windows gives up (tens of seconds; the click opens Windows' way after 2 s), and a folder holding a link to such a
+  share is listed only when that answer comes (off the window's thread).

@@ -392,15 +392,11 @@ pub fn save(after: Option<After>) {
         message(&format!("The {path} file was opened read-only, so Notepad does not save over it.\n\nUse Save As to save the text under another name."));
         return;
     }
-    // Another program changed the file since it was read or saved: not written over.
-    if stamp.is_some() && stamp_of(&path) != stamp {
-        log("Notepad: the file changed on the disk since it was read; Save did not write over it");
-        message(&format!("The {path} file has been changed by another program since Notepad read it.\n\nTo keep both, use Save As to save this text under another name."));
-        return;
-    }
     let Some(format) = kit::with::<Notepad, _>(|p| p.form.format) else { return };
     match encode(format) {
-        Ok(bytes) => write(path, bytes, format, after),
+        // Whether another program changed the file since it was read or saved is checked on the
+        // saving thread (the review of 2026-12-02, finding 13: never on the window's thread).
+        Ok(bytes) => write_checked(path, bytes, format, after, stamp),
         Err(c) => {
             let _ = c;
             message(&format!(
@@ -469,13 +465,65 @@ pub fn save_as(after: Option<After>) {
 /// the text is unchanged from now on, and `after` follows; on a failure the old file is as it was,
 /// a message says so, and `after` does not follow.
 fn write(path: String, bytes: Vec<u8>, format: Format, after: Option<After>) {
+    write_checked(path, bytes, format, after, None);
+}
+
+/// What a save found.
+enum Wrote {
+    /// Saved; the file's new stamp, if it could be read back.
+    Saved(Option<Stamp>),
+    Refused(Refusal),
+    /// Another program changed the file since Notepad read or saved it: not written over.
+    Changed,
+    /// The file's stamp cannot be read now, so whether it changed cannot be told: not written over.
+    Unreadable,
+}
+
+/// `write`, and with `expected` the file must still carry that stamp (else nothing is written).
+fn write_checked(path: String, bytes: Vec<u8>, format: Format, after: Option<After>, expected: Option<Stamp>) {
     hold(true);
     let writing = path.clone();
     let started = off_thread::run(
         "notepad save",
-        move || document::write_document(Path::new(&writing), &bytes).map(|()| stamp_of(&writing)),
+        move || {
+            if let Some(expected) = expected {
+                match stamp_of(&writing) {
+                    None if Path::new(&writing).exists() => return Wrote::Unreadable,
+                    Some(now) if now != expected => return Wrote::Changed,
+                    None => return Wrote::Changed,
+                    Some(_) => {}
+                }
+            }
+            match document::write_document(Path::new(&writing), &bytes) {
+                Ok(()) => {
+                    // Read back; an antivirus may hold the new file for a moment.
+                    let mut stamp = stamp_of(&writing);
+                    for _ in 0..5 {
+                        if stamp.is_some() {
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(40));
+                        stamp = stamp_of(&writing);
+                    }
+                    Wrote::Saved(stamp)
+                }
+                Err(r) => Wrote::Refused(r),
+            }
+        },
         move |result| {
             hold(false);
+            let result = match result {
+                Wrote::Saved(stamp) => Ok(stamp),
+                Wrote::Refused(r) => Err(r),
+                Wrote::Changed => {
+                    log("Notepad: the file changed on the disk since it was read; Save did not write over it");
+                    return message(&format!("The {path} file has been changed by another program since Notepad read it.\n\nTo keep both, use Save As to save this text under another name."));
+                }
+                Wrote::Unreadable => {
+                    log("Notepad: the file's date could not be read before saving; Save did not write over it");
+                    return message(&format!("Notepad cannot read the {path} file just now, so it cannot tell whether another program changed it. The file has not been changed.\n\nTry again in a moment, or use Save As to save this text under another name."));
+                }
+            };
             match result {
                 Ok(stamp) => {
                     kit::update::<Notepad>(|p| {
@@ -484,9 +532,18 @@ fn write(path: String, bytes: Vec<u8>, format: Format, after: Option<After>) {
                         p.settings.folder = folder_of(&path);
                     });
                     show_title();
+                    if stamp.is_none() {
+                        log("Notepad: a saved file's date could not be read back");
+                        message(&format!("The {path} file is saved, but Notepad could not read it back to note its date, so it will not notice if another program changes it before the next Save."));
+                    }
                     if let Some(after) = after {
                         go(after);
                     }
+                }
+                Err(Refusal::Parted { old, new }) => {
+                    let name = path.rsplit(['\\', '/']).next().unwrap_or(&path).to_string();
+                    log("Notepad: a save went wrong part way; both copies are kept beside the name");
+                    message(&Refusal::parted_words(&name, &old, &new));
                 }
                 Err(Refusal::ReadOnly) => {
                     message(&format!("The {path} file is read-only, so Notepad does not save over it.\n\nUse Save As to save the text under another name."));

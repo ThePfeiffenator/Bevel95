@@ -453,10 +453,13 @@ impl ComposeWindow {
         self.current() != self.kept.0
     }
 
-    /// The words were saved in Drafts as `id`.
-    pub fn saved(&mut self, id: MessageId, as_saved: Draft) {
-        self.kept = Kept(as_saved.clone());
-        self.draft = Some((id, as_saved));
+    /// The words `typed` were saved in Drafts as `id`; the store keeps them as `stored` (trimmed,
+    /// line breaks in the fields made spaces): the window compares its own words with `typed`, and
+    /// the store's copy with `stored` (the review of 2026-12-02, finding 5: comparing the store's
+    /// copy with the words as typed made every later Save a second draft).
+    pub fn saved(&mut self, id: MessageId, typed: Draft, stored: Draft) {
+        self.kept = Kept(typed);
+        self.draft = Some((id, stored));
         self.body.mark_saved();
     }
 
@@ -1368,8 +1371,13 @@ mod tests {
             ("Ann Smith", "Hello there", "Line one\nLine two")
         );
         assert!(w.modified());
-        w.saved(MessageId("Drafts/1.mail".into()), d.clone());
+        // The store keeps a field trimmed (finding 5): the window's words count as kept, and the
+        // store's copy is remembered as the store has it, for the next Save to replace it.
+        let mut stored = d.clone();
+        stored.to = format!(" {} ", stored.to).trim().to_string();
+        w.saved(MessageId("Drafts/1.mail".into()), d.clone(), stored.clone());
         assert!(!w.modified(), "kept in Drafts");
+        assert_eq!(w.draft, Some((MessageId("Drafts/1.mail".into()), stored)));
         type_text(&mut w, "!");
         assert!(w.modified());
     }

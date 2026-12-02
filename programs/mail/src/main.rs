@@ -112,14 +112,25 @@ fn start_next() {
     }
     let Some(request) = QUEUE.with(|q| q.borrow_mut().pop_front()) else { return };
     let Some(store) = STORE.with(|s| s.borrow().clone()) else {
-        QUEUE.with(|q| q.borrow_mut().clear());
+        // The mailbox could not be opened: a New Message window's Save or Send is told why, so the
+        // window stays with the person's words (the review of 2026-12-02, finding 7).
+        let why = || StoreError::new(format!("{} Your message is still in its window.", OPEN_FAILED.with(|e| e.borrow().clone()).unwrap_or_default()));
+        for r in std::iter::once(request).chain(QUEUE.with(|q| std::mem::take(&mut *q.borrow_mut()))) {
+            match r {
+                Request::SaveDraft { ticket, .. } => compose::saved(ticket, Err(why())),
+                Request::Queue { ticket, .. } => compose::queued(ticket, Err(why())),
+                _ => {}
+            }
+        }
         return;
     };
     RUNNING.with(|r| r.set(true));
     let started = off_thread::run(
         "mail store",
         move || {
-            let Ok(mut s) = store.lock() else { return Answer::Changed(Err(StoreError::new("The mailbox stopped working; close Outlook Express and start it again."))) };
+            // The play mailbox keeps nothing in memory that a failed call could leave half done: a
+            // lock poisoned by such a call is taken as it is (finding 4).
+            let mut s = store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             match request {
                 Request::Folders => Answer::Folders(s.folders()),
                 Request::List(id) => {
@@ -136,7 +147,12 @@ fn start_next() {
                 Request::SaveDraft { ticket, draft, replacing } => {
                     // The earlier copy goes only while it is still the words this window kept.
                     let replace = replacing.filter(|(id, d)| s.draft(id).ok().as_ref() == Some(d)).map(|(id, _)| id);
-                    Answer::Saved(ticket, s.save_draft(&draft, replace.as_ref()).map(|id| (id, draft)))
+                    // Answered with the words as the store keeps them (trimmed), which the next Save and
+                    // Send compare (the review of 2026-12-02, finding 5).
+                    Answer::Saved(ticket, s.save_draft(&draft, replace.as_ref()).map(|id| {
+                        let stored = s.draft(&id).unwrap_or(draft);
+                        (id, stored)
+                    }))
                 }
                 Request::Queue { ticket, draft, replacing } => {
                     let r = s.queue(&draft);
@@ -152,8 +168,11 @@ fn start_next() {
                     let r = s.draft(&id);
                     Answer::OpenDraft(id, r)
                 }
-                // Only the messages the store itself lists in that folder go.
-                Request::EmptyFolder(folder) => Answer::Changed(s.envelopes(&folder).and_then(|list| list.iter().try_for_each(|e| s.delete_forever(&e.id)))),
+                // Only the messages the store itself lists in that folder go, and of them only those
+                // listed when the question was asked.
+                Request::EmptyFolder(folder, ids) => Answer::Changed(s.envelopes(&folder).and_then(|list| {
+                    list.iter().filter(|e| ids.as_ref().is_none_or(|ids| ids.contains(&e.id))).try_for_each(|e| s.delete_forever(&e.id))
+                })),
             }
         },
         |answer| {
@@ -183,6 +202,76 @@ fn start_next() {
     }
 }
 
+/// The kind of Outlook Express's mark of its copy (`copy::mark`).
+const COPY_MARK: &str = "Mail";
+
+thread_local! {
+    /// Why the mailbox could not be opened (said again at a Save or Send).
+    static OPEN_FAILED: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// This copy's one Outlook Express: holds its place (a named mutex) and gives it back, or, when
+/// another of this copy runs, brings its frontmost window forward and gives None. (Some(None): no
+/// place could be had; this start goes on alone, logged.)
+fn one_at_a_time() -> Option<Option<std::os::windows::io::OwnedHandle>> {
+    use std::os::windows::io::FromRawHandle;
+    use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
+    use windows_sys::Win32::System::Threading::CreateMutexW;
+    let name: Vec<u16> = bevel_winkit::copy::name("Local\\Bevel95.Mail").encode_utf16().chain([0]).collect();
+    // SAFETY: a null-terminated name; the handle is owned by the result.
+    let (raw, taken) = unsafe {
+        let raw = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+        (raw, GetLastError() == ERROR_ALREADY_EXISTS)
+    };
+    if raw.is_null() {
+        bevel_winkit::log::log_win32("CreateMutexW(Outlook Express's place)");
+        return Some(None);
+    }
+    // SAFETY: a handle just made, owned by nothing else.
+    let held = unsafe { std::os::windows::io::OwnedHandle::from_raw_handle(raw) };
+    if !taken {
+        return Some(Some(held));
+    }
+    log("Outlook Express: already running; its window was brought forward");
+    bring_other_forward();
+    None
+}
+
+/// The frontmost window of the other Outlook Express of this copy comes forward.
+fn bring_other_forward() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetWindowThreadProcessId, IsIconic, SW_RESTORE, SetForegroundWindow};
+    let class: Vec<u16> = kit::KIT_CLASS.encode_utf16().chain([0]).collect();
+    let mut after = std::ptr::null_mut();
+    // SAFETY: a null-terminated class; `after` is null or a window this loop just found; the window
+    // found is only shown and brought forward.
+    unsafe {
+        loop {
+            after = FindWindowExW(std::ptr::null_mut(), after, class.as_ptr(), std::ptr::null());
+            if after.is_null() {
+                return;
+            }
+            let mut pid = 0;
+            if GetWindowThreadProcessId(after, &mut pid) != 0 && pid != std::process::id() && bevel_winkit::copy::is_of_this_copy(COPY_MARK, pid) {
+                if IsIconic(after) != 0 {
+                    ShowWindow(after, SW_RESTORE);
+                }
+                SetForegroundWindow(after);
+                return;
+            }
+        }
+    }
+}
+
+/// A store call stopped inside (a panic, logged by the panic rule): the queue goes on, the windows
+/// are given back with a plain message (the review of 2026-12-02, finding 4).
+fn store_failed() {
+    RUNNING.with(|r| r.set(false));
+    log("Outlook Express: a call to the play mailbox stopped inside; the next one goes on");
+    message("Outlook Express", "Outlook Express could not finish a change to the play mailbox. Your messages being written are still in their windows; try again.");
+    compose::store_failed();
+    start_next();
+}
+
 /// What the main window asked of the store is queued and started (after a change made from outside
 /// its own input: a question's answer, the message window's buttons).
 pub(crate) fn flush() {
@@ -207,18 +296,44 @@ fn main_place() -> Option<Place> {
 /// Delete on the selected message: to Deleted Items, or, in Deleted Items, for good after 98's
 /// question.
 pub(crate) fn delete_selected() {
+    if asking() {
+        return;
+    }
     let effects = kit::with::<Mail, _>(|m| m.form.command(Command::Delete)).unwrap_or_default();
     if effects.contains(&bevel_core::kit::Effect::Activate(Part::Ask(Command::Delete))) {
-        if let Some(place) = main_place() {
-            let yes: Box<dyn FnOnce()> = Box::new(|| {
-                kit::update::<Mail>(|m| m.form.delete_selected_forever());
-                flush();
-            });
-            confirm::ask_then(place, bevel_core::delete_confirm::Question::MailForever, false, yes);
-        }
+        // The message asked about, by its id (the review of 2026-12-02, finding 1): Yes deletes it
+        // and nothing else, and only while the list still holds it.
+        let Some((id, _)) = kit::with::<Mail, _>(|m| m.form.selected_message()).flatten() else { return };
+        ask_forever(Box::new(move || {
+            kit::update::<Mail>(|m| m.form.delete_forever(&id));
+            flush();
+        }));
         return;
     }
     flush();
+}
+
+thread_local! {
+    /// A "delete for good?" question is open: nothing else may change what its Yes acts on (the
+    /// message window's Previous, Next and Delete wait; the main window is disabled by the question).
+    static ASKING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether a "delete for good?" question is open.
+pub(crate) fn asking() -> bool {
+    ASKING.with(Cell::get)
+}
+
+/// The "delete for good?" question; `yes` on Yes. While it is open `asking()` holds.
+fn ask_forever(yes: Box<dyn FnOnce()>) {
+    let Some(place) = main_place() else { return };
+    ASKING.with(|a| a.set(true));
+    let yes: Box<dyn FnOnce()> = Box::new(move || {
+        ASKING.with(|a| a.set(false));
+        yes();
+    });
+    let no: Box<dyn FnOnce()> = Box::new(|| ASKING.with(|a| a.set(false)));
+    confirm::ask_choice(place, bevel_core::delete_confirm::Question::MailForever, false, yes, no);
 }
 
 /// A popup menu at the pointer over the main window; the row chosen.
@@ -342,12 +457,15 @@ fn run(command: Command) {
         Command::Delete => delete_selected(),
         Command::EmptyFolder => {
             let folder = kit::with::<Mail, _>(|m| m.form.menu_folder.clone().or(m.form.current.clone())).flatten();
-            if let (Some(folder), Some(place)) = (folder, main_place()) {
-                let yes: Box<dyn FnOnce()> = Box::new(move || {
-                    kit::update::<Mail>(|m| m.form.empty_folder(folder));
+            if let Some(folder) = folder
+                && !asking()
+            {
+                // The messages listed when asked (finding 1); the store deletes only those.
+                let ids = kit::with::<Mail, _>(|m| m.form.listed_ids(&folder)).flatten();
+                ask_forever(Box::new(move || {
+                    kit::update::<Mail>(|m| m.form.empty_folder(folder, ids));
                     flush();
-                });
-                confirm::ask_then(place, bevel_core::delete_confirm::Question::MailForever, false, yes);
+                }));
             }
         }
         Command::FolderMenu => {
@@ -549,6 +667,14 @@ fn main() {
     bevel_winkit::log::started();
     bevel_winkit::panic::install(bevel_winkit::panic::close_windows_after);
     look::dpi_aware();
+    // One Outlook Express of this copy at a time: a second start brings the first one's window
+    // forward (two processes could take the same new message number, or act on a list out of
+    // date: the review of 2026-12-02, finding 3).
+    let Some(_one) = one_at_a_time() else { return };
+    let _mark = bevel_winkit::copy::mark(COPY_MARK);
+    // A store call that fails inside gives the windows back with a plain message, and the queue
+    // goes on (finding 4).
+    off_thread::on_failure(store_failed);
     let (era, paints) = look::load();
     let settings = Settings::parse(&state_file::load(&settings_path()).text().unwrap_or_default());
     let scale = paints.scale;
@@ -571,6 +697,7 @@ fn main() {
         }
         Err(e) => {
             log("Outlook Express: the play mailbox could not be opened");
+            OPEN_FAILED.with(|o| *o.borrow_mut() = Some(e.0.clone()));
             form.take_requests();
             form.answer(Answer::Folders(Err(e)));
         }

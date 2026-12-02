@@ -21,6 +21,30 @@ pub struct PlayStore {
 }
 
 const EXT: &str = ".mail";
+/// The largest message file the play mailbox reads (finding 14 of the review of 2026-12-02).
+const MAX_MESSAGE: u64 = 4 * 1024 * 1024;
+/// How many numbers a new message tries when others take them meanwhile.
+const TRIES: usize = 20;
+static SERIAL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// `from` renamed to `to`, failing when `to` exists (MoveFileExW without replacing: Rust's rename
+/// replaces on Windows).
+fn move_new(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{MOVEFILE_WRITE_THROUGH, MoveFileExW};
+    let w = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<u16>>();
+    let (f, t) = (w(from), w(to));
+    // SAFETY: two NUL-terminated paths that live through the call.
+    if unsafe { MoveFileExW(f.as_ptr(), t.as_ptr(), MOVEFILE_WRITE_THROUGH) } != 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
+}
+
+/// Whether `name` is a temporary file of a message's writing: `<digits>.mail.<digits>.<digits>.tmp`.
+fn is_leftover(name: &str) -> bool {
+    let Some(rest) = name.strip_suffix(".tmp") else { return false };
+    let parts: Vec<&str> = rest.split('.').collect();
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    matches!(parts.as_slice(), [n, "mail", p, k] if digits(n) && digits(p) && digits(k))
+}
 
 fn plain(e: &std::io::Error) -> StoreError {
     StoreError::new(match e.kind() {
@@ -40,9 +64,9 @@ impl PlayStore {
         }
         let store = PlayStore { root, now };
         if fresh {
-            let path = store.root.join(FolderKind::Inbox.name()).join(format!("1{EXT}"));
-            state_file::write_whole(&path, welcome(now()).to_text().as_bytes()).map_err(|e| plain(&e))?;
+            Self::add_in(&store.root.join(FolderKind::Inbox.name()), &welcome(now()))?;
         }
+        store.clear_leftovers();
         Ok(store)
     }
 
@@ -77,11 +101,18 @@ impl PlayStore {
         Ok(names)
     }
 
+    /// A message's file, refused when it is larger than any message of this mailbox can be
+    /// (`MAX_MESSAGE`: a file put there by hand is never read whole into memory; finding 14).
     fn read(path: &Path) -> Result<StoredMessage, StoreError> {
+        let len = std::fs::metadata(path).map_err(|e| plain(&e))?.len();
+        if len > MAX_MESSAGE {
+            return Err(StoreError::new("The message's file is too large for the play mailbox."));
+        }
         let text = std::fs::read_to_string(path).map_err(|e| plain(&e))?;
         StoredMessage::parse(&text).ok_or_else(|| StoreError::new("The message's file is not one the play mailbox can read."))
     }
 
+    /// Writes an existing message's own file again (a read mark): whole or not at all.
     fn write(path: &Path, m: &StoredMessage) -> Result<(), StoreError> {
         state_file::write_whole(path, m.to_text().as_bytes()).map_err(|e| plain(&e))
     }
@@ -92,11 +123,60 @@ impl PlayStore {
         Ok(format!("{}{EXT}", top + 1))
     }
 
+    /// Puts `from` in `dir` under the next free number, never replacing a file there: a number
+    /// taken meanwhile (another program's message) is skipped (the review of 2026-12-02, finding 3:
+    /// a rename on Windows replaces). `from` is moved, not copied.
+    fn place(from: &Path, dir: &Path) -> Result<String, StoreError> {
+        for _ in 0..TRIES {
+            let name = Self::next_name(dir)?;
+            match move_new(from, &dir.join(&name)) {
+                Ok(()) => return Ok(name),
+                Err(e) if matches!(e.raw_os_error(), Some(80 | 183)) => continue,
+                Err(e) => return Err(plain(&e)),
+            }
+        }
+        Err(StoreError::new("The message could not be put in its folder just now; try again."))
+    }
+
+    /// A new message's file in `dir`: written whole under a temporary name, then put in place under
+    /// a free number (`place`).
+    fn add_in(dir: &Path, m: &StoredMessage) -> Result<String, StoreError> {
+        let temp = dir.join(format!("0{EXT}.{}.{}.tmp", std::process::id(), SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+        let written = (|| {
+            use std::io::Write;
+            let mut f = std::fs::File::create_new(&temp)?;
+            f.write_all(m.to_text().as_bytes())?;
+            f.sync_all()
+        })();
+        let placed = written.map_err(|e| plain(&e)).and_then(|()| Self::place(&temp, dir));
+        if placed.is_err() {
+            let _ = std::fs::remove_file(&temp);
+        }
+        placed
+    }
+
     fn add(&mut self, kind: FolderKind, m: &StoredMessage) -> Result<MessageId, StoreError> {
         let dir = self.root.join(kind.name());
-        let name = Self::next_name(&dir)?;
-        Self::write(&dir.join(&name), m)?;
+        let name = Self::add_in(&dir, m)?;
         Ok(MessageId(format!("{}/{name}", kind.name())))
+    }
+
+    /// Clears temporary files a killed Outlook Express left in the folders (`<n>.mail.<pid>.<k>.tmp`,
+    /// made more than a day ago; nothing else is touched; finding 14).
+    fn clear_leftovers(&self) {
+        for k in FolderKind::FIVE {
+            let Ok(entries) = std::fs::read_dir(self.root.join(k.name())) else { continue };
+            for e in entries.flatten() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if !is_leftover(&name) {
+                    continue;
+                }
+                let old = e.metadata().ok().filter(|m| m.is_file()).and_then(|m| m.created().ok()).and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() >= 86_400);
+                if old {
+                    let _ = std::fs::remove_file(e.path());
+                }
+            }
+        }
     }
 
     fn message_of_draft(&self, d: &Draft, read: bool) -> StoredMessage {
@@ -112,9 +192,10 @@ impl Store for PlayStore {
             .into_iter()
             .map(|k| {
                 let dir = self.root.join(k.name());
-                let names = Self::files(&dir)?;
-                let unread = names.iter().filter(|n| Self::read(&dir.join(n)).is_ok_and(|m| !m.flags.read)).count();
-                Ok(FolderInfo { id: FolderId(k.name().into()), name: k.name().into(), kind: k, total: names.len(), unread })
+                // Only what the list shows counts (a damaged or too large file is not listed).
+                let read: Vec<StoredMessage> = Self::files(&dir)?.iter().filter_map(|n| Self::read(&dir.join(n)).ok()).collect();
+                let unread = read.iter().filter(|m| !m.flags.read).count();
+                Ok(FolderInfo { id: FolderId(k.name().into()), name: k.name().into(), kind: k, total: read.len(), unread })
             })
             .collect()
     }
@@ -148,13 +229,8 @@ impl Store for PlayStore {
     fn move_to(&mut self, id: &MessageId, to: &FolderId) -> Result<MessageId, StoreError> {
         let from = self.path_of(id)?;
         let dir = self.folder_path(to)?;
-        let name = Self::next_name(&dir)?;
-        // A rename never replaces: a name taken meanwhile fails and is said.
-        let target = dir.join(&name);
-        if target.exists() {
-            return Err(StoreError::new("The message could not be moved just now; try again."));
-        }
-        std::fs::rename(&from, &target).map_err(|e| plain(&e))?;
+        // Never over another message: a number taken meanwhile is skipped (`place`).
+        let name = Self::place(&from, &dir)?;
         Ok(MessageId(format!("{}/{name}", to.0)))
     }
 
@@ -225,6 +301,44 @@ mod tests {
         assert_eq!(s.body(&second).unwrap(), "words");
         let queued = s.queue(&d).unwrap();
         assert!(queued.0.starts_with("Outbox/"));
+    }
+
+    /// The review of 2026-12-02, findings 3, 5 and 14: a number another program took meanwhile is
+    /// skipped and its file stays; a move never replaces; the store's own copy of a draft (trimmed)
+    /// is what a later Save replaces; a damaged or too large file is not counted; only temporary
+    /// files of exactly the store's form are leftovers.
+    #[test]
+    fn nothing_is_written_over_and_only_what_is_listed_counts() {
+        let root = scratch("taken");
+        let mut s = PlayStore::open(root.clone(), now).unwrap();
+        let drafts = root.join("Drafts");
+        // Another program's message under the number this one would take next.
+        let other = StoredMessage { subject: "theirs".into(), ..Default::default() }.to_text();
+        std::fs::write(drafts.join("1.mail"), &other).unwrap();
+        let d = Draft { subject: "Meeting about ".into(), body: "words".into(), ..Default::default() };
+        let mine = s.save_draft(&d, None).unwrap();
+        assert_eq!(mine.0, "Drafts/2.mail");
+        assert_eq!(std::fs::read_to_string(drafts.join("1.mail")).unwrap(), other, "untouched");
+        // A move into a folder skips a taken number too.
+        std::fs::write(root.join("Deleted Items").join("1.mail"), &other).unwrap();
+        let moved = s.move_to(&mine, &FolderId("Deleted Items".into())).unwrap();
+        assert_eq!(moved.0, "Deleted Items/2.mail");
+        assert_eq!(std::fs::read_to_string(root.join("Deleted Items").join("1.mail")).unwrap(), other);
+        // The store keeps the subject trimmed: what main.rs compares before replacing is that copy.
+        let first = s.save_draft(&d, None).unwrap();
+        let stored = s.draft(&first).unwrap();
+        assert_ne!(stored, d);
+        assert_eq!(stored.subject, "Meeting about");
+        assert_eq!(s.draft(&first).ok().as_ref(), Some(&stored), "a later Save finds its own copy");
+        // A damaged file and one too large are neither listed nor counted.
+        std::fs::write(drafts.join("9.mail"), b"not a message").unwrap();
+        let big = std::fs::File::create(drafts.join("10.mail")).unwrap();
+        big.set_len(MAX_MESSAGE + 1).unwrap();
+        drop(big);
+        let listed = s.envelopes(&FolderId("Drafts".into())).unwrap().len();
+        assert_eq!(s.folders().unwrap()[4].total, listed);
+        assert!(is_leftover("7.mail.1234.5.tmp") && !is_leftover("7.mail.tmp") && !is_leftover("notes.tmp") && !is_leftover("x.mail.1.2.tmp"));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

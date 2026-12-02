@@ -325,17 +325,49 @@ pub fn save_as(after: Option<After>) {
     let name = kit::with::<Paint, _>(|p| p.form.save_as_name()).unwrap_or_default();
     let Some(ask) = ask("Save As", &file::SAVE_KINDS, &name, Some("bmp")) else { return };
     hold(true);
-    let started = off_thread::run("paint save window", move || file_window::save(&ask), move |chosen| match chosen {
-        Some(path) if document::bad_name(&path) => {
+    // Whether the chosen file exists and is not a bitmap (its name's ending, or its bytes) is read
+    // on the window's thread of its own, not Paint's.
+    let work = move || file_window::save(&ask).map(|p| {
+        let other = not_a_bitmap(Path::new(&p));
+        (p, other)
+    });
+    let started = off_thread::run("paint save window", work, move |chosen| match chosen {
+        Some((path, _)) if document::bad_name(&path) => {
             hold(false);
             message(&file::bad_name(&path));
         }
-        Some(path) => write(path, after),
+        // An existing file of another kind (a photo's own name typed in): a bitmap is not written
+        // into it (the review of 2026-12-02, finding 12).
+        Some((path, true)) => {
+            hold(false);
+            log("Paint: Save As onto an existing file that is not a bitmap was refused");
+            message(&other_kind_words(&path));
+        }
+        Some((path, false)) => write(path, after),
         None => hold(false),
     });
     if !started {
         hold(false);
     }
+}
+
+/// Whether `path` is an existing file that is not a bitmap: its name does not end in .bmp or .dib,
+/// or its first bytes are not a bitmap's ("BM"), as Open judges a file by its bytes.
+fn not_a_bitmap(path: &Path) -> bool {
+    use std::io::Read;
+    let Ok(mut f) = std::fs::File::open(path) else { return false };
+    let named = path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("bmp") || e.eq_ignore_ascii_case("dib"));
+    let mut head = [0u8; 2];
+    let bitmap = f.read_exact(&mut head).is_ok() && &head == b"BM";
+    !named || !bitmap
+}
+
+/// What Paint says when Save As names an existing file of another kind (Bevel95's words).
+fn other_kind_words(path: &str) -> String {
+    let p = Path::new(path);
+    let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let stem = p.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    format!("Paint saves pictures as 24-bit bitmaps, and {name} is a file of another kind, so Paint does not write over it.\n\nSave the picture under another name, such as {stem}.bmp.")
 }
 
 /// Writes the picture as 98's 24-bit bitmap to `path` (a temporary name, then put in place);
@@ -391,6 +423,13 @@ fn refused(path: &str, why: Refusal, what: &str) {
             log(&format!("Paint: {what} could not be saved (error {code:?}); the file on the disk is as it was"));
             message(file::CANNOT_SAVE);
         }
+        // Windows left neither copy under the name: both kept beside it, both named (the review of
+        // 2026-12-02, finding 2).
+        Refusal::Parted { old, new } => {
+            log(&format!("Paint: {what} went wrong part way; both copies are kept beside the name"));
+            let name = path.rsplit(['\\', '/']).next().unwrap_or(path);
+            message(&Refusal::parted_words(name, &old, &new));
+        }
     }
 }
 
@@ -409,4 +448,32 @@ pub fn from_command_line() -> Option<String> {
     // A path that is not text is no path to keep (never a lossy one).
     let arg = std::env::args_os().skip(1).filter_map(|a| a.into_string().ok()).find(|a| !a.starts_with("--") && !a.is_empty())?;
     std::path::absolute(&arg).ok().and_then(|p| p.into_os_string().into_string().ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The review of 2026-12-02, finding 12: Save As writes a bitmap only into a new name or an
+    /// existing bitmap (by its name's ending and its bytes).
+    #[test]
+    fn save_as_writes_only_over_a_bitmap() {
+        let dir = bevel_winkit::log::data_dir().join("paint-tests").join("save-as");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = |name: &str, bytes: &[u8]| {
+            let p = dir.join(name);
+            std::fs::write(&p, bytes).unwrap();
+            p
+        };
+        assert!(!not_a_bitmap(&dir.join("new.bmp")), "a new name");
+        assert!(!not_a_bitmap(&dir.join("new.jpg")), "a new name of any kind");
+        assert!(!not_a_bitmap(&file("old.bmp", b"BM rest")));
+        assert!(!not_a_bitmap(&file("old.DIB", b"BM rest")));
+        assert!(not_a_bitmap(&file("holiday.jpg", b"\xFF\xD8\xFF")));
+        assert!(not_a_bitmap(&file("photo.bmp", b"\xFF\xD8\xFF")), "a JPEG named .bmp: judged by its bytes");
+        assert!(not_a_bitmap(&file("odd.jpg", b"BM rest")), "a .jpg name is never written as a bitmap");
+        assert!(other_kind_words("C:\\x\\holiday.jpg").contains("holiday.bmp"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

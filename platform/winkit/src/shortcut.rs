@@ -251,6 +251,15 @@ pub fn folder_of(link: &str, patience: std::time::Duration) -> Option<String> {
     let (tx, rx) = std::sync::mpsc::channel();
     let link = link.to_string();
     let spawned = std::thread::Builder::new().name("shortcut reading".into()).spawn(move || {
+        // An empty drive fails the reading instead of bringing up Windows' "no disk" box, in every
+        // program that reads shortcuts (the review of 2026-12-02, finding 8).
+        // SAFETY: a plain setting of this thread; the old mode is not needed.
+        unsafe {
+            windows_sys::Win32::System::Diagnostics::Debug::SetThreadErrorMode(
+                windows_sys::Win32::System::Diagnostics::Debug::SEM_FAILCRITICALERRORS,
+                std::ptr::null_mut(),
+            )
+        };
         crate::com::init();
         let _ = tx.send(seen(&link));
     });

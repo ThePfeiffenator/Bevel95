@@ -25,7 +25,11 @@ bevel-winkit = { path = "../../platform/winkit" }
 windows-sys = { version = "=0.61.2", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
+    # A new message's file put in place without replacing anything (play.rs), and one mail.exe at
+    # a time (the review of 2026-12-02, finding 3).
+    "Win32_Storage_FileSystem",
     "Win32_System_SystemInformation",
+    "Win32_System_Threading",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ] }

@@ -26,6 +26,11 @@ pub(crate) struct Compose {
     hwnd: HWND,
     /// Yes to the question was answered: the window closes once its draft is kept.
     close_after_save: bool,
+    /// A Save is with the store: the words it carries (the window waits for its answer before
+    /// another Save, a Send or closing decides: the review of 2026-12-02, finding 6).
+    saving: Option<Draft>,
+    /// Send was pressed while a Save was with the store: it follows the Save's answer.
+    send_after_save: bool,
 }
 
 thread_local! {
@@ -160,7 +165,7 @@ pub(crate) fn open(start: Draft, draft: Option<MessageId>) {
     let _ = COMPOSE_WINDOW;
     match kit::open_another(
         kind,
-        Compose { form, ticket, hwnd: std::ptr::null_mut(), close_after_save: false },
+        Compose { form, ticket, hwnd: std::ptr::null_mut(), close_after_save: false, saving: None, send_after_save: false },
         paints,
         place,
     ) {
@@ -238,9 +243,17 @@ fn run(c: compose::Command) {
 fn save(hwnd: HWND, then_close: bool) {
     let asked = kit::scope::<Compose, _>(hwnd, || {
         kit::with::<Compose, _>(|p| {
-            p.close_after_save = then_close;
-            Request::SaveDraft { ticket: p.ticket, draft: p.form.current(), replacing: p.form.draft.clone() }
+            p.close_after_save |= then_close;
+            // A Save with the store already: its answer comes first (finding 6); a later Save then
+            // replaces the draft it made.
+            if p.saving.is_some() {
+                return None;
+            }
+            let draft = p.form.current();
+            p.saving = Some(draft.clone());
+            Some(Request::SaveDraft { ticket: p.ticket, draft, replacing: p.form.draft.clone() })
         })
+        .flatten()
     });
     if let Some(r) = asked {
         crate::ask(r);
@@ -248,11 +261,17 @@ fn save(hwnd: HWND, then_close: bool) {
 }
 
 /// Send: the message goes into the Outbox, where it stays (nothing sends mail); the window waits.
+/// The draft it came from goes (the store removes it while it is still the words it holds).
 fn send(hwnd: HWND) {
     let asked = kit::scope::<Compose, _>(hwnd, || {
         let mut r = None;
         kit::update::<Compose>(|p| {
             if p.form.sending {
+                return;
+            }
+            if p.saving.is_some() {
+                // After the Save's answer, so that the draft it makes is the one Send removes.
+                p.send_after_save = true;
                 return;
             }
             p.form.sending = true;
@@ -265,25 +284,55 @@ fn send(hwnd: HWND) {
     }
 }
 
+/// A store call stopped inside (`crate::store_failed`): every window waiting for a Save or a Send
+/// is given back with its words, and says so.
+pub(crate) fn store_failed() {
+    for hwnd in kit::windows::<Compose>() {
+        let waiting = kit::scope::<Compose, _>(hwnd, || {
+            kit::with::<Compose, _>(|p| {
+                let waiting = p.saving.is_some() || p.form.sending;
+                p.saving = None;
+                p.send_after_save = false;
+                p.close_after_save = false;
+                p.form.sending = false;
+                waiting
+            })
+        })
+        .unwrap_or(false);
+        if waiting {
+            tell(hwnd, "The message could not be saved or sent just now. Your words are still here; try again.");
+        }
+    }
+}
+
 /// The store kept window `ticket`'s draft, or could not.
 pub(crate) fn saved(ticket: u64, result: Result<(MessageId, Draft), bevel_core::mail::store::StoreError>) {
     let Some(hwnd) = by_ticket(ticket) else { return };
     match result {
-        Ok((id, d)) => {
-            let close = kit::scope::<Compose, _>(hwnd, || {
-                let mut close = false;
+        Ok((id, stored)) => {
+            let (close, then_send) = kit::scope::<Compose, _>(hwnd, || {
+                let mut out = (false, false);
                 kit::update::<Compose>(|p| {
-                    p.form.saved(id, d);
-                    close = p.close_after_save && !p.form.modified();
+                    let typed = p.saving.take().unwrap_or_else(|| stored.clone());
+                    p.form.saved(id, typed, stored);
+                    out = (p.close_after_save && !p.form.modified(), std::mem::take(&mut p.send_after_save));
                 });
-                close
+                out
             });
             if close {
                 kit::scope::<Compose, _>(hwnd, kit::close::<Compose>);
+            } else if then_send {
+                send(hwnd);
             }
         }
         Err(e) => {
-            kit::scope::<Compose, _>(hwnd, || kit::with::<Compose, _>(|p| p.close_after_save = false));
+            kit::scope::<Compose, _>(hwnd, || {
+                kit::with::<Compose, _>(|p| {
+                    p.close_after_save = false;
+                    p.saving = None;
+                    p.send_after_save = false;
+                })
+            });
             log("Outlook Express: a draft could not be kept");
             tell(hwnd, &format!("The message could not be saved in Drafts.\n\n{}", e.0));
         }
@@ -343,8 +392,14 @@ fn leave() {
     if !kit::windows::<Asking>().is_empty() {
         return;
     }
-    let Some((modified, sending)) = kit::with::<Compose, _>(|p| (p.form.modified(), p.form.sending)) else { return };
+    let Some((modified, sending, saving)) = kit::with::<Compose, _>(|p| (p.form.modified(), p.form.sending, p.saving.is_some())) else { return };
     if sending {
+        return;
+    }
+    if saving {
+        // A Save is with the store: the window closes when it is answered, if nothing was typed
+        // since; else it stays and a second X asks (finding 6).
+        kit::with::<Compose, _>(|p| p.close_after_save = true);
         return;
     }
     if !modified {

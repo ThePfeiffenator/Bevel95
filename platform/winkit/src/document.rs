@@ -5,14 +5,18 @@
 //!
 //! - The new bytes go into a temporary file beside the document first, flushed to the disk. Its
 //!   name says what it is (`<name>.bevel95-save-<process>-<n>.tmp`), so a person who finds one
-//!   left by a power cut knows it; such a leftover older than a day is cleared at the next save in
-//!   that folder (only names of exactly that form are ever removed).
+//!   left by a power cut knows it; such a leftover is cleared at a later save in that folder only
+//!   when it was made more than a day ago (its creation time), the process that made it is gone
+//!   and its document is there (only names of exactly that form are ever removed). A backup of an
+//!   old document (`.bevel95-old-...tmp`) is never cleared by Bevel95 (the review of 2026-12-02,
+//!   finding 2).
 //! - A document that exists is replaced through Windows' own `ReplaceFileW`, which carries the old
 //!   file's attributes (hidden, compressed), its permissions, its other streams, its object id, its
 //!   encryption and its creation time over to the new one. The old file is first moved to a backup
 //!   name of the same kind (`.bevel95-old-...tmp`), so that every failure Windows can report leaves
-//!   either the old file or the new one under the document's name, never neither; the backup is
-//!   deleted after. Only where `ReplaceFileW` is not offered (some network servers) is the new file
+//!   the old file or the new one under the document's name; the backup is deleted after. The one
+//!   case Windows documents where neither is (1177, and both moves back refused) keeps both copies
+//!   beside the name and says so (`Refusal::Parted`). Only where `ReplaceFileW` is not offered (some network servers) is the new file
 //!   moved over the old one, as Bevel95's own files are.
 //! - A new document is moved into place without replacing anything (a file that appeared
 //!   meanwhile is never written over).
@@ -41,7 +45,7 @@ use windows_sys::Win32::Storage::FileSystem::{
 use crate::log::log;
 
 /// Why a document was not saved.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {
     /// The file is read-only.
     ReadOnly,
@@ -51,6 +55,21 @@ pub enum Refusal {
     BadName,
     /// Writing or replacing failed: Windows' error number. The document is as it was.
     Failed(Option<i32>),
+    /// Windows moved the old document aside and then could neither put the new words in its place
+    /// nor the old copy back (ReplaceFileW's 1177, then both moves refused): the document's name
+    /// holds nothing now. Both copies are kept beside it under these file names: the old document
+    /// (`old`) and the new words (`new`). Never cleared by Bevel95 (the review of 2026-12-02,
+    /// finding 2).
+    Parted { old: String, new: String },
+}
+
+impl Refusal {
+    /// What to tell the person about a `Parted` save (the words are true in that state only).
+    pub fn parted_words(name: &str, old: &str, new: &str) -> String {
+        format!(
+            "Saving '{name}' went wrong part way, and nothing is under that name now. Both copies are kept beside it: your earlier version as '{old}' and the new one as '{new}'. Rename the one you want back to '{name}'."
+        )
+    }
 }
 
 impl Refusal {
@@ -177,11 +196,44 @@ pub fn write_document(path: &Path, bytes: &[u8]) -> Result<(), Refusal> {
         remove_or_say(&temp);
         return Err(Refusal::of(&e));
     }
-    let result = if exists { replace(&target, &temp, &dir, &short) } else { move_new(&temp, &target) };
-    if result.is_err() {
+    let result = if exists { replace(&target, &temp, &dir, &short, &Windows) } else { move_new(&temp, &target) };
+    // The new words are kept when they are the only copy of them left (`Parted`).
+    if matches!(result, Err(Refusal::Failed(_) | Refusal::ReadOnly | Refusal::SeveralNames | Refusal::BadName)) {
         remove_or_say(&temp);
     }
     result
+}
+
+/// What `replace` asks of Windows: the real calls, or a test's (`tests::Script`), so that every
+/// failure branch can be tried without a disk that fails.
+trait Calls {
+    /// ReplaceFileW: Ok, or Windows' error number.
+    fn replace_file(&self, target: &[u16], temp: &[u16], backup: &[u16]) -> Result<(), i32>;
+    /// MoveFileExW without replacing anything.
+    fn move_new(&self, from: &[u16], to: &[u16]) -> bool;
+}
+
+struct Windows;
+
+impl Calls for Windows {
+    fn replace_file(&self, target: &[u16], temp: &[u16], backup: &[u16]) -> Result<(), i32> {
+        // SAFETY: three NUL-terminated paths that live through the call.
+        let ok = unsafe {
+            ReplaceFileW(
+                target.as_ptr(),
+                temp.as_ptr(),
+                backup.as_ptr(),
+                REPLACEFILE_IGNORE_MERGE_ERRORS | REPLACEFILE_IGNORE_ACL_ERRORS,
+                std::ptr::null(),
+                std::ptr::null(),
+            )
+        } != 0;
+        if ok { Ok(()) } else { Err(io::Error::last_os_error().raw_os_error().unwrap_or(0)) }
+    }
+    fn move_new(&self, from: &[u16], to: &[u16]) -> bool {
+        // SAFETY: two NUL-terminated paths that live through the call.
+        unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_WRITE_THROUGH) != 0 }
+    }
 }
 
 static SERIAL: AtomicU32 = AtomicU32::new(0);
@@ -218,50 +270,49 @@ const PAUSE: Duration = Duration::from_millis(20);
 
 /// The existing `target` replaced by `temp` through `ReplaceFileW` (the old file moved to a backup
 /// name first, deleted after); `MoveFileExW` only where ReplaceFileW is not offered.
-fn replace(target: &Path, temp: &Path, dir: &Path, short: &str) -> Result<(), Refusal> {
+fn replace(target: &Path, temp: &Path, dir: &Path, short: &str, calls: &dyn Calls) -> Result<(), Refusal> {
     let backup = dir.join(temp_name(short, OLD_MARK));
     let (w_target, w_temp, w_backup) = (wide(target), wide(temp), wide(&backup));
     let mut tries = 0;
     loop {
-        // SAFETY: three NUL-terminated paths that live through the call.
-        let ok = unsafe {
-            ReplaceFileW(
-                w_target.as_ptr(),
-                w_temp.as_ptr(),
-                w_backup.as_ptr(),
-                REPLACEFILE_IGNORE_MERGE_ERRORS | REPLACEFILE_IGNORE_ACL_ERRORS,
-                std::ptr::null(),
-                std::ptr::null(),
-            )
-        } != 0;
-        if ok {
-            remove_or_say(&backup);
-            return Ok(());
-        }
-        let e = io::Error::last_os_error();
-        match e.raw_os_error() {
+        let code = match calls.replace_file(&w_target, &w_temp, &w_backup) {
+            Ok(()) => {
+                remove_or_say(&backup);
+                return Ok(());
+            }
+            Err(code) => code,
+        };
+        match code {
             // Open just now in another program: again in a moment.
-            Some(5 | 32) if tries < TRIES => {
+            5 | 32 if tries < TRIES => {
                 tries += 1;
                 std::thread::sleep(PAUSE);
             }
             // ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED: the file system offers no replace.
-            Some(1 | 50) => {
+            1 | 50 => {
                 return move_over(temp, target);
             }
             // ERROR_UNABLE_TO_MOVE_REPLACEMENT_2: the old file is under the backup name, the new one
-            // under its temporary name: the old one goes back.
-            Some(1177) => {
-                // SAFETY: two NUL-terminated paths that live through the call.
-                let back = unsafe { MoveFileExW(w_backup.as_ptr(), w_target.as_ptr(), MOVEFILE_WRITE_THROUGH) } != 0;
-                if !back {
-                    log("a save could not put the old file back under its name; it keeps its backup name (.bevel95-old-...tmp)");
+            // under its temporary name: the old one goes back. If it cannot (another program made a
+            // file of that name meanwhile, or the name is held), the new words go into the name
+            // instead (then the save is done and the old copy stays beside it under its backup
+            // name); if neither can, both are kept and the person is told both names (the review
+            // of 2026-12-02, finding 2).
+            1177 => {
+                if calls.move_new(&w_backup, &w_target) {
+                    return Err(Refusal::Failed(Some(1177)));
                 }
-                return Err(Refusal::of(&e));
+                if calls.move_new(&w_temp, &w_target) {
+                    log("a save could not put the old file back; the new words went under the name, the old copy is kept beside it (.bevel95-old-...tmp)");
+                    return Ok(());
+                }
+                log("a save could put neither the old file back nor the new one in place; both are kept beside the name");
+                let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                return Err(Refusal::Parted { old: name(&backup), new: name(temp) });
             }
             // ERROR_UNABLE_TO_REMOVE_REPLACED, ERROR_UNABLE_TO_MOVE_REPLACEMENT (with a backup name
             // both files keep their names) and every other failure: the document is as it was.
-            _ => return Err(Refusal::of(&e)),
+            code => return Err(Refusal::Failed(Some(code))),
         }
     }
 }
@@ -296,17 +347,58 @@ fn is_leftover(name: &str) -> bool {
     matches!((parts.next(), parts.next(), parts.next()), (Some(p), Some(n), None) if digits(p) && digits(n))
 }
 
-/// Clears the leftovers of earlier saves in `dir` older than `age` (only names of exactly the
-/// form `is_leftover` knows, only plain files). Returns how many went.
+/// Whether a leftover `name` may go (the review of 2026-12-02, finding 2): only a `-save-` name
+/// (a copy of new words that never reached their document), never an `-old-` one (a person's old
+/// document moved aside: Bevel95 never clears it); only when the process that made it is gone,
+/// and only while the document it belongs to is there (so it is not the only copy left).
+fn may_clear(name: &str, dir: &Path, alive: &dyn Fn(u32) -> bool) -> bool {
+    if !is_leftover(name) {
+        return false;
+    }
+    let Some(at) = name.rfind(SAVE_MARK) else { return false };
+    let document = &name[..at];
+    let pid = name[at + SAVE_MARK.len()..].split('-').next().and_then(|p| p.parse::<u32>().ok());
+    // A name cut at 100 characters names no document for certain: kept.
+    pid.is_some_and(|pid| !alive(pid)) && document.chars().count() < 100 && dir.join(document).is_file()
+}
+
+/// Whether process `pid` runs now.
+fn process_alive(pid: u32) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
+    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    if pid == std::process::id() {
+        return true;
+    }
+    // SAFETY: a plain query; the handle is closed below.
+    let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if h.is_null() {
+        // Gone, or not ours to ask (access denied: it runs). Only "no such process" counts as gone.
+        return io::Error::last_os_error().raw_os_error() != Some(87);
+    }
+    let mut code = 0u32;
+    // SAFETY: a handle opened above and a valid out-pointer.
+    let ok = unsafe { GetExitCodeProcess(h, &mut code) } != 0;
+    // SAFETY: the handle opened above.
+    unsafe { CloseHandle(h) };
+    !ok || code == STILL_ACTIVE as u32
+}
+
+/// Clears the leftovers of earlier saves in `dir` that `may_clear` lets go and that were made at
+/// least `age` ago (their creation time: a rename keeps the last-write time of what it moved).
+/// Returns how many went.
 fn clear_leftovers(dir: &Path, age: Duration) -> usize {
+    clear_leftovers_with(dir, age, &process_alive)
+}
+
+fn clear_leftovers_with(dir: &Path, age: Duration, alive: &dyn Fn(u32) -> bool) -> usize {
     let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
     let mut cleared = 0;
     for entry in entries.flatten() {
-        if !is_leftover(&entry.file_name().to_string_lossy()) {
+        if !may_clear(&entry.file_name().to_string_lossy(), dir, alive) {
             continue;
         }
         let Ok(meta) = entry.path().symlink_metadata() else { continue };
-        let old = meta.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|e| e >= age);
+        let old = meta.created().ok().and_then(|t| t.elapsed().ok()).is_some_and(|e| e >= age);
         if meta.is_file() && old && std::fs::remove_file(entry.path()).is_ok() {
             cleared += 1;
         }
@@ -439,12 +531,97 @@ mod tests {
             assert!(!is_leftover(not), "{not}");
         }
         let dir = scratch("leftovers");
-        fs::write(dir.join("note.txt.bevel95-save-1-1.tmp"), b"x").unwrap();
+        let gone = |_: u32| false;
+        fs::write(dir.join("note.text"), b"the document").unwrap();
+        fs::write(dir.join("note.text.bevel95-save-1-1.tmp"), b"x").unwrap();
+        // An old document moved aside, with an old date of its own: never cleared (finding 2).
+        fs::write(dir.join("note.text.bevel95-old-1-2.tmp"), b"old").unwrap();
+        let old = fs::OpenOptions::new().write(true).open(dir.join("note.text.bevel95-old-1-2.tmp")).unwrap();
+        old.set_modified(std::time::SystemTime::now() - Duration::from_secs(400 * 86_400)).unwrap();
+        drop(old);
+        // New words whose document is not there: the only copy, kept.
+        fs::write(dir.join("gone.text.bevel95-save-1-3.tmp"), b"x").unwrap();
         fs::write(dir.join("mine.tmp"), b"x").unwrap();
-        assert_eq!(clear_leftovers(&dir, Duration::from_secs(3600)), 0, "too young");
-        assert_eq!(clear_leftovers(&dir, Duration::ZERO), 1);
-        assert_eq!(names(&dir), vec!["mine.tmp"]);
+        assert_eq!(clear_leftovers_with(&dir, Duration::from_secs(3600), &gone), 0, "too young");
+        assert_eq!(clear_leftovers_with(&dir, Duration::ZERO, &|_| true), 0, "its process still runs");
+        assert_eq!(clear_leftovers_with(&dir, Duration::ZERO, &gone), 1);
+        assert_eq!(names(&dir), vec!["gone.text.bevel95-save-1-3.tmp", "mine.tmp", "note.text", "note.text.bevel95-old-1-2.tmp"]);
+        assert!(process_alive(std::process::id()));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A scripted Windows for `replace`: ReplaceFileW's answer and each move's.
+    struct Script {
+        replace: i32,
+        moves: std::cell::RefCell<Vec<bool>>,
+    }
+
+    impl Calls for Script {
+        /// As Windows does for 1177: the old file is moved to the backup name first.
+        fn replace_file(&self, target: &[u16], _: &[u16], backup: &[u16]) -> Result<(), i32> {
+            let path = |w: &[u16]| PathBuf::from(String::from_utf16_lossy(&w[..w.len() - 1]));
+            if self.replace == 1177 {
+                fs::rename(path(target), path(backup)).unwrap();
+            }
+            Err(self.replace)
+        }
+        fn move_new(&self, from: &[u16], to: &[u16]) -> bool {
+            let ok = self.moves.borrow_mut().remove(0);
+            if ok {
+                Windows.move_new(from, to)
+            } else {
+                false
+            }
+        }
+    }
+
+    /// Every failure branch of a replace leaves at least one whole copy of the old document, and
+    /// the new words where they were written; what is said is what is there (finding 2).
+    #[test]
+    fn every_failed_replace_keeps_the_old_document_and_the_new_words() {
+        let run = |replace: i32, moves: Vec<bool>| {
+            let dir = scratch(&format!("parted-{replace}-{}", moves.len()));
+            let doc = dir.join("letter.text");
+            fs::write(&doc, b"old words").unwrap();
+            let (temp, mut f) = new_temp(&dir, "letter.text", SAVE_MARK).unwrap();
+            f.write_all(b"new words").unwrap();
+            drop(f);
+            let script = Script { replace, moves: std::cell::RefCell::new(moves) };
+            let r = replace_with_cleanup(&doc, &temp, &dir, &script);
+            let contents: Vec<Vec<u8>> = names(&dir).iter().map(|n| fs::read(dir.join(n)).unwrap()).collect();
+            let at_name = fs::read(&doc).ok();
+            let _ = fs::remove_dir_all(&dir);
+            (r, at_name, contents)
+        };
+        // Another failure: as it was, nothing else left.
+        let (r, at, all) = run(1175, vec![]);
+        assert_eq!((r, at.as_deref()), (Err(Refusal::Failed(Some(1175))), Some(&b"old words"[..])));
+        assert_eq!(all.len(), 1);
+        // 1177, the old file put back: as it was.
+        let (r, at, all) = run(1177, vec![true]);
+        assert_eq!((r, at.as_deref(), all.len()), (Err(Refusal::Failed(Some(1177))), Some(&b"old words"[..]), 1));
+        // 1177, the old file cannot go back: the new words take the name, the old copy stays beside.
+        let (r, at, all) = run(1177, vec![false, true]);
+        assert_eq!((r, at.as_deref()), (Ok(()), Some(&b"new words"[..])));
+        assert!(all.contains(&b"old words".to_vec()) && all.len() == 2);
+        // Neither can move: the name is empty, both copies kept and named.
+        let (r, at, all) = run(1177, vec![false, false]);
+        assert!(at.is_none());
+        assert!(all.contains(&b"old words".to_vec()) && all.contains(&b"new words".to_vec()));
+        let Err(Refusal::Parted { old, new }) = r else { panic!("{r:?}") };
+        assert!(old.contains(OLD_MARK) && new.contains(SAVE_MARK));
+        let words = Refusal::parted_words("letter.text", &old, &new);
+        assert!(words.contains("nothing is under that name now") && words.contains(&old) && words.contains(&new));
+    }
+
+    /// `write_document`'s tail with a scripted Windows: the temporary file goes only when the new
+    /// words are not the last copy of them.
+    fn replace_with_cleanup(doc: &Path, temp: &Path, dir: &Path, calls: &dyn Calls) -> Result<(), Refusal> {
+        let r = replace(doc, temp, dir, "letter.text", calls);
+        if matches!(r, Err(Refusal::Failed(_))) {
+            remove_or_say(temp);
+        }
+        r
     }
 
     #[test]

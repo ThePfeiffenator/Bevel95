@@ -814,6 +814,13 @@ pub fn run() -> u32 {
         };
         steps.failed("window", error);
         log(&steps.line());
+        // The place is freed before the box waits: another start, Setup's Update and Remove are not
+        // held by a box nobody has seen yet (the review of 2026-12-02, finding 11).
+        let place = PLACE.swap(0, Ordering::SeqCst);
+        if place != 0 {
+            // SAFETY: the handle `run` kept; nothing else uses it.
+            unsafe { CloseHandle(place as windows_sys::Win32::Foundation::HANDLE) };
+        }
         crate::start_failure::failed(step, Some(error), false);
         return 1;
     }

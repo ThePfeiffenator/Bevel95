@@ -737,6 +737,28 @@ pub fn start(path: &str) -> bool {
     true
 }
 
+/// `launch` from a thread that ends right after: ShellExecuteExW with SEE_MASK_NOASYNC, so the call
+/// returns only once Windows has started it (the review of 2026-12-02, finding 9: a plain
+/// ShellExecuteW may hand the start to work that dies with the thread).
+pub fn launch_and_wait(path: &str) {
+    use windows_sys::Win32::UI::Shell::{SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW};
+    let (verb, file) = (wide("open"), wide(path));
+    let flag = crate::log::flag_for(std::path::Path::new(path)).map(wide);
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOASYNC,
+        lpVerb: verb.as_ptr(),
+        lpFile: file.as_ptr(),
+        lpParameters: flag.as_ref().map_or(null(), |f| f.as_ptr()),
+        nShow: SW_SHOWNORMAL,
+        ..Default::default()
+    };
+    // SAFETY: a correctly sized structure whose strings live through the call.
+    if unsafe { ShellExecuteExW(&mut info) } == 0 {
+        log(&format!("could not start {} (ShellExecuteEx error {})", crate::log::typed_kind(path), std::io::Error::last_os_error().raw_os_error().unwrap_or(0)));
+    }
+}
+
 /// `bevel95 --list-windows`: writes what the bar would show to the log, for diagnosis.
 pub fn log_all() {
     let mut programs = Programs::default();

@@ -170,6 +170,10 @@ pub(crate) fn follow() {
 /// Carries out a command of the window for the Windows side.
 fn run(c: Command) {
     let main = |mc: MainCommand| {
+        // While "delete for good?" is open the main list stays as the question found it.
+        if crate::asking() {
+            return;
+        }
         kit::update::<crate::Mail>(|m| {
             m.form.command(mc);
         });

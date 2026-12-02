@@ -79,6 +79,13 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 fn main() {
+    // Reading a shortcut or a folder on an empty drive (a card reader, a DVD drive) never brings up
+    // Windows' "There is no disk in the drive" box from the bar: the call fails instead, as in the
+    // folder program (the review of 2026-12-02, finding 8).
+    // SAFETY: a plain setting of this process.
+    unsafe {
+        windows_sys::Win32::System::Diagnostics::Debug::SetErrorMode(windows_sys::Win32::System::Diagnostics::Debug::SEM_FAILCRITICALERRORS)
+    };
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     // First of all, before anything is logged or read: where this run keeps its data, decided
     // once for the whole run (the fourth safety review of 2026-11-18, B1, B2, C2). A portable

@@ -1573,7 +1573,7 @@ pub(crate) fn start_shortcut(target: &str) -> bool {
             return;
         }
         bevel_winkit::com::init();
-        crate::window_list::launch(&link);
+        crate::window_list::launch_and_wait(&link);
     });
     match spawned {
         Ok(_) => true,

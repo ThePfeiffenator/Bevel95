@@ -166,8 +166,9 @@ pub enum Request {
     Queue { ticket: u64, draft: Draft, replacing: Option<(MessageId, Draft)> },
     /// A draft to edit again in a New Message window.
     OpenDraft(MessageId),
-    /// Every message of a folder deleted for good (Deleted Items' Empty Folder).
-    EmptyFolder(FolderId),
+    /// Every message of a folder deleted for good (Deleted Items' Empty Folder): the ones listed
+    /// when the question was asked (None: the folder was not shown then; the store's own list).
+    EmptyFolder(FolderId, Option<Vec<MessageId>>),
 }
 
 /// What the store answered.
@@ -648,27 +649,47 @@ impl MailWindow {
         self.take_selected(|id| Request::Move(id, to));
     }
 
-    /// The selected message deleted for good (a Delete in Deleted Items, after the question).
-    pub fn delete_selected_forever(&mut self) {
-        self.take_selected(Request::DeleteForever);
+    /// Message `id` deleted for good: the one the question asked about (the review of 2026-12-02,
+    /// finding 1), only while the folder shown still lists it; else nothing is deleted.
+    pub fn delete_forever(&mut self, id: &MessageId) {
+        let Loading::Ready(list) = &self.list else { return };
+        let Some(row) = self.order.iter().position(|&i| list.get(i).is_some_and(|e| &e.id == id)) else { return };
+        self.take_row(row, Request::DeleteForever);
     }
 
-    /// Folder `id` emptied for good (Deleted Items' Empty Folder, after the question).
-    pub fn empty_folder(&mut self, id: FolderId) {
+    /// The messages folder `id` lists now, if it is the folder shown and its list is read (what Empty
+    /// Folder's question is about).
+    pub fn listed_ids(&self, id: &FolderId) -> Option<Vec<MessageId>> {
+        match &self.list {
+            Loading::Ready(list) if self.current.as_ref() == Some(id) => Some(list.iter().map(|e| e.id.clone()).collect()),
+            _ => None,
+        }
+    }
+
+    /// Folder `id` emptied for good (Deleted Items' Empty Folder, after the question): only the
+    /// messages `ids` listed when it was asked (None: the folder was not shown; the store's own list).
+    pub fn empty_folder(&mut self, id: FolderId, ids: Option<Vec<MessageId>>) {
         if self.current.as_ref() == Some(&id) {
             if let Loading::Ready(list) = &mut self.list {
-                list.clear();
+                match &ids {
+                    Some(ids) => list.retain(|e| !ids.contains(&e.id)),
+                    None => list.clear(),
+                }
             }
             self.selected = None;
             self.resort();
             self.show_body();
         }
-        self.requests.push(Request::EmptyFolder(id));
+        self.requests.push(Request::EmptyFolder(id, ids));
         self.requests.push(Request::Folders);
     }
 
     fn take_selected(&mut self, request: impl FnOnce(MessageId) -> Request) {
         let Some(row) = self.selected_row() else { return };
+        self.take_row(row, request);
+    }
+
+    fn take_row(&mut self, row: usize, request: impl FnOnce(MessageId) -> Request) {
         let i = self.order[row];
         let Loading::Ready(list) = &mut self.list else { return };
         let gone = list.remove(i);
@@ -1876,15 +1897,30 @@ mod tests {
         assert_eq!(w.drop_folder, None);
         // In Deleted Items, Delete asks first; the answer deletes for good.
         w.open_folder(FolderId("Deleted Items".into()));
-        w.answer(Answer::List(FolderId("Deleted Items".into()), Ok(vec![env("d", "Di", 1, true)])));
+        w.answer(Answer::List(FolderId("Deleted Items".into()), Ok(vec![env("d", "Di", 1, true), env("e", "Ei", 2, true)])));
         w.focus = Pane::List;
         w.key(Key::Home, Mods::default());
         w.take_requests();
         assert_eq!(w.command(Command::Delete), vec![Effect::Activate(Part::Ask(Command::Delete))]);
-        w.delete_selected_forever();
-        assert!(w.take_requests().contains(&Request::DeleteForever(MessageId("d".into()))));
-        w.empty_folder(FolderId("Deleted Items".into()));
-        assert!(w.take_requests().contains(&Request::EmptyFolder(FolderId("Deleted Items".into()))));
+        // The question is about the message selected when it was asked (the review of 2026-12-02,
+        // finding 1): the selection moves on meanwhile (Next in the message window), Yes still
+        // deletes only that one.
+        let (asked, _) = w.selected_message().expect("one selected");
+        w.key(Key::Down, Mods::default());
+        let now = w.selected_message().expect("another selected").0;
+        assert_ne!(now, asked);
+        w.take_requests();
+        w.delete_forever(&asked);
+        let requests = w.take_requests();
+        assert!(requests.contains(&Request::DeleteForever(asked.clone())) && !requests.contains(&Request::DeleteForever(now.clone())));
+        // Gone meanwhile: nothing is deleted.
+        w.delete_forever(&asked);
+        assert!(w.take_requests().is_empty());
+        // Empty Folder deletes only what was listed when it asked.
+        let listed = w.listed_ids(&FolderId("Deleted Items".into()));
+        assert_eq!(listed, Some(vec![now.clone()]));
+        w.empty_folder(FolderId("Deleted Items".into()), listed);
+        assert!(w.take_requests().contains(&Request::EmptyFolder(FolderId("Deleted Items".into()), Some(vec![now]))));
     }
 
     #[test]
