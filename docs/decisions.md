@@ -10830,3 +10830,93 @@ menu entry does); its menu holds only Open. The picture is MSIMN.EXE's 32 x 32 4
 (PROVISIONAL), as the program itself shows 98's version in every classic look (95 had no Outlook Express and
 2000's desktop did not show one: the owner may prefer it only in the 98 look); not under XP's desktop. Test:
 `desktop_icons::tests::outlook_express_comes_to_the_first_free_place_and_opens_only`.
+
+## When Bevel95 cannot start (2026-12-02, GitHub issue 16: "nothing opens at all")
+
+A user on Windows 11 Home, Insider 26H2 build 26300.9974, double-clicked both the installer and the
+portable copy and saw nothing at all. Nobody here has that build (the owner runs 25H2, 26200), so the
+cause is not known and no fix for it was guessed. What is a fault whatever the cause: a start that
+shows nothing, says nothing and gives no hint where to look. The start path was read from `main` on
+(the bar's process, Setup, the one file's unpacking); this is every way it could end or stay invisible
+before a person sees something, before this job:
+
+| Cause | What the person saw | What the log said |
+|---|---|---|
+| Windows refuses to run the file at all (Smart App Control blocks unsigned programs; an antivirus; a damaged download stopped by SmartScreen's "unknown publisher" notice and not let through) | Windows' notice, or nothing (Smart App Control can block quietly, with a notification only) | nothing: none of Bevel95's code runs. Still true: the issue's reply asks about it |
+| settings.txt beside the copy held by another program, or unreadable (`log::decide_at_start`) | a box (already) | nothing (the folder is not known, nothing is written) |
+| a panic in Setup or the one file's unpacking (no hook was installed before Setup) | **nothing** | **nothing**: Rust's own hook wrote to a console a windowed program does not have |
+| Setup: damaged file, incomplete copy, install/update/portable failed, its window could not be shown (then Windows' own boxes), the installed copy could not be started | a box (already) | a line (already) |
+| Setup started the installed copy (the bar is the installed one's from there) | whatever that bar shows | that bar's lines |
+| another bar already runs (the place is held) | **nothing**, unless started through the one file, which says "already running" | "another Bevel95 bar is already running; this one exits". Kept: an ordinary second start, no box |
+| Windows refuses the place's lock itself (CreateMutexW fails: not "already exists") | **nothing**: it was taken for "another bar" | the same wrong line |
+| the bar's window class not registered | **nothing** | "RegisterClassExW failed (Win32 error n)", then the window's failure |
+| the bar's window not made (CreateWindowExW; out of window memory, error 8) | **nothing** | "CreateWindowExW(bar) failed (Win32 error n)" |
+| a panic in the bar's start before it showed (fonts, settings, the first paint, the stand-in) | **nothing** (the hook gave the screen back) | "PANIC on the thread ... at ..." |
+| the window made but placed with no size or off its screen (GetMonitorInfoW unchecked, an appbar answer of nothing) or not visible | **nothing** (a bar may run, Windows' taskbar hidden) | "placed the bar at ..." only |
+| a fullscreen window (or a misread one) at the start: the bar steps behind it | the bar behind that window | "a fullscreen app is showing; stepping behind it" (already) |
+| a later Windows' style failed last time (`failsafe`, the `style-failed.txt` net) | a classic bar and a box (already) | a line (already) |
+| hotkeys, shell hook, watchdog, other window classes refused | the bar shows (each only loses its part) | a line each (already) |
+| Windows' taskbar window not found (Explorer not running) | the bar shows, Windows' taskbar not hidden | "hide: the Windows taskbar window was not found" (already) |
+| an unknown argument (a shortcut made by hand) | nothing (exit code 2) | "unknown argument ..." (kept: no person double-clicks it) |
+
+Silent ways found: eight. Six are repaired below (a panic in Setup, the place's lock refused, the window
+class, the window, a panic before the bar showed, a window that does not show); one cannot be (Windows
+refusing the file: none of Bevel95 runs); one stays on purpose (a second start while a bar runs).
+
+**The rule** (`core::start_failure`, `platform/win/src/start_failure.rs`): a failure that keeps the bar from
+showing gives Windows' taskbar back FIRST (when the bar may have hidden it: the panic hook's, the
+showing check's), logs "could not start: step <name>, Win32 error <n>", and ends with ONE box by Windows
+itself (MessageBoxW, needing none of Bevel95's drawing; on a thread of its own, so a panicking window
+thread never runs a message loop inside its hook; `main` waits for it before the process ends). Its text:
+what could not be done in plain words, the step's name, Windows' error number, whether Windows' taskbar
+was given back or not changed, and where the log is (its full path; for a portable copy, in the copy's
+folder beside bevel95.exe). Example:
+
+    Bevel95 could not start.
+
+    Windows did not let Bevel95 make its taskbar window.
+    Step: window. Windows' error number: 8.
+
+    Windows' own taskbar was not changed.
+
+    What happened is written in Bevel95's log:
+    C:\Users\<name>\AppData\Local\Bevel95\bevel95.log
+
+The steps with a box: `place` (CreateMutexW refused; access denied counts as another bar's lock),
+`window class`, `window`, `showing`, and a panic before the bar showed (`start`: the thread's name and the
+place in the source only, never the panic's message, `winkit::panic::last_place`), in Setup too (a hook
+installed before Setup, `Taskbar::Untouched`). Never a box for an ordinary exit, a second start while a bar
+runs, `--restore`, `--uninstall`, the watchdog's jobs, Bevel95's test modes (`BEVEL95_NO_SETUP`,
+`BEVEL95_SETUP_TEST`: a log line instead), never a second box, never before the taskbar is back.
+
+**A start that succeeds but shows nothing**: 10 s after the start (the tick's 100th) the bar looks at
+itself (`bar::look_after_start`, `start_failure::judge`): its window's rectangle and IsWindowVisible, the
+main screen and its work area, the scale, the style, whether it stepped behind a fullscreen window, and
+Windows' taskbar windows by their class names as fixed words and a count. One log line every start
+("10 s after the start: the bar shows; window ..."). Not visible, no size or off its screen: it tries once
+to put itself right (the screen's edges read again, `reposition`, shown again) and looks again 2 s later;
+still not visible or still without size, the window truly cannot be shown: the screen given back, the
+next start classic under a later style (`failsafe`, as after a panic), the box (step `showing`, "Windows
+gave no error number") and the bar ends the ordinary way. Off its screen after the try is only logged (a
+screen that changes meanwhile is no reason to end a bar). Switched to Windows' taskbar or behind a
+fullscreen window: logged, nothing done.
+
+**The log's first lines at every start of the bar** (`winkit::start_facts`, `start_failure::fact_lines`,
+numbers and fixed words only), after the version and build line:
+- `start facts: Windows 10.0 build 26200.7171; processor x64, this program x64 (runs natively)`:
+  RtlGetVersion (windows-sys feature `Wdk_System_SystemServices`, added to winkit for it), the revision from
+  the registry's `UBR` value (read only), IsWow64Process2's native machine; "runs emulated" when the
+  processor is not what the program was built for (an x64 program on an ARM64 PC is not WOW64, so the
+  program's own kind is compared).
+- `start facts: 2 screens: 2560x1600 at 168 DPI (main), 1920x1080 at 96 DPI; installed copy` (after the
+  DPI awareness, so the sizes are true).
+- the existing `started: ... look in ..., scale setting ...`, then `start steps: place ok, window class ok,
+  other window classes ok, window ok, watchdog ok, hotkey Ctrl+Win+T ok, hotkey Ctrl+Win+W ok, shell hook
+  ok, Windows' taskbar window found ok, shown ok` (each "ok", "error <n>" or "NOT done").
+- Tests: `start_failure::tests` (core: the box's words, the lines' fields, the judgement),
+  `start_failure::tests::a_failed_step_gives_the_taskbar_back_first_and_shows_one_box` (the bar: through a
+  seam, no real box and no real taskbar: back first, one box, none for a panic after the bar showed, none
+  in the test modes), `bar::tests::a_place_given_up_is_free_for_the_next_bar` (a second start is no failed
+  one), `winkit::start_facts::tests::this_pc_answers`. Not tried live: the owner's bar was restarted by the
+  install, but its log is the owner's to read (checklist "When Bevel95 cannot start"); no failing start was
+  made on the owner's session.

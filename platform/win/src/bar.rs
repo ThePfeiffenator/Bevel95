@@ -613,19 +613,29 @@ static PLACE: AtomicUsize = AtomicUsize::new(0);
 static GAVE_UP: AtomicBool = AtomicBool::new(false);
 
 /// Takes the place `name` (a named mutex) for this process; false if another holds it.
+#[cfg(test)]
 fn take_place(name: &str) -> Option<usize> {
+    take_place_or_error(name).ok()
+}
+
+/// `take_place` that tells why not: `Err(None)` another bar holds it (an ordinary second start);
+/// `Err(Some(error))` Windows refused the lock itself (a failed start: `start_failure`).
+fn take_place_or_error(name: &str) -> Result<usize, Option<u32>> {
     let name = wide(name);
     // SAFETY: a null-terminated name; the handle is returned to the caller, who keeps or closes it.
     unsafe {
         let mutex = CreateMutexW(null(), 0, name.as_ptr());
         if mutex.is_null() {
-            return None;
+            // Access denied: a lock of that name made by another user's or a higher program, which
+            // is another bar's in practice.
+            let error = GetLastError();
+            return Err(if error == windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED { None } else { Some(error) });
         }
         if GetLastError() == ERROR_ALREADY_EXISTS {
             CloseHandle(mutex);
-            return None;
+            return Err(None);
         }
-        Some(mutex as usize)
+        Ok(mutex as usize)
     }
 }
 
@@ -678,11 +688,26 @@ pub fn run() -> u32 {
             log_win32("SetProcessDpiAwarenessContext");
         }
     }
-    match take_place(PLACE_NAME) {
-        Some(mutex) => PLACE.store(mutex, Ordering::SeqCst),
-        None => {
+    // What a helper needs to judge a report (GitHub issue 16), after the DPI awareness so the
+    // screens' sizes are true ones (decisions.md, "When Bevel95 cannot start").
+    for line in bevel_core::start_failure::fact_lines(&bevel_winkit::start_facts::facts(bevel_winkit::start_facts::copy_kind())) {
+        log(&line);
+    }
+    let mut steps = bevel_core::start_failure::Steps::default();
+    match take_place_or_error(PLACE_NAME) {
+        Ok(mutex) => {
+            PLACE.store(mutex, Ordering::SeqCst);
+            steps.ok("place");
+        }
+        Err(None) => {
             log("another Bevel95 bar is already running; this one exits");
             return 0;
+        }
+        Err(Some(error)) => {
+            steps.failed("place", error);
+            log(&steps.line());
+            crate::start_failure::failed(bevel_core::start_failure::Step::Place, Some(error), false);
+            return 1;
         }
     }
 
@@ -713,24 +738,35 @@ pub fn run() -> u32 {
     let bold = font::letters(theme.font_face, theme.font_px, true).with_period_glyphs();
 
     // SAFETY: the window procedures are valid for the life of the program; handles checked.
+    let mut class_error = None;
+    let mut other_class_error = None;
     let bar = unsafe {
         let instance = GetModuleHandleW(null());
-        register_class(instance, BAR_CLASS, Some(bar_proc));
-        register_class(instance, popup::MENU_CLASS, Some(popup::menu_proc));
+        if let Err(e) = register_class(instance, BAR_CLASS, Some(bar_proc)) {
+            class_error = Some(e);
+        }
+        // The bar's other kinds of window: each one's failure is logged; the first error counts as
+        // the step's (the bar itself can still show without them).
+        let mut other = |r: Result<(), u32>| {
+            if let (Err(e), None) = (r, other_class_error) {
+                other_class_error = Some(e);
+            }
+        };
+        other(register_class(instance, popup::MENU_CLASS, Some(popup::menu_proc)));
         kit::ensure_class();
         kit::register::<dialogs::DialogHost>();
-        register_class(instance, dialogs::DIM_CLASS, Some(dialogs::dim_proc));
+        other(register_class(instance, dialogs::DIM_CLASS, Some(dialogs::dim_proc)));
         kit::register::<properties_window::PropertiesHost>();
         kit::register::<properties_window::SettingsHost>();
         kit::register::<crate::remove_window::RemoveHost>();
         kit::register::<datetime_window::DateTimeHost>();
         kit::register::<find_window::FindHost>();
-        register_class(instance, tray::TRAY_CLASS, Some(tray::tray_proc));
-        register_class(instance, tray::NOTIFY_CLASS, Some(tray::tray_proc));
-        register_class(instance, tip::TIP_CLASS, Some(tip::tip_proc));
-        register_class(instance, volume_popup::VOLUME_CLASS, Some(volume_popup::volume_proc));
-        register_class(instance, crate::tray_box::TRAY_BOX_CLASS, Some(crate::tray_box::box_proc));
-        register_class(instance, desktop::DESKTOP_CLASS, Some(desktop::desktop_proc));
+        other(register_class(instance, tray::TRAY_CLASS, Some(tray::tray_proc)));
+        other(register_class(instance, tray::NOTIFY_CLASS, Some(tray::tray_proc)));
+        other(register_class(instance, tip::TIP_CLASS, Some(tip::tip_proc)));
+        other(register_class(instance, volume_popup::VOLUME_CLASS, Some(volume_popup::volume_proc)));
+        other(register_class(instance, crate::tray_box::TRAY_BOX_CLASS, Some(crate::tray_box::box_proc)));
+        other(register_class(instance, desktop::DESKTOP_CLASS, Some(desktop::desktop_proc)));
         let class = wide(BAR_CLASS);
         let title = wide("Bevel95");
         CreateWindowExW(
@@ -749,13 +785,43 @@ pub fn run() -> u32 {
         )
     };
     if bar.is_null() {
+        // SAFETY: reads this thread's last error.
+        let error = unsafe { GetLastError() };
         log_win32("CreateWindowExW(bar)");
+        use bevel_core::start_failure::Step;
+        let (step, error) = match class_error {
+            Some(e) => {
+                steps.failed("window class", e);
+                (Step::WindowClass, e)
+            }
+            None => {
+                steps.ok("window class");
+                (Step::Window, error)
+            }
+        };
+        steps.failed("window", error);
+        log(&steps.line());
+        crate::start_failure::failed(step, Some(error), false);
         return 1;
     }
+    match class_error {
+        Some(e) => steps.failed("window class", e),
+        None => steps.ok("window class"),
+    }
+    match other_class_error {
+        Some(e) => steps.failed("other window classes", e),
+        None => steps.ok("other window classes"),
+    }
+    steps.ok("window");
     BAR_HWND.store(bar as usize, Ordering::SeqCst);
 
     // SAFETY: plain Win32 call.
     let watchdog = watchdog::start(unsafe { GetCurrentProcessId() }, bar);
+    if watchdog.is_some() {
+        steps.ok("watchdog");
+    } else {
+        steps.not_done("watchdog");
+    }
     let created = wide("TaskbarCreated");
     // SAFETY: valid null-terminated string.
     TASKBAR_CREATED.store(unsafe { RegisterWindowMessageW(created.as_ptr()) }, Ordering::SeqCst);
@@ -874,22 +940,41 @@ pub fn run() -> u32 {
     let shell_hook = wide("SHELLHOOK");
     // SAFETY: plain Win32 calls on our own window.
     unsafe {
-        if RegisterHotKey(bar, HOTKEY_TOGGLE, MOD_CONTROL | MOD_WIN | MOD_NOREPEAT, u32::from(b'T')) == 0 {
+        let done = RegisterHotKey(bar, HOTKEY_TOGGLE, MOD_CONTROL | MOD_WIN | MOD_NOREPEAT, u32::from(b'T')) != 0;
+        steps.record("hotkey Ctrl+Win+T", done, GetLastError());
+        if !done {
             log_win32("RegisterHotKey(Ctrl+Win+T)");
         }
         let key = bar_menu::DESKTOP_KEY;
-        if RegisterHotKey(bar, HOTKEY_DESKTOP, MOD_CONTROL | MOD_WIN | MOD_NOREPEAT, u32::from(bar_menu::DESKTOP_KEY_LETTER)) == 0 {
+        let done = RegisterHotKey(bar, HOTKEY_DESKTOP, MOD_CONTROL | MOD_WIN | MOD_NOREPEAT, u32::from(bar_menu::DESKTOP_KEY_LETTER)) != 0;
+        steps.record("hotkey Ctrl+Win+W", done, GetLastError());
+        if !done {
             log_win32(&format!("RegisterHotKey({key}) (another program holds it? The menus show the desktop's entry without it)"));
         } else {
             DESKTOP_KEY.store(true, Ordering::SeqCst);
         }
         SHELL_HOOK.store(RegisterWindowMessageW(shell_hook.as_ptr()), Ordering::SeqCst);
-        if RegisterShellHookWindow(bar) == 0 {
+        let done = RegisterShellHookWindow(bar) != 0;
+        steps.record("shell hook", done, GetLastError());
+        if !done {
             log_win32("RegisterShellHookWindow (window changes will only show every 2 s)");
         }
     }
     keys::install(bar);
+    if crate::explorer::taskbar_windows().main {
+        steps.ok("Windows' taskbar window found");
+    } else {
+        steps.not_done("Windows' taskbar window found");
+    }
     show_ours(bar);
+    // SAFETY: a plain query on our own window.
+    if unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible(bar) } != 0 {
+        steps.ok("shown");
+    } else {
+        steps.not_done("shown");
+    }
+    log(&steps.line());
+    crate::start_failure::bar_showed();
     // Windows' Quick Launch folder, read on a thread of its own (and again when it changes).
     quick_launch::start(bar);
     // The check for a new version (brief 125): its thread asks a little later, never now.
@@ -923,7 +1008,7 @@ pub fn run() -> u32 {
 
 /// # Safety
 /// `proc_` must be a valid window procedure for the life of the program.
-unsafe fn register_class(instance: *mut core::ffi::c_void, name: &str, proc_: WNDPROC) {
+unsafe fn register_class(instance: *mut core::ffi::c_void, name: &str, proc_: WNDPROC) -> Result<(), u32> {
     let name = wide(name);
     let class = WNDCLASSEXW {
         cbSize: size_of::<WNDCLASSEXW>() as u32,
@@ -936,8 +1021,12 @@ unsafe fn register_class(instance: *mut core::ffi::c_void, name: &str, proc_: WN
     };
     // SAFETY: a fully initialized class description (the name is copied by Windows).
     if unsafe { RegisterClassExW(&class) } == 0 {
+        // SAFETY: reads this thread's last error, before the log's own calls change it.
+        let error = unsafe { GetLastError() };
         log_win32("RegisterClassExW");
+        return Err(error);
     }
+    Ok(())
 }
 
 /// Reads %LOCALAPPDATA%\Bevel95\settings.txt, creating it with the defaults if missing. A file
@@ -2897,6 +2986,57 @@ pub fn apply_properties(values: bevel_core::properties::Values) {
 }
 
 /// The checks that run every TICK_MS while our bar is showing.
+/// When the bar looks at itself after its start: 10 s (in ticks of 100 ms), and 2 s after a try
+/// to put itself right.
+const SIGHT_TICKS: u32 = 100;
+const SIGHT_AGAIN_TICKS: u32 = 20;
+/// Set when the first look found the bar not showing and it tried once to put itself right.
+static SIGHT_RETRIED: AtomicBool = AtomicBool::new(false);
+
+/// Looks at the bar's window some seconds after the start and logs what a helper needs (fixed
+/// words and numbers). The first look that finds it not showing tries once to put it right (the
+/// screen's edges read again, the window placed and shown again); the second, if the window still
+/// cannot be shown (not visible, or no size), gives the screen back, shows the one box and ends
+/// the bar (`start_failure`). Off its screen after the try is logged only.
+fn look_after_start(bar: HWND, second: bool) {
+    use bevel_core::start_failure::{self as sf, Edges, Sight};
+    let edges = |r: RECT| Edges { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    let Some((ours, behind, scale, style)) = with_app(|app| (app.ours, app.fullscreen.is_behind(), app.scale, app.bar_style)) else {
+        return;
+    };
+    let mut window = RECT::default();
+    // SAFETY: plain queries on our own window and the main screen.
+    let (visible, screen, work) = unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect(bar, &mut window);
+        let monitor = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
+        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        GetMonitorInfoW(monitor, &mut info);
+        (windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible(bar) != 0, info.rcMonitor, info.rcWork)
+    };
+    let sight = Sight { ours, visible, window: edges(window), screen: edges(screen), work: edges(work), behind_fullscreen: behind };
+    let when = if second { "after the try to put it right" } else { "10 s after the start" };
+    let style = format!("{style:?}").to_lowercase();
+    log(&sf::sight_line(when, &sight, &scale.to_string(), &style, crate::explorer::taskbar_windows()));
+    let seen = sf::judge(&sight);
+    if !second {
+        if seen.wrong() {
+            log("the bar does not show: trying once to put it right (the screen's edges read again)");
+            SIGHT_RETRIED.store(true, Ordering::SeqCst);
+            reposition(bar);
+            // SAFETY: our own window.
+            unsafe { ShowWindow(bar, SW_SHOWNA) };
+        }
+        return;
+    }
+    if seen.cannot_show() {
+        // Under a later Windows' style the next start is classic once, as after a panic (`failsafe`).
+        crate::failsafe::bar_failed();
+        crate::start_failure::failed(sf::Step::Showing, None, true);
+        // SAFETY: a message posted to our own window: the bar ends the ordinary way.
+        unsafe { PostMessageW(bar, windows_sys::Win32::UI::WindowsAndMessaging::WM_CLOSE, 0, 0) };
+    }
+}
+
 fn tick(bar: HWND) {
     // Bevel95's own window resources: logged every ten minutes, warned about past 2,000.
     bevel_winkit::log::watch_gui_resources();
@@ -2936,6 +3076,12 @@ fn tick(bar: HWND) {
     // after a panic, until the bar's window closes (`main::install_panic_hook`).
     if !ours || ending || bevel_winkit::panic::happened() {
         return;
+    }
+    // Some seconds after the start: does the bar show? (decisions.md, "When Bevel95 cannot start")
+    if ticks == SIGHT_TICKS {
+        look_after_start(bar, false);
+    } else if ticks == SIGHT_TICKS + SIGHT_AGAIN_TICKS && SIGHT_RETRIED.load(Ordering::SeqCst) {
+        look_after_start(bar, true);
     }
     if clock_changed {
         // SAFETY: our own window.
@@ -4665,6 +4811,8 @@ mod tests {
         let name = format!("Local\\Bevel95.Test.Bar.{}", std::process::id());
         let first = take_place(&name).expect("the place is free");
         assert!(take_place(&name).is_none(), "a second bar meets the first");
+        // An ordinary second start, not a failed one: no "could not start" box (`run`).
+        assert_eq!(take_place_or_error(&name), Err(None));
         // SAFETY: the handle taken above.
         unsafe { CloseHandle(first as windows_sys::Win32::Foundation::HANDLE) };
         let next = take_place(&name).expect("given up: the next bar takes it");

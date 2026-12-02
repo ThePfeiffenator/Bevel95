@@ -384,6 +384,14 @@ fn set_state(tray: HWND, state: u32) {
     unsafe { SHAppBarMessage(ABM_SETSTATE, &mut abd) };
 }
 
+/// Windows' own taskbar windows by their class names (the main one, not Bevel95's stand-in, and
+/// how many on other screens): for the log (`start_failure`).
+pub fn taskbar_windows() -> bevel_core::start_failure::TaskbarWindows {
+    let all = trays();
+    let main = !main_tray().is_null();
+    bevel_core::start_failure::TaskbarWindows { main, secondary: all.len() - usize::from(main) }
+}
+
 /// True if any Windows taskbar window is showing.
 pub fn any_visible() -> bool {
     // SAFETY: IsWindowVisible accepts any handle, even a stale one.

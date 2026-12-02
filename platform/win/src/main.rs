@@ -48,6 +48,7 @@ mod properties_window;
 mod quick_launch;
 mod remove_window;
 mod seven_store;
+mod start_failure;
 mod start_menu;
 mod status;
 mod tip;
@@ -116,7 +117,14 @@ fn main() {
     }
     let code = match args.first().map(String::as_str) {
         None | Some("--setup") => {
+            // A panic in Setup (or in the one file's unpacking) says so too: nothing of Windows'
+            // taskbar has been touched yet (decisions.md, "When Bevel95 cannot start").
+            bevel_winkit::panic::install(|on_main_thread| {
+                bevel_winkit::panic::close_windows_after(on_main_thread);
+                start_failure::panic_before_shown(on_main_thread, bevel_core::start_failure::Taskbar::Untouched);
+            });
             if !install::setup(!args.is_empty()) {
+                start_failure::wait();
                 return; // the installed copy runs instead, or Setup was cancelled or removed it
             }
             install_panic_hook();
@@ -124,6 +132,8 @@ fn main() {
             // The screen is given back: the check for a new version stops (review of brief 126, 5).
             update_check::stop();
             finish_file_jobs();
+            // A box saying the bar could not start stays until it is closed.
+            start_failure::wait();
             code
         }
         Some("--after") => {
@@ -133,6 +143,7 @@ fn main() {
             // The screen is given back: the check for a new version stops (review of brief 126, 5).
             update_check::stop();
             finish_file_jobs();
+            start_failure::wait();
             code
         }
         Some("--uninstall") => {
@@ -278,7 +289,7 @@ fn finish_file_jobs() {
 /// (`explorer::hide` checks `panic::happened`). The safety review of 2026-11-18, suspected 2:
 /// the bar went on running with its strip given back, and its tick hid Windows' taskbar again.
 fn install_panic_hook() {
-    bevel_winkit::panic::install(|_on_main_thread| {
+    bevel_winkit::panic::install(|on_main_thread| {
         // A bar that has given up its place (it only finishes a file job now) leaves Windows'
         // taskbar alone: a new bar may be running, and its record is its own.
         if bar::gave_up_place() {
@@ -295,6 +306,9 @@ fn install_panic_hook() {
             // SAFETY: a message posted to the bar's window (a stale handle is harmless).
             unsafe { PostMessageW(bar as HWND, WM_CLOSE, 0, 0) };
         }
+        // Before the bar showed: the one box saying it could not start, the screen given back
+        // above first (decisions.md, "When Bevel95 cannot start").
+        start_failure::panic_before_shown(on_main_thread, bevel_core::start_failure::Taskbar::GivenBack);
     });
 }
 

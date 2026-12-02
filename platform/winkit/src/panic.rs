@@ -36,6 +36,9 @@ pub fn install(after: fn(on_main_thread: bool)) {
         let thread = std::thread::current().name().unwrap_or("unnamed").to_string();
         let at = info.location().map_or_else(|| "an unknown place".to_string(), |l| format!("{}:{}", l.file(), l.line()));
         log(&format!("PANIC on the thread \"{thread}\" at {at} (its message is not logged)"));
+        if let Ok(mut last) = LAST.lock() {
+            *last = Some((thread, at));
+        }
         HAPPENED.store(true, Ordering::SeqCst);
         // SAFETY: a plain query.
         let on_main = unsafe { GetCurrentThreadId() } == MAIN.load(Ordering::SeqCst);
@@ -44,6 +47,15 @@ pub fn install(after: fn(on_main_thread: bool)) {
         }
         after(on_main);
     }));
+}
+
+/// Where the last panic was: the thread's name and the place in the source (never its message).
+static LAST: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
+
+/// The thread and the place of the last panic, for the hook's `after` (the bar's "could not
+/// start" box: `start_failure`).
+pub fn last_place() -> Option<(String, String)> {
+    LAST.lock().ok().and_then(|l| l.clone())
 }
 
 /// Whether a panic happened in this program (the hook has run).

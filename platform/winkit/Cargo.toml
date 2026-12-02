@@ -20,6 +20,8 @@ bevel-winkit = { path = ".", features = ["test-scratch"] }
 bevel-core = { path = "../../core" }
 # Raw Win32 bindings, the same pinned version as the bar's.
 windows-sys = { version = "=0.61.2", features = [
+    # RtlGetVersion only: Windows' true version for the log's first lines (`start_facts`).
+    "Wdk_System_SystemServices",
     "Win32_Data_HtmlHelp",
     "Win32_Foundation",
     "Win32_Globalization",
