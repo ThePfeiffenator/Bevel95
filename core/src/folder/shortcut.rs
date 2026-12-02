@@ -74,7 +74,7 @@ mod tests {
 
     #[test]
     fn shortcuts_are_lnk_files_only() {
-        assert!(is_shortcut("C:\\Users\\a\\Desktop\\Games.lnk"));
+        assert!(is_shortcut("D:\\Links\\Games.lnk"));
         assert!(is_shortcut("GAMES.LNK"));
         assert!(!is_shortcut("Site.url"), "an Internet shortcut opens as Windows opens it");
         assert!(!is_shortcut("Games"));
