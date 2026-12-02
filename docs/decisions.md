@@ -11296,4 +11296,13 @@ redraw its own programs: it took Windows 2000's and let Luna paint the frame, th
 - **Live** (`tools/dev/calculator.ps1 -Style xp`, scratch data): Calculator photographed at size 2 (XP's frame from its
   masters, the keys enlarged, XP's icon); the size 1 photograph was refused because another window lay over the test
   window (the helper now photographs only when every sampled point is the Calculator's own). Minesweeper was not tried
-  live; its dialogs are proved by the tests only.
+  live; its dialogs are proved by the tests only.- **Calculator, Minesweeper and Solitaire under the XP style** (2026-12-02, the owner: "I can't access those at all in
+  my build and I restarted"). Bevel95 left its own programs out under XP's and 7's styles since XP had only a taskbar
+  (brief 112; Windows Explorer let through on 2026-11-30). Under XP's style the three included classic programs are
+  listed now in XP's own places and names (`programs::later_place`, `add_own_programs_later`; `start_menu::listed_now`,
+  `set_xp_style`): All Programs > Accessories > Calculator, All Programs > Games > Minesweeper and Solitaire (XP's Games
+  folder stands in All Programs itself, not under Accessories), with XP's own pictures (step 0's
+  `picture_under_xp`). Quick Search finds them ("calc", "mine", "sol"), and the XP Start menu's often-used list counts
+  them like any program (it never filtered them). Paint, Notepad, Outlook Express and Internet Explorer stay out under
+  XP until their XP versions (private/todo.md); under 7's style everything but Windows Explorer stays out. Test:
+  `programs::tests::xp_lists_the_three_classic_programs_in_xps_places` (the Programs menu's table and `find::find`).

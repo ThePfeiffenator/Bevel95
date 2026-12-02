@@ -266,6 +266,26 @@ fn own_programs_shown() -> bool {
     !NO_OWN_PROGRAMS.load(std::sync::atomic::Ordering::SeqCst)
 }
 
+/// The bar's style is XP's (set with `set_own_programs`' caller): under it Calculator, Minesweeper
+/// and Solitaire are listed in XP's places (`programs::later_place`); under 7's they stay out.
+static XP_STYLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_xp_style(xp: bool) {
+    XP_STYLE.store(xp, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// The later style the bar has now (XP or 7), while Bevel95's own programs are mostly left out.
+fn later_style() -> bevel_core::theme::BarStyle {
+    if XP_STYLE.load(std::sync::atomic::Ordering::SeqCst) { bevel_core::theme::BarStyle::Xp } else { bevel_core::theme::BarStyle::Seven }
+}
+
+/// Whether one of Bevel95's own programs (`file`) is listed now: always under the classic style; under
+/// XP's and 7's the ones `programs::later_place` names (Windows Explorer only while `xp_folders = own`).
+fn listed_now(file: &str) -> bool {
+    own_programs_shown()
+        || (bevel_core::programs::later_place(later_style(), file).is_some() && (file != "folders.exe" || xp_own_folders()))
+}
+
 /// `xp_folders` (XP folder windows): under XP's bar style the desktop's and the XP Start menu's
 /// folders open Bevel95's own XP folder window (own, the default) or Windows' own. Read at the bar's
 /// start.
@@ -293,7 +313,7 @@ pub fn ticked_lines_not_listed(rows: &[Row]) -> Vec<String> {
 
 /// The full path to a program shipped with the running bar (`None` under XP's bar style).
 fn own_program_path(file: &str) -> Option<PathBuf> {
-    if !own_programs_shown() {
+    if !own_programs_shown() && (file == "folders.exe" || !listed_now(file)) {
         return None;
     }
     companion_file(std::env::current_exe().ok()?.parent()?, file)
@@ -312,26 +332,27 @@ pub fn companion_program(file: &str) -> Option<PathBuf> {
 fn add_own_programs(root: &mut Folder, dir: &Path) {
     // Under XP's style only Windows Explorer (Accessories, as XP had it: Bevel95's XP folder
     // window; the owner, 2026-11-30), and only while `xp_folders = own`; the rest stays left out.
-    let xp = !own_programs_shown();
-    if xp && !xp_own_folders() {
+    // Since 2026-12-02 under XP's also Calculator, Minesweeper and Solitaire, in XP's places
+    // (`programs::later_place`).
+    if !own_programs_shown() {
+        bevel_core::programs::add_own_programs_later(root, later_style(), |program| {
+            if !listed_now(program.file) {
+                return None;
+            }
+            companion_file(dir, program.file).map(|path| path.display().to_string())
+        });
         return;
     }
-    bevel_core::programs::add_own_programs(root, era_now(), |program| {
-        if xp && program.file != "folders.exe" {
-            return None;
-        }
-        companion_file(dir, program.file).map(|path| path.display().to_string())
-    });
+    bevel_core::programs::add_own_programs(root, era_now(), |program| companion_file(dir, program.file).map(|path| path.display().to_string()));
 }
 
 /// Which of Bevel95's own programs `path` is the file of, if any (its number in `OWN_PROGRAMS`).
 /// Under XP's style only the folder program (Windows Explorer) is one.
 fn own_program(path: &str) -> Option<usize> {
     let file = Path::new(path).file_name()?.to_str()?;
-    let xp = !own_programs_shown();
     OWN_PROGRAMS.iter().position(|program| {
         program.file.eq_ignore_ascii_case(file)
-            && (!xp || (program.file == "folders.exe" && xp_own_folders()))
+            && listed_now(program.file)
             && companion_program(program.file).is_some_and(|own| own.display().to_string().eq_ignore_ascii_case(path))
     })
 }

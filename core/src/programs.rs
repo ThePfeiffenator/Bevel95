@@ -190,6 +190,35 @@ pub fn picture_under_xp(file: &str, n: i32) -> Option<Icon> {
     Some(if own.width == n { own } else { crate::xp4::resample(&own, n, n) })
 }
 
+/// Bevel95's own programs a later style lists (2026-12-02, the owner: under XP "I can't access those
+/// at all"): under XP's style Windows Explorer and the three included classic programs, Calculator,
+/// Minesweeper and Solitaire, in XP's own places (All Programs > Accessories > Calculator, All
+/// Programs > Games > Minesweeper, Solitaire; Windows Explorer under Accessories); Paint, Notepad,
+/// Outlook Express and Internet Explorer wait for their XP versions. Under 7's style only Windows
+/// Explorer. `None`: left out under that style.
+pub fn later_place(style: crate::theme::BarStyle, file: &str) -> Option<&'static [&'static str]> {
+    use crate::theme::BarStyle;
+    match (style, file) {
+        (BarStyle::Classic, _) => None,
+        (_, "folders.exe") => Some(&[ACCESSORIES]),
+        (BarStyle::Xp, "calculator.exe") => Some(&[ACCESSORIES]),
+        (BarStyle::Xp, "minefield.exe" | "solitaire.exe") => Some(&["Games"]),
+        _ => None,
+    }
+}
+
+/// Lists Bevel95's own programs in the Programs tree `root` as a later style lists them
+/// (`later_place`); `target` as for `add_own_programs`.
+pub fn add_own_programs_later(root: &mut Folder, style: crate::theme::BarStyle, mut target: impl FnMut(&OwnProgram) -> Option<String>) {
+    for program in &OWN_PROGRAMS {
+        if let Some(place) = later_place(style, program.file)
+            && let Some(target) = target(program)
+        {
+            root.add(place, Item { name: program.name.to_string(), target });
+        }
+    }
+}
+
 /// Lists Bevel95's own programs in the Programs tree `root` where `era`'s Windows kept them:
 /// the games under Accessories > Games, Calculator under Accessories, Windows Explorer where
 /// that Windows had it. `target` gives what starts each one, or `None` when its file is
@@ -735,6 +764,39 @@ impl Folder {
 mod tests {
     use super::*;
     use crate::paint::EntryKind;
+
+    /// Under XP's style Calculator, Minesweeper and Solitaire are listed in XP's places and Quick
+    /// Search finds them ("calc", "mine", "sol"); Paint, Notepad, Outlook Express and Internet
+    /// Explorer stay out; under 7's style only Windows Explorer (the owner, 2026-12-02).
+    #[test]
+    fn xp_lists_the_three_classic_programs_in_xps_places() {
+        use crate::theme::BarStyle;
+        let mut xp = Folder::default();
+        add_own_programs_later(&mut xp, BarStyle::Xp, |p| Some(format!("C:\\B\\programs\\{}", p.file)));
+        let names = |f: &Folder, at: &[&str]| -> Vec<String> {
+            let mut folder = f;
+            for name in at {
+                folder = folder.folders.iter().find(|sub| sub.name == *name).expect(name);
+            }
+            folder.items.iter().map(|i| i.name.clone()).collect()
+        };
+        assert_eq!(names(&xp, &[ACCESSORIES]), vec!["Calculator".to_string(), "Windows Explorer".to_string()]);
+        assert_eq!(names(&xp, &["Games"]), vec!["Minesweeper".to_string(), "Solitaire".to_string()]);
+        assert!(xp.items.is_empty(), "nothing at the top: {:?}", xp.items.iter().map(|i| &i.name).collect::<Vec<_>>());
+        for file in ["paint.exe", "notepad.exe", "mail.exe", "explorer-web.exe"] {
+            assert_eq!(later_place(BarStyle::Xp, file), None, "{file}");
+        }
+        let found = crate::find::programs(&xp);
+        for (typed, name) in [("calc", "Calculator"), ("mine", "Minesweeper"), ("sol", "Solitaire")] {
+            let hits = crate::find::find(&found, typed);
+            assert!(hits.iter().any(|&i| found[i].name == name), "{typed}");
+        }
+        let mut seven = Folder::default();
+        add_own_programs_later(&mut seven, BarStyle::Seven, |p| Some(p.file.to_string()));
+        assert_eq!(names(&seven, &[ACCESSORIES]), vec!["Windows Explorer".to_string()]);
+        assert!(seven.folders.iter().all(|sub| sub.name != "Games"));
+        assert_eq!(later_place(BarStyle::Classic, "calculator.exe"), None);
+    }
 
     /// Under the XP style a Bevel95 program shows XP's own picture (the owner's photograph of
     /// Windows Explorer's 95 folder in the XP Start menu, 2026-12-02), at every size asked, never

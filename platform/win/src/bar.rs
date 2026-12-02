@@ -746,6 +746,7 @@ pub fn run() -> u32 {
     }
     zones::set_clock(settings.clock_zone, settings.clock_dst);
     let theme = theme::bar_theme(settings.era, settings.colors, settings.bar_style);
+    start_menu::set_xp_style(settings.bar_style == theme::BarStyle::Xp);
     start_menu::set_own_programs(!settings.bar_style.is_later());
     start_menu::set_xp_own_folders(settings.xp_folders_own);
     let regular = font::letters(theme.font_face, theme.font_px, false).with_period_glyphs();
@@ -3832,6 +3833,7 @@ fn set_era(bar: HWND, era: Era, style: theme::BarStyle) {
     // Back to a classic look: the picture store forgets everything and sleeps (brief 115).
     crate::seven_store::set_xp(style == theme::BarStyle::Xp);
     crate::seven_store::set_later(style.is_later());
+    start_menu::set_xp_style(style == theme::BarStyle::Xp);
     start_menu::set_own_programs(!style.is_later());
     // Into XP or 7: the Start menu's large pictures asked for before it opens (brief 125).
     ask_start_pictures_now();
