@@ -10445,3 +10445,13 @@ show, and the good ones beside them). Built in steps, each a commit; this sectio
   measured); the caret's blink at Windows' rate (98's was not measurable in the emulator); a code page of
   several bytes a character read as 1252; the missing file on the command line (98 asked whether to create it);
   the right margin of a question (12); the first window's place; the 95 and 2000 looks showing 98's Notepad.
+
+**The shared hold (2026-12-01, the check owed after step 3).** Paint read and wrote its files with the same
+pattern and had the same fault: a picture given on the command line was opened, and then no key reached the
+window (Ctrl+E opened no Attributes window; `tools/dev/paint.ps1 -Start -File ... -Keys ctrl+e`, the new
+`-File`). Both programs now hold their window through one function, `winkit::off_thread::hold_window`: it
+disables the window while a file window, a reading or a saving runs, and afterwards enables it, brings it
+forward and gives it the keyboard (`SetFocus`). Test: `off_thread::tests::a_held_window_gets_the_keyboard_back`
+(a window of the test's own thread loses the keyboard when held and has it again after; it is never brought
+forward in the test). Live after the repair: the same try opened the Attributes window
+(`private/scratch/paint-live/caps/focus-after-box.png`).

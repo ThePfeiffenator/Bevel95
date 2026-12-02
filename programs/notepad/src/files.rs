@@ -28,8 +28,7 @@ use bevel_winkit::log::log;
 use bevel_winkit::{off_thread, state_file};
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::Globalization::{CPINFO, GetACP, GetCPInfo, MB_ERR_INVALID_CHARS, MultiByteToWideChar};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
-use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowRect, SetForegroundWindow, SetWindowTextW};
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowRect, SetWindowTextW};
 
 use crate::Notepad;
 
@@ -187,16 +186,8 @@ pub fn show_title() {
 fn hold(busy: bool) {
     BUSY.with(|b| b.set(busy));
     if let Some(hwnd) = hwnd() {
-        // SAFETY: our own window.
-        unsafe {
-            EnableWindow(hwnd, i32::from(!busy));
-            if !busy {
-                SetForegroundWindow(hwnd);
-                // Disabling took the keyboard away from the window; it gets it back (else no key
-                // reaches it until it is activated again).
-                SetFocus(hwnd);
-            }
-        }
+        // Disabling takes the keyboard away; the shared hold gives it back after.
+        off_thread::hold_window(hwnd, busy);
     }
 }
 

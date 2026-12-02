@@ -25,8 +25,7 @@ use bevel_winkit::log::log;
 use bevel_winkit::picture_file::{self, Refused};
 use bevel_winkit::{off_thread, state_file};
 use windows_sys::Win32::Foundation::{HWND, RECT};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
-use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowRect, SetForegroundWindow, SetWindowTextW};
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowRect, SetWindowTextW};
 
 use crate::Paint;
 
@@ -114,13 +113,7 @@ pub fn show_title() {
 fn hold(busy: bool) {
     BUSY.with(|b| b.set(busy));
     if let Some(hwnd) = hwnd() {
-        // SAFETY: our own window.
-        unsafe {
-            EnableWindow(hwnd, i32::from(!busy));
-            if !busy {
-                SetForegroundWindow(hwnd);
-            }
-        }
+        off_thread::hold_window(hwnd, busy);
     }
 }
 

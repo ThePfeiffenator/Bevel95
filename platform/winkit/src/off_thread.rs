@@ -123,6 +123,32 @@ pub fn waiting() -> bool {
     WAITING.with(|w| !w.borrow().is_empty())
 }
 
+/// A program's window takes no input while a file window, a reading or a saving runs for it
+/// (`busy`), and takes it again after. Disabling a window that has the keyboard takes the
+/// keyboard away (Windows gives it to nobody), and enabling it again does not give it back: so
+/// the window is brought forward and given the keyboard, else no key reaches it until it is
+/// activated again (found live in Notepad, the same in Paint: decisions.md, "Notepad", the shared hold).
+pub fn hold_window(hwnd: HWND, busy: bool) {
+    hold(hwnd, busy, true);
+}
+
+/// `hold_window`; `forward` false only in the test (which must never take the person's window
+/// out of the front).
+fn hold(hwnd: HWND, busy: bool, forward: bool) {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
+    use windows_sys::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
+    // SAFETY: the caller's own window; each call only fails harmlessly on a gone window.
+    unsafe {
+        EnableWindow(hwnd, i32::from(!busy));
+        if !busy {
+            if forward {
+                SetForegroundWindow(hwnd);
+            }
+            SetFocus(hwnd);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -152,5 +178,27 @@ mod tests {
         let mut v = got.borrow().clone();
         v.sort();
         assert_eq!(v, vec![0, 10, 20]);
+    }
+
+    /// A window held while a file is read has the keyboard again afterwards.
+    #[test]
+    fn a_held_window_gets_the_keyboard_back() {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{DestroyWindow, WS_OVERLAPPEDWINDOW};
+        let class = crate::util::wide("STATIC");
+        // SAFETY: a plain window of this thread, destroyed at the end.
+        let h = unsafe {
+            CreateWindowExW(0, class.as_ptr(), null(), WS_OVERLAPPEDWINDOW, 0, 0, 10, 10, null_mut(), null_mut(), GetModuleHandleW(null()), null())
+        };
+        assert!(!h.is_null());
+        // SAFETY: this thread's own window.
+        unsafe { SetFocus(h) };
+        assert_eq!(unsafe { GetFocus() }, h, "the window has the keyboard to begin with");
+        hold(h, true, false);
+        assert!(unsafe { GetFocus() }.is_null(), "disabling took the keyboard away");
+        hold(h, false, false);
+        assert_eq!(unsafe { GetFocus() }, h, "the window has the keyboard again");
+        // SAFETY: the window made above.
+        unsafe { DestroyWindow(h) };
     }
 }

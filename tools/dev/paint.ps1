@@ -1,7 +1,8 @@
 # paint.ps1: drives Paint for live tests, without touching the owner's settings or files
 # (after minefield.ps1).
 #
-#   -Start [-Era win98] [-Scale 2] [-Window "x y w h"] [-Maximized] [-Fresh] [-Release]
+#   -Start [-Era win98] [-Scale 2] [-Window "x y w h"] [-Maximized] [-Fresh] [-Release] [-File <path>]
+#         (-File: a picture given on the command line, opened at the start)
 #         starts the built Paint with its data in a scratch folder (-Data, by default
 #         private\scratch\paint-live: files Paint saves in a live try go there too), in the look and
 #         size given; -Window writes paint.txt's remembered window (its corner in screen pixels, its
@@ -23,7 +24,7 @@
 # windows is in front.
 param(
     [switch]$Start, [string]$Era = "win98", [int]$Scale = 2, [string]$Window = "", [switch]$Maximized, [switch]$Fresh,
-    [switch]$Release, [string]$Snap = "", [string]$Click = "", [string]$Drag = "", [string]$MenuClick = "", [string]$Hover = "",
+    [switch]$Release, [string]$File = "", [string]$Snap = "", [string]$Click = "", [string]$Drag = "", [string]$MenuClick = "", [string]$Hover = "",
     [string]$Button = "left", [switch]$Down, [switch]$Up, [string]$Keys = "", [string]$Look = "", [switch]$Stop,
     [string]$Data = (Join-Path $PSScriptRoot '..\..\private\scratch\paint-live'), [string]$Out = ""
 )
@@ -99,7 +100,7 @@ if ($Start) {
     $exe = Join-Path $target "$profile_\paint.exe"
     $before = $env:LOCALAPPDATA
     $env:LOCALAPPDATA = $Data
-    try { $app = Start-Process -FilePath $exe -PassThru } finally { $env:LOCALAPPDATA = $before }
+    try { $app = if ($File) { Start-Process -FilePath $exe -ArgumentList ("`"" + [IO.Path]::GetFullPath($File) + "`"") -PassThru } else { Start-Process -FilePath $exe -PassThru } } finally { $env:LOCALAPPDATA = $before }
     for ($i = 0; $i -lt 50 -and -not (Get-Window 'main'); $i++) { Start-Sleep -Milliseconds 100 }
     $main = Get-Window 'main'
     if (-not $main) { throw "Paint's window did not come up" }
