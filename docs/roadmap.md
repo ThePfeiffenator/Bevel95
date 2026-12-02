@@ -67,8 +67,12 @@ here is promised, and an issue is the place to say what matters to you.
 - Paint (Windows 98's) is being built in steps (decisions.md, "Paint"): the window, the first drawing
   tools and its files (New, Open, Save as 98's 24-bit bitmap), its place in the Start menu, the tools'
   own pointers, zooming, the two Select tools (with the clipboard), the Text tool and the Image menu
-  with its dialogs, View Bitmap and Set As Wallpaper are in; wide lines exact come next; then 95's, 2000's and XP's. More classic programs:
-  Notepad and others. Today there are Minesweeper, Solitaire and
+  with its dialogs, View Bitmap and Set As Wallpaper are in; wide lines exact come next; then 95's, 2000's and XP's.
+- Notepad (Windows 98's, decisions.md, "Notepad"): one font (Fixedsys), one format (UTF-8, UTF-16 and ANSI read,
+  each saved back as it was; what would not come back exactly opened read-only), no size limit in practice,
+  Word Wrap, Find, Time/Date, in the Start menu and Quick Search. Next: 2000's and XP's Notepad (Lucida
+  Console, Format menu, Replace, Go To, status bar), printing, a Help book. More classic programs: WordPad and
+  others. Today there are also Minesweeper, Solitaire and
   the Calculator (with their Help books, whose words are written anew for Bevel95).
 - Windows 95's small "Topics Found" window in Help's index.
 - Internet Explorer (a first pass is in, 98 and 2000 looks): Favorites, History, printing and

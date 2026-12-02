@@ -10416,3 +10416,32 @@ show, and the good ones beside them). Built in steps, each a commit; this sectio
   posted to Notepad alone with changed text: the question came up (`caps/queryend-box.png`), Esc kept it running,
   the log line written; notepad.txt kept the window, Word Wrap and the folder. Not tried live: a real shut-down,
   the clipboard (Cut, Copy, Paste), Save As over a file (Windows' own window asks), a 100 MB file in the window.
+
+**Step 4: Notepad a member of Bevel95.**
+- `core::programs::OWN_PROGRAMS` lists Notepad (notepad.exe) under Accessories with 98's notepad (group 1's
+  16 x 16), just before Paint as in 98; from that one list come the Programs menu, Quick Search ("notepad"
+  finds it, Bevel95's own before Windows' own Notepad app), Setup's companions (install, update, remove:
+  `start_menu::companions`, eight now) and Remove's check that no program is running. `log::OWN_PROGRAMS` (the
+  portable flag), `tools\install.ps1`, `tools\release.ps1` carry notepad.exe; the exe's file icon is group 1's
+  (`tools/build/program_icon.rs`). Not under the XP and 7 styles (Bevel95's own programs are left out there).
+- **Never confused with Windows' own notepad.exe**: Bevel95 starts its own programs only by their whole path in
+  its own programs folder (`start_menu::own_program_target` -> `companion_file(<the bar's folder>, file)`: the
+  installed `...\Bevel95\programs\notepad.exe`), never by the bare name, and it knows a path for its own only when
+  the whole path is that file (`own_program`: the file name AND the whole path compared), so
+  `C:\Windows\notepad.exe` in a shortcut or a folder window stays Windows' own program with Windows' own picture,
+  and Windows' search path never finds Bevel95's (its folder is on no PATH). `platform/win/tests/whole_paths.rs`
+  knows notepad.exe among Bevel95's own files.
+- Looks: offered under the 98 look; under 95 and 2000 the 98 version shows for now (PROVISIONAL, as Paint): the
+  frame and controls follow the look, Fixedsys and the picture are 98's. 2000's Notepad (Lucida Console, Format
+  menu, Replace, Go To) and XP's come later.
+- **Folder windows and the desktop keep opening .txt files as they do today** (Windows' choice): the owner has
+  not decided whether Bevel95's Notepad becomes the opener (three choices in private/todo.md).
+- Left out by design in this first version (departures): Page Setup, Print, Set Font, Help Topics; Ctrl+N, O and
+  S (98 had none; a question for the owner).
+- PROVISIONAL points of the whole job: the Find window's last pixels (1,534 of 45,360 differ); the "?" in its
+  title bar does nothing; 98's information and question pictures in messages (the warning picture is shown);
+  the scroll arrows step once per press (no repeat while held); the selection's scroll past the edge (a row or a
+  cell per 50 ms); the horizontal scroll by a third of the width past the edge (Windows' edit box as read, not
+  measured); the caret's blink at Windows' rate (98's was not measurable in the emulator); a code page of
+  several bytes a character read as 1252; the missing file on the command line (98 asked whether to create it);
+  the right margin of a question (12); the first window's place; the 95 and 2000 looks showing 98's Notepad.

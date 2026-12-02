@@ -510,7 +510,7 @@ impl Bundle {
         Ok(Bundle::beside(exe, dir, data))
     }
 
-    /// Whether this copy brings all seven companions (from the one file, or beside a copy as
+    /// Whether this copy brings all eight companions (from the one file, or beside a copy as
     /// built).
     fn complete(&self) -> bool {
         start_menu::companions().all(|(_, file)| self.programs.iter().any(|p| p.file == file))
@@ -2071,9 +2071,9 @@ mod tests {
         let bundle = Bundle::of(&one, &to).unwrap();
         assert!(bundle.packed);
         assert_eq!(bundle.bar, b"MZ bar 1", "the bar is the front part only");
-        assert_eq!(bundle.programs.len(), 7, "all seven companions");
+        assert_eq!(bundle.programs.len(), 8, "all eight companions");
         let staged = stage_all(&bundle, &to, true).unwrap();
-        assert_eq!(staged.len(), 8, "the bar and its seven companions");
+        assert_eq!(staged.len(), 9, "the bar and its eight companions");
         for s in &staged {
             s.commit().unwrap();
         }

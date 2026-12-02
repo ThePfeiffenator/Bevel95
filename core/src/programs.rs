@@ -105,7 +105,7 @@ pub struct OwnProgram {
 
 /// Bevel95's own programs as the Programs menu lists them (the Help viewer is not one: it is
 /// opened from Help).
-pub const OWN_PROGRAMS: [OwnProgram; 6] = [
+pub const OWN_PROGRAMS: [OwnProgram; 7] = [
     OwnProgram {
         name: crate::minefield::form::TITLE,
         file: "minefield.exe",
@@ -142,6 +142,16 @@ pub const OWN_PROGRAMS: [OwnProgram; 6] = [
         file: "explorer-web.exe",
         folder: |era| if era == Era::Win2000 { &[] } else { &["Internet Explorer"] },
         icon: crate::web::art::program_picture,
+    },
+    // Notepad (`programs/notepad`, Windows 98's NOTEPAD): under Accessories just before Paint, as in
+    // 98, with 98's notepad (group 1); the 95 and 2000 looks show the 98 version for now
+    // (PROVISIONAL, as Paint's). Started only by its whole path in Bevel95's own programs folder,
+    // never by the name "notepad.exe", so Windows' own Notepad is never confused with it.
+    OwnProgram {
+        name: "Notepad",
+        file: "notepad.exe",
+        folder: |_| &[ACCESSORIES],
+        icon: |_| crate::notepad::icon(16),
     },
     // Paint (`programs/paint`, Windows 98's MSPAINT): under Accessories in 95, 98 and 2000 alike,
     // with 98's pencil cup; the 95 and 2000 looks show the 98 version for now (PROVISIONAL, as

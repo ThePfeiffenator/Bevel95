@@ -362,7 +362,7 @@ pub fn is_portable_folder(exe: &Path) -> bool {
 }
 
 /// The file names of Bevel95's own programs, the only ones `PORTABLE_FLAG` is passed to.
-const OWN_PROGRAMS: [&str; 8] = ["bevel95.exe", "folders.exe", "minefield.exe", "solitaire.exe", "calculator.exe", "bevel-help.exe", "explorer-web.exe", "paint.exe"];
+const OWN_PROGRAMS: [&str; 9] = ["bevel95.exe", "folders.exe", "minefield.exe", "solitaire.exe", "calculator.exe", "bevel-help.exe", "explorer-web.exe", "paint.exe", "notepad.exe"];
 
 /// The argument to add when this run starts `target`: `PORTABLE_FLAG` when this is a portable
 /// run and `target` is one of this copy's own programs (in the copy's folder or its `programs\`),
@@ -684,7 +684,8 @@ mod tests {
         for own in ["D:\\Tools\\Bevel95\\programs\\Minefield.exe", "D:\\Tools\\Bevel95\\bevel95.exe", "d:\\tools\\bevel95\\programs\\folders.exe"] {
             assert_eq!(flag_for_in(Path::new(own), root, installed), Some(PORTABLE_FLAG), "{own}");
         }
-        for other in ["D:\\Tools\\Bevel95\\programs\\notepad.exe", "D:\\Tools\\Bevel95\\tool.exe", "D:\\Other\\minefield.exe", "C:\\Windows\\explorer.exe"] {
+        // (Notepad is Bevel95's own since 2026-12-01: WordPad stands for a program that is not.)
+        for other in ["D:\\Tools\\Bevel95\\programs\\wordpad.exe", "D:\\Tools\\Bevel95\\tool.exe", "D:\\Other\\minefield.exe", "C:\\Windows\\explorer.exe"] {
             assert_eq!(flag_for_in(Path::new(other), root, installed), None, "{other}");
         }
         assert_eq!(flag_for_in(&installed.join("programs").join("minefield.exe"), installed, installed), None, "the installed copy passes none");
