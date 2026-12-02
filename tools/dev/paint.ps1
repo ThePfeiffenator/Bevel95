@@ -53,7 +53,9 @@ Add-Type -Namespace Pt -Name W -MemberDefinition @'
 '@
 [void][Pt.W]::SetProcessDpiAwarenessContext([IntPtr](-4))
 
-$app = Get-Process paint -ErrorAction SilentlyContinue | Select-Object -First 1
+# Only a Paint built in this folder: the owner's installed Paint (the child's) is never touched.
+$built = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\target'))
+$app = Get-Process paint -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($built, [StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
 $settingsFile = Join-Path $Data "Bevel95\settings.txt"
 
 # Every visible window of Paint's process with one of Bevel95's window classes.
@@ -211,6 +213,7 @@ if ($Stop) {
     $main = Get-Window 'main'
     if ($main) { [void][Pt.W]::PostMessageW($main.Handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
     elseif ($app) { "Paint's window is not showing (minimized?): stopping its process"; Stop-Process -Id $app.Id }
-    for ($i = 0; $i -lt 30 -and (Get-Process paint -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 100 }
-    if (Get-Process paint -ErrorAction SilentlyContinue) { "Paint is still running" } else { "Paint is closed" }
+    $alive = { $app -and (Get-Process -Id $app.Id -ErrorAction SilentlyContinue) }
+    for ($i = 0; $i -lt 30 -and (& $alive); $i++) { Start-Sleep -Milliseconds 100 }
+    if (& $alive) { "Paint is still running" } else { "Paint is closed" }
 }

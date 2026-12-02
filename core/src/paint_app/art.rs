@@ -66,6 +66,25 @@ pub fn airbrush(fb: &mut Framebuffer, i: usize, x: i32, y: i32, chosen: bool) {
     Strip { rgb: AIRBRUSH, width: 72 }.draw(fb, (24 * i as i32, 0, 24, 24), x, y, Some(0xFFFFFF), |c| if chosen && c == 0 { 0xFFFFFF } else { c });
 }
 
+/// One of Paint's own pointers (`art/src/paint_cursors.rs`: the hot spot is the palette's one
+/// entry, x * 256 + y).
+const fn cursor(what: &str) -> crate::kit::CursorArt {
+    let r = crate::art::rows(what, crate::art::ANY);
+    let hot = r.palette[0].1 as i32;
+    crate::kit::CursorArt { rows: r.rows, hot: (hot / 256, hot % 256) }
+}
+
+/// The tools' pointers over the canvas (98's CURSOR resources; which is which: decisions.md,
+/// "Paint", step 8).
+pub static CURSOR_PENCIL: crate::kit::CursorArt = cursor("paint/cursor-pencil");
+pub static CURSOR_BRUSH: crate::kit::CursorArt = cursor("paint/cursor-brush");
+pub static CURSOR_AIRBRUSH: crate::kit::CursorArt = cursor("paint/cursor-airbrush");
+pub static CURSOR_FILL: crate::kit::CursorArt = cursor("paint/cursor-fill");
+pub static CURSOR_PICK: crate::kit::CursorArt = cursor("paint/cursor-pick");
+pub static CURSOR_MAGNIFIER: crate::kit::CursorArt = cursor("paint/cursor-magnifier");
+pub static CURSOR_CROSS: crate::kit::CursorArt = cursor("paint/cursor-cross");
+pub static CURSOR_MOVE: crate::kit::CursorArt = cursor("paint/cursor-move");
+
 fn icon_from(data: &[u8], size: i32) -> Icon {
     const SMALL: usize = 16 * 16 * 4;
     let (width, rgba) = if size == 32 { (32, &data[SMALL..]) } else { (16, &data[..SMALL]) };

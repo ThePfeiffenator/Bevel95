@@ -436,6 +436,8 @@ pub struct PaintWindow {
     multi: Option<Multi>,
     /// The Airbrush's random sequence goes on from stroke to stroke.
     spray_seed: u32,
+    /// The Magnifier's box under the pointer (picture pixels): what a click would show at 4x.
+    magnify: Option<Rect>,
     /// The only parts the last event changed, when it knows them (Form::take_dirty).
     dirty: Option<Vec<Rect>>,
     icon: Icon,
@@ -476,6 +478,7 @@ impl PaintWindow {
             stroke: None,
             multi: None,
             spray_seed: 0x2545_F491,
+            magnify: None,
             dirty: None,
             icon: art::window_icon(16),
             title: String::new(),
@@ -683,6 +686,7 @@ impl PaintWindow {
 
     pub fn set_zoom(&mut self, zoom: i32) {
         self.zoom = zoom.clamp(1, 8);
+        self.magnify = None;
         self.relayout();
     }
 
@@ -850,6 +854,34 @@ impl PaintWindow {
         Rect::new(ox + r.x * z, oy + r.y * z, r.w * z, r.h * z).intersect(self.layout.view)
     }
 
+    /// The Magnifier's box for the pointer at window point (x, y): at 1x over the picture, the
+    /// part a click would show at 4x (a quarter of the view each way), its middle at the pointer,
+    /// kept inside the picture (98's `magnifier-hover`: 184 x 114 around the hot spot; keeping
+    /// it inside the picture is PROVISIONAL).
+    pub fn magnifier_box(&self, x: i32, y: i32) -> Option<Rect> {
+        if self.tool != Tool::Magnifier || self.zoom != 1 || !(self.layout.view.contains(x, y) && self.canvas_rect().contains(x, y)) {
+            return None;
+        }
+        let v = self.layout.view;
+        let (w, h) = ((v.w / 4).clamp(1, self.picture.w), (v.h / 4).clamp(1, self.picture.h));
+        let (px, py) = self.picture_point(x, y);
+        Some(Rect::new((px - w / 2).clamp(0, self.picture.w - w), (py - h / 2).clamp(0, self.picture.h - h), w, h))
+    }
+
+    /// The pointer a tool shows over the picture (98's own cursors; the Eraser its square).
+    fn tool_pointer(&self) -> Pointer {
+        match self.tool {
+            Tool::Pencil => Pointer::Drawn(&art::CURSOR_PENCIL),
+            Tool::Brush => Pointer::Drawn(&art::CURSOR_BRUSH),
+            Tool::Airbrush => Pointer::Drawn(&art::CURSOR_AIRBRUSH),
+            Tool::Fill => Pointer::Drawn(&art::CURSOR_FILL),
+            Tool::Pick => Pointer::Drawn(&art::CURSOR_PICK),
+            Tool::Magnifier => Pointer::Drawn(&art::CURSOR_MAGNIFIER),
+            Tool::Eraser => Pointer::Square((4 + 2 * self.options.eraser as i32) * self.zoom),
+            _ => Pointer::Drawn(&art::CURSOR_CROSS),
+        }
+    }
+
     /// The status bar's position pane, if it shows.
     fn position_pane(&self) -> Option<Rect> {
         self.layout.panes(self.screen_w).get(1).copied()
@@ -893,13 +925,21 @@ impl PaintWindow {
                 return true;
             }
             Tool::Magnifier => {
-                // A click zooms to 4x there (Large Size), or back to 1x (notes §4.6). PROVISIONAL:
-                // the box that follows the pointer before the click is not drawn yet.
-                let z = if self.zoom == 1 { 4 } else { 1 };
-                self.set_zoom(z);
-                let v = self.layout.view;
-                self.scroll_to(Axis::H, at.0 * z + MARGIN - v.w / 2);
-                self.scroll_to(Axis::V, at.1 * z + MARGIN - v.h / 2);
+                // A click zooms to 4x on what the box showed (Large Size), or back to 1x (notes
+                // §4.6).
+                let shown = self.magnifier_box(x, y);
+                self.magnify = None;
+                if self.zoom == 1 {
+                    self.set_zoom(4);
+                    let b = shown.unwrap_or(Rect::new(at.0, at.1, 0, 0));
+                    self.scroll_to(Axis::H, b.x * 4 + MARGIN);
+                    self.scroll_to(Axis::V, b.y * 4 + MARGIN);
+                } else {
+                    let v = self.layout.view;
+                    self.set_zoom(1);
+                    self.scroll_to(Axis::H, at.0 + MARGIN - v.w / 2);
+                    self.scroll_to(Axis::V, at.1 + MARGIN - v.h / 2);
+                }
                 return true;
             }
             Tool::Pick => {
@@ -1386,6 +1426,17 @@ impl PaintWindow {
                 }
             }
         }
+        // The Magnifier's box: a black line one pixel wide (98's, over light and dark alike).
+        if let Some(b) = self.magnify {
+            let r = Rect::new(ox + b.x * z, oy + b.y * z, b.w * z, b.h * z);
+            for y in r.y.max(canvas.y)..r.bottom().min(canvas.bottom()) {
+                for x in r.x.max(canvas.x)..r.right().min(canvas.right()) {
+                    if x == r.x || y == r.y || x == r.right() - 1 || y == r.bottom() - 1 {
+                        fb.set(x, y, 0xFF00_0000);
+                    }
+                }
+            }
+        }
         for at in [(0, 0), (1, 0), (2, 0), (0, 1), (2, 1), (0, 2), (1, 2), (2, 2)] {
             let r = self.handle_rect(at);
             let active = matches!(at, (2, 1) | (1, 2) | (2, 2));
@@ -1741,6 +1792,7 @@ impl Form for PaintWindow {
             Some(Part::Tool(i)) => {
                 self.finish_multi();
                 self.tool = Tool::ALL[i];
+                self.magnify = None;
                 Press::Done
             }
             Some(Part::Option(i)) => {
@@ -1930,11 +1982,17 @@ impl Form for PaintWindow {
             _ => None,
         };
         let hot_changed = std::mem::replace(&mut self.titles.hot, hot) != hot && self.era == Era::Win2000;
-        let changed = tool != self.hover_tool || at != self.pointer_at || hot_changed;
+        let magnify = self.magnifier_box(x, y);
+        let old_box = std::mem::replace(&mut self.magnify, magnify);
+        let box_changed = old_box != magnify;
+        let changed = tool != self.hover_tool || at != self.pointer_at || hot_changed || box_changed;
         // Only the status bar's panes change (unless a menu title lights): painted alone.
         if changed && !hot_changed {
             let panes = self.layout.panes(self.screen_w);
             let mut parts = Vec::new();
+            if box_changed {
+                parts.extend([old_box, magnify].into_iter().flatten().map(|b| self.on_window(b)).filter(|r| r.w > 0 && r.h > 0));
+            }
             if tool != self.hover_tool {
                 parts.extend(panes.first().copied());
             }
@@ -1950,7 +2008,8 @@ impl Form for PaintWindow {
 
     fn pointer_left(&mut self) -> bool {
         self.dirty = None;
-        let changed = self.hover_tool.is_some() || self.pointer_at.is_some() || (self.titles.hot.is_some() && self.era == Era::Win2000);
+        let changed = self.hover_tool.is_some() || self.pointer_at.is_some() || self.magnify.is_some() || (self.titles.hot.is_some() && self.era == Era::Win2000);
+        self.magnify = None;
         self.hover_tool = None;
         self.pointer_at = None;
         self.titles.hot = None;
@@ -1966,6 +2025,7 @@ impl Form for PaintWindow {
     fn pointer(&self, x: i32, y: i32) -> Pointer {
         match self.hit(x, y) {
             Some(Part::Handle(Handle::Right)) => Pointer::SizeWE,
+            Some(Part::Canvas) => self.tool_pointer(),
             _ => Pointer::Arrow,
         }
     }

@@ -10047,3 +10047,43 @@ untitled?"), the title after a save, Exit's question; Open needs Bevel95's pictu
   Custom... (dialog) and the grid's state with Custom, the tools' own pointers over the canvas (98's 32 x 32
   cursors in `files/win98/res/.rsrc/CURSOR`: which is which still to work out from the captures), and the
   PROVISIONAL shapes (lines 2 to 5 wide, rounded rectangles over 15).
+**Step 8: the tools' own pointers, the Magnifier's box, drawing at every zoom.**
+- **Which cursor is which**: 98's MSPAINT.EXE has 16 cursor groups of its own (the 309xx groups are MFC's
+  and OLE's). `private/probes/paint/cursors.ps1` decodes them; `findcursors.ps1` looked for each in the 106
+  captures (every black and white pixel equal): the **cross** (group 1203, a hollow middle with one
+  inverted pixel, hot spot 16, 16) shows over the canvas while a Rectangle, a Curve and a Polygon are drawn
+  (`cancel-0-dragging`, `curve-1-line`, `polygon-open`); the **pencil** (1206, hot 12, 24) in
+  `repeat-1-f4`; the **magnifier** (1207, hot 10, 9) in `magnifier-hover`; the **four-way arrows** (8012,
+  hot 9, 9) over a selection in `sel-6-cut`. Not captured, so by their shape and hot spot (PROVISIONAL): the
+  **fill can** pouring (1205, hot 8, 22), the **pick-color dropper** (1204, hot 8, 23 at its tip), the
+  **airbrush can** with its spray (8029, hot 7, 22), the **brush** cross (1202, hot 8, 7); the Line, the
+  ellipses, the rectangles and both Select tools and the Text tool take the cross (seen for three of
+  them). 1100 (a thin inverted cross), 1201 (a dotted cross), 8025 to 8028 (the selection handles'
+  arrows), 8030 and 135 are not used yet. Cut into `art/src/paint_cursors.rs` (`cutcursors.ps1`: 32 x 32,
+  `#` black, `o` white, `.` see-through, `~` inverted; the hot spot from the resource).
+- **The Eraser** shows a hollow square as big as the eraser at the zoom (`Pointer::Square`: 4 to 10
+  picture pixels times the zoom, the screen inverted under its outline, its middle the hot spot;
+  PROVISIONAL: 98's eraser pointer was not captured). The arrow everywhere off the picture.
+- **How they are drawn** (`core::kit::Pointer::Drawn(&CursorArt)`, `CursorPixel`; `winkit::pointer::planes`):
+  as the project's other own pointers (Windows 95's split pointer): each cursor pixel drawn as big as
+  Windows draws its own pointers (`SM_CXCURSOR` / 32), by `CreateCursor` with the four kinds of pixel. At
+  size 2 on this PC's 200% screen that is **64 x 64 screen pixels** (the pencil's hot spot at 25, 49: read
+  back live with GetIconInfo, `private/probes/paint/cursorsize.ps1`). The eraser's square follows Bevel95's
+  size instead (`pointer::show_at`, the window's quarters): the size 8 eraser at size 2 is a 16-pixel square,
+  exactly the 2 x 2 blocks it erases.
+- **The Magnifier's box** (`PaintWindow::magnifier_box`): at 1x over the picture, a black line one pixel wide
+  round the part a click would show at 4x: a quarter of the view each way, its middle at the pointer
+  (98's `magnifier-hover`: 184 x 114, from the hot spot minus half its size), kept inside the picture
+  (PROVISIONAL). Only its old and new place are painted again. A click zooms to 4x with the box's corner at
+  the view's corner; zoomed, a click goes back to 1x around the pointer.
+- **Drawing at every zoom**: the mouse lands on the picture pixel under it at 1x, 2x, 4x, 6x and 8x (every
+  screen pixel of a block, `core/tests/paint_zoom.rs`), a Pencil click draws exactly that pixel; a Brush
+  stroke at 2x, 6x and 8x, with and without the grid, painted in parts equals the whole window painted
+  afresh, also enlarged at sizes 2 and 1.25.
+- **Left of View > Zoom**: Custom... (98's dialog 108 with 100/200/400/600/800%) comes with the Image menu's
+  dialogs (Flip/Rotate, Attributes) in the step that builds Paint's dialogs; Normal Size (Ctrl+PgUp), Large
+  Size (Ctrl+PgDn), the box's 1x/2x/6x/8x and Show Grid (Ctrl+G, at 4x and up) were already in.
+- Live (`tools\dev\paint.ps1`, size 2, scratch data; the helper now only ever drives a Paint built in this
+  folder, never the installed one): the pencil, the eraser's square and the magnifier read back as above;
+  the box (`caps/magnifier-box-main.png`), a click to 4x, a Pencil stroke there and the grid
+  (`caps/zoom4-pencil-main.png`). Pointers cannot be photographed (PrintWindow leaves them out).

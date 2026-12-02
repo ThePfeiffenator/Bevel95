@@ -2062,3 +2062,8 @@ Drawn by `core::folder::xp_bar`; window rows (XP's, the frame's 30 included), 80
   (centred on the picture's 32 rows), Yes, No, Cancel 75 x 23 at y 82, x 14, 95, 176; Yes the default.
   0 pixels differ (`paint_pc.rs`, `the_save_question_matches_98s`).
 - After a save the title is the file's name without its extension: "p24 - Paint".
+- The tools' pointers (98's CURSOR resources, 32 x 32, hot spots from the resources): cross 1203 (16, 16),
+  pencil 1206 (12, 24), magnifier 1207 (10, 9), four-way arrows over a selection 8012 (9, 9), fill 1205
+  (8, 22), dropper 1204 (8, 23), airbrush 8029 (7, 22), brush 1202 (8, 7). The Magnifier's box: black, one
+  pixel, a quarter of the view each way (184 x 114 at 800 x 600), its corner at the hot spot minus half
+  its size (`magnifier-hover`).

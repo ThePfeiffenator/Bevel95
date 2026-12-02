@@ -165,6 +165,45 @@ pub enum Pointer {
     HeaderDivider,
     /// Windows 95 Explorer's own pointer over the bar between its panes (`SPLIT95`).
     Split95,
+    /// A program's own pointer from its resources (Paint's tools), drawn as big as Windows draws
+    /// its own pointers.
+    Drawn(&'static CursorArt),
+    /// A hollow square this many 1x pixels wide, its middle the hot spot, the screen inverted
+    /// under its outline, drawn at the window's size (Paint's Eraser at its size and zoom).
+    Square(i32),
+}
+
+/// A program's own pointer as its resource had it: rows of `#` (black), `o` (white), `.`
+/// (see-through) and `~` (the screen inverted), and the hot spot.
+#[derive(Debug, PartialEq, Eq, Hash)]
+pub struct CursorArt {
+    pub rows: &'static [&'static str],
+    pub hot: (i32, i32),
+}
+
+/// One pixel of a pointer's two planes as Windows' cursors have them: (AND, XOR).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CursorPixel {
+    Black,
+    White,
+    Clear,
+    Invert,
+}
+
+impl CursorArt {
+    pub fn size(&self) -> (i32, i32) {
+        (self.rows.first().map_or(0, |r| r.len() as i32), self.rows.len() as i32)
+    }
+
+    pub fn pixel(&self, x: i32, y: i32) -> CursorPixel {
+        let c = if x < 0 || y < 0 { None } else { self.rows.get(y as usize).and_then(|r| r.as_bytes().get(x as usize)) };
+        match c {
+            Some(b'#') => CursorPixel::Black,
+            Some(b'o') => CursorPixel::White,
+            Some(b'~') => CursorPixel::Invert,
+            _ => CursorPixel::Clear,
+        }
+    }
 }
 
 /// A pointer drawn from pixels: rows of `#` (black) and `.` (see-through), and the pixel the

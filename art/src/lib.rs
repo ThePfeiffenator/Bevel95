@@ -30,6 +30,7 @@ mod html_help;
 mod icon_pack;
 mod internet;
 mod paint;
+mod paint_cursors;
 mod pointers;
 mod quick_launch;
 mod seven;
@@ -133,6 +134,7 @@ const GROUPS: &[&[Entry]] = &[
     winhelp::ENTRIES,
     calculator::ENTRIES,
     paint::ENTRIES,
+    paint_cursors::ENTRIES,
     colors16::ENTRIES,
     colors256::ENTRIES,
     xp::ENTRIES,
