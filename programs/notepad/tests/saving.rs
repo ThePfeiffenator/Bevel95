@@ -8,7 +8,7 @@ use std::os::windows::fs::OpenOptionsExt;
 use std::path::PathBuf;
 
 use bevel_core::notepad::encoding::{Ansi, Encoding, LineEnd, decode, encode};
-use bevel_winkit::state_file;
+use bevel_winkit::document;
 
 fn scratch(name: &str) -> PathBuf {
     let dir = bevel_winkit::log::data_dir().join("notepad-save-tests");
@@ -39,13 +39,13 @@ fn leftovers(path: &std::path::Path) -> usize {
         .count()
 }
 
-/// Reads `bytes` as Notepad does, saves them through the same whole-file writing, reads the disk.
+/// Reads `bytes` as Notepad does, saves them through the same writing of a person's document, reads the disk.
 fn open_and_save(name: &str, bytes: &[u8]) -> Vec<u8> {
     let path = scratch(name);
     std::fs::write(&path, bytes).unwrap();
     let d = decode(&std::fs::read(&path).unwrap(), &Ansi::cp1252());
     assert!(d.faithful(), "{name}");
-    state_file::write_whole(&path, &encode(&d.lines, d.format, &Ansi::cp1252()).unwrap()).unwrap();
+    document::write_document(&path, &encode(&d.lines, d.format, &Ansi::cp1252()).unwrap()).unwrap();
     assert_eq!(leftovers(&path), 0);
     std::fs::read(&path).unwrap()
 }
@@ -94,7 +94,7 @@ fn a_failed_save_leaves_the_old_file_whole() {
     let mut p = std::fs::metadata(&path).unwrap().permissions();
     p.set_readonly(true);
     std::fs::set_permissions(&path, p).unwrap();
-    assert!(state_file::write_whole(&path, &new).is_err());
+    assert!(document::write_document(&path, &new).is_err());
     assert_eq!(std::fs::read(&path).unwrap(), old);
     assert_eq!(leftovers(&path), 0);
 
@@ -102,14 +102,14 @@ fn a_failed_save_leaves_the_old_file_whole() {
     std::fs::write(&path, &old).unwrap();
     {
         let _held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
-        assert!(state_file::write_whole(&path, &new).is_err());
+        assert!(document::write_document(&path, &new).is_err());
         assert_eq!(leftovers(&path), 0, "the temporary file went");
     }
     assert_eq!(std::fs::read(&path).unwrap(), old);
 
     let path = scratch("folder.txt");
     std::fs::create_dir_all(&path).unwrap();
-    assert!(state_file::write_whole(&path, &new).is_err());
+    assert!(document::write_document(&path, &new).is_err());
     assert!(path.is_dir());
     std::fs::remove_dir(&path).unwrap();
 }

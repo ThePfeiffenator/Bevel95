@@ -30,6 +30,18 @@ thread_local! {
     static BACK: Cell<HWND> = const { Cell::new(null_mut()) };
     static WAITING: RefCell<HashMap<usize, Then>> = RefCell::new(HashMap::new());
     static NEXT: Cell<usize> = const { Cell::new(1) };
+    static ON_FAILURE: Cell<Option<fn()>> = const { Cell::new(None) };
+}
+
+/// The answer of a work that panicked (its `then` cannot run: there is no answer).
+struct Panicked;
+
+/// What runs on this thread when a work started here panicked instead of answering (the review of
+/// 2026-12-01, finding 7): Paint and Notepad give their window back and say so, so the picture or
+/// text is never shut inside a window nothing can reach. Without one, nothing runs (the panic rule
+/// closes the program's windows as before).
+pub fn on_failure(f: fn()) {
+    ON_FAILURE.with(|c| c.set(Some(f)));
 }
 
 /// This thread's message-only window for the answers.
@@ -70,7 +82,14 @@ unsafe extern "system" fn back_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
         // SAFETY: made by Box::into_raw in `run` and posted once.
         let answer = unsafe { Box::from_raw(lparam as *mut Box<dyn Any + Send>) };
         if let Some(then) = WAITING.with(|w| w.borrow_mut().remove(&wparam)) {
-            then(*answer);
+            if answer.is::<Panicked>() {
+                drop(then);
+                if let Some(f) = ON_FAILURE.with(Cell::get) {
+                    f();
+                }
+            } else {
+                then(*answer);
+            }
         }
         return 0;
     }
@@ -102,7 +121,11 @@ pub fn run<T: Send + 'static>(
     WAITING.with(|w| w.borrow_mut().insert(id, boxed));
     let back = back as usize; // a window's id travels to the thread as a number
     let spawned = std::thread::Builder::new().name(name.into()).spawn(move || {
-        let answer: Box<dyn Any + Send> = Box::new(work());
+        // A panic is caught (after the hook logged it) and answered as `Panicked`.
+        let answer: Box<dyn Any + Send> = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)) {
+            Ok(t) => Box::new(t),
+            Err(_) => Box::new(Panicked),
+        };
         let raw = Box::into_raw(Box::new(answer));
         // SAFETY: posting to this program's own window; the box is taken back if not posted.
         if unsafe { PostMessageW(back as HWND, WM_ANSWER, id, raw as LPARAM) } == 0 {
@@ -178,6 +201,27 @@ mod tests {
         let mut v = got.borrow().clone();
         v.sort();
         assert_eq!(v, vec![0, 10, 20]);
+    }
+
+    /// A work that panics answers through `on_failure`; its `then` never runs.
+    #[test]
+    fn a_panicking_work_calls_the_failure_handler() {
+        thread_local! { static FAILED: Cell<u32> = const { Cell::new(0) }; }
+        on_failure(|| FAILED.with(|f| f.set(f.get() + 1)));
+        let ran = std::rc::Rc::new(Cell::new(false));
+        let r = ran.clone();
+        assert!(run("test panic", || -> i32 { panic!("a test's own panic") }, move |_| r.set(true)));
+        let mut msg = MSG::default();
+        while waiting() {
+            // SAFETY: this thread's own message loop.
+            unsafe {
+                GetMessageW(&mut msg, null_mut(), 0, 0);
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+        assert!(!ran.get());
+        assert_eq!(FAILED.with(Cell::get), 1);
     }
 
     /// A window held while a file is read has the keyboard again afterwards.

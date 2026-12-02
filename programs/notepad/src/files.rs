@@ -3,8 +3,9 @@
 //! words and writes their files, so:
 //!
 //! - A file is never changed on disk unless the person chose Save (or Save As and a name).
-//! - Saving writes under a temporary name in the same folder and then puts it in place in one step
-//!   (`state_file::write_whole`): a failed save leaves the old file whole, and says so.
+//! - Saving writes under a temporary name in the same folder and then puts it in place through
+//!   Windows' ReplaceFileW (`winkit::document::write_document`: the old file's attributes,
+//!   permissions and streams kept): a failed save leaves the old file whole, and says so.
 //! - Save writes the file back in its own encoding, line endings and mark (`notepad::encoding`); a
 //!   file whose bytes would not come back exactly was opened read-only and Save never writes over
 //!   it; a character the file's encoding cannot hold is never replaced: Save refuses and says why.
@@ -17,7 +18,6 @@
 
 use std::cell::{Cell, RefCell};
 use std::path::Path;
-use std::time::SystemTime;
 
 use bevel_core::notepad::encoding::{self, Ansi, Decoded, Encoding, Format, Unfaithful};
 use bevel_core::paint_app::question::{Answer, Part as QPart, SaveQuestion};
@@ -25,7 +25,8 @@ use bevel_winkit::confirm::Place;
 use bevel_winkit::file_window::{self, Ask};
 use bevel_winkit::kit::{self, Hosted, Kind};
 use bevel_winkit::log::log;
-use bevel_winkit::{off_thread, state_file};
+use bevel_winkit::document::{self, Refusal};
+use bevel_winkit::off_thread;
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::Globalization::{CPINFO, GetACP, GetCPInfo, MB_ERR_INVALID_CHARS, MultiByteToWideChar};
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowRect, SetWindowTextW};
@@ -35,16 +36,26 @@ use crate::Notepad;
 /// 98's file kinds in Open and Save As.
 const KINDS: [(&str, &str); 2] = [("Text Documents (*.txt)", "*.txt"), ("All Files (*.*)", "*.*")];
 
-/// A file's size and last change, as read or saved.
+/// A file as read or saved: its size, last change and identity (the volume and the file's own
+/// number), taken from the handle that read it (the review of 2026-12-01, finding 9). What it
+/// cannot see: another program that writes the same number of bytes and then sets the old time
+/// back (some copy and sync tools can), on the same file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stamp {
     len: u64,
-    modified: Option<SystemTime>,
+    written: u64,
+    volume: u32,
+    index: u64,
+}
+
+impl Stamp {
+    fn of(i: document::Identity) -> Stamp {
+        Stamp { len: i.len, written: i.written, volume: i.volume, index: i.index }
+    }
 }
 
 fn stamp_of(path: &str) -> Option<Stamp> {
-    let m = std::fs::metadata(path).ok()?;
-    Some(Stamp { len: m.len(), modified: m.modified().ok() })
+    document::identity(Path::new(path)).map(Stamp::of)
 }
 
 /// What comes after the text is left (once saved or not).
@@ -267,25 +278,44 @@ enum NotRead {
     TooLarge,
     Missing,
     Unreadable(Option<i32>),
+    /// Another program changed it while it was read.
+    ChangedWhileRead,
 }
 
-/// Reads the whole file and decodes it, on the reading thread.
+/// How much memory decoding a file takes at its peak, as a multiple of the file's size (measured:
+/// 482 MB for 100 MB, `notepad_big.rs`), with room to spare.
+const DECODE_PEAK: usize = 6;
+
+/// Reads the whole file and decodes it, on the reading thread. The file's stamp is taken from the
+/// handle that reads it, before and after: a file changed meanwhile is not opened. Memory for the
+/// bytes and for decoding's peak is asked for first: what this PC cannot hold now is refused with
+/// the too-large message, not a crash (the review of 2026-12-01, finding 13; the gap: memory that
+/// another program takes between that check and the decoding).
 fn read_file(path: &str, ansi: &Ansi) -> Result<(Decoded, Option<Stamp>), NotRead> {
     use std::io::Read;
-    let mut f = std::fs::File::open(path).map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { NotRead::Missing } else { NotRead::Unreadable(e.raw_os_error()) })?;
+    let long = document::verbatim(Path::new(path)).map_err(|e| NotRead::Unreadable(e.raw_os_error()))?;
+    let mut f = std::fs::File::open(&long).map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { NotRead::Missing } else { NotRead::Unreadable(e.raw_os_error()) })?;
+    let before = document::identity_of(&f).map(Stamp::of);
     let len = f.metadata().map_err(|e| NotRead::Unreadable(e.raw_os_error()))?.len();
     if len > bevel_core::notepad::MAX_FILE {
         return Err(NotRead::TooLarge);
     }
+    {
+        let mut probe: Vec<u8> = Vec::new();
+        probe.try_reserve_exact((len as usize).saturating_mul(DECODE_PEAK).max(1)).map_err(|_| NotRead::TooLarge)?;
+    }
     let mut bytes = Vec::new();
-    // What cannot be held in memory is refused, never a crash.
     bytes.try_reserve_exact(len as usize + 1).map_err(|_| NotRead::TooLarge)?;
-    f.read_to_end(&mut bytes).map_err(|e| NotRead::Unreadable(e.raw_os_error()))?;
+    // Never past the limit, even for a file that grows while it is read.
+    (&mut f).take(bevel_core::notepad::MAX_FILE + 1).read_to_end(&mut bytes).map_err(|e| NotRead::Unreadable(e.raw_os_error()))?;
     if bytes.len() as u64 > bevel_core::notepad::MAX_FILE {
         return Err(NotRead::TooLarge);
     }
-    let stamp = stamp_of(path);
-    Ok((encoding::decode(&bytes, ansi), stamp))
+    let after = document::identity_of(&f).map(Stamp::of);
+    if before != after || after.is_some_and(|s| s.len != bytes.len() as u64) {
+        return Err(NotRead::ChangedWhileRead);
+    }
+    Ok((encoding::decode(&bytes, ansi), after))
 }
 
 /// Why a read-only file is read-only, in plain words.
@@ -333,6 +363,10 @@ pub fn read(path: String) {
                         message(&bevel_core::notepad::too_large(&path));
                     }
                     NotRead::Missing => message(&format!("Cannot find the {path} file.")),
+                    NotRead::ChangedWhileRead => {
+                        log("Notepad: a file changed on the disk while it was read; it was not opened");
+                        message(&format!("The {path} file was changed by another program while Notepad read it.\n\nOpen it again."));
+                    }
                     NotRead::Unreadable(code) => {
                         log(&format!("Notepad: a file could not be read (error {code:?}); the text shown stays"));
                         message(&format!("Cannot open the {path} file.\n\nMake sure a disk is in the drive you specified."));
@@ -400,6 +434,10 @@ pub fn save_as(after: Option<After>) {
     let started = off_thread::run("notepad save window", move || file_window::save(&ask), move |chosen| {
         hold(false);
         let Some(path) = chosen else { return };
+        // The window's path exactly as it gave it; a name Windows cannot keep is refused.
+        if document::bad_name(&path) {
+            return message(&bad_name_message(&path));
+        }
         let Some((format, read_only, own)) = kit::with::<Notepad, _>(|p| (p.form.format, p.form.read_only, p.form.path.clone())) else { return };
         if read_only.is_some() && own.as_deref().is_some_and(|o| bevel_core::text::same_name(o, &path)) {
             message(&format!("The {path} file was opened read-only, so Notepad does not save over it.\n\nChoose another name."));
@@ -410,7 +448,14 @@ pub fn save_as(after: Option<After>) {
         match encode(format) {
             Ok(bytes) => write(path, bytes, format, after),
             Err(_) => match encode(utf8) {
-                Ok(bytes) => write(path, bytes, utf8, after),
+                Ok(bytes) => {
+                    // Said, as Save says it (the review's smaller points).
+                    message(&format!(
+                        "The text holds characters that {} cannot hold, so Notepad saves it as UTF-8.",
+                        format.encoding.name()
+                    ));
+                    write(path, bytes, utf8, after)
+                }
                 Err(_) => message("Notepad could not save this text."),
             },
         }
@@ -428,12 +473,11 @@ fn write(path: String, bytes: Vec<u8>, format: Format, after: Option<After>) {
     let writing = path.clone();
     let started = off_thread::run(
         "notepad save",
-        move || state_file::write_whole(Path::new(&writing), &bytes).map_err(|e| e.raw_os_error()),
+        move || document::write_document(Path::new(&writing), &bytes).map(|()| stamp_of(&writing)),
         move |result| {
             hold(false);
             match result {
-                Ok(()) => {
-                    let stamp = stamp_of(&path);
+                Ok(stamp) => {
                     kit::update::<Notepad>(|p| {
                         p.form.saved_as(&path, format);
                         p.stamp = stamp;
@@ -444,7 +488,17 @@ fn write(path: String, bytes: Vec<u8>, format: Format, after: Option<After>) {
                         go(after);
                     }
                 }
-                Err(code) => {
+                Err(Refusal::ReadOnly) => {
+                    message(&format!("The {path} file is read-only, so Notepad does not save over it.\n\nUse Save As to save the text under another name."));
+                }
+                Err(Refusal::SeveralNames) => {
+                    log("Notepad: a text was not saved over a file with several names (hard links)");
+                    message(&format!(
+                        "The {path} file has more than one name on the disk (a hard link). Notepad does not write over such a file, so it has not been changed.\n\nUse Save As to save the text under another name."
+                    ));
+                }
+                Err(Refusal::BadName) => message(&bad_name_message(&path)),
+                Err(Refusal::Failed(code)) => {
                     log(&format!("Notepad: a file could not be saved (error {code:?}); the file on the disk is as it was"));
                     message(&format!("Cannot create the {path} file.\n\nMake sure that the path and filename are correct. The file on the disk has not been changed."));
                 }
@@ -456,8 +510,26 @@ fn write(path: String, bytes: Vec<u8>, format: Format, after: Option<After>) {
     }
 }
 
+/// A name Windows cannot keep (Bevel95's own words).
+fn bad_name_message(path: &str) -> String {
+    let name = path.rsplit(['\\', '/']).next().unwrap_or(path);
+    format!("Windows cannot keep a file named \"{name}\" (a name may not end in a dot or a space, nor be a device's name such as CON or NUL).\n\nChoose another name.")
+}
+
+/// A reading or saving thread stopped inside Notepad (a panic, logged by the panic rule without its
+/// message): the window is given back, the text shown stays and a message says so, so the text can
+/// still be saved (the review of 2026-12-01, finding 7).
+pub fn work_failed() {
+    hold(false);
+    kit::update::<Notepad>(|p| p.form.set_reading(false));
+    show_title();
+    message("Notepad could not finish reading or saving the file because of an error inside Notepad. Your text is still here: save it, under another name if need be.");
+}
+
 /// A file given on the command line: opened at the start (arguments starting with `--` are
-/// Bevel95's own).
+/// Bevel95's own). Made whole against the folder Notepad was started in, before the working
+/// folder becomes the profile (the review of 2026-12-01, finding 8).
 pub fn from_command_line() -> Option<String> {
-    std::env::args_os().skip(1).filter_map(|a| a.into_string().ok()).find(|a| !a.starts_with("--") && !a.is_empty())
+    let arg = std::env::args_os().skip(1).filter_map(|a| a.into_string().ok()).find(|a| !a.starts_with("--") && !a.is_empty())?;
+    std::path::absolute(&arg).ok().and_then(|p| p.into_os_string().into_string().ok())
 }

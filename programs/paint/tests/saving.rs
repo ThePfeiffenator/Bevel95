@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use bevel_core::paint_app::bmp;
 use bevel_core::paint_app::picture::Picture;
-use bevel_winkit::state_file;
+use bevel_winkit::document;
 
 fn scratch(name: &str) -> PathBuf {
     let dir = bevel_winkit::log::data_dir().join("paint-save-tests");
@@ -50,7 +50,7 @@ fn leftovers(path: &std::path::Path) -> usize {
 fn a_save_writes_98s_bitmap_byte_for_byte() {
     let path = scratch("saved.bmp");
     let bytes = bmp::write24(&drawing());
-    state_file::write_whole(&path, &bytes).unwrap();
+    document::write_document(&path, &bytes).unwrap();
     let on_disk = std::fs::read(&path).unwrap();
     assert_eq!(on_disk, bytes);
     assert_eq!(on_disk.len(), 126, "7 x 3 at 24 bits: 98's 126 bytes");
@@ -60,10 +60,43 @@ fn a_save_writes_98s_bitmap_byte_for_byte() {
     if let Ok(theirs) = std::fs::read(theirs) {
         let picture = bmp::read24(&theirs).unwrap();
         let again = scratch("again.bmp");
-        state_file::write_whole(&again, &bmp::write24(&picture)).unwrap();
+        document::write_document(&again, &bmp::write24(&picture)).unwrap();
         assert_eq!(std::fs::read(&again).unwrap(), theirs, "written to the disk as 98 wrote it");
     }
     assert_eq!(leftovers(&path), 0);
+}
+
+/// Only a plain 24-bit bitmap is written back by Save; a JPEG, PNG, GIF or a bitmap of another kind
+/// goes to Save As with "<name>.bmp" proposed, so its file is never touched (the review of
+/// 2026-12-01, finding 1). The decision is made from the file's own bytes, as Open reads them.
+#[test]
+fn save_never_writes_a_bitmap_into_another_kind_of_file() {
+    use bevel_core::paint_app::PaintWindow;
+    use bevel_core::theme::Era;
+    let bmp24 = bmp::write24(&drawing());
+    let with = |at: usize, v: u8| {
+        let mut b = bmp24.clone();
+        b[at] = v;
+        b
+    };
+    let kinds: [(&str, Vec<u8>, bool, &str); 6] = [
+        ("photo.jpg", vec![0xFF, 0xD8, 0xFF, 0xE0, 0, 16], false, "photo.bmp"),
+        ("drawing.png", b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec(), false, "drawing.bmp"),
+        ("moving.gif", b"GIF89a\x07\0\x03\0".to_vec(), false, "moving.bmp"),
+        ("eight.bmp", with(28, 8), false, "eight.bmp"),
+        ("alpha.bmp", with(28, 32), false, "alpha.bmp"),
+        ("plain.bmp", bmp24.clone(), true, "plain.bmp"),
+    ];
+    for (name, bytes, back, proposed) in kinds {
+        let path = scratch(name);
+        std::fs::write(&path, &bytes).unwrap();
+        let mut w = PaintWindow::new(Era::Win98, (7, 3));
+        w.opened(drawing(), &path.to_string_lossy(), bevel_winkit::picture_file::is_plain_bmp24(&std::fs::read(&path).unwrap()));
+        assert_eq!(w.save_in_place(), back, "{name}");
+        assert_eq!(w.save_as_name(), proposed, "{name}");
+        assert!(bevel_core::kit::Form::title(&w).starts_with(&name[..name.find('.').unwrap()]), "the title keeps the opened name: {name}");
+        assert_eq!(std::fs::read(&path).unwrap(), bytes, "{name} untouched");
+    }
 }
 
 #[test]
@@ -77,7 +110,7 @@ fn a_failed_save_leaves_the_old_file_whole() {
     let mut p = std::fs::metadata(&path).unwrap().permissions();
     p.set_readonly(true);
     std::fs::set_permissions(&path, p).unwrap();
-    assert!(state_file::write_whole(&path, &new).is_err());
+    assert!(document::write_document(&path, &new).is_err());
     assert_eq!(std::fs::read(&path).unwrap(), old);
     assert_eq!(leftovers(&path), 0);
 
@@ -86,7 +119,7 @@ fn a_failed_save_leaves_the_old_file_whole() {
     std::fs::write(&path, &old).unwrap();
     {
         let _held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
-        assert!(state_file::write_whole(&path, &new).is_err());
+        assert!(document::write_document(&path, &new).is_err());
         assert_eq!(leftovers(&path), 0, "the temporary file went");
     }
     assert_eq!(std::fs::read(&path).unwrap(), old);
@@ -94,7 +127,7 @@ fn a_failed_save_leaves_the_old_file_whole() {
     // A folder where the file should be: nothing harmed.
     let path = scratch("folder.bmp");
     std::fs::create_dir_all(&path).unwrap();
-    assert!(state_file::write_whole(&path, &new).is_err());
+    assert!(document::write_document(&path, &new).is_err());
     assert!(path.is_dir());
     std::fs::remove_dir(&path).unwrap();
 }

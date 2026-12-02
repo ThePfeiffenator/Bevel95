@@ -157,10 +157,13 @@ pub fn ellipse_outline(w: i32, h: i32) -> Vec<(i32, i32)> {
     let (left, top) = ((w - 1) / 2, (h - 1) / 2);
     let (right, bottom) = (left + (w - 1) % 2, top + (h - 1) % 2);
     let mut out = Vec::new();
+    // Each point once, in the same order as before; a set instead of a search of the list (which
+    // grew quadratic on a large ellipse: the review of 2026-12-01, finding 14).
+    let mut seen = std::collections::HashSet::new();
     for (dx, dy) in quadrant(i64::from(2 * ((w - 1) / 2)), i64::from(2 * ((h - 1) / 2))) {
         let (dx, dy) = (dx as i32, dy as i32);
         for p in [(right + dx, bottom + dy), (left - dx, bottom + dy), (right + dx, top - dy), (left - dx, top - dy)] {
-            if !out.contains(&p) {
+            if seen.insert(p) {
                 out.push(p);
             }
         }

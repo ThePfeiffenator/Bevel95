@@ -15,7 +15,12 @@ use windows_sys::Win32::UI::Controls::Dialogs::{
     GetOpenFileNameW, GetSaveFileNameW, OFN_DONTADDTORECENT, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OFN_NOCHANGEDIR,
     OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WS_EX_TOOLWINDOW, WS_POPUP};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use windows_sys::Win32::Foundation::HWND;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DestroyWindow, GW_ENABLEDPOPUP, GetWindow, SetForegroundWindow, WS_EX_TOOLWINDOW, WS_POPUP,
+};
 
 use crate::log::log;
 use crate::util::wide;
@@ -61,6 +66,25 @@ fn filter(kinds: &[(String, String)]) -> Vec<u16> {
     s.encode_utf16().collect()
 }
 
+/// The hidden owner of the file window open now (0: none).
+static OWNER: AtomicUsize = AtomicUsize::new(0);
+
+/// Brings the open file window forward (the program's own window, disabled meanwhile, was clicked:
+/// the review of 2026-12-01, finding 15). Nothing when no file window is open.
+pub fn bring_forward() {
+    let owner = OWNER.load(Ordering::SeqCst) as HWND;
+    if owner.is_null() {
+        return;
+    }
+    // SAFETY: plain calls on a window handle Windows checks itself (a gone one fails harmlessly).
+    unsafe {
+        let popup = GetWindow(owner, GW_ENABLEDPOPUP);
+        if !popup.is_null() {
+            SetForegroundWindow(popup);
+        }
+    }
+}
+
 fn run(ask: &Ask, saving: bool) -> Option<String> {
     crate::com::init();
     let class = wide("Static");
@@ -69,6 +93,7 @@ fn run(ask: &Ask, saving: bool) -> Option<String> {
     let owner = unsafe {
         CreateWindowExW(WS_EX_TOOLWINDOW, class.as_ptr(), null(), WS_POPUP, over.left, over.top, 0, 0, null_mut(), null_mut(), null_mut(), null())
     };
+    OWNER.store(owner as usize, Ordering::SeqCst);
     let title = wide(&ask.title);
     let filter = filter(&ask.kinds);
     let folder = ask.folder.as_deref().map(wide);
@@ -95,6 +120,7 @@ fn run(ask: &Ask, saving: bool) -> Option<String> {
     };
     // SAFETY: a fully initialized struct whose buffers outlive the call.
     let chosen = unsafe { if saving { GetSaveFileNameW(&mut ofn) } else { GetOpenFileNameW(&mut ofn) } } != 0;
+    OWNER.store(0, Ordering::SeqCst);
     if !owner.is_null() {
         // SAFETY: this thread's own window.
         unsafe { DestroyWindow(owner) };

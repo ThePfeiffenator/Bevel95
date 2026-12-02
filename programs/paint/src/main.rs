@@ -110,6 +110,20 @@ impl Hosted for Paint {
     fn request_close() {
         files::leave_then(files::After::Exit, true);
     }
+    /// Windows is ending: with an unsaved drawing (unfinished shapes included) Paint says not yet
+    /// and asks its question, as Notepad does (the review of 2026-12-01, finding 2).
+    fn query_end_session(&mut self) -> bool {
+        if !self.form.modified() {
+            return true;
+        }
+        let hwnd = OWN_HWND.with(Cell::get);
+        if !hwnd.is_null() {
+            // SAFETY: our own window; the question opens when the message comes back.
+            unsafe { windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(hwnd, windows_sys::Win32::UI::WindowsAndMessaging::WM_CLOSE, 0, 0) };
+        }
+        log("Paint: Windows asked to end with an unsaved picture; the question was asked first");
+        false
+    }
     fn resized(&mut self, size: (i32, i32), maximized: bool) {
         self.form.set_size(size, maximized);
     }
@@ -375,11 +389,15 @@ fn main() {
     if bevel_winkit::log::program_start().is_none() {
         return;
     }
+    // A file on the command line, made whole before the working folder changes.
+    let opening = files::from_command_line();
     // Never Bevel95's own folder as the working folder (decisions.md, "Folder windows").
     bevel_winkit::shell::start_in_profile();
     bevel_winkit::log::started();
     // A panic on a worker thread closes the windows: none is left looking alive (decisions.md).
     bevel_winkit::panic::install(bevel_winkit::panic::close_windows_after);
+    // A reading or saving thread that panics gives the window back (the picture can be saved).
+    bevel_winkit::off_thread::on_failure(files::work_failed);
     look::dpi_aware();
     let (era, paints) = look::load();
     let settings = Settings::parse(&state_file::load(&settings_path()).text().unwrap_or_default());
@@ -417,7 +435,7 @@ fn main() {
         kit::toggle_maximize::<Paint>();
     }
     files::show_title();
-    if let Some(path) = files::from_command_line() {
+    if let Some(path) = opening {
         files::read(path);
     }
     kit::run_until_closed::<Paint>();

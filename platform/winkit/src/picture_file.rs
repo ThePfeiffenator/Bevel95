@@ -79,9 +79,25 @@ pub fn load_file(path: &Path) -> Result<Vec<u8>, Refused> {
 
 /// Decodes a picture file's bytes; bytes of its own go as soon as the stream has its copy of them.
 pub fn read_owned(bytes: std::borrow::Cow<'_, [u8]>) -> Result<Picture, Refused> {
+    read_owned_within(bytes, i32::MAX)
+}
+
+/// As `read_owned`, a picture wider or taller than `max_side` refused by its size before it is
+/// decoded (Paint's 4096: the review of 2026-12-01, finding 13).
+pub fn read_owned_within(bytes: std::borrow::Cow<'_, [u8]>, max_side: i32) -> Result<Picture, Refused> {
     let stream = Stream::of(&bytes)?;
     drop(bytes);
-    stream.decode()
+    stream.decode(max_side)
+}
+
+/// Whether the bytes are a plain 24-bit bitmap (BI_RGB, one plane, a 40-byte or longer header):
+/// one that Paint's own 24-bit writer gives back without loss. Any other kind (JPEG, PNG, GIF, a
+/// bitmap of 1, 4, 8, 16 or 32 bits, packed or with bit fields) is not (the review of 2026-12-01,
+/// finding 1).
+pub fn is_plain_bmp24(b: &[u8]) -> bool {
+    let u16_at = |i: usize| b.get(i..i + 2).map(|s| u16::from_le_bytes([s[0], s[1]]));
+    let u32_at = |i: usize| b.get(i..i + 4).map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]));
+    b.starts_with(b"BM") && u32_at(14).is_some_and(|h| h >= 40) && u16_at(26) == Some(1) && u16_at(28) == Some(24) && u32_at(30) == Some(0)
 }
 
 /// The kinds of file taken, told by their first bytes (never by the file's name).
@@ -248,7 +264,7 @@ fn bmp_whole(b: &[u8]) -> bool {
 /// told by its first bytes; anything else (another kind GDI+ would read, a metafile) is refused.
 #[cfg(test)]
 pub fn read_bytes(bytes: &[u8]) -> Result<Picture, Refused> {
-    Stream::of(bytes)?.decode()
+    Stream::of(bytes)?.decode(i32::MAX)
 }
 
 /// A picture file's bytes in a stream of GDI+'s (`SHCreateMemStream`, which keeps its own copy of
@@ -274,11 +290,11 @@ impl Stream {
 
     /// Decodes the picture (its first), upright. GDI+'s bitmap and the stream go before the
     /// picture is turned, so that a turned photo is never held three times over.
-    fn decode(self) -> Result<Picture, Refused> {
+    fn decode(self, max_side: i32) -> Result<Picture, Refused> {
         let mut bitmap: *mut GpBitmap = null_mut();
         // SAFETY: a live stream; GDI+ keeps its own reference while the bitmap lives.
         let made = unsafe { GdipCreateBitmapFromStream(self.0 as _, &mut bitmap) } == GDIP_OK && !bitmap.is_null();
-        let result = if made { decode(bitmap) } else { Err(Refused::Unreadable) };
+        let result = if made { decode(bitmap, max_side) } else { Err(Refused::Unreadable) };
         if !bitmap.is_null() {
             // SAFETY: the bitmap made above, disposed once.
             unsafe { GdipDisposeImage(bitmap as *mut GpImage) };
@@ -302,7 +318,7 @@ impl Drop for Stream {
 
 /// The bitmap's pixels as 0xAARRGGBB, its size checked first, with the orientation a camera wrote
 /// (the caller turns it upright once GDI+'s bitmap is gone).
-fn decode(bitmap: *mut GpBitmap) -> Result<(Picture, u16), Refused> {
+fn decode(bitmap: *mut GpBitmap, max_side: i32) -> Result<(Picture, u16), Refused> {
     let image = bitmap as *mut GpImage;
     let (mut w, mut h) = (0u32, 0u32);
     // SAFETY: a live bitmap; plain queries into locals.
@@ -314,9 +330,16 @@ fn decode(bitmap: *mut GpBitmap) -> Result<(Picture, u16), Refused> {
     if !display::size_taken(i64::from(w), i64::from(h)) {
         return Err(if w == 0 || h == 0 { Refused::Unreadable } else { Refused::TooLarge });
     }
+    if i64::from(w) > i64::from(max_side) || i64::from(h) > i64::from(max_side) {
+        return Err(Refused::TooLarge);
+    }
     let (w, h) = (w as i32, h as i32);
     let orientation = orientation(image);
-    let mut pixels = vec![0u32; (w as usize) * (h as usize)];
+    // What memory cannot hold is refused, never a crash.
+    let n = (w as usize) * (h as usize);
+    let mut pixels: Vec<u32> = Vec::new();
+    pixels.try_reserve_exact(n).map_err(|_| Refused::TooLarge)?;
+    pixels.resize(n, 0);
     let rect = GpRect { X: 0, Y: 0, Width: w, Height: h };
     // GDI+ writes straight into `pixels` (ImageLockModeUserInputBuf: 4), rows of w * 4 bytes.
     let mut data = BitmapData { Width: w as u32, Height: h as u32, Stride: w * 4, PixelFormat: PIXEL_FORMAT_32BPP_ARGB, Scan0: pixels.as_mut_ptr().cast(), Reserved: 0 };
@@ -366,6 +389,26 @@ pub mod tests {
     //! The tests write their own pictures into the scratch folder: never a picture of anyone's.
     use super::*;
     use std::ptr::null;
+
+    /// Only a plain 24-bit bitmap may be written back by Paint; a picture over Paint's side is
+    /// refused by its size before it is decoded.
+    #[test]
+    fn plain_24_bit_bitmaps_and_the_side_limit() {
+        let mut p = bevel_core::paint_app::picture::Picture::new(5, 3, 0xFF0000);
+        p.set(1, 1, 0x00FF00);
+        let bmp = bevel_core::paint_app::bmp::write24(&p);
+        assert!(is_plain_bmp24(&bmp));
+        let mut b32 = bmp.clone();
+        b32[28] = 32;
+        assert!(!is_plain_bmp24(&b32));
+        let mut packed = bmp.clone();
+        packed[30] = 1;
+        assert!(!is_plain_bmp24(&packed));
+        assert!(!is_plain_bmp24(b"\x89PNG\r\n\x1a\n"));
+        assert_eq!(read_owned_within(std::borrow::Cow::Borrowed(&bmp[..]), 4).err(), Some(Refused::TooLarge));
+        let read = read_owned_within(std::borrow::Cow::Borrowed(&bmp[..]), 5).unwrap();
+        assert_eq!((read.width, read.height), (5, 3));
+    }
     use windows_sys::Win32::Graphics::GdiPlus::{GdipCreateBitmapFromScan0, GdipGetImageEncoders, GdipGetImageEncodersSize, GdipSaveImageToFile, ImageCodecInfo};
 
     /// A test picture: a gradient with fine lines (every pixel says where it is).

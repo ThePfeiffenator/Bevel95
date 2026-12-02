@@ -120,7 +120,8 @@ fn a_panic_on_a_worker_thread_closes_the_programs_windows() {
     assert!(alive(other), "Windows' own windows of the program stay");
 
     let log = std::fs::read_to_string(scratch.join("Bevel95").join("bevel95.log")).unwrap();
-    assert!(log.contains("PANIC: ") && log.contains("worker thread: the program's windows are closed"), "{log}");
+    assert!(log.contains("PANIC on the thread ") && log.contains("worker thread: the program's windows are closed"), "{log}");
+    assert!(!log.contains("a test panic on a worker thread"), "a panic's message never reaches the log: {log}");
     // SAFETY: this thread's own windows.
     unsafe {
         DestroyWindow(hidden);

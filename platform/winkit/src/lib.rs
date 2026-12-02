@@ -31,6 +31,7 @@ pub mod clipboard;
 pub mod com;
 pub mod confirm;
 pub mod copy;
+pub mod document;
 pub mod dragdrop;
 pub mod file_ops;
 pub mod file_window;

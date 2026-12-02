@@ -31,7 +31,11 @@ pub fn install(after: fn(on_main_thread: bool)) {
     // SAFETY: a plain query.
     MAIN.store(unsafe { GetCurrentThreadId() }, Ordering::SeqCst);
     std::panic::set_hook(Box::new(move |info| {
-        log(&format!("PANIC: {info}"));
+        // Only where it happened, never its message: a message can hold a person's text (a string
+        // cut at a wrong place prints the string; the review of 2026-12-01, finding 7).
+        let thread = std::thread::current().name().unwrap_or("unnamed").to_string();
+        let at = info.location().map_or_else(|| "an unknown place".to_string(), |l| format!("{}:{}", l.file(), l.line()));
+        log(&format!("PANIC on the thread \"{thread}\" at {at} (its message is not logged)"));
         HAPPENED.store(true, Ordering::SeqCst);
         // SAFETY: a plain query.
         let on_main = unsafe { GetCurrentThreadId() } == MAIN.load(Ordering::SeqCst);

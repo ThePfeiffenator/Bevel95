@@ -451,6 +451,8 @@ pub struct PaintWindow {
     pub path: Option<String>,
     /// `history.changes()` when the picture was last new, opened or saved.
     saved_changes: u64,
+    /// Save may write into `path` (a 24-bit bitmap, or a file Paint saved itself).
+    writable: bool,
     size: (i32, i32),
     maximized: bool,
     active: bool,
@@ -516,6 +518,7 @@ impl PaintWindow {
             history: undo::History::default(),
             path: None,
             saved_changes: 0,
+            writable: false,
             size: FIRST_WINDOW,
             maximized: false,
             active: true,
@@ -557,10 +560,41 @@ impl PaintWindow {
     }
 
     /// Whether the picture changed since it was new, opened or saved (Exit, New and Open ask then).
+    /// Unfinished work counts too (the review of 2026-12-01, finding 3): a Polygon or Curve being
+    /// built, a stroke still held, a floating selection, an open text box.
     pub fn modified(&self) -> bool {
         self.history.changes() != self.saved_changes
             || self.selection.as_ref().is_some_and(|s| s.lifted())
-            || self.text.as_ref().is_some_and(|t| !t.text.is_empty())
+            || self.text.is_some()
+            || self.multi.is_some()
+            || self.stroke.is_some()
+    }
+
+    /// Everything unfinished is ended where it stands before the picture is saved: a stroke, a
+    /// Polygon or Curve (closed as a double click would), a floating selection, a text box.
+    pub fn finish_all(&mut self) {
+        if self.stroke.is_some() {
+            self.end_stroke();
+        }
+        self.finish_multi();
+        self.drop_selection();
+    }
+
+    /// Whether File > Save may write the picture back into `path`: only a 24-bit bitmap that
+    /// Paint's own writer gives back without loss (the review of 2026-12-01, finding 1). A JPEG,
+    /// PNG, GIF or a bitmap of another kind keeps its name in the title, and Save goes to Save As.
+    pub fn save_in_place(&self) -> bool {
+        self.path.is_some() && self.writable
+    }
+
+    /// The name Save As proposes: the file's own name with ".bmp" for a picture that may not be
+    /// written back (`holiday.jpg` -> `holiday.bmp`), else the file's name.
+    pub fn save_as_name(&self) -> String {
+        match self.path.as_deref() {
+            None => String::new(),
+            Some(p) if self.writable => p.rsplit(['\\', '/']).next().unwrap_or(p).to_string(),
+            Some(p) => format!("{}.bmp", file::title_name(p)),
+        }
     }
 
     /// Lays a new picture in: what was drawn, dragged or undone before goes, and so does Undo.
@@ -589,9 +623,11 @@ impl PaintWindow {
         self.take_picture(Picture::new(w, h, 0xFFFFFF), None);
     }
 
-    /// A picture opened from the file at `path` (first in the recent files).
-    pub fn opened(&mut self, picture: Picture, path: &str) {
+    /// A picture opened from the file at `path` (first in the recent files); `writable`: a 24-bit
+    /// bitmap Save may write back into (`save_in_place`).
+    pub fn opened(&mut self, picture: Picture, path: &str, writable: bool) {
         self.take_picture(picture, Some(path.to_string()));
+        self.writable = writable;
         self.recent = file::recent_with(&self.recent, path);
     }
 
@@ -600,6 +636,7 @@ impl PaintWindow {
     pub fn saved_as(&mut self, path: &str) {
         self.saved_changes = self.history.changes();
         self.path = Some(path.to_string());
+        self.writable = true;
         self.name = file::title_name(path);
         self.recent = file::recent_with(&self.recent, path);
         self.dirty = None;
@@ -3036,11 +3073,52 @@ mod tests {
         assert!(!w.modified() && !w.history.can_undo());
         assert_eq!((w.picture.w, w.picture.h, w.path.clone()), (10, 8, None));
         assert_eq!(w.title(), "untitled - Paint");
-        w.opened(Picture::new(3, 2, 0xFF0000), "D:\\x.png");
+        w.opened(Picture::new(3, 2, 0xFF0000), "D:\\x.png", false);
         assert!(!w.modified());
         assert_eq!(w.title(), "x - Paint");
         assert_eq!(w.recent[0], "D:\\x.png");
         assert!(w.enabled(Command::Recent(1)) && !w.enabled(Command::Recent(2)));
+        // A PNG is never written back: Save goes to Save As with "x.bmp" proposed (finding 1).
+        assert!(!w.save_in_place());
+        assert_eq!(w.save_as_name(), "x.bmp");
+        w.opened(Picture::new(3, 2, 0xFF0000), "D:\\y.bmp", true);
+        assert!(w.save_in_place());
+        assert_eq!(w.save_as_name(), "y.bmp");
+        w.opened(Picture::new(3, 2, 0xFF0000), "D:\\deep.bmp", false);
+        assert_eq!((w.save_in_place(), w.save_as_name().as_str()), (false, "deep.bmp"));
+        w.saved_as("D:\\deep2.bmp");
+        assert!(w.save_in_place(), "a file Paint wrote itself is written back");
+    }
+
+    /// An unfinished Polygon, Curve, floating selection or open text box is a change: leaving asks
+    /// (finding 3); `finish_all` ends a Polygon as a double click would, as one Undo step.
+    #[test]
+    fn unfinished_work_counts_as_a_change() {
+        let mut w = PaintWindow::new(Era::Win98, (60, 60));
+        w.set_size((400, 400), false);
+        let (ox, oy) = w.canvas_origin();
+        w.tool = Tool::Polygon;
+        w.press(Some(Part::Canvas), ox + 10, oy + 10);
+        w.drag(Part::Canvas, 0, 0, ox + 40, oy + 10);
+        w.dropped(Part::Canvas, ox + 40, oy + 10);
+        assert_eq!(w.history.len(), 0, "still open");
+        assert!(w.modified(), "an open Polygon is a change");
+        w.finish_all();
+        assert_eq!(w.history.len(), 1, "closed into one step");
+        assert!(w.modified());
+        w.saved_as("C:\\p.bmp");
+        assert!(!w.modified());
+        w.tool = Tool::Curve;
+        w.press(Some(Part::Canvas), ox + 5, oy + 50);
+        w.dropped(Part::Canvas, ox + 55, oy + 50);
+        assert!(w.modified(), "a Curve without its bends is a change");
+        w.finish_all();
+        w.saved_as("C:\\p.bmp");
+        w.tool = Tool::Text;
+        w.press(Some(Part::Canvas), ox + 5, oy + 5);
+        w.drag(Part::Canvas, 0, 0, ox + 50, oy + 30);
+        w.dropped(Part::Canvas, ox + 50, oy + 30);
+        assert!(w.text.is_some() && w.modified(), "an open text box is a change");
     }
 
     #[test]

@@ -100,6 +100,22 @@ pub const TOO_LARGE: &str = "This picture is too large for Paint. Paint opens pi
 /// What Save says when the file could not be written (Bevel95's own words; the old file is as it was).
 pub const CANNOT_SAVE: &str = "Paint could not save this file. The disk may be full or write-protected, or the file is in use. The file on the disk has not been changed.";
 
+/// A save refused before anything was written (Bevel95's own words; the review of 2026-12-01).
+pub fn read_only(path: &str) -> String {
+    format!("The file {path} is read-only, so Paint does not save over it.\n\nUse Save As to save the picture under another name.")
+}
+pub fn several_names(path: &str) -> String {
+    format!(
+        "The file {path} has more than one name on the disk (a hard link). Paint does not write over such a file, so it has not been changed.\n\nUse Save As to save the picture under another name."
+    )
+}
+pub fn bad_name(path: &str) -> String {
+    let name = path.rsplit(['\\', '/']).next().unwrap_or(path);
+    format!("Windows cannot keep a file named \"{name}\" (a name may not end in a dot or a space, nor be a device's name such as CON or NUL).\n\nChoose another name.")
+}
+/// Reading or saving stopped inside Paint (a fault of Paint's: the review's finding 7).
+pub const WORK_FAILED: &str = "Paint could not finish reading or saving the file because of an error inside Paint. Your picture is still here: save it, under another name if need be.";
+
 /// File > Set As Wallpaper (Tiled / Centered): background.txt's text with the look's wallpaper
 /// made the picture's file (its whole path, as Display Properties' Browse... keeps a person's own
 /// picture), tiled or centred; the look's pattern and every other look's lines stay.

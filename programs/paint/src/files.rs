@@ -6,11 +6,13 @@
 //! - Windows 11's own Open and Save As windows (`winkit::file_window`) and every file read or
 //!   written run on a thread of their own (`winkit::off_thread`): Paint's window never freezes on
 //!   a slow drive; it is disabled meanwhile, so nothing changes the picture under a save.
-//! - Saving is writing a person's file: under a temporary name in the same folder, then put in
-//!   place in one step (`state_file::write_whole`), so a failed save leaves the old file whole.
-//!   Over an existing file only after Windows' own Save As window asked (or Save to the file
-//!   already open). A file that could not be read never becomes a blank picture: the picture
-//!   shown stays and a message says why.
+//! - Saving is writing a person's file (`winkit::document::write_document`): under a temporary
+//!   name in the same folder, then put in place by Windows' ReplaceFileW (the old file's
+//!   attributes, permissions and streams kept), so a failed save leaves the old file whole. Over
+//!   an existing file only after Windows' own Save As window asked, or Save to a 24-bit bitmap
+//!   Paint opened or saved (a JPEG, PNG, GIF or another bitmap goes to Save As). A file that
+//!   could not be read never becomes a blank picture: the picture shown stays and a message says
+//!   why.
 //! - The log gets no file names (the log's rule).
 
 use std::cell::{Cell, RefCell};
@@ -23,7 +25,8 @@ use bevel_winkit::file_window::{self, Ask};
 use bevel_winkit::kit::{self, Hosted, Kind};
 use bevel_winkit::log::log;
 use bevel_winkit::picture_file::{self, Refused};
-use bevel_winkit::{off_thread, state_file};
+use bevel_winkit::document::{self, Refusal};
+use bevel_winkit::off_thread;
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowRect, SetWindowTextW};
 
@@ -219,15 +222,20 @@ pub fn copy_to() {
     hold(true);
     let started = off_thread::run("paint copy-to window", move || file_window::save(&ask), move |chosen| {
         let Some(path) = chosen else { return hold(false) };
-        let path = file::with_extension(&path);
+        // The window's path exactly as it gave it (it added ".bmp" itself and asked before a file
+        // that exists); a name Windows cannot keep is refused (the review of 2026-12-01, 6).
+        if document::bad_name(&path) {
+            hold(false);
+            return message(&file::bad_name(&path));
+        }
+        let writing = path.clone();
         let started = off_thread::run(
             "paint copy to",
-            move || state_file::write_whole(Path::new(&path), &bytes).map_err(|e| e.raw_os_error()),
-            |result| {
+            move || document::write_document(Path::new(&writing), &bytes),
+            move |result| {
                 hold(false);
-                if let Err(code) = result {
-                    log(&format!("Paint: a selection could not be saved (error {code:?}); the file on the disk is as it was"));
-                    message(file::CANNOT_SAVE);
+                if let Err(why) = result {
+                    refused(&path, why, "a selection");
                 }
             },
         );
@@ -246,11 +254,17 @@ fn read_as(path: String, paste: bool) {
     let reading = path.clone();
     let started = off_thread::run(
         "paint read",
-        move || picture_file::load_file(Path::new(&reading)).and_then(|b| picture_file::read_owned(std::borrow::Cow::Owned(b))),
+        move || {
+            // Whether Save may write the picture back (a plain 24-bit bitmap), and the picture,
+            // refused by its size before it is decoded.
+            let bytes = picture_file::load_file(Path::new(&reading))?;
+            let plain = picture_file::is_plain_bmp24(&bytes);
+            picture_file::read_owned_within(std::borrow::Cow::Owned(bytes), bevel_core::paint_app::settings::MAX_SIDE).map(|p| (p, plain))
+        },
         move |result| {
             hold(false);
             let refused = match result {
-                Ok(picture) => match file::canvas_of(picture.width, picture.height, &picture.pixels) {
+                Ok((picture, plain)) => match file::canvas_of(picture.width, picture.height, &picture.pixels) {
                     Some(canvas) if paste => {
                         kit::update::<Paint>(|p| {
                             p.form.paste_picture(canvas);
@@ -260,7 +274,7 @@ fn read_as(path: String, paste: bool) {
                     }
                     Some(canvas) => {
                         kit::update::<Paint>(|p| {
-                            p.form.opened(canvas, &path);
+                            p.form.opened(canvas, &path, plain);
                             p.settings.folder = file::folder_of(&path);
                         });
                         show_title();
@@ -287,28 +301,36 @@ fn read_as(path: String, paste: bool) {
     }
 }
 
-/// File > Save: to the picture's file, or through Save As when it has none; then `after`.
+/// File > Save: to the picture's file when Paint may write it back (a plain 24-bit bitmap, or a
+/// file Paint saved), else through Save As, as if the picture had no file (a JPEG, PNG, GIF or
+/// another bitmap is never overwritten with a 24-bit bitmap: the review of 2026-12-01, 1); then
+/// `after`.
 pub fn save(after: Option<After>) {
     if busy() {
         return;
     }
-    match kit::with::<Paint, _>(|p| p.form.path.clone()).flatten() {
+    match kit::with::<Paint, _>(|p| p.form.save_in_place().then(|| p.form.path.clone()).flatten()).flatten() {
         Some(path) => write(path, after),
         None => save_as(after),
     }
 }
 
-/// File > Save As: Windows' Save As window (it asks itself before a file that exists is
-/// chosen), `.bmp` added when no extension is typed; then the picture written, then `after`.
+/// File > Save As: Windows' Save As window (it adds ".bmp" when no extension is typed and asks
+/// itself before a file that exists is chosen); the path used exactly as it comes back; then the
+/// picture written, then `after`.
 pub fn save_as(after: Option<After>) {
     if busy() {
         return;
     }
-    let name = kit::with::<Paint, _>(|p| p.form.path.as_deref().map(file::title_name)).flatten().unwrap_or_default();
+    let name = kit::with::<Paint, _>(|p| p.form.save_as_name()).unwrap_or_default();
     let Some(ask) = ask("Save As", &file::SAVE_KINDS, &name, Some("bmp")) else { return };
     hold(true);
     let started = off_thread::run("paint save window", move || file_window::save(&ask), move |chosen| match chosen {
-        Some(path) => write(file::with_extension(&path), after),
+        Some(path) if document::bad_name(&path) => {
+            hold(false);
+            message(&file::bad_name(&path));
+        }
+        Some(path) => write(path, after),
         None => hold(false),
     });
     if !started {
@@ -320,9 +342,10 @@ pub fn save_as(after: Option<After>) {
 /// on success the title names it, it is unchanged from now on, and `after` follows; on a failure
 /// the old file is as it was, a message says so, and `after` does not follow.
 fn write(path: String, after: Option<After>) {
-    // A floating selection is dropped first: the file has what the window shows.
+    // Everything unfinished is ended first (a Polygon, a Curve, a floating selection, a text box):
+    // the file has what the window shows.
     let Some(bytes) = kit::with::<Paint, _>(|p| {
-        p.form.drop_selection();
+        p.form.finish_all();
         bmp::write24(&p.form.picture)
     }) else {
         return;
@@ -332,7 +355,7 @@ fn write(path: String, after: Option<After>) {
     let writing = path.clone();
     let started = off_thread::run(
         "paint save",
-        move || state_file::write_whole(Path::new(&writing), &bytes).map_err(|e| e.raw_os_error()),
+        move || document::write_document(Path::new(&writing), &bytes),
         move |result| {
             hold(false);
             match result {
@@ -346,10 +369,7 @@ fn write(path: String, after: Option<After>) {
                         go(after);
                     }
                 }
-                Err(code) => {
-                    log(&format!("Paint: a picture could not be saved (error {code:?}); the file on the disk is as it was"));
-                    message(file::CANNOT_SAVE);
-                }
+                Err(why) => refused(&path, why, "a picture"),
             }
         },
     );
@@ -358,8 +378,35 @@ fn write(path: String, after: Option<After>) {
     }
 }
 
-/// A file given on the command line ("Open with", a double-click on a picture): opened at the start.
+/// A save refused or failed: the log (no name) and the plain message; the file is as it was.
+fn refused(path: &str, why: Refusal, what: &str) {
+    match why {
+        Refusal::ReadOnly => message(&file::read_only(path)),
+        Refusal::SeveralNames => {
+            log(&format!("Paint: {what} was not saved over a file with several names (hard links)"));
+            message(&file::several_names(path));
+        }
+        Refusal::BadName => message(&file::bad_name(path)),
+        Refusal::Failed(code) => {
+            log(&format!("Paint: {what} could not be saved (error {code:?}); the file on the disk is as it was"));
+            message(file::CANNOT_SAVE);
+        }
+    }
+}
+
+/// A reading or saving thread stopped inside Paint (a panic, logged by the panic rule without its
+/// message): the window is given back, the picture shown stays and a message says so, so the
+/// picture can still be saved (the review of 2026-12-01, 7).
+pub fn work_failed() {
+    hold(false);
+    message(file::WORK_FAILED);
+}
+
+/// A file given on the command line ("Open with", a double-click on a picture): opened at the
+/// start. Made whole against the folder Paint was started in, before the working folder becomes
+/// the profile (the review of 2026-12-01, 8).
 pub fn from_command_line() -> Option<String> {
     // A path that is not text is no path to keep (never a lossy one).
-    std::env::args_os().skip(1).filter_map(|a| a.into_string().ok()).find(|a| !a.starts_with("--") && !a.is_empty())
+    let arg = std::env::args_os().skip(1).filter_map(|a| a.into_string().ok()).find(|a| !a.starts_with("--") && !a.is_empty())?;
+    std::path::absolute(&arg).ok().and_then(|p| p.into_os_string().into_string().ok())
 }

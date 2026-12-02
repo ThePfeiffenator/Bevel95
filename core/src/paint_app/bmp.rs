@@ -114,8 +114,9 @@ pub fn read_dib(bytes: &[u8]) -> Option<Picture> {
             return 0;
         }
         let shift = mask.trailing_zeros();
-        let max = mask >> shift;
-        ((v & mask) >> shift) * 255 / max
+        let max = u64::from(mask >> shift);
+        // In 64 bits: a mask wider than 24 bits would overflow 32 (the review of 2026-12-01, 12).
+        (u64::from((v & mask) >> shift) * 255 / max) as u32
     };
     // Is the alpha channel used at all? A 32-bit DIB with all-zero alpha is opaque.
     let mut uses_alpha = false;
@@ -169,6 +170,26 @@ pub fn read_dib(bytes: &[u8]) -> Option<Picture> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A hostile header: 32-bit bit fields whose masks are all 32 bits wide. No overflow (the
+    /// tests run with overflow checks), a picture comes back.
+    #[test]
+    fn whole_word_bit_fields_do_not_overflow() {
+        let mut b = vec![0u8; 40 + 12 + 4 * 2];
+        b[0..4].copy_from_slice(&40u32.to_le_bytes());
+        b[4..8].copy_from_slice(&2i32.to_le_bytes());
+        b[8..12].copy_from_slice(&1i32.to_le_bytes());
+        b[12..14].copy_from_slice(&1u16.to_le_bytes());
+        b[14..16].copy_from_slice(&32u16.to_le_bytes());
+        b[16..20].copy_from_slice(&3u32.to_le_bytes());
+        for i in 0..3 {
+            b[40 + 4 * i..44 + 4 * i].copy_from_slice(&u32::MAX.to_le_bytes());
+        }
+        b[52..56].copy_from_slice(&u32::MAX.to_le_bytes());
+        let p = read_dib(&b).expect("a picture");
+        assert_eq!((p.w, p.h), (2, 1));
+        assert_eq!(p.get(0, 0), Some(0xFFFF_FFFF), "every field full: white");
+    }
 
     #[test]
     fn the_clipboard_dib_goes_out_and_comes_back_in_every_depth() {

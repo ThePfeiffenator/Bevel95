@@ -505,6 +505,12 @@ impl<H: Hosted> Host<H> {
                 }
                 (Some(0), Vec::new(), false)
             }
+            // A press on the window while it is disabled (HTERROR): a file window of Windows' open
+            // for it comes forward (the review of 2026-12-01, finding 15); Windows still beeps.
+            WM_SETCURSOR if (lparam as u32 & 0xffff) == 0xfffe && matches!((lparam as u32) >> 16, WM_LBUTTONDOWN | WM_RBUTTONDOWN) => {
+                crate::file_window::bring_forward();
+                return (None, Vec::new());
+            }
             WM_SETCURSOR if (lparam as u32 & 0xffff) == HTCLIENT && form.context_help() => {
                 // SAFETY: IDC_HELP is a shared system cursor.
                 unsafe { SetCursor(LoadCursorW(null_mut(), IDC_HELP)) };

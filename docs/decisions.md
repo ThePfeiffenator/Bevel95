@@ -10221,6 +10221,54 @@ although Ctrl+F worked, because lighting it changes the golden picture `win98-pa
 at the owner's word the entry is lit (`PaintWindow::enabled`) and that one golden picture was drawn again
 (`cargo regen-golden`: no other golden picture changed, by git).
 
+
+### Repairs after the review of 2026-12-01 (Paint)
+
+A fresh reader reviewed Paint's and Notepad's file code (`private/review/paint-notepad-review.md`); each finding
+was checked in the code before it was repaired. The shared parts (the safe save of a person's document, the
+file window, the panic rule) are described under "Notepad", "Repairs after the review of 2026-12-01".
+
+- **1 (A): Save never writes a bitmap into another kind of file.** Open decides from the file's own bytes
+  (`picture_file::is_plain_bmp24`: "BM", a header of 40 bytes or more, one plane, 24 bits, BI_RGB) whether Paint's
+  24-bit writer gives the picture back without loss. Only then may File > Save write into the opened file
+  (`PaintWindow::save_in_place`); a JPEG, PNG, GIF or a bitmap of 1, 4, 8, 16 or 32 bits, packed or with bit fields,
+  goes to Save As exactly as if the picture had no file, with `<name>.bmp` proposed in the same folder
+  (`save_as_name`; for a bitmap of another kind that is its own name, and Windows' window asks before writing over
+  it). The title keeps the opened name until a save succeeds. "Save changes?" > Yes takes the same path. Set As
+  Wallpaper's rule is unchanged: it is offered once the picture has a file, and it names the file as it is on the
+  disk. Tests: `programs/paint/tests/saving.rs` `save_never_writes_a_bitmap_into_another_kind_of_file` (JPEG,
+  PNG, GIF, 8-bit and 32-bit bitmaps go to Save As, a 24-bit one is written back, every opened file untouched),
+  `paint_app` `a_changed_picture_is_marked_until_saved` (the proposed names), `picture_file` `plain_24_bit_bitmaps_and_the_side_limit`.
+  Live: a PNG opened from the command line, drawn on, Ctrl+S: Windows' Save As window came up in front, owned by
+  Paint; Esc; the X asked "Save changes to ...photo.png?"; No; the PNG's bytes were unchanged (by its hash).
+  PROVISIONAL: Paint may later save PNG or JPEG itself (98 could not; a question for the owner in todo.md).
+- **2 (A): Windows ending.** Paint answers WM_QUERYENDSESSION as Notepad does (`Hosted::query_end_session`): with
+  an unsaved picture it says not yet, posts itself a close and asks its question; the log says so.
+- **3 (A): unfinished work is a change.** `PaintWindow::modified` also counts a Polygon or Curve being built, a
+  stroke still held and an open text box (empty or not), besides the floating selection; every save ends them
+  first (`finish_all`: the stroke ended, the Polygon or Curve closed as a double click would, the selection
+  stamped, the text box committed), so the file has what the window shows. Test:
+  `unfinished_work_counts_as_a_change`.
+- **6 (B): the extension.** Paint no longer adds ".bmp" to the path Windows' Save As window returns: the window
+  itself adds it (`lpstrDefExt`, the same as IFileDialog's default extension) before it asks about a file that
+  exists, so the path is used exactly as it comes back (Save As and Copy To). A name Windows cannot keep (ending in a
+  dot or a space, CON, PRN, AUX, NUL, COM1..9, LPT1..9) is refused with a plain message (`document::bad_name`).
+- **12 (C): `read_dib`'s bit fields** are computed in 64 bits: a mask 32 bits wide no longer overflows. Test:
+  `bmp::tests::whole_word_bit_fields_do_not_overflow` (a hostile header, all masks 0xFFFFFFFF).
+- **13 (C): sizes before decoding.** Open and Paste From refuse a picture wider or taller than 4096 by the size
+  GDI+ reads from its header, before its pixels are decoded (`picture_file::read_owned_within`), and the pixels'
+  memory is asked for with `try_reserve` (a picture this PC cannot hold now is "too large", never a crash). The
+  clipboard's picture was already refused by its header's size before anything was made (`read_dib`).
+- **14 (C): a large ellipse.** `tools::ellipse_outline` finds its points once through a set instead of searching
+  its list (it was quadratic in the outline); the order of the points is unchanged (every golden picture equal).
+  The rest of the finding (the row scans of the inside, the wide lines' bounding box) is left: the review rates it
+  sluggish, not a hang, at 4096 x 4096 only.
+- **7, 8, 15** as Notepad's (below): a reading or saving thread that panics gives the window back with a message;
+  a relative file name on the command line is made whole before the working folder changes; a click on Paint while
+  Windows' file window is open brings that window forward.
+- Not changed: the smaller points about Paste of a selection over 4096 (Paint's own copy is not used as a
+  fallback) and the "too large" words for a compressed clipboard picture.
+
 ## Notepad (2026-12-01; the owner: "we should get agents tracing basic notepad (single font / size, single format)")
 
 Windows 98's NOTEPAD.EXE 4.10.1998 first, with one font at one size (the look's own) and one file format. The
@@ -10455,3 +10503,63 @@ forward and gives it the keyboard (`SetFocus`). Test: `off_thread::tests::a_held
 (a window of the test's own thread loses the keyboard when held and has it again after; it is never brought
 forward in the test). Live after the repair: the same try opened the Attributes window
 (`private/scratch/paint-live/caps/focus-after-box.png`).
+
+### Repairs after the review of 2026-12-01 (Notepad, and what both programs share)
+
+The reader's findings (`private/review/paint-notepad-review.md`); Paint's own ones are under "Paint".
+
+- **4 and 5 (B): a person's document is saved by `winkit::document::write_document`**, a new function beside
+  `state_file::write_whole` (Bevel95's own settings and state files are written as before: the review showed no
+  fault there). The new bytes go to a temporary file beside the document, flushed to the disk; an existing
+  document is then replaced through Windows' **ReplaceFileW**, which carries the old file's attributes (hidden,
+  compressed), its permissions, its other streams, its object id, its encryption and its creation time over to the
+  new one. The old file is moved to a backup name first and deleted after, so that each failure Windows can report
+  leaves the old or the new file under the document's name, never neither (without a backup name, Windows' error
+  1176 would leave neither: the review's description of that case was read in Windows' documentation and is not
+  relied on); error 1177 puts the old file back. Only where ReplaceFileW is not offered (errors 1 and 50: some
+  network servers) is the new file moved over the old one. A new document is moved in without replacing (a file
+  that appeared meanwhile is never written over). **A document with more than one name (hard link) is refused**
+  with a plain message: no way of writing it was found that keeps its other names and can never leave it short
+  (the old code truncated it in place); Save As writes another file. A read-only document is refused with the true
+  reason (Notepad said "Cannot create"; it now says the file is read-only). Tests (`document::tests`, on scratch
+  files): a new and a replaced document with no temporary or backup file left, a hidden file still hidden and a
+  second stream kept after a save, a read-only, a hard-linked and a held file refused with the old bytes whole
+  and nothing left over, a path over 260 characters saved twice, names Windows cannot keep refused; Notepad's and
+  Paint's `tests/saving.rs` now go through it.
+- **10 (C): temporary files** are named `<name>.bevel95-save-<process>-<n>.tmp` (the backup
+  `.bevel95-old-...tmp`), at most 100 characters of the document's name, so a person who finds one left by a power
+  cut sees what it is; one older than a day is cleared at the next save in that folder; only names of exactly that
+  form are ever removed (`is_leftover`, tested), and a temporary file that cannot be removed is logged (no name).
+- **11 (C): long paths.** Every call of the save takes the long-path form (`document::verbatim`: `\\?\C:\...`,
+  `\\?\UNC\...`); Notepad reads through it too.
+- **6 (B): the extension.** Notepad never added one itself; both programs now refuse a name Windows cannot keep
+  with a plain message (`document::bad_name`). Windows' Save As window adds the default extension and asks before an
+  existing file (`lpstrDefExt`, OFN_OVERWRITEPROMPT: GetSaveFileNameW's form of IFileDialog::SetDefaultExtension);
+  the path is used exactly as it comes back, so no name differs from what was checked.
+- **7 (B): a panic on a reading or saving thread.** `off_thread::run` catches it (after the panic hook logged it)
+  and calls the program's failure handler on the window's thread (`off_thread::on_failure`): Notepad and Paint give
+  the window back (the hold released), keep the text or picture shown and say plainly that reading or saving
+  stopped inside the program, so the work can be saved; the panic rule's close request that came first was
+  ignored while busy, so the program stays until the person closes it (an exception to the panic rule, for
+  programs that hold a person's work). The panic hook now logs the thread and the place only, never the panic's
+  message (a string cut at a wrong place prints the string): `panic_rule.rs` checks it. A panic on the window's
+  own thread still ends the program at once and its unsaved work is lost (no emergency copy is kept: the owner's
+  choice, in todo.md). Test: `off_thread::tests::a_panicking_work_calls_the_failure_handler`.
+- **8 (B): a relative name on the command line** is made whole (`std::path::absolute`) against the folder the
+  program was started in, before the working folder becomes the profile (both programs).
+- **9 (B/C): "changed on the disk".** The stamp is the file's size, last change, volume and file number
+  (`document::Identity`), taken from the handle that reads the file, before and after reading: a file changed while
+  it was read is not opened ("...was changed by another program while Notepad read it. Open it again."). At Save the
+  file is opened again and its stamp compared; after a save the stamp is taken from the saved file. The gap that
+  remains: another program that writes the same number of bytes into the same file and then sets its old time back
+  (some copy and sync tools can) is not seen; a hash of the bytes was not added.
+- **13 (C): memory.** Notepad reads at most 512 MB + 1 byte even from a file that grows while it is read
+  (`take`), and asks for the memory of decoding's peak (six times the file, the measured peak being about five)
+  before decoding; what this PC cannot hold now is refused with 98's too-large words. The gap: memory another program
+  takes between that check and the decoding.
+- **15 (C): the file window behind other windows.** A press on the program's window while it is disabled for a file
+  window (Windows' HTERROR) brings that file window forward (`file_window::bring_forward`, in the kit's
+  WM_SETCURSOR), for every program that uses Windows' Open and Save As windows.
+- **Smaller points**: Save As now says when the text is saved as UTF-8 because the file's own encoding cannot hold
+  it. Not changed: a pasted unpaired UTF-16 half becomes U+FFFD in the text (never in a file unasked); Find on
+  100 MB cannot be cancelled; two Paints on one file (the later save wins).
