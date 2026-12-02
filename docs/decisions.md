@@ -10683,3 +10683,23 @@ Ids are "<folder>/<n>.mail"; any other form is refused, so no id reaches outside
   (98 blended it with the selection's navy; those rows are not compared).
 - windows-sys features of `mail`: `Win32_Foundation`, `Win32_Graphics_Gdi`, `Win32_System_SystemInformation`
   (GetLocalTime), `Win32_UI_Input_KeyboardAndMouse`, `Win32_UI_WindowsAndMessaging`. None added elsewhere.
+
+**Step 4 (done before steps 2 and 3, so the window can be reached): Outlook Express a member of Bevel95.**
+- `core::programs::OWN_PROGRAMS` lists Outlook Express (mail.exe) in Programs itself, as 98 with IE 4 had it (the
+  survey's plan) and 2000 too, with MSIMN.EXE's 4-bit envelope; from that one list come the Programs menu, Setup's
+  companions (nine now: install, update, remove and Remove's check that no program runs) and the Programs page.
+  `log::OWN_PROGRAMS`, `tools\install.ps1`, `tools\release.ps1` carry mail.exe; its file's icon is group 2's
+  4-bit pictures (`tools/build/program_icon.rs`: the file icon wants 16 colors). Not under the XP and 7 styles.
+- **Quick Search**: "outlook" and "express" find it by its name, and "mail", "email", "e-mail" by its other words
+  (`find::other_words`: a program's words now count as a command's always did; Bevel95's own before another of
+  the same name). Test: `find::tests::mail_words_find_outlook_express`.
+- **Quick Launch**: 98's set already had "Launch Outlook Express"; it now starts Bevel95's own Outlook Express (as
+  Internet Explorer's icon starts Bevel95's browser), the person's registered mail program only where mail.exe is
+  missing.
+- **Its data**: `mail.txt` (the window and layout) in `OWN_FILES` and `DATA_FILES`, and the `Mail\` folder, in
+  docs/files.md. **Setup's Remove asks before deleting the mailbox** as it asks about the browser's `Web data`:
+  the same rules (asked in plain words what it holds, No the default, without a yes it stays and the data folder
+  with it, and the closing message says where it was kept); `state_file::MAIL_DATA`.
+- **Left for the next round**: the desktop's Outlook Express icon (98 put one there with IE 4; the way the Internet
+  icon was added, `desktop_icons::NEWCOMER`, takes one newcomer and needs widening for a second).
+- Under 95 and 2000 it shows the 98 version, its frame the look's (PROVISIONAL); not under the XP and 7 styles.

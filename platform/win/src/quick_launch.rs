@@ -220,8 +220,13 @@ fn run() {
         }
         if ask_programs {
             // Internet Explorer's icon starts Bevel95's own browser (brief 125), never the
-            // person's: the person's own browser shortcuts in this folder stay theirs.
-            programs = (crate::start_menu::own_program_target("explorer-web.exe"), registered("mailto"));
+            // person's: the person's own browser shortcuts in this folder stay theirs. Outlook
+            // Express's starts Bevel95's own Outlook Express (decisions.md, "Outlook Express"),
+            // the person's mail program only where Bevel95's is missing.
+            programs = (
+                crate::start_menu::own_program_target("explorer-web.exe"),
+                crate::start_menu::own_program_target("mail.exe").or_else(|| registered("mailto")),
+            );
         }
         if published_programs.as_ref() != Some(&programs) {
             publish(&programs);

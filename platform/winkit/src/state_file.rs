@@ -431,6 +431,10 @@ pub const OWN_FILES: [&str; 22] = [
 /// writing; Setup's Remove takes it away only after asking (`install::remove`).
 pub const WEB_DATA: &str = "Web data";
 
+/// Outlook Express's play mailbox in the data folder (`programs/mail`): the person's own messages;
+/// Setup's Remove takes it away only after asking, as the web data (`install::remove`).
+pub const MAIL_DATA: &str = "Mail";
+
 /// Whether `name` is one of `write_whole`'s temporary names for one of Bevel95's own state files:
 /// `<own file>.<digits>.<digits>.tmp`.
 fn is_leftover_name(name: &str) -> bool {

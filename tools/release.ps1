@@ -31,7 +31,7 @@ if (Test-Path -LiteralPath $out) { throw "$out exists already; move it away firs
 & $cargo build --workspace --release --manifest-path $manifest
 if ($LASTEXITCODE -ne 0) { throw "The build failed; no release was made." }
 $release = Join-Path $meta.target_directory "release"
-$companions = @("bevel-help.exe", "folders.exe", "minefield.exe", "solitaire.exe", "calculator.exe", "explorer-web.exe", "paint.exe", "notepad.exe")
+$companions = @("bevel-help.exe", "folders.exe", "minefield.exe", "solitaire.exe", "calculator.exe", "explorer-web.exe", "paint.exe", "notepad.exe", "mail.exe")
 $files = @("bevel95.exe") + $companions | ForEach-Object { Join-Path $release $_ }
 foreach ($file in $files) { if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "The build did not produce $file." } }
 # Never a program built by cargo test (the third safety review of 2026-11-18, suspected 1); the

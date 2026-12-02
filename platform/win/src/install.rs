@@ -1116,6 +1116,14 @@ fn remove(dir: &Path, here_installed: bool) {
         // (No is the default: nothing of the person's goes by a stray Enter)
         message(&web_data_question(dir), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES
     };
+    // Outlook Express's play mailbox: the same rule as the web data (asked, No the default; without
+    // a yes it stays, and with it the folder).
+    let mail_data = dir.join(MAIL_DATA);
+    let has_mail = plain_dir(&mail_data);
+    let take_mail = has_mail && {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{MB_DEFBUTTON2, MB_ICONQUESTION};
+        message(&mail_question(dir), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES
+    };
     let installed = dir.join("bevel95.exe");
     close_running_bar(&installed);
     // The bar's watchdog (a second bevel95.exe) wakes when the bar ends and writes its last log
@@ -1166,6 +1174,14 @@ fn remove(dir: &Path, here_installed: bool) {
     }
     // From here on nothing may write the log: its file is among the data files deleted last
     // (brief 130: a log line after it made a new bevel95.log, and the folder stayed).
+    if take_mail {
+        match remove_web_data(&mail_data) {
+            Ok(()) => log("setup: Outlook Express's play mailbox (Mail) was removed, as the person answered"),
+            Err(e) => errors.push(format!("{} ({e})", mail_data.display())),
+        }
+    } else if has_mail {
+        log("setup: Outlook Express's play mailbox (Mail) was kept, as the person answered");
+    }
     clear_data(dir, has_web_data, take_web_data, &mut errors, &mut |line| log(line));
     if here_installed {
         if !delete_after_exit(dir) {
@@ -1181,11 +1197,14 @@ fn remove(dir: &Path, here_installed: bool) {
         } else {
             concat!(bevel_core::product_name!(), " was removed from this computer.")
         };
-        let kept = if has_web_data && !take_web_data {
+        let mut kept = if has_web_data && !take_web_data {
             format!("\n\nThe web browser's data (the folder \"{WEB_DATA}\") was kept in\n{}\nDelete that folder to forget it.", dir.display())
         } else {
             String::new()
         };
+        if has_mail && !take_mail {
+            kept += &format!("\n\nOutlook Express's play mailbox (the folder \"{MAIL_DATA}\") was kept in\n{}\nDelete that folder to forget it.", dir.display());
+        }
         message(&format!("{done}{kept}"), MB_OK | MB_ICONINFORMATION);
     } else {
         message(&format!("Setup could not remove every file:\n{}", errors.join("\n")), MB_OK | MB_ICONWARNING);
@@ -1224,6 +1243,22 @@ fn clear_data(dir: &Path, has_web_data: bool, take_web_data: bool, errors: &mut 
 
 /// The web engine's data folder (brief 124, R6).
 const WEB_DATA: &str = state_file::WEB_DATA;
+/// Outlook Express's play mailbox (decisions.md, "Outlook Express").
+const MAIL_DATA: &str = state_file::MAIL_DATA;
+
+/// Remove's question about the play mailbox, in plain words: what the folder holds.
+fn mail_question(dir: &Path) -> String {
+    format!(
+        "Also delete Outlook Express's play mailbox?\n\n\
+         The folder \"{MAIL_DATA}\" in\n{}\nholds the messages of {}'s Outlook Express: its welcome message and \
+         every message you wrote, saved as a draft or put in the Outbox there (no real mail: nothing was sent \
+         or received).\n\n\
+         Yes deletes it. No keeps it (and with it the {} folder).",
+        dir.display(),
+        NAME,
+        NAME
+    )
+}
 
 /// Remove's words while the web browser is open (PROVISIONAL: Bevel95's own).
 const BROWSER_OPEN_REMOVE: &str = concat!(
@@ -2072,9 +2107,9 @@ mod tests {
         let bundle = Bundle::of(&one, &to).unwrap();
         assert!(bundle.packed);
         assert_eq!(bundle.bar, b"MZ bar 1", "the bar is the front part only");
-        assert_eq!(bundle.programs.len(), 8, "all eight companions");
+        assert_eq!(bundle.programs.len(), 9, "all nine companions");
         let staged = stage_all(&bundle, &to, true).unwrap();
-        assert_eq!(staged.len(), 9, "the bar and its eight companions");
+        assert_eq!(staged.len(), 10, "the bar and its nine companions");
         for s in &staged {
             s.commit().unwrap();
         }

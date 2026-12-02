@@ -183,7 +183,7 @@ pub fn programs(tree: &Folder) -> Vec<Program> {
                 target: item.target.clone(),
                 own: false,
                 command: None,
-                words: &[],
+                words: other_words(&item.name),
                 kind: Target::Unknown,
             });
         }
@@ -196,6 +196,14 @@ pub fn programs(tree: &Folder) -> Vec<Program> {
     let mut seen = HashSet::new();
     out.retain(|p| seen.insert((fold(&p.name), fold(&p.folder))));
     out
+}
+
+/// Other words that find a program by what it is for, not its name (lowercase).
+pub fn other_words(name: &str) -> &'static [&'static str] {
+    match name {
+        "Outlook Express" => &["mail", "email", "e-mail"],
+        _ => &[],
+    }
 }
 
 /// Whether a word of `name` (after a space or other mark that is neither letter nor digit)
@@ -247,12 +255,13 @@ pub fn find(programs: &[Program], text: &str) -> Vec<usize> {
                     2
                 }
             } else {
-                if !words.iter().all(|w| name.contains(w.as_str())) {
+                // A program's other words count too (Outlook Express: "mail", "email").
+                if !words.iter().all(|w| name.contains(w.as_str()) || p.words.iter().any(|o| o.contains(w.as_str()))) {
                     return None;
                 }
                 if name.starts_with(&whole) {
                     0
-                } else if a_word_begins(&name, &whole) {
+                } else if a_word_begins(&name, &whole) || p.words.iter().any(|w| w.starts_with(&whole)) {
                     1
                 } else {
                     2
@@ -991,6 +1000,17 @@ pub fn scroll_on(window: &mut FindWindow) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// "outlook", "mail" and "email" find Outlook Express; its other words find nothing else.
+    #[test]
+    fn mail_words_find_outlook_express() {
+        let program = |name: &str| Program { name: name.into(), folder: ROOT.into(), target: "t".into(), own: true, command: None, words: other_words(name), kind: Target::Unknown };
+        let list = vec![program("Notepad"), program("Outlook Express"), program("Paint")];
+        for text in ["outlook", "mail", "email", "e-mail", "express"] {
+            assert_eq!(find(&list, text), vec![1], "{text}");
+        }
+        assert!(find(&list, "mailbox").is_empty());
+    }
     use crate::kit::{Controller, Form};
     use crate::programs::Item;
 

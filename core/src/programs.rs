@@ -105,7 +105,7 @@ pub struct OwnProgram {
 
 /// Bevel95's own programs as the Programs menu lists them (the Help viewer is not one: it is
 /// opened from Help).
-pub const OWN_PROGRAMS: [OwnProgram; 7] = [
+pub const OWN_PROGRAMS: [OwnProgram; 8] = [
     OwnProgram {
         name: crate::minefield::form::TITLE,
         file: "minefield.exe",
@@ -142,6 +142,16 @@ pub const OWN_PROGRAMS: [OwnProgram; 7] = [
         file: "explorer-web.exe",
         folder: |era| if era == Era::Win2000 { &[] } else { &["Internet Explorer"] },
         icon: crate::web::art::program_picture,
+    },
+    // Outlook Express (`programs/mail`, Windows 98's OE 4, the look over a play mailbox): in Programs
+    // itself, as 98 with Internet Explorer 4 had it (the survey, `private/probes/outlook-express/
+    // plan.md`) and 2000 too; the 95 look shows the 98 version (PROVISIONAL). Its picture is MSIMN.EXE's
+    // envelope (group 2, 4-bit).
+    OwnProgram {
+        name: "Outlook Express",
+        file: "mail.exe",
+        folder: |_| &[],
+        icon: |_| crate::mail::file_icon(16),
     },
     // Notepad (`programs/notepad`, Windows 98's NOTEPAD): under Accessories just before Paint, as in
     // 98, with 98's notepad (group 1); the 95 and 2000 looks show the 98 version for now
