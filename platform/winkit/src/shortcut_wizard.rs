@@ -27,7 +27,7 @@ pub fn new_shortcut_in(dir: &Path) {
     };
     crate::file_ops::log("New > Shortcut: the Create Shortcut wizard was started");
     let process = process as usize; // a handle is not Send; the thread alone uses it from now on
-    let spawned = std::thread::Builder::new().name("create shortcut".into()).spawn(move || {
+    let spawned = crate::worker::spawn("create shortcut", move || {
         // SAFETY: the process handle is ours (CreateProcessW) and closed once, here.
         unsafe {
             WaitForSingleObject(process as HANDLE, INFINITE);

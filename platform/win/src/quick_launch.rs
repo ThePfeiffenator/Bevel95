@@ -81,7 +81,7 @@ pub fn start(bar: HWND) {
     if RUNNING.swap(true, Ordering::SeqCst) {
         return;
     }
-    if let Err(e) = std::thread::Builder::new().name("quick launch".into()).spawn(run) {
+    if let Err(e) = bevel_winkit::worker::spawn("quick launch", run) {
         RUNNING.store(false, Ordering::SeqCst);
         log(&format!("quick launch: could not start reading its folder: {e}"));
     }

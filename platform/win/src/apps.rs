@@ -90,7 +90,7 @@ pub fn refresh() {
     if fresh || READING.swap(true, Ordering::SeqCst) {
         return;
     }
-    let spawned = std::thread::Builder::new().name("apps list".into()).spawn(|| {
+    let spawned = bevel_winkit::worker::spawn("apps list", || {
         crate::audio::init();
         read_now();
         READING.store(false, Ordering::SeqCst);

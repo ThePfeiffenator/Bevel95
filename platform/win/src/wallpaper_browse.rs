@@ -71,7 +71,7 @@ pub fn open(era: Era, over: HWND) -> Option<u64> {
     // SAFETY: a plain query of the bar's own window.
     unsafe { GetWindowRect(over, &mut r) };
     WM_BROWSED.id();
-    let spawned = std::thread::Builder::new().name("browse for wallpaper".into()).spawn(move || run(era, ticket, r));
+    let spawned = bevel_winkit::worker::spawn("browse for wallpaper", move || run(era, ticket, r));
     match spawned {
         Ok(_) => Some(ticket),
         Err(e) => {

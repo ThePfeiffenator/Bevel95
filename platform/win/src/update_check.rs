@@ -90,7 +90,7 @@ pub fn start(on: bool) {
     if STARTED.swap(true, Ordering::SeqCst) {
         return;
     }
-    if let Err(e) = std::thread::Builder::new().name("update check".into()).spawn(run) {
+    if let Err(e) = bevel_winkit::worker::spawn("update check", run) {
         STARTED.store(false, Ordering::SeqCst);
         log(&format!("update check: could not start its thread: {e}"));
     }

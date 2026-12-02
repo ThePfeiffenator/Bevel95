@@ -250,7 +250,7 @@ pub fn seen(link: &str) -> (bevel_core::folder::shortcut::Seen, Option<String>) 
 pub fn folder_of(link: &str, patience: std::time::Duration) -> Option<String> {
     let (tx, rx) = std::sync::mpsc::channel();
     let link = link.to_string();
-    let spawned = std::thread::Builder::new().name("shortcut reading".into()).spawn(move || {
+    let spawned = crate::worker::spawn("shortcut reading", move || {
         // An empty drive fails the reading instead of bringing up Windows' "no disk" box, in every
         // program that reads shortcuts (the review of 2026-12-02, finding 8).
         // SAFETY: a plain setting of this thread; the old mode is not needed.

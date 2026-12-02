@@ -193,7 +193,7 @@ pub fn start_unlock(letter: char) {
         return;
     }
     let letter = letter.to_ascii_uppercase();
-    let spawned = std::thread::Builder::new().name("unlock drive".into()).spawn(move || {
+    let spawned = crate::worker::spawn("unlock drive", move || {
         crate::com::init();
         let (exe, arg) = (wide(&unlock_program()), wide(&root(letter)));
         let mut info = SHELLEXECUTEINFOW {

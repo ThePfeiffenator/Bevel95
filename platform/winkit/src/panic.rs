@@ -63,6 +63,19 @@ pub fn happened() -> bool {
     HAPPENED.load(Ordering::SeqCst)
 }
 
+/// Runs `work` on a thread of its own and waits for it at most `limit` (the audit of 2026-12-02,
+/// finding 7): a panic hook on a worker thread must never wait without a limit for something the
+/// program's main thread may be needed for (Windows' taskbar is reached through the bar's own
+/// stand-in window, on the main thread). True when it finished in time; else it is left running.
+pub fn within(limit: std::time::Duration, work: impl FnOnce() + Send + 'static) -> bool {
+    let (done, finished) = std::sync::mpsc::channel();
+    let started = std::thread::Builder::new().name("panic: give back".into()).spawn(move || {
+        work();
+        let _ = done.send(());
+    });
+    started.is_ok() && finished.recv_timeout(limit).is_ok()
+}
+
 /// The usual `after` of a program: a panic on a worker thread closes the program's windows.
 pub fn close_windows_after(on_main_thread: bool) {
     if !on_main_thread {
@@ -87,4 +100,20 @@ pub fn close_windows() {
     }
     // SAFETY: the enumeration is confined to this program's own main thread.
     unsafe { EnumThreadWindows(MAIN.load(Ordering::SeqCst), Some(ask), 0) };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    /// Work that never ends (a main thread that never answers) holds the waiting thread up for the
+    /// limit only; work that ends in time says so.
+    #[test]
+    fn a_give_back_waits_at_most_its_limit() {
+        let started = Instant::now();
+        assert!(!within(Duration::from_millis(200), || std::thread::sleep(Duration::from_secs(3600))));
+        assert!(started.elapsed() < Duration::from_secs(2), "the limit, not the work, decided");
+        assert!(within(Duration::from_secs(5), || {}));
+    }
 }

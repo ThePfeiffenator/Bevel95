@@ -5,7 +5,6 @@ use std::collections::HashMap;
 use std::io::{self, Read};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
-use std::thread;
 
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, IsWindowEnabled};
@@ -71,7 +70,7 @@ fn worker() -> io::Result<mpsc::Sender<Event>> {
         return Ok(sender.clone());
     }
     let (sender, events) = mpsc::channel();
-    thread::Builder::new().name("Help owner".into()).spawn(move || {
+    crate::worker::spawn("Help owner", move || {
         let mut tickets = HashMap::new();
         let mut owners = HashMap::new();
         for event in events {
@@ -115,7 +114,7 @@ impl OwnerNotifications {
             .send(Event::Register(id, Ticket { owner: owner as usize, live: live.clone(), modal: false }))
             .map_err(|_| io::Error::other("Help owner worker stopped"))?;
         let guard = Self { id, live: live.clone(), sender: sender.clone() };
-        thread::Builder::new().name("Help window notifications".into()).spawn(move || {
+        crate::worker::spawn("Help window notifications", move || {
             let mut byte = [0];
             while live.load(Ordering::Acquire) {
                 match stdout.read_exact(&mut byte) {

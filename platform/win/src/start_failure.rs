@@ -111,6 +111,8 @@ fn show(text: String) {
         log::log("could not start: no message box in Bevel95's test modes");
         return;
     }
+    // A plain thread (not `worker::spawn`): the box is shown after a panic already, and the
+    // program's end waits for it by its handle.
     let spawned = std::thread::Builder::new().name("could not start".into()).spawn(move || {
         use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MB_TOPMOST, MessageBoxW};
         let text = crate::util::wide(&text);

@@ -56,3 +56,4 @@ pub mod shortcut_wizard;
 pub mod start_facts;
 pub mod state_file;
 pub mod util;
+pub mod worker;

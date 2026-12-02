@@ -271,7 +271,7 @@ pub fn want_sized(asker: Asker, files: &[Key]) {
         Err(_) => false,
     };
     if !RUNNING.swap(true, Ordering::SeqCst)
-        && let Err(e) = std::thread::Builder::new().name("windows 7 pictures".into()).spawn(run)
+        && let Err(e) = bevel_winkit::worker::spawn("windows 7 pictures", run)
     {
         RUNNING.store(false, Ordering::SeqCst);
         log(&format!("Windows 7's slots: could not start reading their pictures: {e}"));

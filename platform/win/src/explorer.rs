@@ -673,8 +673,8 @@ pub fn restore() -> Restored {
     done
 }
 
-/// Shows Windows' taskbar windows again.
-fn show_trays() {
+/// Shows Windows' taskbar windows again (posted calls only: nothing waits for any window).
+pub fn show_trays() {
     for h in trays() {
         // SAFETY: showing another process's window without activating it. It goes back above
         // every window, as the Windows taskbar always is (our stand-in for its notification

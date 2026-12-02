@@ -296,6 +296,15 @@ fn finish_file_jobs() {
 /// still running finishes), and from the panic on Windows' taskbar is never hidden again
 /// (`explorer::hide` checks `panic::happened`). The safety review of 2026-11-18, suspected 2:
 /// the bar went on running with its strip given back, and its tick hid Windows' taskbar again.
+///
+/// On a worker thread nothing waits on the bar's own (main) thread (the audit of 2026-12-02,
+/// finding 7: the hook runs before unwinding, with every lock the worker holds still held, and
+/// SHAppBarMessage reaches the bar's own stand-in on the main thread): Explorer's taskbar windows
+/// are shown by posted calls at once; the strip and the setting are given back on a helper thread
+/// waited for at most `GIVE_BACK_WAIT` (the record stays until a restore reaches Windows' taskbar
+/// itself: `on_destroy`, the watchdog); and if the bar's window is still there `STUCK_LIMIT` after
+/// the panic, its thread is stuck: the process ends (exit code 0, once no copy or move of files
+/// runs), and the watchdog gives everything back.
 fn install_panic_hook() {
     bevel_winkit::panic::install(|on_main_thread| {
         // A bar that has given up its place (it only finishes a file job now) leaves Windows'
@@ -303,21 +312,69 @@ fn install_panic_hook() {
         if bar::gave_up_place() {
             return;
         }
+        // The Windows key and Ctrl+Esc are Windows' own again at once (the audit: they were
+        // swallowed while the "could not start" box was up).
+        keys::set_active(false);
         let bar = bar::BAR_HWND.load(Ordering::SeqCst);
-        if bar != 0 {
-            appbar::remove(bar as HWND);
+        if on_main_thread {
+            if bar != 0 {
+                appbar::remove(bar as HWND);
+            }
+            explorer::restore();
+        } else {
+            explorer::show_trays();
+            let given_back = bevel_winkit::panic::within(GIVE_BACK_WAIT, move || {
+                if bar != 0 {
+                    appbar::remove(bar as HWND);
+                }
+                explorer::restore();
+            });
+            if !given_back {
+                log::log("the panic hook: the taskbar's setting was not given back within 3 s (the bar's own thread may be stuck); the watchdog does it once the bar has ended");
+            }
         }
-        explorer::restore();
         // Under a style other than the classic one, the next start is classic once (`failsafe`).
         failsafe::bar_failed();
         if bar != 0 {
             // SAFETY: a message posted to the bar's window (a stale handle is harmless).
             unsafe { PostMessageW(bar as HWND, WM_CLOSE, 0, 0) };
+            if !on_main_thread {
+                end_if_stuck(bar);
+            }
         }
         // Before the bar showed: the one box saying it could not start, the screen given back
         // above first (decisions.md, "When Bevel95 cannot start").
         start_failure::panic_before_shown(on_main_thread, bevel_core::start_failure::Taskbar::GivenBack);
     });
+}
+
+/// How long the panic hook on a worker thread waits for the taskbar's setting to be given back.
+const GIVE_BACK_WAIT: Duration = Duration::from_secs(3);
+/// How long after a panic on a worker thread the bar's window may still be there before its
+/// thread counts as stuck.
+const STUCK_LIMIT: Duration = Duration::from_secs(10);
+
+/// After a panic on a worker thread: when the bar's window `bar` is still there `STUCK_LIMIT`
+/// later (its thread never took the WM_CLOSE: it waits on something the panicking thread held),
+/// the process ends once no copy or move of files runs, with exit code 0, so the watchdog gives
+/// the screen and the taskbar's setting back and starts no new bar.
+fn end_if_stuck(bar: usize) {
+    let started = std::thread::Builder::new().name("panic: end if stuck".into()).spawn(move || {
+        std::thread::sleep(STUCK_LIMIT);
+        // SAFETY: IsWindow takes any handle; ending this very process.
+        unsafe {
+            while IsWindow(bar as HWND) != 0 {
+                if bevel_winkit::jobs::running() == 0 {
+                    log::log("the bar's thread did not close its window within 10 s of a panic on a worker thread: the bar ends now, and its watchdog gives the screen back");
+                    windows_sys::Win32::System::Threading::TerminateProcess(windows_sys::Win32::System::Threading::GetCurrentProcess(), 0);
+                }
+                std::thread::sleep(Duration::from_secs(1));
+            }
+        }
+    });
+    if started.is_err() {
+        log::log("the panic hook could not start its look at a stuck bar");
+    }
 }
 
 /// `bevel95 --restore`: asks a running bar to close (its own cleanup restores everything), ends

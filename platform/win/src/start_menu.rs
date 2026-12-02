@@ -693,7 +693,7 @@ const READ_AHEAD_AFTER: Duration = Duration::from_secs(3);
 /// 113 entries of the owner's Programs menu took 0.5 to 2 s the first time).
 pub fn read_icons_ahead(era: Era) {
     set_era(era);
-    let spawned = std::thread::Builder::new().name("start menu icons".into()).spawn(move || {
+    let spawned = bevel_winkit::worker::spawn("start menu icons", move || {
         std::thread::sleep(READ_AHEAD_AFTER);
         // SAFETY: plain calls on this thread's own handle.
         unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) };

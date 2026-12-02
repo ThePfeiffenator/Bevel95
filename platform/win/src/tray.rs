@@ -686,7 +686,7 @@ fn forward_later(wparam: WPARAM, kind: usize, data: &[u8]) {
     let mut forwarder = FORWARDER.lock().unwrap_or_else(|e| e.into_inner());
     if forwarder.is_none() {
         let (sender, receiver) = std::sync::mpsc::channel::<Waiting>();
-        let spawned = std::thread::Builder::new().name("tray forwarder".into()).spawn(move || {
+        let spawned = bevel_winkit::worker::spawn("tray forwarder", move || {
             for (wparam, kind, data) in receiver {
                 send_copydata(wparam, kind, &data);
                 BACKLOG.fetch_sub(1, Ordering::SeqCst);

@@ -165,7 +165,7 @@ fn start(id: &PictureId, afresh: impl Fn(&State) -> bool) {
     // Registered before the thread needs it (the number is asked of Windows once).
     WM_PICTURE.id();
     let wanted = id.clone();
-    let spawned = std::thread::Builder::new().name("wallpaper picture".into()).spawn(move || read(wanted, reading));
+    let spawned = bevel_winkit::worker::spawn("wallpaper picture", move || read(wanted, reading));
     if let Err(e) = spawned {
         log(&format!("picture: could not start a thread to read it: {e}"));
         put(id, reading, State::Failed(Refused::Unreadable));

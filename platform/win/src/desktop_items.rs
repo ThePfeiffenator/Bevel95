@@ -61,7 +61,7 @@ pub fn start(era: Era) {
     if RUNNING.swap(true, Ordering::SeqCst) {
         return;
     }
-    if let Err(e) = std::thread::Builder::new().name("desktop items".into()).spawn(run) {
+    if let Err(e) = bevel_winkit::worker::spawn("desktop items", run) {
         RUNNING.store(false, Ordering::SeqCst);
         log(&format!("desktop: could not start reading its items: {e}"));
     }

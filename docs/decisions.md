@@ -357,6 +357,34 @@ it, but write nothing).
     `watchdog::tests::the_watchdog_waits_for_explorer_to_come_back`,
     `install::tests::remove_keeps_a_record_it_could_not_put_back`. Not tried live: a real
     sign-out, and Explorer killed while the bar ends (both would change the owner's setting).
+- **A panic on a worker thread never waits on the bar's own thread** (finding 7, confirmed: the
+  hook ran `appbar::remove` and `explorer::restore`, whose SHAppBarMessage reaches the stand-in on
+  the main thread, while the panicking worker still held its locks; no real lock pair was found,
+  so the deadlock is possible, not seen). Now, on a worker thread, the hook shows Explorer's
+  taskbar windows by posted calls at once, gives the strip and the setting back on a helper
+  thread waited for at most 3 s (`winkit::panic::within`; the record stays, since the stand-in is
+  in the way, until `on_destroy` or the watchdog restores through Windows' taskbar itself), posts
+  WM_CLOSE as before, and starts a last look: if the bar's window is still there 10 s later its
+  thread is stuck, and once no copy or move of files runs the process ends with exit code 0, so
+  the watchdog gives everything back and starts no new bar. On the main thread nothing changed.
+  The hook also lets go of the Windows key and Ctrl+Esc first (`keys::set_active(false)`: the
+  audit's lower finding, they were swallowed while the "could not start" box was up).
+  - **One helper for the worker threads** (`winkit::worker::spawn`): the work runs inside
+    `catch_unwind`; after the hook has acted, the thread ends quietly with one more log line, its
+    name and the place only. Routed through it (29): the bar's create shortcut, apps list,
+    classic desktop, desktop open, shortcut open, desktop items, find programs, wallpaper picture,
+    portable shortcuts, quick launch, windows 7 pictures, start menu icons, tray forwarder, update
+    check and browse for wallpaper; winkit's unlock drive, file jobs (`file_ops::on_thread`), the
+    two Help owner threads, shortcut reading and the shortcut wizard; folders.exe's seven (folder
+    reader, folder open x2, folder place x2, tree reader, folder address); the Help viewer's reader
+    of its caller's requests (`file_ops` and folders.exe came with the next repair's commit, which
+    changed the same files). Left as they are: the keyboard hook's thread (a
+    panic there aborts the process on purpose, which also removes the hook), `off_thread::run`
+    (it catches already and answers `Panicked`), the "could not start" box (shown after a panic,
+    waited for by its handle), the panic hook's own helper threads, and the tests' threads.
+  - Tests: `winkit::panic::tests::a_give_back_waits_at_most_its_limit`,
+    `winkit::worker::tests::a_worker_answers_or_ends_quietly`; the existing
+    `platform/winkit/tests/panic_rule.rs` still passes. The owner's bar was never made to panic.
 
 ## Milestone 2 decisions
 - Grouping logic lives in `core::tasks` (`TaskList`): button order is the order

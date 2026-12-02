@@ -227,7 +227,7 @@ fn start() {
     if THREAD.swap(true, Ordering::SeqCst) {
         return;
     }
-    if let Err(e) = std::thread::Builder::new().name("classic desktop".into()).spawn(run) {
+    if let Err(e) = bevel_winkit::worker::spawn("classic desktop", run) {
         THREAD.store(false, Ordering::SeqCst);
         log(&format!("desktop: could not start its thread: {e}"));
     }
@@ -1485,7 +1485,7 @@ pub fn open_item(id: String) {
     // A shortcut whose target is a folder or a drive opens Bevel95's folder window there (GitHub
     // issue 18), in the looks whose folders do; read on the thread below, never here.
     let folder_link = era.is_some() && bevel_core::folder::shortcut::is_shortcut(&id);
-    let spawned = std::thread::Builder::new().name("desktop open".into()).spawn(move || {
+    let spawned = bevel_winkit::worker::spawn("desktop open", move || {
         if folder_link
             && let Some(folder) = bevel_winkit::shortcut::folder_of(&id, bevel_winkit::shortcut::PATIENCE)
             && open_in_folder_window(&folder)
@@ -1576,7 +1576,7 @@ pub(crate) fn start_shortcut(target: &str) -> bool {
         return false;
     }
     let link = target.to_string();
-    let spawned = std::thread::Builder::new().name("shortcut open".into()).spawn(move || {
+    let spawned = bevel_winkit::worker::spawn("shortcut open", move || {
         if let Some(folder) = bevel_winkit::shortcut::folder_of(&link, bevel_winkit::shortcut::PATIENCE)
             && open_in_folder_window(&folder)
         {

@@ -44,7 +44,7 @@ pub fn start() {
     };
     log("Add...: the Create Shortcut wizard was started");
     let process = process as usize; // a handle is not Send; the thread alone uses it from now on
-    let spawned = std::thread::Builder::new().name("create shortcut".into()).spawn(move || {
+    let spawned = bevel_winkit::worker::spawn("create shortcut", move || {
         let process = process as HANDLE;
         // SAFETY: the process handle is ours (CreateProcessW) and closed once, here.
         let waited = unsafe {

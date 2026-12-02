@@ -448,7 +448,7 @@ fn run(caller: Caller, book: Catalog, target: Target) -> Result<(), String> {
     let (tx, rx) = mpsc::channel();
     // SAFETY: the current GUI thread has a message queue after its first window was created.
     let thread = unsafe { GetCurrentThreadId() };
-    std::thread::spawn(move || {
+    let reader = bevel_winkit::worker::spawn("Help requests", move || {
         let mut stream = io::stdin().lock();
         loop {
             let mut command = [0; 4];
@@ -486,6 +486,9 @@ fn run(caller: Caller, book: Catalog, target: Target) -> Result<(), String> {
             }
         }
     });
+    if let Err(e) = reader {
+        bevel_winkit::log::log(&format!("Help: could not start the reader of its caller's requests: {e}"));
+    }
 
     let mut msg = MSG::default();
     'windows: while kit::hwnd::<Classic>().is_some() || kit::hwnd::<Modern>().is_some() {

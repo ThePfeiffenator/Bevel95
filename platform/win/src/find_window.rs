@@ -159,7 +159,7 @@ pub fn refresh() {
     if READING.swap(true, Ordering::SeqCst) {
         return;
     }
-    let spawned = std::thread::Builder::new().name("find programs".into()).spawn(|| {
+    let spawned = bevel_winkit::worker::spawn("find programs", || {
         use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
         // SAFETY: plain calls on this thread; every COM object the reading makes is released
         // before it returns, and a successful initialisation (S_OK or S_FALSE) is balanced.

@@ -242,7 +242,7 @@ pub fn follow_at_start() {
         return;
     }
     let Ok(exe) = std::env::current_exe() else { return };
-    let spawned = std::thread::Builder::new().name("portable shortcuts".into()).spawn(move || {
+    let spawned = bevel_winkit::worker::spawn("portable shortcuts", move || {
         if recorded(&folder).is_empty() {
             return;
         }
