@@ -2074,3 +2074,18 @@ Drawn by `core::folder::xp_bar`; window rows (XP's, the frame's 30 included), 80
   98, 2000, XP and Windows 11's vgafix.fon.
 - The text's first cell: one pixel in from the edit area's inner corner (window (7, 45) at the first start: the
   client edge 808080/000000 at window x 4/5, y 42/43, white from (6, 44)).
+- The window (first start 600 x 411): the edit area is the whole client area (window (4, 42) to (595, 406)), a
+  client edge 808080/000000 top and left, DFDFDF... (as every 98 client edge: light then highlight) bottom and
+  right; the vertical bar from (578, 44), 16 wide, to y 388 with the horizontal bar (y 389..404, x 6..577) and the
+  corner box (578..593, 389..404) with the size grip (the 12 diagonals nearest the corner: white, 808080,
+  808080, face, three times); with Word Wrap only the vertical bar, to y 404.
+- Menu bar titles: the label and 6 on both sides, rounded up to whole 8 pixels: File (4, 32), Edit (36, 32),
+  Search (68, 48), Help (116, 40).
+- A page: the whole 15-pixel rows inside the text area less a pixel at top and bottom (22 rows with Word Wrap
+  off, 23 with it on); only those rows are drawn. Letters stop a pixel before the vertical bar (the 72nd
+  cell's last column stays white). 71 cells across (Word Wrap's width: (area width - 1) / 8).
+- Scroll bars: the track's dots with white where x + y is odd; disabled (all fits): arrows etched (808080, with
+  FFFFFF one pixel down and right), no thumb, the track dotted end to end. Thumbs by Windows' rule: vertical
+  total = rows, page = the page above; horizontal total = the widest line in cells, page = 71.
+- Caret: 2 x 15 at the cell's left edge, inverted. Selection: 000080 behind FFFFFF, whole cells (a tab's whole
+  span), a line break not painted.

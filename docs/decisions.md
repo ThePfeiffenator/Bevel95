@@ -10248,3 +10248,78 @@ show, and the good ones beside them). Built in steps, each a commit; this sectio
   `font::gdi::tests::fixedsys_is_windows_98s_own` (ignored, needs 98's file): 98's own VGAFIX.FON gives the same 224
   letters as the stored face. `the_stored_letters_are_what_windows_draws` checks the stored face against this PC's
   file on every run, and `every_stored_font_reads` its 224 letters, each 8 wide.
+
+**Step 2: the editor (`core::notepad`).**
+- **The text** (`notepad::text::Text`): lines kept in blocks of at most 512 (`BLOCK`), each block knowing its
+  lines' widths in cells (tabs every 8) and, with Word Wrap, how many rows each line wraps into. A place is a
+  line and a byte in it (`Pos`). An edit (`Text::replace`) changes one block, splits a block that grew past 512
+  lines and drops one that emptied; finding line n walks the blocks' counts from the block found last. So no
+  key costs work that grows with the file: what grows is a walk over the block totals (1/512 of the lines) and,
+  for a single very long line, that line's own width. Word Wrap is measured lazily: turning it on or changing
+  the window's width forgets the blocks' rows (each line counts as one row meanwhile); the rows shown are
+  measured at once (`measure_shown`) and the rest in the background (`measure_some`, the Windows side calls it
+  on a timer). The first row shown is kept as a line and its row (`top`), so a late measurement above does not
+  move the view.
+- **Undo keeps 50 steps** (`text::UNDO_DEPTH`), a deliberate departure from 98's one level, because many come
+  for free from how the edits are kept (each step: where, what went, what came; never a copy of the text).
+  Typing letters, Enter and Tab is one step until another kind of change or a caret move; Backspaces in a row
+  are one step; Deletes in a row are one step. Undo takes back the last step and **selects what came back**
+  (98's Undo selected it); Redo is **Ctrl+Y** (Bevel95's own: 98's Undo again redid, which with many steps would
+  take back no further; no menu entry is added, Edit > Undo stays 98's). A new change forgets what was undone.
+- **Keys** (98's edit box): letters, Enter, Tab, Backspace and Delete (across line ends), arrows, Home and End
+  (of the row: with Word Wrap the caret can stand at a wrapped row's end), Ctrl+Home and Ctrl+End, Page Up and
+  Page Down (a page of rows, the view moving with the caret), Ctrl+Left and Ctrl+Right by words (a run without
+  spaces; at a line's end to the next line), Shift with any of them selecting; Ctrl+Z, Alt+Backspace (Undo),
+  Ctrl+X, Ctrl+C, Ctrl+V, Shift+Delete, Ctrl+Insert, Shift+Insert, Del, F3 (Find Next), F5 (Time/Date);
+  **Ctrl+A selects all** as in every Bevel95 field (98 did nothing: the known deliberate difference). Ctrl+N,
+  Ctrl+O and Ctrl+S are NOT given (98 had none; 2000 and XP had them): a question for the owner. Up and Down
+  keep the cell they started from. A Ctrl shortcut never counts with AltGr (the kit's rule).
+- **The mouse**: a press places the caret (Shift: the selection grows), a drag selects, past the text's edge it
+  scrolls a row or a cell per move and per tick of the Windows side's timer while held outside
+  (`drag_tick`, PROVISIONAL rate), a double click selects the word (98's: a run without spaces, or the run of
+  spaces), the right button opens 98's edit box menu (Undo | Cut, Copy, Paste, Delete | Select All, grey as the
+  one-line fields' menu), the wheel scrolls 3 rows a notch. The scroll bars: arrows a row or a cell, the track a
+  page, the thumb dragged (one step per press: no repeat while held, PROVISIONAL as Paint's).
+- **The clipboard** goes through the kit's host (`Effect::Copy` / `Effect::Paste`, `winkit::clipboard`: plain
+  text; a copy has CRLF between lines; a paste's line breaks of any kind become lines). The tests never touch
+  the real clipboard.
+- **Find** (`find::FindDialog`, a kit form from 98's common Find template 1540, "Match whole word only" and Help
+  hidden as Notepad had them, the "?" in its title bar drawn but doing nothing, PROVISIONAL): Find what, Match
+  case, Up/Down (Down chosen), Find Next grey while empty, Cancel; it stays open. `NotepadWindow::find_next`:
+  from the selection's end (Up: before its start), case folded as Bevel95 folds names unless Match case, the
+  hit selected and scrolled into view; **no wrap-around**; not found: 98's "Cannot find "zzz"" (`cannot_find`).
+- **Time/Date** (`window::time_date`): 98's own format, "8:27 PM 12/1/26" (h:mm AM/PM, M/d/yy), always; not
+  the PC's own date format (98 used its own locale's, which this is).
+- **Read-only text**: while a file is read, or when its bytes would not come back exactly (step 3), nothing
+  changes the text: typing, Backspace, Delete, Cut, Paste, Undo, Time/Date do nothing and are grey; Copy and
+  Find work.
+- **The window** (`window::NotepadWindow`, a kit form as Paint's): 98's frame and menu bar, the edit area with
+  its client edge filling the client area, the text one pixel in, the vertical bar always, the horizontal bar
+  with Word Wrap off (grey arrows and no thumb while all fits), 98's size grip in their corner (not when
+  maximized). Measured from the captures while building: **the menu bar's titles** are the label and 6 on both
+  sides **rounded up to whole 8 pixels** (File 32, Edit 32, Search 48, Help 40; Paint's are not rounded); **a page
+  is the whole rows inside the text rectangle a pixel in at top and bottom** (22 rows in the first window, 23
+  with Word Wrap) and only those rows show, the place below white; the letters stop a pixel before the bar;
+  the bars' dots are the other way round from Paint's; the horizontal bar's whole is the widest line in cells,
+  the vertical bar's the rows (thumbs by Windows' rule).
+- **Partial repaint**: after a key or a letter only the rows that changed (with Word Wrap from the line's first
+  row), the caret's old and new places and the bars are painted again (`take_dirty`, `paint_part`); a scroll
+  paints the text area; a blink only the caret. Test: `window::tests::painting_in_parts_equals_painting_whole`
+  (80 events, Word Wrap off and on: the window painted in parts equals it painted whole after every event).
+- **Proof against 98** (`core/tests/notepad_pc.rs`, `the_window_is_98s`, ignored: the private captures): the whole
+  600 x 411 window (the caption's icon, step 3's, and the caret's cell left out) **0 pixels differ** of 246,314 in
+  each of `first-start-window`, `long-line` (Word Wrap off, the horizontal thumb), `long-line-word-wrap`,
+  `many-lines-wrap-on-2` (the vertical thumb) and `all-chars-opened`.
+- **No size limit in practice** (the owner: "For notepad, why have any mb limit at all?"; 98's limit was about
+  50 KB, between 49,152 and 57,344 bytes measured): the only refusal is a safety net, a file over 512 MB
+  (`notepad::MAX_FILE`), with 98's own words "The <file> file is too large for Notepad. Use another editor to edit
+  the file." (its string 18; the text shown stays). **Timing** (`core/tests/notepad_big.rs`, ignored;
+  `cargo test --release -p bevel-core --test notepad_big -- --ignored --nocapture`, this PC, a made-up 100 MB file
+  of 1,576,807 lines): reading (decode, the byte-for-byte check, lines) 0.30 s, into the window 0.14 s; the text
+  holds 139 MB, the peak while reading 482 MB (the bytes, the decoded text, its lines and the check's copy at
+  once: the next thing to slim if very large files matter); Ctrl+End 0.03 ms, a letter at the end 0.08 ms, Page
+  Up and Page Down 0.03 ms, a letter at the start 0.07 ms, Enter 0.12 ms, painting the whole window 0.5 ms;
+  Word Wrap on: shown in 0.1 ms, the rest measured in the background in 0.37 s; **slow at that size**: Find from
+  the top when it finds nothing 1.9 s (it reads and case-folds every line on the window's thread; Match case
+  0.56 s), Select All + Copy 0.24 s for the text (and Windows' own copy of 100 MB to the clipboard after that),
+  the bytes of a save 0.06 s. The 100 MB text undone back comes out byte for byte the file.

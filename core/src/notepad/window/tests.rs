@@ -1,0 +1,329 @@
+use super::*;
+use crate::fb::Icon;
+use crate::text::Fonts;
+use crate::theme::WIN98;
+
+fn fonts() -> (crate::text::Font, crate::text::Font) {
+    (crate::text::stored("MS Sans Serif", 11, false).unwrap(), crate::text::stored("MS Sans Serif", 11, true).unwrap())
+}
+
+fn window(text: &str) -> NotepadWindow {
+    let mut w = NotepadWindow::new(Era::Win98, Icon { width: 16, height: 16, pixels: vec![0; 256] });
+    let (r, b) = fonts();
+    w.layout(&Fonts { regular: &r, bold: &b });
+    if !text.is_empty() {
+        w.insert_text(text);
+        w.history.clear();
+        w.select(Pos::default(), Pos::default());
+    }
+    w
+}
+
+fn all(w: &NotepadWindow) -> String {
+    w.text.slice_text(Pos::default(), w.text.end())
+}
+
+fn key(w: &mut NotepadWindow, k: Key) -> Vec<Effect<Part>> {
+    w.key(k, Mods::default()).unwrap_or_default()
+}
+
+fn shift(w: &mut NotepadWindow, k: Key) {
+    w.key(k, Mods { shift: true, ctrl: false });
+}
+
+fn ctrl(w: &mut NotepadWindow, k: Key) -> Vec<Effect<Part>> {
+    w.key(k, Mods { shift: false, ctrl: true }).unwrap_or_default()
+}
+
+fn typ(w: &mut NotepadWindow, s: &str) {
+    for c in s.chars() {
+        w.typed(c);
+    }
+}
+
+const BACK: Key = Key::Other(0x08);
+
+#[test]
+fn typing_enter_backspace_delete_and_tab() {
+    let mut w = window("");
+    typ(&mut w, "ab\rcd");
+    assert_eq!(all(&w), "ab\r\ncd");
+    key(&mut w, Key::Home);
+    key(&mut w, BACK);
+    assert_eq!(all(&w), "abcd", "Backspace at a line's start joins it to the one before");
+    key(&mut w, Key::End);
+    key(&mut w, Key::Left);
+    key(&mut w, Key::Delete);
+    assert_eq!(all(&w), "abc");
+    key(&mut w, Key::Home);
+    typ(&mut w, "\t");
+    assert_eq!(w.caret_place(), (0, 8), "a tab goes to the next 8th cell");
+    // Control characters typed (Ctrl+letters) are no text.
+    typ(&mut w, "\u{1}\u{8}");
+    assert_eq!(all(&w), "\tabc");
+}
+
+#[test]
+fn the_caret_keys_and_words() {
+    let mut w = window("one two  three\r\nfour\r\n\r\nlast line");
+    ctrl(&mut w, Key::Right);
+    assert_eq!(w.caret(), Pos::new(0, 4));
+    ctrl(&mut w, Key::Right);
+    assert_eq!(w.caret(), Pos::new(0, 9), "spaces after a word belong to it");
+    ctrl(&mut w, Key::Right);
+    ctrl(&mut w, Key::Right);
+    assert_eq!(w.caret(), Pos::new(1, 0), "at a line's end: the next line");
+    ctrl(&mut w, Key::Left);
+    assert_eq!(w.caret(), Pos::new(0, 14));
+    ctrl(&mut w, Key::Left);
+    assert_eq!(w.caret(), Pos::new(0, 9));
+    key(&mut w, Key::End);
+    key(&mut w, Key::Down);
+    assert_eq!(w.caret(), Pos::new(1, 4), "Down keeps to the cell it can");
+    key(&mut w, Key::Down);
+    key(&mut w, Key::Down);
+    assert_eq!(w.caret(), Pos::new(3, 9), "and comes back to the goal cell");
+    ctrl(&mut w, Key::Home);
+    assert_eq!(w.caret(), Pos::default());
+    ctrl(&mut w, Key::End);
+    assert_eq!(w.caret(), Pos::new(3, 9));
+    key(&mut w, Key::Right);
+    assert_eq!(w.caret(), Pos::new(3, 9), "nothing past the end");
+}
+
+#[test]
+fn page_keys_move_a_page_of_rows() {
+    let text: Vec<String> = (0..100).map(|i| format!("line {i}")).collect();
+    let mut w = window(&text.join("\r\n"));
+    let page = w.layout.page_rows();
+    assert_eq!(page, 22, "98's window: a page of 22 rows with the horizontal bar");
+    key(&mut w, Key::PageDown);
+    assert_eq!(w.caret().line, 22);
+    assert_eq!(w.top_row(), 22);
+    key(&mut w, Key::PageUp);
+    assert_eq!((w.caret().line, w.top_row()), (0, 0));
+    ctrl(&mut w, Key::End);
+    assert_eq!(w.top_row(), 100 - 22, "the last row at the bottom");
+}
+
+#[test]
+fn shift_selects_and_typing_replaces_the_selection() {
+    let mut w = window("hello world");
+    ctrl(&mut w, Key::Right);
+    w.key(Key::Right, Mods { shift: true, ctrl: true });
+    assert_eq!(w.selected_text(), "world");
+    typ(&mut w, "you");
+    assert_eq!(all(&w), "hello you");
+    shift(&mut w, Key::Home);
+    assert_eq!(w.selected_text(), "hello you");
+    key(&mut w, Key::Right);
+    assert!(!w.has_selection());
+    assert_eq!(w.caret(), Pos::new(0, 9), "Right without Shift: to the selection's end");
+}
+
+#[test]
+fn the_clipboard_goes_through_the_host() {
+    let mut w = window("abc\r\ndef");
+    w.select(Pos::new(0, 1), Pos::new(1, 2));
+    assert_eq!(ctrl(&mut w, Key::Other(u16::from(b'C'))), vec![Effect::Copy]);
+    assert_eq!(w.take_copy().as_deref(), Some("bc\r\nde"));
+    assert_eq!(ctrl(&mut w, Key::Other(u16::from(b'X'))), vec![Effect::Copy]);
+    assert_eq!(w.take_copy().as_deref(), Some("bc\r\nde"));
+    assert_eq!(all(&w), "af");
+    assert_eq!(ctrl(&mut w, Key::Other(u16::from(b'V'))), vec![Effect::Paste]);
+    w.paste("1\n2\r3");
+    assert_eq!(all(&w), "a1\r\n2\r\n3f", "any line break pasted becomes a line");
+    ctrl(&mut w, Key::Other(u16::from(b'A')));
+    assert_eq!(w.selected_text(), all(&w));
+    w.command(Command::Delete);
+    assert!(w.text.is_empty());
+}
+
+#[test]
+fn undo_takes_back_steps_and_selects_what_came_back() {
+    let mut w = window("start");
+    ctrl(&mut w, Key::End);
+    typ(&mut w, " more");
+    assert!(w.modified());
+    ctrl(&mut w, Key::Other(u16::from(b'Z')));
+    assert_eq!(all(&w), "start");
+    ctrl(&mut w, Key::Other(u16::from(b'Y')));
+    assert_eq!(all(&w), "start more");
+    assert_eq!(w.selected_text(), " more", "what came back is selected");
+    // Backspaces go on in one step.
+    key(&mut w, Key::End);
+    for _ in 0..5 {
+        key(&mut w, BACK);
+    }
+    assert_eq!(all(&w), "start");
+    w.command(Command::Undo);
+    assert_eq!(all(&w), "start more");
+    // The right-click menu has Undo first, as 98's edit box.
+    let m = w.context_menu(true);
+    assert!(!m.entries[0].disabled && !m.entries[3].disabled);
+}
+
+#[test]
+fn a_read_only_file_is_never_changed() {
+    let mut w = window("");
+    let d = encoding::decode(b"MZ\0\0bytes", &encoding::Ansi::cp1252());
+    w.opened(d, "C:\\x\\prog.exe");
+    assert_eq!(w.read_only, Some(Unfaithful::Nul));
+    let before = all(&w);
+    typ(&mut w, "x\r");
+    key(&mut w, Key::Delete);
+    key(&mut w, BACK);
+    ctrl(&mut w, Key::Other(u16::from(b'A')));
+    assert!(ctrl(&mut w, Key::Other(u16::from(b'X'))).is_empty());
+    assert!(ctrl(&mut w, Key::Other(u16::from(b'V'))).is_empty());
+    w.paste("pasted");
+    w.command(Command::TimeDate);
+    assert_eq!(all(&w), before);
+    assert!(!w.modified());
+    assert_eq!(ctrl(&mut w, Key::Other(u16::from(b'C'))), vec![Effect::Copy], "Copy still works");
+    assert_eq!(w.title(), "prog - Notepad");
+}
+
+#[test]
+fn word_wrap_wraps_at_the_window_and_shows_one_bar() {
+    let line: String = (1..=30).map(|i| format!("word{i:02}abc ")).collect();
+    let mut w = window(&line);
+    assert!(w.layout.hbar.is_some());
+    assert!(w.bar_enabled(Axis::H), "a long line: the horizontal bar works");
+    assert!(!w.bar_enabled(Axis::V));
+    w.command(Command::WordWrap);
+    assert!(w.wrap && w.layout.hbar.is_none());
+    assert_eq!(w.layout.cells(), 71);
+    assert_eq!(w.layout.page_rows(), 23, "23 rows without the horizontal bar");
+    assert_eq!(w.text.total_rows(), 5, "7 words a row");
+    ctrl(&mut w, Key::End);
+    assert_eq!(w.caret_place(), (4, 20));
+    key(&mut w, Key::Home);
+    assert_eq!(w.caret(), Pos::new(0, 280));
+    key(&mut w, Key::Up);
+    key(&mut w, Key::End);
+    assert_eq!(w.caret_place(), (3, 70), "End stays at the wrapped row's end");
+}
+
+#[test]
+fn find_next_goes_both_ways_without_wrapping_around() {
+    let mut w = window("Apple pie\r\napple tart\r\nno fruit");
+    let mut s = Search { what: "apple".into(), match_case: false, down: true };
+    assert!(w.find_next(&s));
+    assert_eq!(w.selection(), (Pos::new(0, 0), Pos::new(0, 5)));
+    assert!(w.find_next(&s));
+    assert_eq!(w.selection(), (Pos::new(1, 0), Pos::new(1, 5)));
+    assert!(!w.find_next(&s), "no wrap-around");
+    s.down = false;
+    assert!(w.find_next(&s));
+    assert_eq!(w.selection().0, Pos::new(0, 0));
+    s.match_case = true;
+    ctrl(&mut w, Key::End);
+    assert!(w.find_next(&s));
+    assert_eq!(w.selection().0, Pos::new(1, 0), "Match case: only the small one");
+    assert_eq!(super::super::cannot_find("zzz"), "Cannot find \"zzz\"");
+}
+
+#[test]
+fn time_date_is_98s() {
+    assert_eq!(time_date(Now { hour: 20, minute: 27, day: 1, month: 12, year: 2026 }), "8:27 PM 12/1/26");
+    assert_eq!(time_date(Now { hour: 0, minute: 5, day: 9, month: 3, year: 2005 }), "12:05 AM 3/9/05");
+}
+
+#[test]
+fn the_mouse_places_selects_and_double_clicks() {
+    let mut w = window("first line\r\nsecond words here");
+    let (ox, oy) = w.layout.origin();
+    w.press(Some(Part::Text), ox + 3 * 8 + 5, oy + 15 + 2);
+    assert_eq!(w.caret(), Pos::new(1, 4), "past a cell's middle: after it");
+    w.drag(Part::Text, 0, 0, ox + 200, oy + 1);
+    assert_eq!(w.selection(), (Pos::new(0, 10), Pos::new(1, 4)));
+    w.dropped(Part::Text, 0, 0);
+    w.double_click(ox + 9 * 8, oy + 15);
+    assert_eq!(w.selected_text(), "words");
+    // A drag below the text scrolls on its own (the timer's ticks).
+    let text: Vec<String> = (0..60).map(|i| format!("l{i}")).collect();
+    let mut w = window(&text.join("\r\n"));
+    w.press(Some(Part::Text), ox, oy);
+    w.drag(Part::Text, 0, 0, ox, w.layout.area.bottom() + 20);
+    assert!(w.dragging_outside());
+    let top = w.top_row();
+    assert!(w.drag_tick());
+    assert_eq!(w.top_row(), top + 1);
+}
+
+#[test]
+fn the_save_question_and_the_title() {
+    let mut w = window("");
+    assert_eq!(w.title(), "Untitled - Notepad");
+    assert_eq!(w.save_question(), "The text in the Untitled file has changed.\n\nDo you want to save the changes?");
+    typ(&mut w, "x");
+    assert!(w.modified());
+    w.saved_as("a:\\long.txt", Format::NEW);
+    assert!(!w.modified());
+    assert_eq!(w.title(), "long - Notepad");
+    assert_eq!(w.save_question(), "The text in the a:\\long.txt file has changed.\n\nDo you want to save the changes?");
+}
+
+/// The text painted in parts (only what each event names) is the window painted whole, after every
+/// key of a session of typing, moving, selecting, scrolling, with Word Wrap off and on.
+#[test]
+fn painting_in_parts_equals_painting_whole() {
+    let (r, b) = fonts();
+    let f = Fonts { regular: &r, bold: &b };
+    let text: Vec<String> = (0..80).map(|i| format!("line {i}\tof some length {}", "x".repeat(i % 90))).collect();
+    let mut w = window(&text.join("\r\n"));
+    let whole = |w: &NotepadWindow| {
+        let (width, height) = w.size();
+        let mut fb = Framebuffer::new(width, height, 0);
+        w.paint(&mut fb, &WIN98, &f);
+        fb
+    };
+    let mut kept = whole(&w);
+    let mut steps: Vec<Box<dyn Fn(&mut NotepadWindow)>> = Vec::new();
+    for k in [Key::Down, Key::Down, Key::End, Key::Right, Key::PageDown, Key::Up, Key::Home, BACK, Key::Delete] {
+        steps.push(Box::new(move |w| {
+            w.key(k, Mods::default());
+        }));
+    }
+    for c in "typed letters".chars() {
+        steps.push(Box::new(move |w| {
+            w.typed(c);
+        }));
+    }
+    steps.push(Box::new(|w| typ(w, "\r")));
+    steps.push(Box::new(|w| {
+        w.key(Key::Down, Mods { shift: true, ctrl: false });
+    }));
+    steps.push(Box::new(|w| typ(w, "z")));
+    steps.push(Box::new(|w| w.blink(false)));
+    steps.push(Box::new(|w| w.blink(true)));
+    steps.push(Box::new(|w| w.wheel(-2)));
+    steps.push(Box::new(|w| {
+        w.command(Command::WordWrap);
+    }));
+    for k in [Key::Down, Key::End, Key::Left] {
+        steps.push(Box::new(move |w| {
+            w.key(k, Mods::default());
+        }));
+    }
+    // Each letter is an event of its own (the host takes the parts after each).
+    for c in "more text that wraps around the edge of the window, and on".chars() {
+        steps.push(Box::new(move |w| {
+            w.typed(c);
+        }));
+    }
+    steps.push(Box::new(|w| w.command(Command::Undo).clear()));
+    for (n, step) in steps.iter().enumerate() {
+        step(&mut w);
+        match w.take_dirty() {
+            Some(parts) => {
+                for p in parts {
+                    assert!(w.paint_part(&mut kept, &WIN98, &f, p), "step {n}: part {p:?} not paintable");
+                }
+            }
+            None => kept = whole(&w),
+        }
+        assert!(kept.pixels == whole(&w).pixels, "step {n}: the parts differ from the whole");
+    }
+}

@@ -34,6 +34,103 @@ pub fn capture(name: &str) -> Framebuffer {
     png(&private().join("reference").join("refs").join("vm").join(format!("win98-truecolor-notepad-{name}.png")))
 }
 
+/// The survey's test file `name` (the floppy's).
+fn floppy(name: &str) -> Vec<u8> {
+    std::fs::read(private().join("probes").join("notepad").join("floppy").join(name)).unwrap()
+}
+
+/// Notepad's window as Bevel95 draws it for a capture: `file` opened (or a new text), Word Wrap as
+/// given, at 98's first-start size; the caption's icon is the program's (step 3) and left out.
+fn ours(file: Option<&str>, wrap: bool, icon: bevel_core::fb::Icon) -> Framebuffer {
+    use bevel_core::kit::Form;
+    use bevel_core::notepad::NotepadWindow;
+    use bevel_core::notepad::encoding::{Ansi, decode};
+    let r = bevel_core::text::stored("MS Sans Serif", 11, false).unwrap();
+    let b = bevel_core::text::stored("MS Sans Serif", 11, true).unwrap();
+    let fonts = bevel_core::text::Fonts { regular: &r, bold: &b };
+    let mut w = NotepadWindow::new(bevel_core::theme::Era::Win98, icon);
+    w.layout(&fonts);
+    if wrap {
+        w.set_wrap(true);
+    }
+    if let Some(f) = file {
+        // 98 showed an 8.3 name in capitals as "Long"; Windows 11 gives names in their own case.
+        let shown = f[..1].to_string() + &f[1..].to_lowercase();
+        w.opened(decode(&floppy(f), &Ansi::cp1252()), &format!("A:\\{shown}"));
+    }
+    let (width, height) = w.size();
+    let mut fb = Framebuffer::new(width, height, 0);
+    w.paint(&mut fb, &bevel_core::theme::WIN98, &fonts);
+    fb
+}
+
+/// Compares our window with 98's capture (the window at (4, 0)), leaving out the caption's icon
+/// and the caret's cell; returns (compared, differing) and prints the first differences.
+pub fn compare_window(ours: &Framebuffer, theirs: &Framebuffer, skip: &[bevel_core::fb::Rect]) -> (usize, usize) {
+    let (mut n, mut bad) = (0, 0);
+    let mut shown = 0;
+    for y in 0..ours.height {
+        for x in 0..ours.width {
+            if skip.iter().any(|r| r.contains(x, y)) {
+                continue;
+            }
+            n += 1;
+            let (a, b) = (ours.get(x, y) & 0xFF_FFFF, theirs.get(x + 4, y) & 0xFF_FFFF);
+            if a != b {
+                bad += 1;
+                if shown < 6 {
+                    println!("  ({x},{y}) ours {a:06X} 98's {b:06X}");
+                    shown += 1;
+                }
+            }
+        }
+    }
+    (n, bad)
+}
+
+/// The whole first-start window and windows with the survey's files, against 98's captures.
+#[test]
+#[ignore = "needs the private captures"]
+fn the_window_is_98s() {
+    use bevel_core::fb::Rect;
+    let icon = || bevel_core::fb::Icon { width: 16, height: 16, pixels: vec![0; 256] };
+    let skip = [Rect::new(6, 5, 16, 16), Rect::new(7, 45, 2, 15)];
+    let cases: [(&str, Option<&str>, bool); 5] = [
+        ("first-start-window", None, false),
+        ("long-line", Some("LONG.TXT"), false),
+        ("long-line-word-wrap", Some("LONG.TXT"), true),
+        ("many-lines-wrap-on-2", Some("MANY.TXT"), true),
+        ("all-chars-opened", Some("ALL.TXT"), false),
+    ];
+    let mut total_bad = 0;
+    for (capture_name, file, wrap) in cases {
+        let (o, t) = (ours(file, wrap, icon()), capture(capture_name));
+        // BEVEL95_NOTEPAD_SHOW=x,y,w,h prints that area of the first case, ours beside 98's.
+        if let Ok(v) = std::env::var("BEVEL95_NOTEPAD_SHOW")
+            && capture_name == std::env::var("BEVEL95_NOTEPAD_CASE").unwrap_or_else(|_| "first-start-window".into())
+        {
+            let n: Vec<i32> = v.split(',').filter_map(|s| s.trim().parse().ok()).collect();
+            let key = |c: u32| match c & 0xFF_FFFF {
+                0xFFFFFF => '.',
+                0x000000 => '#',
+                0xC0C0C0 => '-',
+                0x808080 => 'o',
+                0xDFDFDF => 'l',
+                _ => '?',
+            };
+            for y in n[1]..n[1] + n[3] {
+                let a: String = (n[0]..n[0] + n[2]).map(|x| key(o.get(x, y))).collect();
+                let b: String = (n[0]..n[0] + n[2]).map(|x| key(t.get(x + 4, y))).collect();
+                println!("{y:4} {a}   {b}");
+            }
+        }
+        let (n, bad) = compare_window(&o, &t, &skip);
+        println!("{capture_name}: {n} pixels compared, {bad} differ");
+        total_bad += bad;
+    }
+    assert_eq!(total_bad, 0);
+}
+
 /// Where 98's Notepad put its first cell on the screen (`first-start-window`: the edit area's
 /// corner at (10, 44), the text one pixel in).
 const TEXT_X: i32 = 11;
