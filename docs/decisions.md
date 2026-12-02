@@ -10703,3 +10703,75 @@ Ids are "<folder>/<n>.mail"; any other form is refused, so no id reaches outside
 - **Left for the next round**: the desktop's Outlook Express icon (98 put one there with IE 4; the way the Internet
   icon was added, `desktop_icons::NEWCOMER`, takes one newcomer and needs widening for a second).
 - Under 95 and 2000 it shows the 98 version, its frame the look's (PROVISIONAL); not under the XP and 7 styles.
+
+**Step 3 (done before step 2, the most wanted part): the New Message window** (`core::mail::compose`,
+`programs/mail/src/compose.rs`; measured values in theme-spec.md, "The New Message window").
+- **The window** as 98's `new-message`: 530 x 430, cascaded 44 from the main window's corner and 22 more for each
+  one open (PROVISIONAL), its own caption picture (MSIMNUI.DLL icon image 30); title "New Message", then the subject
+  once one is typed (the taskbar follows). Several may be open at once (the kit's several windows of one kind,
+  each known by a ticket); the program ends when the main window and every New Message window are closed (a
+  message being written outlives the main window, as in 98).
+- **The menus kept** (MSIMNUI.DLL menu 11): File: Send Message (Alt+S), Save, Close. Edit: Undo, Cut, Copy, Paste,
+  Select All. View: Status Bar. Insert: File Attachment..., Signature (grey). Format: Rich Text (HTML) (grey),
+  Plain Text (chosen). Tools: Check Names, Select Recipients..., Address Book... (grey). Compose: New Message.
+  Help: About. What waits (not shown): Send Later, Save As, Delete, Move To, Copy To, Properties, Redo, Remove
+  Hyperlink, Find Text, Toolbar, Formatting Toolbar, the rest of Insert and Format, Spelling, Set Priority, Encrypt,
+  Digitally Sign, Send Pictures, New Message using, Contents and Index.
+- **The toolbar** (the small one, shared with the read window: `small_tools`, `paint_small_toolbar`): Send with its
+  name, Undo, Cut, Copy, Paste usable as the field with the keyboard allows (Paste while the clipboard holds text:
+  98's was grey in the capture), Check Names, Select Recipients, Insert File, Insert Signature, Digitally Sign,
+  Encrypt greyed (never dead: they wait for the address book, attachments and real mail).
+- **The header**: To, Cc, Bcc and Subject (98 showed Bcc too, so it is here; a draft keeps it, `Draft::bcc`, the
+  message file's "Bcc:" line, written only when not empty), the address cards greyed in meaning (no address book:
+  a click does nothing), the kit's one-line fields (`core::edit::Edit`: keys, selection, the field's menu, the
+  clipboard through the host). The field with the keyboard has its light grey line; an empty one without it shows
+  98's grey prompt. **Tab order** as 98's: To, Cc, Bcc, Subject, the body; in the body Tab types a tab (OE's body
+  did), Shift+Tab goes back to Subject (PROVISIONAL); Enter and Down in a header field go to the next one, Up back
+  (PROVISIONAL). A reply opens with the body having the keyboard, a new message with To.
+- **The body is Notepad's edit box, embedded** (`NotepadWindow::embed(edit_box, Widths::Letters(font))`): the same
+  keys, selection, Undo (many steps), clipboard, scrolling and right-click menu as Notepad's, Word Wrap always on
+  at the window's width, in **the look's letters** (MS Sans Serif in 98: OE 4's plain-text font was not measured;
+  98 composed HTML in Arial 10 by default). To embed it, Notepad's text counts widths in a `Widths` unit (Fixedsys
+  cells for Notepad itself, as before; each glyph's advance in pixels for the embedded editor; tabs every 48
+  pixels there, PROVISIONAL), its layout comes from a box (`Layout::in_box`), and only the edit box is painted and
+  hit (`paint_editor`, `editor_hit`); embedded, Notepad's own shortcuts (files, Find, Time/Date) are not taken.
+  Notepad does not change by a pixel: `core/tests/notepad_pc.rs` still gives 0 everywhere (the Find window's 1,534,
+  as before this step). The caret in proportional letters is 1 pixel wide (PROVISIONAL; Fixedsys' 2 measured).
+- **Plain text only**: 98's HTML formatting bar (30 rows under the header) is not shown and the body starts 3 rows
+  under the header, as in the read window (a written departure; Format > Plain Text is chosen and Rich Text grey).
+- **Send** (the button, File > Send Message, Alt+S): the message goes into the Outbox through `Store::queue` and the
+  window closes; nothing sends it. **The first time ever**, one plain message says so (`store::NOT_CONNECTED`: "Real
+  mail is not connected yet: the message waits in the Outbox and is not sent."; mail.txt's `told_outbox`); About
+  says it too. A store's refusal is said in a message and the window stays with its words.
+- **File > Save** (Ctrl+S): into Drafts through `save_draft`. **A draft opened from Drafts** (Enter or a double click
+  on it) is edited in a New Message window again (`Store::draft`, a new call: To, Cc, Bcc, Subject and body); its
+  later Save replaces it and its Send takes it out of Drafts, **but only while the draft in the store is still the
+  words this window saved or opened** (the play mailbox reuses a freed file number, so a draft deleted meanwhile
+  could otherwise make a later save delete another message): otherwise both are kept.
+- **Closing a changed message asks** 98's "Do you want to save changes to this message?" (Yes / No / Cancel; the
+  shared question window): Yes keeps a draft and closes once it is kept, No closes, Cancel stays. "Changed" means
+  the words differ from what was opened or last saved; a reply or forward not yet saved counts as changed. **When
+  Windows ends the session** with a changed message, the window answers "not yet" and asks the same question
+  (`Hosted::query_end_session`). The log gets no text, subject or address, only that something was or was not kept.
+- **Reply to Author, Reply to All, Forward** (the main window's buttons, Compose menu, Ctrl+R, Ctrl+Shift+R, Ctrl+F),
+  usable once the selected message's text is here: the fields filled (Reply: To = the author; Reply to All: To = the
+  author, Cc = whom it went to and was copied to, nobody left out as "me" since there is no account; Forward: To
+  empty), the subject prefixed "Re: " or "Fw: " once (MSIMNUI.DLL strings 4434, 4435; a subject already starting
+  so in any case keeps it), the text under two empty lines and OE 4's "-----Original Message-----" (string 5136)
+  with From, To, Cc, Date (98's long date: "Tuesday, December 01, 2026 8:53 PM") and Subject, a reply's lines
+  quoted "> ", a forward's as they were. **PROVISIONAL**: OE 4's plain-text reply was not measured; this is its
+  well-known form. Compose Message and Compose > New Message open an empty one.
+- **Proof against 98** (`core/tests/mail_pc.rs`, `the_new_message_window_is_98s`, ignored: the private capture):
+  the empty window with To having the keyboard, **103,304 pixels compared (everything above 98's formatting bar,
+  below the body, and the frame's sides), 8 differ** (Copy's grey picture, see theme-spec). Counted apart: the
+  formatting bar's and the body's rows (121,626 pixels, 16,910 differ: the bar is not shown and the body starts
+  higher), and the five buttons grey here and usable there (2,970 pixels, 692 differ). Tests:
+  `mail::compose::tests` (the title and Tab order, kept and changed words, the greyed toolbar, the clipboard's
+  Copy, Alt+S, the body wrapping at the window's width in the look's letters, replies and forwards).
+- **Live** (`tools/dev/mail.ps1`, scratch data): Ctrl+N opened the window, typed To, Tab three times to Subject (the
+  title followed), Tab into the body, two lines (`caps/compose1-box.png`); Alt+F4 asked, Enter (Yes) kept
+  `Drafts\1.mail` and closed the window; the draft opened from Drafts with Enter (`caps/draft-box.png`), was changed
+  and sent with Alt+S: the one message about the Outbox showed, `Outbox\1.mail` holds it, Drafts is empty and
+  mail.txt says `told_outbox = 1`; Reply on the welcome message filled To, "Re: ..." and the quote
+  (`caps/reply-box.png`); Alt+F4 then N closed it with nothing kept. Not tried live: Windows ending the session
+  with a message open (the helper posts only to the main window).

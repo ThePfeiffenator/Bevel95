@@ -2109,3 +2109,27 @@ Drawn by `core::folder::xp_bar`; window rows (XP's, the frame's 30 included), 80
   right), labels bold 7 in, values 58 in, the second line 15 lower; the body from y 368.
 - Status bar parts from the right: 46, 22, 22, 22, 131, 131, 2 apart; the first from x 0 to 413; each a shadow
   top-left and highlight bottom-right frame; the text 3 in and 3 down.
+
+### The New Message window (`win98-truecolor-oe-new-message`: 530 x 430 at (44, 44); equal to it: `core/tests/mail_pc.rs`)
+All x and y from the window's top left corner.
+- The sizable frame (4), caption, menu bar File Edit View Insert Format Tools Compose Help; the caption's picture
+  MSIMNUI.DLL icon image 30 (the read window's: 28; both 4-bit, found by `findicon.ps1`).
+- The rebar: an etched frame 4..525 x 42..67 (shadow top and left, highlight inside; 26 rows). The toolbar from x 5,
+  y 44, buttons 22 high: Send 56 wide (its picture 6 in, 3 down; "Send" 24 in, 4 down), the others 27 (picture 6 in,
+  3 down), separators 8 wide with the etched line 4 in, 18 rows from the rebar's top + 4: Send | Undo, Cut, Copy,
+  Paste | Check Names, Select Recipients | Insert File, Insert Signature | Digitally Sign, Encrypt. The pictures
+  are MSIMNUI.DLL bitmap 1's cells (16 x 16, in color at rest): 13, 5, 2, 3, 4, 16, 15, 17, 33, 37, 36; the read
+  window's Save 14, Print 1, Delete 6, Reply to Author 10, Reply to All 11, Forward 12, Previous 19, Next 18. A
+  disabled button: its picture's ink (all but FF00FF, C0C0C0 and white) white a pixel down and right, 808080 over
+  it (`findgrey.ps1`: Undo and Insert Signature exact, Copy 7 pixels off). Paste is grey while the clipboard has no
+  text.
+- The header box 5..524 x 72..171: a black line around, white inside, the labels' column 6..60 in 808080; labels
+  bold white, their right end at x 57; rows 20 apart, the text's top at 89, 109, 129, 149. The address card
+  (bitmap 12's first cell) at (63, 89 + 20k) before To, Cc, Bcc. The field with the keyboard: a C0C0C0 line around
+  80..457 x 88..105 (Subject's from x 62), its text 1 in; an empty field without it shows its grey (808080) prompt
+  there ("< click here to enter recipients >", "... carbon copy ...", "... blind carbon copy ...", "... the subject
+  >"). The "e" (bitmap 11's second cell, 32 x 32) at (490, 75).
+- 98's HTML formatting bar 172..201 (not shown: plain text). The body's edit box (the client edge) from y 202 in 98;
+  here from 175, 3 rows under the header as the read window's (`read-message-window`: header 72..171, body from 175).
+- The status bar: parts 408..425; 4..401, 404..495 and 498..525 (the last to the edge); the size grip over the last
+  part's corner (a face square 513..525 x 413..425, then the scroll bars' grip pattern ending at 523, 423).

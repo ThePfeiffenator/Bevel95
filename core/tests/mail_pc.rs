@@ -65,6 +65,77 @@ fn ours() -> (MailWindow, Framebuffer) {
     (w, fb)
 }
 
+fn write_png(path: &str, fb: &Framebuffer) {
+    let out = File::create(path).unwrap();
+    let mut enc = png::Encoder::new(std::io::BufWriter::new(out), fb.width as u32, fb.height as u32);
+    enc.set_color(png::ColorType::Rgb);
+    enc.set_depth(png::BitDepth::Eight);
+    let mut writer = enc.write_header().unwrap();
+    let data: Vec<u8> = fb.pixels.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8]).collect();
+    writer.write_image_data(&data).unwrap();
+}
+
+/// The empty New Message window against 98's (`new-message`: 530 x 430 at (44, 44), To with the
+/// keyboard and the caret on). Compared exactly: everything above the HTML formatting bar (frame,
+/// title, menu bar, toolbar, header box) and below the body (status bar, frame), and the frame's
+/// sides between. Counted apart: the rows of 98's formatting bar and the body, which here starts
+/// where the bar was (plain text, a written departure), and the toolbar buttons grey here (not
+/// built yet) and usable there. BEVEL95_MAIL_DIFF=<file.png> writes the differences.
+#[test]
+#[ignore = "needs the private captures"]
+fn the_new_message_window_is_98s() {
+    use bevel_core::mail::compose::ComposeWindow;
+    let theirs = png(&private().join("reference").join("refs").join("vm").join("win98-truecolor-oe-new-message.png"));
+    let r = bevel_core::text::stored("MS Sans Serif", 11, false).unwrap();
+    let b = bevel_core::text::stored("MS Sans Serif", 11, true).unwrap();
+    let fonts = bevel_core::text::Fonts { regular: &r, bold: &b };
+    let mut w = ComposeWindow::new(bevel_core::theme::Era::Win98, bevel_core::mail::compose_icon(16), Default::default(), None);
+    w.layout(&fonts);
+    let (ww, wh) = w.size();
+    let mut o = Framebuffer::new(ww, wh, 0);
+    w.paint(&mut o, &bevel_core::theme::WIN98, &fonts);
+    let (ox, oy) = (44, 44);
+    // The rows of 98's formatting bar and body (here: the body), inside the frame.
+    let apart = Rect::new(4, 172, ww - 8, 405 - 172);
+    // Usable there, grey here: Check Names, Select Recipients | Insert File | Digitally Sign, Encrypt.
+    let grey = [Rect::new(185, 44, 54, 22), Rect::new(247, 44, 27, 22), Rect::new(309, 44, 54, 22)];
+    let (mut n, mut bad, mut apart_n, mut apart_bad, mut grey_n, mut grey_bad) = (0usize, 0usize, 0usize, 0usize, 0usize, 0usize);
+    let mut diff = Framebuffer::new(ww, wh, 0);
+    let mut rows: std::collections::BTreeMap<i32, (i32, usize)> = Default::default();
+    for y in 0..wh {
+        for x in 0..ww {
+            let (a, t) = (o.get(x, y) & 0xFF_FFFF, theirs.get(x + ox, y + oy) & 0xFF_FFFF);
+            diff.set(x, y, 0xFF00_0000 | ((t >> 2) & 0x3F3F3F) + 0x404040);
+            if apart.contains(x, y) {
+                apart_n += 1;
+                apart_bad += usize::from(a != t);
+                continue;
+            }
+            if grey.iter().any(|g| g.contains(x, y)) {
+                grey_n += 1;
+                grey_bad += usize::from(a != t);
+                continue;
+            }
+            n += 1;
+            if a != t {
+                bad += 1;
+                diff.set(x, y, 0xFFFF_0000);
+                rows.entry(y).or_insert((x, 0)).1 += 1;
+            }
+        }
+    }
+    println!("the New Message window: {n} pixels compared, {bad} differ");
+    println!("the formatting bar's and the body's rows (plain text here): {apart_n} pixels, {apart_bad} differ");
+    println!("the buttons grey here and usable there: {grey_n} pixels, {grey_bad} differ");
+    for (y, (x, k)) in rows.iter().take(40) {
+        println!("  row {y}: {k} differ, first at x {x}");
+    }
+    if let Ok(path) = std::env::var("BEVEL95_MAIL_DIFF") {
+        write_png(&path, &diff);
+        write_png(&path.replace(".png", "-ours.png"), &o);
+    }
+}
+
 #[test]
 #[ignore = "needs the private captures"]
 fn the_main_window_is_98s() {

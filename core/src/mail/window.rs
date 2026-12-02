@@ -19,7 +19,7 @@ use crate::theme::{Era, Theme};
 use crate::window::{self, TitleButton, TitleLook};
 
 use super::menus::{self, Command};
-use super::store::{Envelope, FolderId, FolderInfo, FolderKind, MessageId, Priority, StoreError};
+use super::store::{Draft, Envelope, FolderId, FolderInfo, FolderKind, MessageId, Priority, StoreError};
 
 /// 98's first window (600 x 411 at (0, 0): `main-first-start`).
 pub const FIRST_WINDOW: (i32, i32) = (600, 411);
@@ -159,6 +159,13 @@ pub enum Request {
     SetRead(MessageId, bool),
     Move(MessageId, FolderId),
     DeleteForever(MessageId),
+    /// A New Message window (by its ticket) keeps its words in Drafts; `replacing`: the draft it
+    /// saved or opened before, replaced only while it is still those words.
+    SaveDraft { ticket: u64, draft: Draft, replacing: Option<(MessageId, Draft)> },
+    /// A New Message window's Send: into the Outbox (the draft it came from goes, as above).
+    Queue { ticket: u64, draft: Draft, replacing: Option<(MessageId, Draft)> },
+    /// A draft to edit again in a New Message window.
+    OpenDraft(MessageId),
 }
 
 /// What the store answered.
@@ -169,6 +176,11 @@ pub enum Answer {
     Body(MessageId, Result<String, StoreError>),
     /// A change (read mark, move, delete) done or refused.
     Changed(Result<(), StoreError>),
+    /// A New Message window's words kept in Drafts (the id and the words as saved), or why not.
+    Saved(u64, Result<(MessageId, Draft), StoreError>),
+    /// A New Message window's message put in the Outbox, or why not.
+    Queued(u64, Result<MessageId, StoreError>),
+    OpenDraft(MessageId, Result<Draft, StoreError>),
 }
 
 /// Something asked for and not answered yet, or answered.
@@ -478,6 +490,10 @@ impl MailWindow {
                 self.body_top = 0;
                 self.rewrap();
             }
+            // A New Message window's answers go to that window (the Windows side); the folders
+            // and the list shown are asked for again.
+            Answer::Saved(..) | Answer::Queued(..) => self.refresh(),
+            Answer::OpenDraft(..) => {}
             Answer::Changed(Ok(())) => {}
             Answer::Changed(Err(e)) => {
                 // The store refused: its own state is shown again.
@@ -723,8 +739,9 @@ impl MailWindow {
             Command::OpenMessage => has,
             // Not connected yet (decisions.md, "Outlook Express": greyed, never dead).
             Command::SendAndReceive | Command::AddressBook => false,
-            // The New Message window comes in a later step.
-            Command::NewMessage | Command::Reply | Command::ReplyAll | Command::Forward => false,
+            Command::NewMessage => true,
+            // A reply or forward quotes the message: once its text is here.
+            Command::Reply | Command::ReplyAll | Command::Forward => self.answer_source().is_some(),
             Command::EmptyFolder => self.current_kind() == FolderKind::Deleted && !self.envelopes().is_empty(),
             _ => true,
         }
@@ -732,6 +749,20 @@ impl MailWindow {
 
     pub fn checked(&self, c: Command) -> bool {
         c == Command::StatusBar && self.status_bar
+    }
+
+    /// The selected message and its text, when the text is here (what a reply or forward quotes).
+    pub fn answer_source(&self) -> Option<(Envelope, String)> {
+        let e = self.selected_envelope()?;
+        match (&self.body, &self.body_for) {
+            (Loading::Ready(text), Some(id)) if *id == e.id => Some((e.clone(), text.clone())),
+            _ => None,
+        }
+    }
+
+    /// The selected message's id and whether it lies in Drafts (Open edits a draft again).
+    pub fn selected_message(&self) -> Option<(MessageId, FolderKind)> {
+        self.selected_envelope().map(|e| (e.id.clone(), self.current_kind()))
     }
 
     fn tool_enabled(&self, t: Tool) -> bool {
@@ -1640,6 +1671,7 @@ mod tests {
             id: MessageId(id.into()),
             from: from.into(),
             to: "You".into(),
+            cc: String::new(),
             subject: format!("about {id}"),
             date: When { year: 2026, month: 12, day: 1, hour: 20, minute },
             flags: Flags { read, ..Flags::default() },

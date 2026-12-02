@@ -5,6 +5,7 @@
 //! `programs/mail`); a real one can replace it later without changing these windows (decisions.md,
 //! "Outlook Express (the look, over a play mailbox)").
 
+pub mod compose;
 pub mod menus;
 pub mod settings;
 pub mod store;
@@ -20,6 +21,19 @@ const PROGRAM_4BIT: &[u8] = crate::art::bytes("mail/program-4bit", crate::art::A
 /// The window's picture at 16 or 32 (the caption and the taskbar: the 8-bit images, as 98's caption).
 pub fn icon(size: i32) -> crate::fb::Icon {
     icon_from(PROGRAM, size)
+}
+
+const COMPOSE_ICON: &[u8] = crate::art::bytes("mail/compose-icon", crate::art::ANY);
+const READ_ICON: &[u8] = crate::art::bytes("mail/read-icon", crate::art::ANY);
+
+/// The New Message window's picture at 16 or 32.
+pub fn compose_icon(size: i32) -> crate::fb::Icon {
+    icon_from(COMPOSE_ICON, size)
+}
+
+/// A message's own window's picture at 16 or 32.
+pub fn read_icon(size: i32) -> crate::fb::Icon {
+    icon_from(READ_ICON, size)
 }
 
 /// The program's file, its Start menu entry and Quick Search (the 4-bit images).
@@ -126,5 +140,43 @@ pub mod art {
     /// "!", 5 its paperclip, 6/7 low and high priority, 8 an attachment, 9 unread, 10 read.
     pub fn state(fb: &mut Framebuffer, i: usize, x: i32, y: i32) {
         draw(fb, STATES, 256, (16 * i as i32, 16, 16), x, y);
+    }
+
+    const SMALL: &[u8; 19 * 16 * 16 * 3] = crate::art::exactly("mail/small-tools", crate::art::ANY);
+    const CARD: &[u8; 16 * 16 * 3] = crate::art::exactly("mail/card", crate::art::ANY);
+    const HEADER_LOGO: &[u8; 32 * 32 * 3] = crate::art::exactly("mail/header-logo", crate::art::ANY);
+
+    /// The New Message and read windows' small toolbar picture `i` (16 x 16) at (x, y), in color or,
+    /// `grey`, disabled (Windows' etched picture: the picture's ink, all but the face and white, a
+    /// white copy a pixel down and right under a grey one). The pictures: 0 Send, 1 Undo, 2 Cut, 3 Copy,
+    /// 4 Paste, 5 Check Names, 6 Select Recipients, 7 Insert File, 8 Insert Signature, 9 Digitally Sign,
+    /// 10 Encrypt, 11 Save, 12 Print, 13 Delete, 14 Reply to Author, 15 Reply to All, 16 Forward, 17
+    /// Previous, 18 Next.
+    pub fn small_tool(fb: &mut Framebuffer, i: usize, x: i32, y: i32, grey: bool) {
+        let sx = 16 * i as i32;
+        if !grey {
+            draw(fb, SMALL, 19 * 16, (sx, 16, 16), x, y);
+            return;
+        }
+        let ink = |c: u32| c != KEY && c != 0xC0C0C0 && c != 0xFFFFFF;
+        for (d, color) in [(1, 0xFFFF_FFFF), (0, 0xFF80_8080)] {
+            for dy in 0..16 {
+                for dx in 0..16 {
+                    if ink(at(SMALL, 19 * 16, sx + dx, dy)) {
+                        fb.set(x + dx + d, y + dy + d, color);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The address card before To, Cc and Bcc (16 x 16) at (x, y).
+    pub fn card(fb: &mut Framebuffer, x: i32, y: i32) {
+        draw(fb, CARD, 16, (0, 16, 16), x, y);
+    }
+
+    /// The header's "e" (32 x 32) at (x, y).
+    pub fn header_logo(fb: &mut Framebuffer, x: i32, y: i32) {
+        draw(fb, HEADER_LOGO, 32, (0, 32, 32), x, y);
     }
 }

@@ -18,7 +18,7 @@ use crate::window::{self, TitleButton, TitleLook};
 use super::encoding::{self, Format, Unfaithful};
 use super::find::Search;
 use super::menus::{self, Command};
-use super::text::{self, History, Kind, Pos, Text, end_of, width_of};
+use super::text::{self, History, Kind, Pos, Text, Widths, end_of};
 use super::{CELL_H, CELL_W};
 
 /// Rectangles meeting and holding each other.
@@ -87,6 +87,9 @@ pub struct Layout {
     pub vbar: Rect,
     pub hbar: Option<Rect>,
     pub corner: Option<Rect>,
+    /// A width unit's pixels and a row's height: Fixedsys' cell (8 x 15), or 1 and the letters'
+    /// height in an embedded editor of proportional letters.
+    pub cell: (i32, i32),
 }
 
 impl Layout {
@@ -94,25 +97,30 @@ impl Layout {
         let f = window::sizable_border(maximized);
         let top = f + window::CLIENT_Y_WITH_MENU - window::FRAME;
         let edit = Rect::new(f, top, (size.0 - 2 * f).max(4), (size.1 - f - top).max(4));
+        Layout::in_box(edit, wrap)
+    }
+
+    /// The edit box `edit` (its client edge included) laid out: what an embedding form gives.
+    pub fn in_box(edit: Rect, wrap: bool) -> Layout {
         let inner = edit.inset(2, 2, 2, 2);
         let low = if wrap { 0 } else { BAR };
         let vbar = Rect::new(inner.right() - BAR, inner.y, BAR, (inner.h - low).max(0));
         let hbar = (!wrap).then(|| Rect::new(inner.x, inner.bottom() - BAR, (inner.w - BAR).max(0), BAR));
         let corner = (!wrap).then(|| Rect::new(inner.right() - BAR, inner.bottom() - BAR, BAR, BAR));
         let area = Rect::new(inner.x, inner.y, (inner.w - BAR).max(0), (inner.h - low).max(0));
-        Layout { edit, area, vbar, hbar, corner }
+        Layout { edit, area, vbar, hbar, corner, cell: (CELL_W, CELL_H) }
     }
 
     /// A page of rows: the edit box's count of whole lines in its text rectangle, a pixel in at the
     /// top and the bottom (22 in 98's first window, 23 with Word Wrap: the scroll thumbs of
     /// `size-49152` and `many-lines-wrap-on-2`). Only these rows show; the place below stays white.
     pub fn page_rows(&self) -> usize {
-        ((self.area.h - 2) / CELL_H).max(1) as usize
+        ((self.area.h - 2) / self.cell.1.max(1)).max(1) as usize
     }
 
     /// Cells across (Word Wrap's width).
     pub fn cells(&self) -> usize {
-        ((self.area.w - 1) / CELL_W).max(1) as usize
+        ((self.area.w - 1) / self.cell.0.max(1)).max(1) as usize
     }
 
     /// The first cell's top left corner.
@@ -209,6 +217,10 @@ pub struct NotepadWindow {
     pub last_search: Search,
     /// A file is being read: nothing can be typed meanwhile.
     pub reading: bool,
+    /// Hosted in another form (Outlook Express's New Message window): the edit box's place there.
+    /// Then only the edit box is laid out, painted and hit, Word Wrap is always on, and only the
+    /// edit box's own commands are carried out (`embed`).
+    embedded: Option<Rect>,
 }
 
 impl NotepadWindow {
@@ -243,6 +255,7 @@ impl NotepadWindow {
             copy: None,
             last_search: Search { down: true, ..Search::default() },
             reading: false,
+            embedded: None,
         };
         w.retitle();
         w.relayout();
@@ -263,8 +276,67 @@ impl NotepadWindow {
         self.layout
     }
 
+    /// Notepad's edit box as a part of another form: in `edit` (its client edge included), its
+    /// widths counted in `unit` (`Widths::Letters`: the look's letters), wrapped at its width.
+    pub fn embed(&mut self, edit: Rect, unit: Widths) {
+        let new_unit = match (&unit, self.text.unit()) {
+            (Widths::Cells, Widths::Cells) => false,
+            (Widths::Letters(a), Widths::Letters(b)) => a != b,
+            _ => true,
+        };
+        if new_unit {
+            self.text.set_unit(unit);
+        }
+        self.embedded = Some(edit);
+        self.wrap = true;
+        self.left = 0;
+        self.relayout();
+        self.show_caret();
+    }
+
+    /// The edit box's own place and parts.
+    pub fn editor_rects(&self) -> Layout {
+        self.layout
+    }
+
+    /// The whole text, its lines joined by "\n".
+    pub fn whole_text(&self) -> String {
+        self.text.lines().collect::<Vec<_>>().join("\n")
+    }
+
+    /// Puts `s` in place of the whole text as a new document (nothing to Undo), the caret at `caret`.
+    pub fn set_whole_text(&mut self, s: &str, caret_at_end: bool) {
+        let lines = encoding::lines_of(s);
+        let mut t = Text::new(lines);
+        t.set_unit(self.text.unit().clone());
+        self.replace_document(t, Format::NEW, None, None);
+        if caret_at_end {
+            let e = self.text.end();
+            self.select(e, e);
+        }
+        self.saved_at = self.history.changes;
+    }
+
+    /// The text is as it is to be kept (a draft was saved): `modified` is false until it changes.
+    pub fn mark_saved(&mut self) {
+        self.saved_at = self.history.changes;
+        self.history.close();
+    }
+
+    /// A width unit's pixels and a row's height (Fixedsys' cell, or 1 and the letters' height).
+    fn unit_px(&self) -> (i32, i32) {
+        match self.text.unit() {
+            Widths::Cells => (CELL_W, CELL_H),
+            Widths::Letters(f) => (1, f.height),
+        }
+    }
+
     fn relayout(&mut self) {
-        self.layout = Layout::new(self.size, self.maximized, self.wrap);
+        self.layout = match self.embedded {
+            Some(edit) => Layout::in_box(edit, true),
+            None => Layout::new(self.size, self.maximized, self.wrap),
+        };
+        self.layout.cell = self.unit_px();
         self.text.set_wrap(self.wrap.then(|| self.layout.cells()));
         self.text.measure_shown(self.top.0, self.layout.page_rows());
         self.fix_top();
@@ -530,7 +602,7 @@ impl NotepadWindow {
         let (k, starts) = self.row_in_line(self.caret, self.at_row_end);
         let row = self.text.rows_before(self.caret.line) + k as u64;
         let s = self.text.line(self.caret.line);
-        (row, width_of(&s[starts[k]..self.caret.byte]))
+        (row, self.text.unit().width(&s[starts[k]..self.caret.byte]))
     }
 
     fn top_row(&self) -> u64 {
@@ -597,18 +669,19 @@ impl NotepadWindow {
     /// The place of the pointer at (x, y) (outside the area: the nearest row and cell).
     fn pos_at(&self, x: i32, y: i32) -> (Pos, bool) {
         let (ox, oy) = self.layout.origin();
-        let dy = (y - oy).div_euclid(CELL_H);
+        let (cw, rh) = self.unit_px();
+        let dy = (y - oy).div_euclid(rh);
         let row = (self.top_row() as i64 + i64::from(dy)).clamp(0, self.text.total_rows().saturating_sub(1) as i64) as u64;
         let (line, k) = self.text.line_at_row(row);
         let starts = self.text.row_starts(line);
         let k = (k as usize).min(starts.len() - 1);
         let s = self.text.line(line);
         let (rs, re) = (starts[k], self.row_end(line, &starts, k));
-        let px = (x - ox).max(0) + self.left as i32 * CELL_W;
+        let px = (x - ox).max(0) + self.left as i32 * cw;
         let mut cell = 0usize;
         for (i, c) in s[rs..re].char_indices() {
-            let next = if c == '\t' { (cell / text::TAB + 1) * text::TAB } else { cell + 1 };
-            if px < (cell + next) as i32 * CELL_W / 2 {
+            let next = self.text.unit().step(cell, c);
+            if px < (cell + next) as i32 * cw / 2 {
                 return (Pos::new(line, rs + i), false);
             }
             cell = next;
@@ -710,7 +783,7 @@ impl NotepadWindow {
         let mut byte = re;
         let mut c = 0;
         for (i, ch) in s[rs..re].char_indices() {
-            let next = if ch == '\t' { (c / text::TAB + 1) * text::TAB } else { c + 1 };
+            let next = self.text.unit().step(c, ch);
             if goal < next && goal.abs_diff(c) <= goal.abs_diff(next) {
                 byte = rs + i;
                 break;
@@ -1099,6 +1172,10 @@ impl NotepadWindow {
         fb.fill(clip, 0xFFFF_FFFF);
         // The letters stop a pixel before the bar (`long-line`: the 72nd cell's last column white).
         // ... and only whole rows of the page show (`size-49152`: 22 rows, the 23rd place blank).
+        if let Widths::Letters(letters) = self.text.unit() {
+            self.paint_letters(fb, theme, clip, letters);
+            return;
+        }
         let page_h = self.layout.page_rows() as i32 * CELL_H;
         let ink = clip.intersect(Rect::new(area.x, area.y, area.w - 1, page_h + 1));
         let font = super::fixedsys();
@@ -1158,7 +1235,68 @@ impl NotepadWindow {
             line += 1;
             sub = 0;
         }
-        // The caret: 2 pixels wide, the cell's height, the screen inverted (while it blinks on).
+        self.paint_caret(fb, clip);
+    }
+
+    /// The text in proportional letters (the embedded editor): each character its glyph's advance,
+    /// rows the letters' height, the selection navy behind white letters (the edit box's).
+    fn paint_letters(&self, fb: &mut Framebuffer, theme: &Theme, clip: Rect, font: &crate::text::Font) {
+        let c = &theme.colors;
+        let area = self.layout.area;
+        let rh = font.height;
+        let page_h = self.layout.page_rows() as i32 * rh;
+        let ink = clip.intersect(Rect::new(area.x, area.y, area.w - 1, page_h + 1));
+        let (ox, oy) = self.layout.origin();
+        let (sa, sb) = self.selection();
+        let unit = self.text.unit();
+        let mut line = self.top.0;
+        let mut sub = self.top.1 as usize;
+        let mut y = oy;
+        let bottom = clip.bottom().min(oy + page_h);
+        while y < bottom && line < self.text.line_count() {
+            let starts = self.text.row_starts(line);
+            let s = self.text.line(line);
+            while sub < starts.len() && y < bottom {
+                if y + rh > clip.y {
+                    let (rs, re) = (starts[sub], self.row_end(line, &starts, sub));
+                    let mut w = 0usize;
+                    for (i, ch) in s[rs..re].char_indices() {
+                        let next = unit.step(w, ch);
+                        let x = ox + w as i32 - self.left as i32;
+                        if x >= clip.right() {
+                            break;
+                        }
+                        let p = Pos::new(line, rs + i);
+                        let selected = p >= sa && p < sb;
+                        let fg = if selected { c.menu_highlight_text } else { c.text };
+                        if selected {
+                            fb.fill(Rect::new(x, y, (next - w) as i32, rh).intersect(ink), c.menu_highlight);
+                        }
+                        if ch != '\t' && ch != ' ' {
+                            let g = font.glyph(ch);
+                            for row in 0..rh {
+                                for col in 0..g.ink_w {
+                                    let (px, py) = (x + g.ink_x + col, y + row);
+                                    if g.ink[(row * g.ink_w + col) as usize] && ink.contains(px, py) {
+                                        fb.set(px, py, fg);
+                                    }
+                                }
+                            }
+                        }
+                        w = next;
+                    }
+                }
+                y += rh;
+                sub += 1;
+            }
+            line += 1;
+            sub = 0;
+        }
+        self.paint_caret(fb, clip);
+    }
+
+    /// The caret: the screen inverted (while it blinks on).
+    fn paint_caret(&self, fb: &mut Framebuffer, clip: Rect) {
         if self.caret_on && self.active && !self.reading {
             if let Some(r) = self.caret_rect() {
                 let r = r.intersect(clip);
@@ -1180,7 +1318,11 @@ impl NotepadWindow {
             return None;
         }
         let (ox, oy) = self.layout.origin();
-        let r = Rect::new(ox + (cell - self.left) as i32 * CELL_W, oy + (row - top) as i32 * CELL_H, 2, CELL_H);
+        let (cw, rh) = self.unit_px();
+        // Fixedsys' caret is 2 pixels wide (measured); in proportional letters Windows' edit box
+        // draws it 1 pixel wide (PROVISIONAL for Outlook Express's body).
+        let caret_w = if cw == 1 { 1 } else { 2 };
+        let r = Rect::new(ox + (cell - self.left) as i32 * cw, oy + (row - top) as i32 * rh, caret_w, rh);
         Some(r.intersect(self.layout.area)).filter(|r| r.w > 0 && r.h > 0)
     }
 
@@ -1188,7 +1330,8 @@ impl NotepadWindow {
     fn row_rect(&self, k: i64) -> Rect {
         let (_, oy) = self.layout.origin();
         let a = self.layout.area;
-        Rect::new(a.x, oy + k as i32 * CELL_H, a.w, CELL_H).intersect(a)
+        let rh = self.unit_px().1;
+        Rect::new(a.x, oy + k as i32 * rh, a.w, rh).intersect(a)
     }
 
     fn paint_bars(&self, fb: &mut Framebuffer, theme: &Theme) {
@@ -1304,7 +1447,8 @@ fn paint_bar(fb: &mut Framebuffer, theme: &Theme, axis: Axis, parts: &[(ScrollPa
 
 /// Windows' size grip in the 16 x 16 corner of the bars: the 12 diagonals nearest the corner,
 /// white, grey, grey, face, three times (`first-start-window`).
-fn grip(fb: &mut Framebuffer, theme: &Theme, r: Rect) {
+/// Windows' size grip in the corner `r` (a scroll bars' corner, a status bar's end).
+pub(crate) fn grip(fb: &mut Framebuffer, theme: &Theme, r: Rect) {
     let c = &theme.colors;
     let first = r.right() + r.bottom() - 2 - 11;
     for y in r.y..r.bottom() {
@@ -1376,23 +1520,15 @@ impl Form for NotepadWindow {
     }
 
     fn paint(&self, fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts) {
-        let c = &theme.colors;
+        if self.embedded.is_some() {
+            self.paint_editor(fb, theme);
+            return;
+        }
         let pressed = self.pressed.and_then(button_for);
         window::paint_sizable_frame(fb, theme, fonts, self.era, &self.title, &self.icon, self.active, pressed, self.maximized);
         let keys = self.era != Era::Win2000 || self.titles.keys;
         window::paint_menu_bar(fb, theme, fonts, self.era, &menus::TITLES, &self.titles.rects, &self.title_looks(), keys, self.active);
-        let e = self.layout.edit;
-        fb.hline(e.x, e.y, e.w - 1, c.shadow);
-        fb.vline(e.x, e.y, e.h - 1, c.shadow);
-        fb.hline(e.x, e.bottom() - 1, e.w, c.highlight);
-        fb.vline(e.right() - 1, e.y, e.h, c.highlight);
-        let i = e.inset(1, 1, 1, 1);
-        fb.hline(i.x, i.y, i.w - 1, c.dark_shadow);
-        fb.vline(i.x, i.y, i.h - 1, c.dark_shadow);
-        fb.hline(i.x, i.bottom() - 1, i.w, c.light);
-        fb.vline(i.right() - 1, i.y, i.h, c.light);
-        self.paint_text(fb, theme, self.layout.area);
-        self.paint_bars(fb, theme);
+        self.paint_editor(fb, theme);
     }
 
     fn take_dirty(&mut self) -> Option<Vec<Rect>> {
@@ -1400,26 +1536,13 @@ impl Form for NotepadWindow {
     }
 
     fn paint_part(&self, fb: &mut Framebuffer, theme: &Theme, _fonts: &Fonts, part: Rect) -> bool {
-        let a = self.layout.area;
-        if a.contains_rect(part) {
-            self.paint_text(fb, theme, part);
-            return true;
-        }
-        let bars = [Some(self.layout.vbar), self.layout.hbar];
-        if bars.iter().flatten().any(|b| b.contains_rect(part)) {
-            let mut bar = Framebuffer::new(fb.width, fb.height, 0);
-            bar.pixels.copy_from_slice(&fb.pixels);
-            self.paint_bars(&mut bar, theme);
-            for y in part.y..part.bottom() {
-                let at = (y * fb.width) as usize;
-                fb.pixels[at + part.x as usize..at + part.right() as usize].copy_from_slice(&bar.pixels[at + part.x as usize..at + part.right() as usize]);
-            }
-            return true;
-        }
-        false
+        self.paint_editor_part(fb, theme, part)
     }
 
     fn hit(&self, x: i32, y: i32) -> Option<Part> {
+        if self.embedded.is_some() {
+            return self.editor_hit(x, y);
+        }
         if let Some(i) = self.titles.rects.iter().position(|r| r.contains(x, y)) {
             return Some(Part::Menu(i));
         }
@@ -1432,18 +1555,7 @@ impl Form for NotepadWindow {
         if Rect::new(f + 2, f + 1, 16, 16).contains(x, y) {
             return Some(Part::Icon);
         }
-        if self.layout.area.contains(x, y) {
-            return Some(Part::Text);
-        }
-        for axis in [Axis::H, Axis::V] {
-            if self.bar_enabled(axis)
-                && let Some(parts) = self.bar_parts(axis)
-                && let Some(&(p, _)) = parts.iter().find(|(_, r)| r.contains(x, y))
-            {
-                return Some(Part::Scroll(axis, p));
-            }
-        }
-        None
+        self.editor_hit(x, y)
     }
 
     fn rect(&self, part: Part) -> Option<Rect> {
@@ -1548,7 +1660,7 @@ impl Form for NotepadWindow {
                 let (k, _) = self.row_in_line(if self.wrap { Pos::new(at.line, 0) } else { at }, false);
                 let rows = self.text.rows_of(at.line) as i64 - k as i64;
                 let r0 = self.row_rect(from.max(0));
-                let r = Rect::new(r0.x, r0.y, r0.w, rows as i32 * CELL_H).intersect(self.layout.area);
+                let r = Rect::new(r0.x, r0.y, r0.w, rows as i32 * self.unit_px().1).intersect(self.layout.area);
                 self.rows_dirty(before, None);
                 if let Some(d) = self.dirty.as_mut() {
                     d.push(r);
@@ -1633,7 +1745,7 @@ impl Form for NotepadWindow {
                 Some(Vec::new())
             }
             Some(Part::Icon) => Some(vec![Effect::Close]),
-            None if kit::TITLE_ROWS.contains(&y) => Some(vec![Effect::Activate(Part::Maximize)]),
+            None if self.embedded.is_none() && kit::TITLE_ROWS.contains(&y) => Some(vec![Effect::Activate(Part::Maximize)]),
             _ => None,
         }
     }
@@ -1749,8 +1861,66 @@ impl Form for NotepadWindow {
 }
 
 impl NotepadWindow {
+    /// The edit box alone: its client edge, the text and the bars (Notepad's, and an embedding
+    /// form's).
+    pub fn paint_editor(&self, fb: &mut Framebuffer, theme: &Theme) {
+        let c = &theme.colors;
+        let e = self.layout.edit;
+        fb.hline(e.x, e.y, e.w - 1, c.shadow);
+        fb.vline(e.x, e.y, e.h - 1, c.shadow);
+        fb.hline(e.x, e.bottom() - 1, e.w, c.highlight);
+        fb.vline(e.right() - 1, e.y, e.h, c.highlight);
+        let i = e.inset(1, 1, 1, 1);
+        fb.hline(i.x, i.y, i.w - 1, c.dark_shadow);
+        fb.vline(i.x, i.y, i.h - 1, c.dark_shadow);
+        fb.hline(i.x, i.bottom() - 1, i.w, c.light);
+        fb.vline(i.right() - 1, i.y, i.h, c.light);
+        self.paint_text(fb, theme, self.layout.area);
+        self.paint_bars(fb, theme);
+    }
+
+    /// Paints `part` of the edit box again (a partial repaint); false if it is not the edit box's.
+    pub fn paint_editor_part(&self, fb: &mut Framebuffer, theme: &Theme, part: Rect) -> bool {
+        let a = self.layout.area;
+        if a.contains_rect(part) {
+            self.paint_text(fb, theme, part);
+            return true;
+        }
+        let bars = [Some(self.layout.vbar), self.layout.hbar];
+        if bars.iter().flatten().any(|b| b.contains_rect(part)) {
+            let mut bar = Framebuffer::new(fb.width, fb.height, 0);
+            bar.pixels.copy_from_slice(&fb.pixels);
+            self.paint_bars(&mut bar, theme);
+            for y in part.y..part.bottom() {
+                let at = (y * fb.width) as usize;
+                fb.pixels[at + part.x as usize..at + part.right() as usize].copy_from_slice(&bar.pixels[at + part.x as usize..at + part.right() as usize]);
+            }
+            return true;
+        }
+        false
+    }
+
+    /// The edit box's part at (x, y): the text or a usable scroll bar's part.
+    pub fn editor_hit(&self, x: i32, y: i32) -> Option<Part> {
+        if self.layout.area.contains(x, y) {
+            return Some(Part::Text);
+        }
+        for axis in [Axis::H, Axis::V] {
+            if self.bar_enabled(axis)
+                && let Some(parts) = self.bar_parts(axis)
+                && let Some(&(p, _)) = parts.iter().find(|(_, r)| r.contains(x, y))
+            {
+                return Some(Part::Scroll(axis, p));
+            }
+        }
+        None
+    }
+
     fn key_body(&mut self, key: Key, mods: Mods) -> Option<Vec<Effect<Part>>> {
-        if let Some(c) = shortcut(key, mods) {
+        // Embedded, only the edit box's own commands: the rest (files, Find, Time/Date) are
+        // Notepad's and the embedding form has its own.
+        let own = |c: Command| matches!(c, Command::Undo | Command::Cut | Command::Copy | Command::Paste | Command::Delete | Command::SelectAll);
+        if let Some(c) = shortcut(key, mods).filter(|&c| self.embedded.is_none() || own(c)) {
             self.dirty = None;
             return Some(self.command(c));
         }

@@ -100,7 +100,7 @@ impl PlayStore {
     }
 
     fn from_draft(&self, d: &Draft, read: bool) -> StoredMessage {
-        let mut m = StoredMessage { from: "You".into(), to: d.to.clone(), cc: d.cc.clone(), subject: d.subject.clone(), date: (self.now)(), body: d.body.clone(), ..Default::default() };
+        let mut m = StoredMessage { from: "You".into(), to: d.to.clone(), cc: d.cc.clone(), bcc: d.bcc.clone(), subject: d.subject.clone(), date: (self.now)(), body: d.body.clone(), ..Default::default() };
         m.flags.read = read;
         m
     }
@@ -129,6 +129,10 @@ impl Store for PlayStore {
 
     fn body(&mut self, id: &MessageId) -> Result<String, StoreError> {
         Ok(Self::read(&self.path_of(id)?)?.body)
+    }
+
+    fn draft(&mut self, id: &MessageId) -> Result<Draft, StoreError> {
+        Ok(Self::read(&self.path_of(id)?)?.draft())
     }
 
     fn set_read(&mut self, id: &MessageId, read: bool) -> Result<(), StoreError> {

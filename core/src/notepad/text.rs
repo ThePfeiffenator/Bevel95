@@ -37,8 +37,8 @@ struct Block {
 }
 
 impl Block {
-    fn new(lines: Vec<String>) -> Block {
-        let widths: Vec<u32> = lines.iter().map(|l| width_of(l) as u32).collect();
+    fn new(lines: Vec<String>, unit: &Widths) -> Block {
+        let widths: Vec<u32> = lines.iter().map(|l| unit.width(l) as u32).collect();
         let max_w = widths.iter().copied().max().unwrap_or(0);
         Block { lines, widths, max_w, rows: Vec::new(), rows_total: 0 }
     }
@@ -57,8 +57,8 @@ impl Block {
         self.rows_total = 0;
     }
 
-    fn measure(&mut self, wrap: usize) {
-        self.rows = self.lines.iter().map(|l| breaks(l, wrap).len() as u32).collect();
+    fn measure(&mut self, wrap: usize, unit: &Widths) {
+        self.rows = self.lines.iter().map(|l| unit.breaks(l, wrap).len() as u32).collect();
         self.rows_total = self.rows.iter().map(|&r| u64::from(r)).sum();
     }
 
@@ -69,48 +69,102 @@ impl Block {
 
 /// The width of `line` in cells (a tab to the next multiple of 8, every other character one cell).
 pub fn width_of(line: &str) -> usize {
-    let mut w = 0;
-    for c in line.chars() {
-        w = if c == '\t' { (w / TAB + 1) * TAB } else { w + 1 };
-    }
-    w
+    Widths::Cells.width(line)
 }
 
-/// Where the rows of `line` begin with Word Wrap at `width` cells (the first always 0), as Windows'
-/// edit box wraps: a row ends after the last space or tab that lets the words before it fit; spaces
-/// at a break hang past the edge; a word longer than the row is broken at the edge. Tabs are counted
-/// from each row's own start.
+/// Where the rows of `line` begin with Word Wrap at `width` cells (Notepad's Fixedsys cells).
 pub fn breaks(line: &str, width: usize) -> Vec<usize> {
-    let width = width.max(1);
-    let mut starts = vec![0];
-    let mut row_start = 0;
-    let mut w = 0;
-    // The byte after the last space run in this row (where the row may end), if any.
-    let mut opening: Option<usize> = None;
-    let mut iter = line.char_indices().peekable();
-    while let Some((i, c)) = iter.next() {
-        if c == ' ' || c == '\t' {
-            w = if c == '\t' { (w / TAB + 1) * TAB } else { w + 1 };
-            let next = iter.peek().map_or(line.len(), |&(j, _)| j);
-            if !iter.peek().is_some_and(|&(_, d)| d == ' ' || d == '\t') {
-                opening = Some(next);
-            }
-            continue;
+    Widths::Cells.breaks(line, width)
+}
+
+/// Tab stops of an editor in proportional letters (Outlook Express's message body), in pixels: 8
+/// average characters of MS Sans Serif, as Windows' edit box sets them by default (32 dialog units;
+/// PROVISIONAL, not measured in OE 4).
+pub const LETTER_TAB: usize = 48;
+
+/// What a character's width is counted in: Notepad's Fixedsys cells (every character one cell, tabs
+/// every 8), or the pixels of proportional letters (the editor hosted in Outlook Express's New
+/// Message window: each character its glyph's advance).
+#[derive(Clone, Default)]
+pub enum Widths {
+    #[default]
+    Cells,
+    Letters(std::sync::Arc<crate::text::Font>),
+}
+
+impl std::fmt::Debug for Widths {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Widths::Cells => write!(f, "Cells"),
+            Widths::Letters(font) => write!(f, "Letters({})", font.name),
         }
-        if w + 1 > width && i > row_start {
-            let at = match opening {
-                Some(o) if o > row_start && o <= i => o,
-                _ => i,
-            };
-            starts.push(at);
-            row_start = at;
-            opening = None;
-            // The row so far, counted again from its new start (only the word that moved down).
-            w = width_of(&line[row_start..i]);
-        }
-        w += 1;
     }
-    starts
+}
+
+impl Widths {
+    /// One character's width (not a tab).
+    pub fn advance(&self, c: char) -> usize {
+        match self {
+            Widths::Cells => 1,
+            Widths::Letters(font) => font.glyph(c).advance.max(0) as usize,
+        }
+    }
+
+    /// The width after `c`, from `w`.
+    pub fn step(&self, w: usize, c: char) -> usize {
+        if c == '\t' {
+            let tab = match self {
+                Widths::Cells => TAB,
+                Widths::Letters(_) => LETTER_TAB,
+            };
+            (w / tab + 1) * tab
+        } else {
+            w + self.advance(c)
+        }
+    }
+
+    /// The width of `line`.
+    pub fn width(&self, line: &str) -> usize {
+        line.chars().fold(0, |w, c| self.step(w, c))
+    }
+
+    /// Where the rows of `line` begin with Word Wrap at `width` (the first always 0), as Windows'
+    /// edit box wraps: a row ends after the last space or tab that lets the words before it fit;
+    /// spaces at a break hang past the edge; a word longer than the row is broken at the edge. Tabs
+    /// are counted from each row's own start.
+    pub fn breaks(&self, line: &str, width: usize) -> Vec<usize> {
+        let width = width.max(1);
+        let mut starts = vec![0];
+        let mut row_start = 0;
+        let mut w = 0;
+        // The byte after the last space run in this row (where the row may end), if any.
+        let mut opening: Option<usize> = None;
+        let mut iter = line.char_indices().peekable();
+        while let Some((i, c)) = iter.next() {
+            if c == ' ' || c == '\t' {
+                w = self.step(w, c);
+                let next = iter.peek().map_or(line.len(), |&(j, _)| j);
+                if !iter.peek().is_some_and(|&(_, d)| d == ' ' || d == '\t') {
+                    opening = Some(next);
+                }
+                continue;
+            }
+            let adv = self.advance(c);
+            if w + adv > width && i > row_start {
+                let at = match opening {
+                    Some(o) if o > row_start && o <= i => o,
+                    _ => i,
+                };
+                starts.push(at);
+                row_start = at;
+                opening = None;
+                // The row so far, counted again from its new start (only the word that moved down).
+                w = self.width(&line[row_start..i]);
+            }
+            w += adv;
+        }
+        starts
+    }
 }
 
 /// The whole text.
@@ -122,6 +176,8 @@ pub struct Text {
     wrap: Option<usize>,
     /// The block last found: (block, its first line).
     found: Cell<(usize, usize)>,
+    /// What widths are counted in (Notepad's cells unless an embedding form says otherwise).
+    unit: Widths,
 }
 
 impl Default for Text {
@@ -131,6 +187,20 @@ impl Default for Text {
 }
 
 impl Text {
+    /// What widths are counted in.
+    pub fn unit(&self) -> &Widths {
+        &self.unit
+    }
+
+    /// Counts widths in `unit` from now on (every line measured again).
+    pub fn set_unit(&mut self, unit: Widths) {
+        self.unit = unit;
+        for b in &mut self.blocks {
+            let lines = std::mem::take(&mut b.lines);
+            *b = Block::new(lines, &self.unit);
+        }
+    }
+
     pub fn new(lines: Vec<String>) -> Text {
         let mut lines = lines;
         if lines.is_empty() {
@@ -144,9 +214,9 @@ impl Text {
             if chunk.is_empty() {
                 break;
             }
-            blocks.push(Block::new(chunk));
+            blocks.push(Block::new(chunk, &Widths::Cells));
         }
-        Text { blocks, lines: n, wrap: None, found: Cell::new((0, 0)) }
+        Text { blocks, lines: n, wrap: None, found: Cell::new((0, 0)), unit: Widths::Cells }
     }
 
     pub fn line_count(&self) -> usize {
@@ -308,19 +378,19 @@ impl Text {
                 if chunk.is_empty() {
                     break;
                 }
-                let mut nbk = Block::new(chunk);
+                let mut nbk = Block::new(chunk, &self.unit);
                 if let Some(w) = wrap {
-                    nbk.measure(w);
+                    nbk.measure(w, &self.unit);
                 }
                 parts.push(nbk);
             }
             self.blocks.splice(k..k + 1, parts);
         }
         if self.blocks.is_empty() {
-            self.blocks.push(Block::new(vec![String::new()]));
+            self.blocks.push(Block::new(vec![String::new()], &self.unit));
             self.lines = 1;
             if let Some(w) = wrap {
-                self.blocks[0].measure(w);
+                self.blocks[0].measure(w, &self.unit);
             }
         }
         if b >= self.blocks.len() {
@@ -356,9 +426,10 @@ impl Text {
     pub fn measure_some(&mut self, budget: usize) -> bool {
         let Some(w) = self.wrap else { return false };
         let mut done = 0;
+        let unit = &self.unit;
         for b in &mut self.blocks {
             if !b.measured() {
-                b.measure(w);
+                b.measure(w, unit);
                 done += b.bytes() + b.lines.len();
                 if done >= budget {
                     break;
@@ -373,7 +444,8 @@ impl Text {
         if let Some(w) = self.wrap {
             let (b, _) = self.locate(line);
             if !self.blocks[b].measured() {
-                self.blocks[b].measure(w);
+                let unit = self.unit.clone();
+                self.blocks[b].measure(w, &unit);
             }
         }
     }
@@ -402,7 +474,7 @@ impl Text {
     /// The row starts of line `line` (`[0]` without Word Wrap).
     pub fn row_starts(&self, line: usize) -> Vec<usize> {
         match self.wrap {
-            Some(w) => breaks(self.line(line), w),
+            Some(w) => self.unit.breaks(self.line(line), w),
             None => vec![0],
         }
     }

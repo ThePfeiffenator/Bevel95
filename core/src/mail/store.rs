@@ -89,6 +89,24 @@ impl When {
         format!("{}/{}/{:02} {h12}:{:02} {ampm}", self.month, self.day, self.year % 100, self.minute)
     }
 
+    /// The read window's form, Windows 98's long date and time: "Tuesday, December 01, 2026 8:53 PM"
+    /// (`read-message-window`).
+    pub fn long(self) -> String {
+        const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+        const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+        // Sakamoto's day of the week (0 = Sunday).
+        let (m, d) = (i32::from(self.month.clamp(1, 12)), i32::from(self.day));
+        let y = i32::from(self.year) - i32::from(m < 3);
+        let t = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
+        let dow = (y + y / 4 - y / 100 + y / 400 + t[(m - 1) as usize] + d).rem_euclid(7) as usize;
+        let h12 = match self.hour % 12 {
+            0 => 12,
+            h => h,
+        };
+        let ampm = if self.hour < 12 { "AM" } else { "PM" };
+        format!("{}, {} {:02}, {} {h12}:{:02} {ampm}", DAYS[dow], MONTHS[(m - 1) as usize], self.day, self.year, self.minute)
+    }
+
     /// The play mailbox's form: "2026-12-01 20:54".
     pub fn stored(self) -> String {
         format!("{:04}-{:02}-{:02} {:02}:{:02}", self.year, self.month, self.day, self.hour, self.minute)
@@ -127,6 +145,8 @@ pub struct Envelope {
     pub id: MessageId,
     pub from: String,
     pub to: String,
+    /// Whom a copy went to (Reply to All answers them too).
+    pub cc: String,
     pub subject: String,
     pub date: When,
     pub flags: Flags,
@@ -137,6 +157,7 @@ pub struct Envelope {
 pub struct Draft {
     pub to: String,
     pub cc: String,
+    pub bcc: String,
     pub subject: String,
     pub body: String,
 }
@@ -160,6 +181,9 @@ pub trait Store: Send {
     fn envelopes(&mut self, folder: &FolderId) -> Result<Vec<Envelope>, StoreError>;
     /// A message's body as plain text.
     fn body(&mut self, id: &MessageId) -> Result<String, StoreError>;
+    /// A message as a draft to edit again (its To, Cc, Bcc, Subject and body: a draft opened from
+    /// Drafts; also how a window makes sure the draft it replaces is still the one it saved).
+    fn draft(&mut self, id: &MessageId) -> Result<Draft, StoreError>;
     /// Marks a message read or unread.
     fn set_read(&mut self, id: &MessageId, read: bool) -> Result<(), StoreError>;
     /// Moves a message to another folder; its new id.
@@ -180,6 +204,8 @@ pub struct StoredMessage {
     pub from: String,
     pub to: String,
     pub cc: String,
+    /// Kept only on the writer's own copies (Drafts, Outbox): "Bcc: " is written when not empty.
+    pub bcc: String,
     pub subject: String,
     pub date: When,
     pub flags: Flags,
@@ -207,6 +233,7 @@ impl StoredMessage {
                 "from" => m.from = value,
                 "to" => m.to = value,
                 "cc" => m.cc = value,
+                "bcc" => m.bcc = value,
                 "subject" => m.subject = value,
                 "date" => m.date = When::parse(&value).unwrap_or_default(),
                 "flags" => {
@@ -249,6 +276,9 @@ impl StoredMessage {
         if !self.cc.is_empty() {
             t.push_str(&format!("Cc: {}\r\n", one(&self.cc)));
         }
+        if !self.bcc.is_empty() {
+            t.push_str(&format!("Bcc: {}\r\n", one(&self.bcc)));
+        }
         t.push_str(&format!("Subject: {}\r\nDate: {}\r\nFlags: {}\r\n\r\n", one(&self.subject), self.date.stored(), flags.join(" ")));
         t.push_str(&self.body.replace("\r\n", "\n").replace('\n', "\r\n"));
         t
@@ -256,7 +286,12 @@ impl StoredMessage {
 
     /// Its envelope under `id`.
     pub fn envelope(&self, id: MessageId) -> Envelope {
-        Envelope { id, from: self.from.clone(), to: self.to.clone(), subject: self.subject.clone(), date: self.date, flags: self.flags }
+        Envelope { id, from: self.from.clone(), to: self.to.clone(), cc: self.cc.clone(), subject: self.subject.clone(), date: self.date, flags: self.flags }
+    }
+
+    /// The message as a draft to edit again (a draft opened from Drafts).
+    pub fn draft(&self) -> Draft {
+        Draft { to: self.to.clone(), cc: self.cc.clone(), bcc: self.bcc.clone(), subject: self.subject.clone(), body: self.body.clone() }
     }
 }
 
@@ -267,6 +302,7 @@ pub fn welcome(now: When) -> StoredMessage {
         from: "Bevel95".into(),
         to: "You".into(),
         cc: String::new(),
+        bcc: String::new(),
         subject: "Welcome to Outlook Express in Bevel95".into(),
         date: now,
         flags: Flags::default(),
@@ -303,6 +339,7 @@ mod tests {
             from: "A".into(),
             to: "B".into(),
             cc: "C".into(),
+            bcc: String::new(),
             subject: "Hi\nthere".into(),
             date: When { year: 2026, month: 12, day: 1, hour: 20, minute: 54 },
             flags: Flags { read: true, replied: false, attachment: false, priority: Priority::High },
@@ -322,6 +359,7 @@ mod tests {
     fn dates_as_98_shows_them() {
         let w = When { year: 2026, month: 12, day: 1, hour: 20, minute: 54 };
         assert_eq!(w.short(), "12/1/26 8:54 PM");
+        assert_eq!(When { minute: 53, ..w }.long(), "Tuesday, December 01, 2026 8:53 PM");
         assert_eq!(When { hour: 0, minute: 5, ..w }.short(), "12/1/26 12:05 AM");
         assert_eq!(When::parse("2026-12-01 20:54"), Some(w));
         assert_eq!(When::parse("2026-13-01 20:54"), None);

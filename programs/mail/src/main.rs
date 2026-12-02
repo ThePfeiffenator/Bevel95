@@ -9,6 +9,7 @@
 //! a read mark is never overtaken by the folder counts it changes.
 #![windows_subsystem = "windows"]
 
+mod compose;
 mod play;
 
 use std::cell::{Cell, RefCell};
@@ -69,7 +70,7 @@ impl Hosted for Mail {
             }
             Part::Maximize => kit::toggle_maximize::<Mail>(),
             Part::Close => kit::close::<Mail>(),
-            Part::Menu(first) => menu_bar(first),
+            Part::Menu(first) => menu_bar::<Mail>(first),
             Part::Icon => menu::track_window::<Mail>(Part::Icon, |f| f.era, false, false),
             Part::TitleMenu => menu::track_window::<Mail>(Part::Icon, |f| f.era, true, false),
             Part::KeyMenu => menu::track_window::<Mail>(Part::Icon, |f| f.era, false, true),
@@ -131,12 +132,38 @@ fn start_next() {
                 Request::SetRead(id, read) => Answer::Changed(s.set_read(&id, read)),
                 Request::Move(id, to) => Answer::Changed(s.move_to(&id, &to).map(|_| ())),
                 Request::DeleteForever(id) => Answer::Changed(s.delete_forever(&id)),
+                Request::SaveDraft { ticket, draft, replacing } => {
+                    // The earlier copy goes only while it is still the words this window kept.
+                    let replace = replacing.filter(|(id, d)| s.draft(id).ok().as_ref() == Some(d)).map(|(id, _)| id);
+                    Answer::Saved(ticket, s.save_draft(&draft, replace.as_ref()).map(|id| (id, draft)))
+                }
+                Request::Queue { ticket, draft, replacing } => {
+                    let r = s.queue(&draft);
+                    if r.is_ok()
+                        && let Some((id, d)) = replacing
+                        && s.draft(&id).ok().as_ref() == Some(&d)
+                    {
+                        let _ = s.delete_forever(&id);
+                    }
+                    Answer::Queued(ticket, r)
+                }
+                Request::OpenDraft(id) => {
+                    let r = s.draft(&id);
+                    Answer::OpenDraft(id, r)
+                }
             }
         },
         |answer| {
             RUNNING.with(|r| r.set(false));
             if let Answer::Changed(Err(e)) | Answer::Folders(Err(e)) = &answer {
                 log(&format!("Outlook Express: the play mailbox refused a change or a reading ({} words)", e.0.split_whitespace().count()));
+            }
+            match &answer {
+                Answer::Saved(ticket, r) => compose::saved(*ticket, r.clone()),
+                Answer::Queued(ticket, r) => compose::queued(*ticket, r.clone()),
+                Answer::OpenDraft(id, Ok(d)) => compose::open(d.clone(), Some(id.clone())),
+                Answer::OpenDraft(_, Err(e)) => message("Outlook Express", &e.0),
+                _ => {}
             }
             kit::update::<Mail>(|m| {
                 m.form.answer(answer);
@@ -149,6 +176,21 @@ fn start_next() {
     if !started {
         RUNNING.with(|r| r.set(false));
         log("Outlook Express: a call to the play mailbox could not be started");
+    }
+}
+
+/// Something a New Message window asks of the store: queued with the main window's requests.
+pub(crate) fn ask(r: Request) {
+    QUEUE.with(|q| q.borrow_mut().push_back(r));
+    start_next();
+}
+
+/// The first message put in the Outbox: said plainly, once ever (mail.txt remembers).
+pub(crate) fn told_outbox() {
+    let told = kit::with::<Mail, _>(|m| std::mem::replace(&mut m.settings.told_outbox, true)).unwrap_or(true);
+    if !told {
+        kit::with::<Mail, _>(save);
+        message("Outlook Express", bevel_core::mail::store::NOT_CONNECTED);
     }
 }
 
@@ -204,7 +246,7 @@ fn now() -> When {
 }
 
 /// A plain message over the window (the look's message box, OK alone).
-fn message(title: &str, text: &str) {
+pub(crate) fn message(title: &str, text: &str) {
     let (Some(owner), Some(look), Some(era)) = (kit::hwnd::<Mail>(), kit::look_of::<Mail>(), kit::with::<Mail, _>(|m| m.form.era)) else { return };
     let mut r = RECT::default();
     // SAFETY: our own window and a local rectangle.
@@ -213,14 +255,33 @@ fn message(title: &str, text: &str) {
 }
 
 /// What About says: plainly what this is and is not (the brief: the look over a local mailbox).
-const ABOUT: &str = "Outlook Express, as Windows 98 showed it (version 4.72), rebuilt by Bevel95.\n\nThis is the look of Outlook Express over a local play mailbox. Real mail is not connected yet: nothing is sent and nothing arrives. The messages are plain text files in the Mail folder of Bevel95's data folder.";
+pub(crate) const ABOUT: &str = "Outlook Express, as Windows 98 showed it (version 4.72), rebuilt by Bevel95.\n\nThis is the look of Outlook Express over a local play mailbox. Real mail is not connected yet: nothing is sent and nothing arrives; a message you send waits in the Outbox. The messages are plain text files in the Mail folder of Bevel95's data folder.";
 
 /// Carries out a command of the menus, a shortcut key or a toolbar button for the Windows side.
 fn run(command: Command) {
+    use bevel_core::mail::compose::Answering;
+    use bevel_core::mail::store::FolderKind;
+    let answering = match command {
+        Command::Reply => Some(Answering::Reply),
+        Command::ReplyAll => Some(Answering::ReplyAll),
+        Command::Forward => Some(Answering::Forward),
+        _ => None,
+    };
     match command {
         Command::Exit => kit::close::<Mail>(),
         Command::About => message("About Outlook Express", ABOUT),
-        // The message in its own window comes in the next step; nothing else waits here.
+        Command::NewMessage => compose::open(Default::default(), None),
+        _ if answering.is_some() => {
+            if let (Some(how), Some(Some((e, body)))) = (answering, kit::with::<Mail, _>(|m| m.form.answer_source())) {
+                compose::answer(how, &e, &body);
+            }
+        }
+        Command::OpenMessage => match kit::with::<Mail, _>(|m| m.form.selected_message()).flatten() {
+            // A draft is edited again in a New Message window.
+            Some((id, FolderKind::Drafts)) => ask(Request::OpenDraft(id)),
+            // A message in its own window comes in the next step.
+            _ => {}
+        },
         _ => {
             let effects = kit::with::<Mail, _>(|m| m.form.command(command)).unwrap_or_default();
             if effects.iter().all(|e| matches!(e, bevel_core::kit::Effect::Activate(Part::Ask(c)) if *c == command)) {
@@ -235,25 +296,91 @@ fn run(command: Command) {
     start_next();
 }
 
+/// A window with a menu bar of its own (the main window, a New Message window).
+pub(crate) trait Bar: Hosted {
+    fn count() -> usize;
+    fn bar_show(&mut self, title: Option<usize>);
+    fn bar_menu(&self, title: usize) -> bevel_core::paint::Menu;
+    fn bar_rect(&self, i: usize) -> Option<bevel_core::fb::Rect>;
+    fn bar_keyboard(&mut self, keyboard: bool);
+    fn bar_back(&mut self, i: usize);
+    /// Row `row` of title `title`'s menu was chosen (called with nothing borrowed).
+    fn bar_chosen(title: usize, row: usize);
+}
+
+impl Bar for Mail {
+    fn count() -> usize {
+        menus::TITLES.len()
+    }
+    fn bar_show(&mut self, title: Option<usize>) {
+        self.form.show_menu(title);
+    }
+    fn bar_menu(&self, title: usize) -> bevel_core::paint::Menu {
+        self.form.rows_menu(self.form.menu_rows(title))
+    }
+    fn bar_rect(&self, i: usize) -> Option<bevel_core::fb::Rect> {
+        self.form.title_rect(i)
+    }
+    fn bar_keyboard(&mut self, keyboard: bool) {
+        self.form.reached_by_keyboard(keyboard);
+    }
+    fn bar_back(&mut self, i: usize) {
+        self.form.back_to_bar(i);
+    }
+    fn bar_chosen(title: usize, row: usize) {
+        if let Some(c) = menus::command(menus::rows(title), row) {
+            run(c);
+        }
+    }
+}
+
+impl Bar for compose::Compose {
+    fn count() -> usize {
+        bevel_core::mail::compose::TITLES.len()
+    }
+    fn bar_show(&mut self, title: Option<usize>) {
+        self.form.show_menu(title);
+    }
+    fn bar_menu(&self, title: usize) -> bevel_core::paint::Menu {
+        self.form.rows_menu(self.form.menu_rows(title))
+    }
+    fn bar_rect(&self, i: usize) -> Option<bevel_core::fb::Rect> {
+        self.form.title_rect(i)
+    }
+    fn bar_keyboard(&mut self, keyboard: bool) {
+        self.form.reached_by_keyboard(keyboard);
+    }
+    fn bar_back(&mut self, i: usize) {
+        self.form.back_to_bar(i);
+    }
+    fn bar_chosen(title: usize, row: usize) {
+        use bevel_core::mail::compose;
+        if let Some(c) = compose::command(compose::rows(title), row) {
+            <compose_host as Hosted>::activate(compose::Part::Ask(c));
+        }
+    }
+}
+
+use compose::Compose as compose_host;
+
 /// The menu bar: title `first`'s menu, then the others as the arrows or the pointer go to them
 /// (as Notepad's).
-fn menu_bar(first: usize) {
-    let (Some(hwnd), Some(look)) = (kit::hwnd::<Mail>(), kit::look_of::<Mail>()) else { return };
+pub(crate) fn menu_bar<H: Bar>(first: usize) {
+    let (Some(hwnd), Some(look)) = (kit::hwnd::<H>(), kit::look_of::<H>()) else { return };
     let scale = look.scale;
     let mut title = first;
-    let count = menus::TITLES.len();
+    let count = H::count();
     loop {
-        let Some((rows, m, rects)) = kit::with::<Mail, _>(|p| {
-            p.form.show_menu(Some(title));
-            let rows = p.form.menu_rows(title);
-            let m = p.form.rows_menu(rows);
-            let rects: Vec<_> = (0..count).filter_map(|i| p.form.title_rect(i).map(|r| (i, r))).collect();
-            (rows, m, rects)
+        let Some((m, rects)) = kit::with::<H, _>(|p| {
+            p.bar_show(Some(title));
+            let m = p.bar_menu(title);
+            let rects: Vec<_> = (0..count).filter_map(|i| p.bar_rect(i).map(|r| (i, r))).collect();
+            (m, rects)
         }) else {
             return;
         };
-        kit::update::<Mail>(|_| {});
-        let (ox, oy) = kit::origin_of::<Mail>();
+        kit::update::<H>(|_| {});
+        let (ox, oy) = kit::origin_of::<H>();
         let mut window = RECT::default();
         // SAFETY: our hosted window and a valid out-pointer.
         unsafe { GetWindowRect(hwnd, &mut window) };
@@ -269,24 +396,22 @@ fn menu_bar(first: usize) {
         let request = MenuRequest { owner: hwnd, menu: m, style: MenuStyle::Popup, at: (place.left, place.bottom), above: Some(place.top), titles: &others };
         let end = menu::track_cascade(&look, request, &|_| None, |_, _| {});
         if let Some((i, _)) = end.chosen {
-            kit::update::<Mail>(|p| p.form.show_menu(None));
-            if let Some(c) = menus::command(rows, i) {
-                run(c);
-            }
+            kit::update::<H>(|p| p.bar_show(None));
+            H::bar_chosen(title, i);
             return;
         }
         let ended = end.ended;
         match ended.outcome {
             Outcome::Title(other) => {
-                kit::update::<Mail>(|p| p.form.reached_by_keyboard(false));
+                kit::update::<H>(|p| p.bar_keyboard(false));
                 title = other;
             }
             Outcome::Previous | Outcome::Next => {
-                kit::update::<Mail>(|p| p.form.reached_by_keyboard(true));
+                kit::update::<H>(|p| p.bar_keyboard(true));
                 title = if ended.outcome == Outcome::Next { (title + 1) % count } else { (title + count - 1) % count };
             }
             Outcome::Escaped => {
-                kit::update::<Mail>(|p| p.form.back_to_bar(title));
+                kit::update::<H>(|p| p.bar_back(title));
                 return;
             }
             Outcome::Left | Outcome::Chosen(_) => break,
@@ -295,18 +420,17 @@ fn menu_bar(first: usize) {
                     let clicked = (msg.hwnd == hwnd && matches!(msg.message, WM_LBUTTONDOWN | WM_LBUTTONDBLCLK))
                         .then(|| {
                             let (x, y) = bevel_winkit::util::point(msg.lParam);
-                            kit::with::<Mail, _>(|p| (0..count).find(|&i| p.form.title_rect(i).is_some_and(|r| r.contains(scale.old(x) - ox, scale.old(y) - oy))))
-                                .flatten()
+                            kit::with::<H, _>(|p| (0..count).find(|&i| p.bar_rect(i).is_some_and(|r| r.contains(scale.old(x) - ox, scale.old(y) - oy)))).flatten()
                         })
                         .flatten();
                     match clicked {
                         Some(other) if other != title => {
-                            kit::update::<Mail>(|p| p.form.reached_by_keyboard(false));
+                            kit::update::<H>(|p| p.bar_keyboard(false));
                             title = other;
                             continue;
                         }
                         None => {
-                            kit::update::<Mail>(|p| p.form.show_menu(None));
+                            kit::update::<H>(|p| p.bar_show(None));
                             menu::dispatch(&msg);
                             return;
                         }
@@ -317,7 +441,7 @@ fn menu_bar(first: usize) {
             }
         }
     }
-    kit::update::<Mail>(|p| p.form.show_menu(None));
+    kit::update::<H>(|p| p.bar_show(None));
 }
 
 fn main() {
@@ -375,5 +499,18 @@ fn main() {
         QUEUE.with(|q| q.borrow_mut().extend(asked));
     });
     start_next();
-    kit::run_until_closed::<Mail>();
+    // Until the main window and every New Message window are closed (a message being written
+    // outlives the main window, as in 98).
+    let mut msg = windows_sys::Win32::UI::WindowsAndMessaging::MSG::default();
+    while kit::hwnd::<Mail>().is_some() || !kit::windows::<compose::Compose>().is_empty() {
+        // SAFETY: the standard message loop.
+        unsafe {
+            if windows_sys::Win32::UI::WindowsAndMessaging::GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) <= 0 {
+                break;
+            }
+            windows_sys::Win32::UI::WindowsAndMessaging::TranslateMessage(&msg);
+            windows_sys::Win32::UI::WindowsAndMessaging::DispatchMessageW(&msg);
+        }
+        compose::show_titles();
+    }
 }
