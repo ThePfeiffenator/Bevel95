@@ -554,7 +554,7 @@ impl HelpTopics {
         dialog::raised(fb, Rect::new(9, 49, 416, 341), c);
         let r = self.tab.rect();
         let active = r.inset(-2, -2, -2, -2);
-        properties::tab(fb, c, active);
+        properties::front_tab(fb, c, active);
         let joined = active.x.max(11);
         fb.hline(joined, 50, active.right() - joined, c.face);
         f.draw(fb, r.x + 6, active.y + 3, self.tab.label(), c.text);

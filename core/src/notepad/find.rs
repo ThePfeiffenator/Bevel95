@@ -89,7 +89,13 @@ impl FindDialog {
     fn radio(&self, fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, part: Part, at: Rect, label: &str, on: bool) {
         let col = &theme.colors;
         let (x, y) = (at.x, at.y + (at.h - 12) / 2);
-        let rows = if on { crate::dialog::OPTION_ON } else { crate::dialog::OPTION_OFF };
+        let rows: &[&str] = if crate::dialog::luna_option(fb, col, x, y, on, false, true) {
+            &[]
+        } else if on {
+            crate::dialog::OPTION_ON
+        } else {
+            crate::dialog::OPTION_OFF
+        };
         crate::dialog::art(fb, rows, x, y, |b| match b {
             b'g' => Some(col.shadow),
             b'#' => Some(col.dark_shadow),

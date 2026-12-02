@@ -176,10 +176,9 @@ impl Form for FolderOptions {
         let held = |p: Part| self.pressed == Some(p);
         let buttons = TitleButtons { help: self.rect(Part::Help).map(|r| (r, held(Part::Help))), close: self.rect(Part::Close).map(|r| (r, held(Part::Close))) };
         dialog::window_frame(fb, theme, fonts, Era::Win2000, TITLE, &buttons);
-        fb.frame(PAGE, c.highlight, c.dark_shadow);
-        fb.frame(PAGE.inset(1, 1, 1, 1), c.light, c.shadow);
+        crate::properties::page_frame(fb, c, PAGE);
         let drawn = Rect::new(TAB.x - 2, TAB.y - 2, TAB.w + 4, TAB.h + 3);
-        crate::properties::tab(fb, c, drawn);
+        crate::properties::front_tab(fb, c, drawn);
         font.draw(fb, TAB.x + 6, drawn.y + 3, "General", c.text);
         if self.focus == Part::Tab && self.keys && self.active {
             dialog::focus_dots(fb, TAB.inset(1, 1, 1, 1), (0, 0), c.text);
@@ -191,7 +190,14 @@ impl Form for FolderOptions {
         }
         for part in [Part::Web, Part::Classic, Part::Same, Part::Own] {
             let Some((x, y)) = Self::choice_rect(part) else { continue };
-            let rows = if self.checked(part) { &OPTION_ON } else { &OPTION_OFF };
+            let on = self.checked(part);
+            let rows: &[&str] = if dialog::luna_option(fb, c, x, y + 2, on, held(part), true) {
+                &[]
+            } else if on {
+                OPTION_ON
+            } else {
+                OPTION_OFF
+            };
             dialog::art(fb, rows, x, y + 2, |b| match b {
                 b'g' => Some(c.shadow),
                 b'#' => Some(c.dark_shadow),

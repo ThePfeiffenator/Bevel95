@@ -239,7 +239,14 @@ impl Choices {
             properties::check_box(fb, c, x, y, self.checked(part), pressed, enabled);
         } else {
             let x = x + 1;
-            let glyph = if self.checked(part) { &dialog::OPTION_ON } else { &dialog::OPTION_OFF };
+            let on = self.checked(part);
+            let glyph: &[&str] = if dialog::luna_option(fb, c, x, y, on, pressed, enabled) {
+                &[]
+            } else if on {
+                dialog::OPTION_ON
+            } else {
+                dialog::OPTION_OFF
+            };
             dialog::art(fb, glyph, x, y, |b| match b {
                 b'g' => Some(c.shadow),
                 b'#' => Some(c.dark_shadow),
@@ -247,15 +254,19 @@ impl Choices {
                 b'W' => Some(if pressed { c.face } else { c.highlight }),
                 _ => None,
             });
-            if self.checked(part) {
+            if self.checked(part) && !c.luna {
                 for (dy, (left, w)) in [(5, 2), (4, 4), (4, 4), (5, 2)].into_iter().enumerate() {
                     fb.hline(x + left, y + 4 + dy as i32, w, c.text);
                 }
             }
         }
-        let (tx, ty) = (x + 18, r.y + (r.h - font.height) / 2);
+        let (tx, ty) = (x + 18 + dialog::label_dx(c), r.y + (r.h - font.height) / 2);
         let label = self.label(part);
-        if !enabled {
+        // (XP's Solitaire etches its greyed "Cumulative Score" in ACA899 over white, the survey:
+        // unlike Luna's own grayed text)
+        if !enabled && c.luna {
+            font.draw_label(fb, (tx + 1, ty + 1), label, r.w, 0xFFFF_FFFF, self.keys);
+        } else if !enabled {
             font.draw_label(fb, (tx + 1, ty + 1), label, r.w, c.etch, self.keys);
         }
         font.draw_label(fb, (tx, ty), label, r.w, if enabled { c.text } else { c.shadow }, self.keys);
@@ -307,6 +318,8 @@ impl Form for Choices {
     }
     fn layout(&mut self, _: &Fonts) {}
     fn paint(&self, fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts) {
+        // XP's own card backs under the XP style (XP's controls).
+        super::art::set_xp(theme.colors.luna);
         let title = |button, part| ButtonLook {
             button,
             rect: window::title_button_rect(self.size().0, button),

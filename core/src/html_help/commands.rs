@@ -236,7 +236,13 @@ impl CommandDialog {
         if checkbox {
             properties::check_box(fb, c, x, y, checked, pressed, true);
         } else {
-            let art = if checked { &dialog::OPTION_ON } else { &dialog::OPTION_OFF };
+            let art: &[&str] = if dialog::luna_option(fb, c, x, y, checked, pressed, true) {
+                &[]
+            } else if checked {
+                dialog::OPTION_ON
+            } else {
+                dialog::OPTION_OFF
+            };
             dialog::art(fb, art, x, y, |b| match b {
                 b'g' => Some(c.shadow),
                 b'#' => Some(c.dark_shadow),

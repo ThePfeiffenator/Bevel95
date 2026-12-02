@@ -295,6 +295,8 @@ impl Form for SolitaireWindow {
     }
 
     fn paint(&self, fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts) {
+        // XP's own card backs under the XP style (XP's controls).
+        super::art::set_xp(theme.colors.luna);
         let score = match self.game.rules().scoring {
             Scoring::None => None,
             Scoring::Standard => Some(Score::Standard(self.game.score())),

@@ -2155,3 +2155,16 @@ All x and y from the window's top left corner.
 - The header's labels From, Date, To, Subject as the New Message window's; the values regular black from x 66, the
   same rows; the date in 98's long form ("Tuesday, December 01, 2026 8:53 PM").
 - The body's edit box 5..524 x 175..404; the status bar one part 4..525 x 406..425.
+
+## XP's controls (measured 2026-11-30, `private/probes/xp-programs/notes.md` section 4; `core::luna_controls`)
+- Dialog face ECE9D8; 3D edges ACA899 (shadow), 716F64 (dark shadow), F1EFE2 (light), FFFFFF (highlight); selection 316AC5.
+- Push button: Button 20x115, 5 states of 23 (normal, hot, pressed, disabled, defaulted), margins 8, 8, 9, 9 stretched,
+  content 3, 3, 3, 3; text black, disabled A1A192; caption does not move when pressed.
+- Check box CheckBox13 13x13 (12 states), option button RadioButton13 13x13 (8 states); label 17 from the picture's left.
+- Group box GroupBox 22x20, margins 4 tiled, line D0D0BF, caption 0046D5.
+- Edit, list and combo box: 1-pixel 7F9DB9 border, white; disabled fill EBEBE4, text A1A192. Combo button 15x64 (4 of 16,
+  margins 3), glyph 10x28 (4 of 7).
+- Tab page: TabPaneEdge 48x48 (margins 2, 4, 2, 4: 919B9C line, 2 rows of shadow D0CEBF, E3E0D0 right and below), the body
+  TabBackground stretched over the page: FCFCFE at the top to F4F3EE at the bottom.
+- Calculator under XP: the number box at client (8, 2), 239x23 (Scientific 458x23), its text 2 px left and 1 row up of
+  2000's; option buttons 1 px left of 2000's circle; labels 2 px left.

@@ -251,7 +251,13 @@ impl Form for PaintDialog {
             let (x, y) = (r.x, r.y + (r.h - 12) / 2);
             let enabled = self.radio_enabled(i);
             let on = self.radio_on(i);
-            let rows = if on { crate::dialog::OPTION_ON } else { crate::dialog::OPTION_OFF };
+            let rows: &[&str] = if crate::dialog::luna_option(fb, col, x, y, on, false, enabled) {
+                &[]
+            } else if on {
+                crate::dialog::OPTION_ON
+            } else {
+                crate::dialog::OPTION_OFF
+            };
             crate::dialog::art(fb, rows, x, y, |b| match b {
                 b'g' => Some(col.shadow),
                 b'#' => Some(col.dark_shadow),

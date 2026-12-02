@@ -495,7 +495,13 @@ pub fn layout(s: &Setup, font: &Font) -> SetupLayout {
 #[allow(clippy::too_many_arguments)]
 fn paint_option(fb: &mut Framebuffer, theme: &Theme, font: &Font, r: Rect, label: &str, on: bool, focused: bool, keys: bool) {
     let c = &theme.colors;
-    let rows = if on { &OPTION_ON } else { &OPTION_OFF };
+    let rows: &[&str] = if dialog::luna_option(fb, c, r.x, r.y + 2, on, false, true) {
+        &[]
+    } else if on {
+        OPTION_ON
+    } else {
+        OPTION_OFF
+    };
     dialog::art(fb, rows, r.x, r.y + 2, |b| match b {
         b'g' => Some(c.shadow),
         b'#' => Some(c.dark_shadow),

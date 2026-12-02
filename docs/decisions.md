@@ -11230,3 +11230,70 @@ The cause: a real folder on the XP desktop already opened Bevel95's XP folder wi
   Finding 10, left as known: a shortcut to a server that does not answer leaves its reading thread waiting until
   Windows gives up (tens of seconds; the click opens Windows' way after 2 s), and a folder holding a link to such a
   share is listed only when that answer comes (off the window's thread).
+## XP's controls (the Luna skin of the kit) (2026-12-02; the owner: "Ok let's do XP controls the window etc.")
+
+Under the XP style every kit control in every Bevel95 window is drawn as XP's Luna theme drew it. XP did not
+redraw its own programs: it took Windows 2000's and let Luna paint the frame, the menus and the controls
+(`private/probes/xp-programs/notes.md`, sections 1 to 4; `plan.md`), so the same holds for Bevel95's.
+
+- **One switch, the classic path untouched.** `theme::WINXP_DIALOGS` is the theme of Bevel95's own windows under
+  the XP style (`theme::windows_theme`; `winkit::look` and the bar's `kit::bar_look`, `confirm_window`): XP's
+  system colours under Luna (face ECE9D8, light F1EFE2, highlight FFFFFF, shadow ACA899, dark shadow 716F64,
+  the selection 316AC5, XP's flat menus) and `Colors::luna` true. The shared control painters ask `c.luna` and
+  hand over to `core::luna_controls`; every other theme has it false, so the 95, 98 and 2000 looks and the 7
+  style (which keeps the 2000 look) run the old code exactly (every classic golden picture byte-identical; the
+  bar's own XP theme `WINXP` and its menus are unchanged). The unthemed parts (Calculator's M and ( boxes, every
+  classic 3D edge left) take XP's colours from the theme alone, as XP drew them.
+- **The table** (`luna_controls::TABLE`, one `Row` per part: luna.msstyles' own bitmap, states, margins, stretched
+  or tiled; art `xp/luna-*` from the owner's XP, `private/probes/xp-programs/controls-to-art.ps1`): push button
+  (Button 20x115, normal, hot, pressed, disabled, defaulted; 8, 8, 9, 9, alpha), check box (CheckBox13, 12
+  states), option button (RadioButton13, 8), group box (GroupBox, 4, tiled, line D0D0BF, caption 0046D5), combo
+  drop button (ComboButton 4 states, 3, and its glyph), the property sheet's page (TabPaneEdge, 2, 4, 2, 4, and
+  TabBackground stretched over the page: FCFCFE to F4F3EE as measured), the tab (the folder windows' Tab.TopTabItem,
+  `Part::Tab` with its masters), spin buttons (Spin Up/Down and glyphs; drawn by `luna_controls::spin`, not yet
+  called: no kit window has spin buttons drawn by the shared painters). Drawn by XP's theme rule (`xp::paint_part`
+  through `luna::lay_part`); none has a 4x master yet (`Part::Control`), so above size 1 they are enlarged with the
+  window, as the frame's parts were before masters (the masters table in private/todo.md).
+- **Where each goes**: `dialog::push_button` (the default/focused button's blue rim, the caption centred and not
+  moving when held, grayed A1A192, the focus dots 3 in), `dialog::well` (the 1-pixel 7F9DB9 box, white; the classic
+  inside, 2 in, is still given back so every text stays where it was), `dialog::drop_down`, `properties::check_box`,
+  `properties::group_box` (the gap under the caption shows what was under it: the page's gradient), `properties::tab`,
+  `front_tab` and `page_frame` (Bevel95 Settings, Taskbar Properties, Date/Time, Display Properties, Folder Options,
+  both Help viewers' tabs), and every option button through `dialog::luna_option` (one pixel left of the classic
+  circle, measured on Calculator). A check box's or option button's label moves 2 pixels left (`dialog::label_dx`:
+  XP's label is 17 from Luna's picture; measured on Calculator and Solitaire) in Bevel95 Settings, Solitaire and
+  Calculator; the other forms keep the classic place (PROVISIONAL, 2 pixels).
+- **The pointer**: the window host (`winkit::kit`) tells the painters where the pointer is (`with_hot`) and paints
+  again only when the part under it changes (`Form::hit` compared at each move; WM_MOUSELEAVE clears it): no timer,
+  nothing while nothing moves. Only under the XP style.
+- **Calculator** (the survey, 1.2): Luna push buttons in 2000's rectangles, a greyed key Luna's disabled button with
+  an ACA899 caption, no key flash (the flash's timing for the display stays; only its picture is gone), the number box
+  Luna's 1-pixel box at client (8, 2), 23 rows (Scientific 458 wide), the text 2 pixels left and 1 row up; the groups
+  Luna's group box, RadioButton13 one left of 2000's circle, CheckBox13 in 2000's box, labels 2 left. Compared with the
+  owner's XP (`core/tests/xp_controls.rs`, ignored `xp_controls_match_the_owners_xp`): the client areas of
+  `calc-std-fresh`, `-hot-7`, `-pressed-7` and `calc-sci-fresh` differ in 10 pixels each, all in the "*" key's caption
+  (ours one row lower: the 2000 look's own placement of that glyph; left as it is, PROVISIONAL); the display, the
+  memory box, key 7 in all three states, Backspace and the three group boxes with their option buttons and labels
+  0 pixels.
+- **Minesweeper's** Custom Field 72 of 26,910 client pixels differ (the focus: XP's capture has the keyboard on OK),
+  Best Times 59 of 31,110 (names and times in the capture); **Solitaire's** Options 508 of 32,964 (the focus dots, the
+  access keys' places), its greyed "Cumulative Score" etched white under ACA899 as XP's Solitaire did (unlike Luna's own
+  grayed text); Select Card Back 17,140 of 48,594: XP's twelve new backs (`solitaire::art::set_xp`, art
+  `solitaire/xp-backs`, cards.dll 54..65 of the owner's XP, magenta corners left to what is under them) are in, but
+  XP's own Deck dialog shows its thumbnails posterized (fewer colours) and ours are the photographs made smaller by
+  the nearest pixel (PROVISIONAL), and its chosen back differs.
+- **The programs' icons**: Calculator's, Minesweeper's and Solitaire's classic pictures become XP's in the caption
+  (`luna::paint`) and for the taskbar and Alt+Tab (`kit::install_icons`), `luna_controls::program_icon`.
+- **Golden pictures** (`core/tests/golden/winxp-controls-*.png`, written by the ignored `write_xp_controls_goldens`):
+  Calculator Standard, its key 7 hot and held, Scientific; Minesweeper's Custom Field and Best Times; Solitaire's
+  Options and Select Card Back; About Bevel95; a question box; Bevel95 Settings' six pages.
+- **PROVISIONAL and not done in this step**: greyed edit boxes (`well` has no state: always white), the disabled
+  combo box's colours; tooltips stay the classic InfoBk ones (XP's were not themed either); XP's message box layout
+  and its four 32-pixel icons (cut in the survey: not yet used; Bevel95's question boxes keep the 2000 layout with the
+  Luna skin); scroll bars inside dialogs stay classic (`luna_scroll` is the folder window's); the slider and progress
+  bar (no kit window has them); links keep their colours; Bevel95's own dialogs use the theme's Tahoma 8 as before, the
+  three games and Calculator their MS Sans Serif 8 as before (both as XP's own).
+- **Live** (`tools/dev/calculator.ps1 -Style xp`, scratch data): Calculator photographed at size 2 (XP's frame from its
+  masters, the keys enlarged, XP's icon); the size 1 photograph was refused because another window lay over the test
+  window (the helper now photographs only when every sampled point is the Calculator's own). Minesweeper was not tried
+  live; its dialogs are proved by the tests only.

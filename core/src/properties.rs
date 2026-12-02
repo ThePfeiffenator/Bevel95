@@ -1813,6 +1813,10 @@ fn paint_preview(fb: &mut Framebuffer, theme: &Theme, frame: Rect, o: TaskbarOpt
 /// A check box (13×13, Windows' sunken box with a white inside, gray while held down or
 /// grayed out) at (x, y), with Windows 95's check mark.
 pub(crate) fn check_box(fb: &mut Framebuffer, c: &Colors, x: i32, y: i32, checked: bool, pressed: bool, enabled: bool) {
+    if c.luna {
+        crate::luna_controls::check_box(fb, x, y, checked, pressed, enabled);
+        return;
+    }
     fb.frame(Rect::new(x, y, 13, 13), c.shadow, c.highlight);
     fb.frame(Rect::new(x + 1, y + 1, 11, 11), c.dark_shadow, c.light);
     fb.fill(Rect::new(x + 2, y + 2, 9, 9), if pressed || !enabled { c.face } else { rgb(0xFFFFFF) });
@@ -1826,6 +1830,10 @@ pub(crate) fn check_box(fb: &mut Framebuffer, c: &Colors, x: i32, y: i32, checke
 /// A group box: an etched frame with its label set into the top line (its access key, if any,
 /// underlined while `keys`). Date/Time Properties' groups too.
 pub(crate) fn group_box(fb: &mut Framebuffer, c: &Colors, font: &Font, r: Rect, label: &str, keys: bool) {
+    if c.luna {
+        crate::luna_controls::group_box(fb, font, r, label, keys);
+        return;
+    }
     fb.frame(r, c.shadow, c.highlight);
     fb.frame(r.inset(1, 1, 1, 1), c.highlight, c.shadow);
     let text_x = r.x + 9;
@@ -1835,6 +1843,11 @@ pub(crate) fn group_box(fb: &mut Framebuffer, c: &Colors, font: &Font, r: Rect, 
 
 /// A tab, drawn at `r`: raised, with Windows' cut-off top corners and no bottom edge.
 pub(crate) fn tab(fb: &mut Framebuffer, c: &Colors, r: Rect) {
+    if c.luna {
+        // (the tab in front is the one given 2 taller than the row's: `page_frame` draws it after)
+        crate::luna_controls::tab(fb, r, false);
+        return;
+    }
     let (x, y, w, h) = (r.x, r.y, r.w, r.h);
     fb.fill(Rect::new(x + 1, y + 1, w - 2, h - 1), c.face);
     fb.hline(x + 2, y, w - 4, c.highlight);
@@ -1845,6 +1858,27 @@ pub(crate) fn tab(fb: &mut Framebuffer, c: &Colors, r: Rect) {
     fb.set(x + w - 2, y + 1, c.dark_shadow);
     fb.vline(x + w - 1, y + 2, h - 2, c.dark_shadow);
     fb.vline(x + w - 2, y + 2, h - 2, c.shadow);
+}
+
+/// The tab in front (given 2 taller and 2 wider each side than its place in the row): raised like
+/// the others in the classic looks, XP's selected tab with its orange top under the XP style.
+pub(crate) fn front_tab(fb: &mut Framebuffer, c: &Colors, r: Rect) {
+    if c.luna {
+        crate::luna_controls::tab(fb, r, true);
+    } else {
+        tab(fb, c, r);
+    }
+}
+
+/// A property sheet's page frame over `r`: raised like a button in the classic looks; XP's tab pane
+/// with its light body under the XP style (`luna_controls::page`).
+pub(crate) fn page_frame(fb: &mut Framebuffer, c: &Colors, r: Rect) {
+    if c.luna {
+        crate::luna_controls::page(fb, r);
+    } else {
+        fb.frame(r, c.highlight, c.dark_shadow);
+        fb.frame(r.inset(1, 1, 1, 1), c.light, c.shadow);
+    }
 }
 
 /// A scroll bar button (16×16) with its 7×4 arrow, as Windows 2000's list shows it; pushed in
@@ -1888,11 +1922,10 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, p: &Properties,
             tab_text(fb, i, t.y);
         }
     }
-    fb.frame(l.page, c.highlight, c.dark_shadow);
-    fb.frame(l.page.inset(1, 1, 1, 1), c.light, c.shadow);
+    page_frame(fb, c, l.page);
     if let Some(&t) = l.tabs.get(p.page) {
         let drawn = Rect::new(t.x - 2, t.y - 2, t.w + 4, t.h + 3);
-        tab(fb, c, drawn);
+        front_tab(fb, c, drawn);
         tab_text(fb, p.page, drawn.y);
         if p.focus == Part::Tab(p.page) && keys {
             // Windows 2000's focused tab: the dots run 1px inside its usual place.
@@ -1905,7 +1938,7 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, p: &Properties,
         let enabled = p.enabled(part);
         check_box(fb, c, x, y, p.is_checked(ch) && enabled, held(part), enabled);
         let label = check_label(ch);
-        let tx = x + CHECK_TEXT_X;
+        let tx = x + CHECK_TEXT_X + dialog::label_dx(c);
         if enabled {
             font.draw_label(fb, (tx, y), label, i32::MAX, c.text, keys);
         } else {
@@ -1918,7 +1951,13 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, p: &Properties,
         }
     };
     let option = |fb: &mut Framebuffer, part: Part, on: bool, x: i32, y: i32| {
-        let rows = if on { &OPTION_ON } else { &OPTION_OFF };
+        let rows: &[&str] = if dialog::luna_option(fb, c, x, y + 2, on, held(part), p.enabled(part)) {
+            &[]
+        } else if on {
+            OPTION_ON
+        } else {
+            OPTION_OFF
+        };
         dialog::art(fb, rows, x, y + 2, |b| match b {
             b'g' => Some(c.shadow),
             b'#' => Some(c.dark_shadow),
@@ -1927,7 +1966,7 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, p: &Properties,
             _ => None,
         });
         let label = label_of(era, part).unwrap_or_default();
-        let (tx, ty) = (x + 17, y + 2);
+        let (tx, ty) = (x + 17 + dialog::label_dx(c), y + 2);
         if p.enabled(part) {
             font.draw_label(fb, (tx, ty), &label, i32::MAX, c.text, keys);
         } else {

@@ -1,8 +1,8 @@
 # calculator.ps1: drives Calculator for live tests, without touching the owner's settings.
 #
-#   -Start [-Era win95|win98|win2000] [-Scale 2] [-Release]
+#   -Start [-Era win95|win98|win2000] [-Scale 2] [-Release] [-Style xp]
 #         starts the built Calculator with its data in a scratch folder (-Data), in the look and
-#         size given, and waits for its window.
+#         size given (-Style xp: the XP style's scratch `bar_style = xp`), and waits for its window.
 #   -Keys "1 2 + 3 enter"   real key presses, one by one, each only while one of the Calculator's
 #                  windows is in front: digits, + - * / . @ % r, ( ) ! # & ^, letters,
 #                  enter, esc, del, back, ins, f2-f9, f12, ctrl+m, alt+v ...
@@ -20,7 +20,7 @@
 # 8 seconds (the owner may be using the PC), then checks that the Calculator's window is the one
 # in front (keys) or under the point (clicks); only its own windows are photographed or closed.
 param(
-    [switch]$Start, [string]$Era = "win95", [int]$Scale = 2, [switch]$Release,
+    [switch]$Start, [string]$Era = "win95", [int]$Scale = 2, [switch]$Release, [string]$Style = "",
     [string]$Keys = "", [string]$Click = "", [string]$Hold = "", [string]$LetGo = "", [string]$Look = "", [string]$Snap = "", [switch]$Stop,
     [int]$Idle = 8,
     [string]$Data = (Join-Path $env:TEMP "bevel95-calculator-test"), [string]$Out = (Join-Path $env:TEMP "bevel95-calculator-test\caps")
@@ -103,7 +103,10 @@ if ($Start) {
     if ($calc) { throw "a test Calculator is already running (process $($calc.Id))" }
     $folder = Join-Path $Data "Bevel95"
     New-Item -ItemType Directory -Force $folder | Out-Null
-    [IO.File]::WriteAllText($settingsFile, "era = $Era`r`nscale = $Scale`r`n")
+    $styleLine = if ($Style) { "bar_style = $Style`r`n" } else { "" }
+    # (under the XP style the size is its own line, `scale_xp`)
+    $scaleKey = if ($Style -eq 'xp') { 'scale_xp' } else { 'scale' }
+    [IO.File]::WriteAllText($settingsFile, "era = $Era`r`n$scaleKey = $Scale`r`n$styleLine")
     $profile_ = if ($Release) { "release" } else { "debug" }
     # The build folder: wherever cargo puts it (.cargo\config.toml may move it).
     $target = (& (Join-Path $env:USERPROFILE '.cargo\bin\cargo.exe') metadata --format-version 1 --no-deps --manifest-path (Join-Path $PSScriptRoot '..\..\Cargo.toml') | ConvertFrom-Json).target_directory
@@ -190,6 +193,18 @@ if ($Snap) {
     Start-Sleep -Milliseconds 300
     foreach ($w in Get-CalcWindows) {
         $r = New-Object Calc.W+RECT; [void][Calc.W]::GetWindowRect($w.Handle, [ref]$r)
+        # Only what is the Calculator's own: every sampled point of the rectangle (a 5 x 5 grid, 3
+        # pixels in from the edges) must lie on one of its windows, or nothing is photographed (an
+        # earlier photograph caught another program's window lying over it).
+        $covered = $false
+        foreach ($i in 0..4) { foreach ($j in 0..4) {
+            $p = New-Object Calc.W+POINT
+            $p.x = $r.L + 3 + [int](($r.R - $r.L - 7) * $i / 4); $p.y = $r.T + 3 + [int](($r.B - $r.T - 7) * $j / 4)
+            $top = [Calc.W]::GetAncestor([Calc.W]::WindowFromPoint($p), 2)
+            $owner = 0; [void][Calc.W]::GetWindowThreadProcessId($top, [ref]$owner)
+            if ($owner -ne $calc.Id) { $covered = $true }
+        } }
+        if ($covered) { "$($w.Kind): another window lies over it; not photographed"; continue }
         $bmp = New-Object Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
         # Without Bevel95's Monitor Lines, if they are on (lines-pause.ps1).
         Suspend-MonitorLines

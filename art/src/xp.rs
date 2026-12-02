@@ -85,6 +85,28 @@ pub(crate) const ENTRIES: &[Entry] = &[
     xp("xp/luna-glyph-restore", include_bytes!("../assets/xp/luna-glyph-restore.rgba")),
     xp("xp/luna-glyph-close", include_bytes!("../assets/xp/luna-glyph-close.rgba")),
     xp("xp/luna-glyph-help", include_bytes!("../assets/xp/luna-glyph-help.rgba")),
+    // The kit's Luna skin (`core::luna_controls`, 2026-12-02): luna.msstyles' control bitmaps as
+    // stored, brought in by `private/probes/xp-programs/controls-to-art.ps1` (magenta made see-through).
+    // 20x115 Button (5 states of 23: normal, hot, pressed, disabled, defaulted; margins 8, 8, 9, 9,
+    // alpha); 13x156 CheckBox13 (12 of 13); 13x104 RadioButton13 (8 of 13); 22x20 GroupBox (margins
+    // 4, tiled); 15x64 ComboButton (4 of 16, margins 3) and 10x28 its glyph (4 of 7); 48x48
+    // TabPaneEdge; 10x600 TabBackground (the page's body, stretched); 15x64 SpinButtonBackgroundUp and
+    // Down (4 of 16), 7x24 their glyphs (4 of 6).
+    xp("xp/luna-push-button", include_bytes!("../assets/xp/luna-push-button.rgba")),
+    xp("xp/luna-check-box", include_bytes!("../assets/xp/luna-check-box.rgba")),
+    xp("xp/luna-radio-button", include_bytes!("../assets/xp/luna-radio-button.rgba")),
+    xp("xp/luna-group-box", include_bytes!("../assets/xp/luna-group-box.rgba")),
+    xp("xp/luna-combo-button", include_bytes!("../assets/xp/luna-combo-button.rgba")),
+    xp("xp/luna-combo-glyph", include_bytes!("../assets/xp/luna-combo-glyph.rgba")),
+    xp("xp/luna-tab-pane", include_bytes!("../assets/xp/luna-tab-pane.rgba")),
+    xp("xp/luna-tab-body", include_bytes!("../assets/xp/luna-tab-body.rgba")),
+    xp("xp/luna-spin-up", include_bytes!("../assets/xp/luna-spin-up.rgba")),
+    xp("xp/luna-spin-down", include_bytes!("../assets/xp/luna-spin-down.rgba")),
+    xp("xp/luna-spin-up-glyph", include_bytes!("../assets/xp/luna-spin-up-glyph.rgba")),
+    xp("xp/luna-spin-down-glyph", include_bytes!("../assets/xp/luna-spin-down-glyph.rgba")),
+    // XP's Solitaire: cards.dll's twelve new backs 54..65 (71x96, 24-bit photographs, magenta FF00FF
+    // corners), raw RGB one after the other; brought in by `private/probes/xp-programs/backs-to-art.ps1`.
+    xp("solitaire/xp-backs", include_bytes!("../assets/xp/solitaire-backs.rgb")),
     // XP's folder window: the rebar (`core::folder::xp_bar`), brought in by
     // `private/probes/xp-folders/to-art-folder.ps1` (each file the part's states stacked).
     // 320x13: Rebar's ToolbarBackground (margins 0, 0, 0, 4, stretched over the whole rebar).

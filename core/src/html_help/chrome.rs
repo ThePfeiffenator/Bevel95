@@ -555,7 +555,7 @@ fn nav_panel(fb: &mut Framebuffer, t: &Theme, fonts: &Fonts, l: &Layout, v: &Chr
     }
     let r = l.tab_rect(l.tab);
     let active = r.inset(-2, -2, -2, -2);
-    properties::tab(fb, c, active);
+    properties::front_tab(fb, c, active);
     let x = active.x.max(l.page.x + 2);
     fb.hline(x, l.page.y + 1, active.right() - x, c.face);
     nav_label(fb, font, (r.x + 6, active.y + if old { 4 } else { 3 }), name(l.tab), c.text, v.keys, old);

@@ -54,6 +54,12 @@ here is promised, and an issue is the place to say what matters to you.
   List and Details, and My Computer in XP's groups; the Folders tree in XP's dress (Windows
   Explorer); sharp small pictures above size 1, XP's own pictures for the kinds of file and drives,
   and the person's own pictures read at 48 for Tiles. Next Thumbnails.
+- XP's controls (2026-12-02): under the XP style every Bevel95 window's buttons, check boxes,
+  option buttons, group boxes, edit and list boxes, drop-down buttons and property sheet tabs and
+  pages are drawn as XP's Luna theme drew them, on XP's dialog colours, with the hot state under the
+  pointer; Calculator shows XP's keys, number box and icon, Solitaire XP's twelve card backs. Still
+  to come: XP's Display Properties and Desktop Items, XP's message box layout and icons, Luna scroll
+  bars inside dialogs, the Help viewer's XP dress, larger masters for the controls above size 1.
 - XP: All Programs in XP's own white list (today the 2000 look's cascade), grouped buttons with
   their count (today the 2000 look's scroll arrows on a full bar), the arrow hiding notification
   icons, XP's own speaker, network and battery pictures, the user's name in Franklin Gothic, sharp

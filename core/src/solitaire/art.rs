@@ -33,6 +33,26 @@ const COLORS: [u32; 16] = [
     rgb(0x0000FF), rgb(0xFF00FF), rgb(0x00FFFF), rgb(0xFFFFFF),
 ];
 
+/// XP's twelve backs (cards.dll 54..65 of the owner's XP: photographs, magenta corners), shown under
+/// the XP style in place of the classic twelve (XP's controls, 2026-12-02).
+const XP_BACKS: &[u8; BACK_COUNT * WIDTH as usize * HEIGHT as usize * 3] = crate::art::exactly("solitaire/xp-backs", crate::art::Look::WinXp);
+const MAGENTA: u32 = 0xFFFF_00FF;
+
+thread_local! {
+    static XP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the backs painted from now on (on this thread) are XP's: the game window and its Deck
+/// dialog set it from their theme at each painting (`Colors::luna`).
+pub fn set_xp(xp: bool) {
+    XP.with(|x| x.set(xp));
+}
+
+fn xp_back_pixel(index: usize, x: i32, y: i32) -> u32 {
+    let i = ((index * HEIGHT as usize + y as usize) * WIDTH as usize + x as usize) * 3;
+    0xFF00_0000 | (u32::from(XP_BACKS[i]) << 16) | (u32::from(XP_BACKS[i + 1]) << 8) | u32::from(XP_BACKS[i + 2])
+}
+
 fn indexed(data: &[u8], pixel: usize) -> u32 {
     let pair = data[pixel / 2];
     COLORS[usize::from(if pixel.is_multiple_of(2) { pair >> 4 } else { pair & 15 })]
@@ -91,7 +111,17 @@ pub fn face(fb: &mut Framebuffer, x: i32, y: i32, _era: Era, card: Card, selecte
 
 /// The twelve deck backs in resource order (original bitmap IDs 54 through 65).
 pub fn back(fb: &mut Framebuffer, x: i32, y: i32, _era: Era, index: usize) {
-    if index < BACK_COUNT {
+    if XP.with(std::cell::Cell::get) && index < BACK_COUNT {
+        // XP's photograph; its magenta corners leave what is under them.
+        for dy in 0..HEIGHT {
+            for dx in 0..WIDTH {
+                let p = xp_back_pixel(index, dx, dy);
+                if p != MAGENTA {
+                    fb.set(x + dx, y + dy, p);
+                }
+            }
+        }
+    } else if index < BACK_COUNT {
         let data = &BACKS[index * CARD_BYTES..];
         draw_card(fb, x, y, true, |dx, dy| indexed(data, dy * WIDTH as usize + dx));
     }
@@ -123,6 +153,18 @@ fn samples(era: Era, d: i32, source: i32, dest: i32, horizontal: bool) -> std::o
 pub fn back_scaled(fb: &mut Framebuffer, rect: Rect, era: Era, index: usize) {
     if (rect.w, rect.h) == (WIDTH, HEIGHT) {
         back(fb, rect.x, rect.y, era, index);
+    } else if XP.with(std::cell::Cell::get) && index < BACK_COUNT {
+        // XP's photographs made smaller by taking the nearest pixel (PROVISIONAL: not measured
+        // against XP's Select Card Back; its corners leave what is under them).
+        for y in 0..rect.h {
+            let sy = (2 * y + 1) * HEIGHT / (2 * rect.h);
+            for x in 0..rect.w {
+                let p = xp_back_pixel(index, (2 * x + 1) * WIDTH / (2 * rect.w), sy);
+                if p != MAGENTA {
+                    fb.set(rect.x + x, rect.y + y, p);
+                }
+            }
+        }
     } else if index < BACK_COUNT {
         let data = &BACKS[index * CARD_BYTES..];
         for y in 0..rect.h {

@@ -763,16 +763,17 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, d: &DateTime, l
             tab_text(fb, i, t.y + tab_text_y(d.era, d.page, i));
         }
     }
-    fb.frame(l.page, c.highlight, c.dark_shadow);
-    fb.frame(l.page.inset(1, 1, 1, 1), c.light, c.shadow);
+    crate::properties::page_frame(fb, c, l.page);
     if let Some(&t) = l.tabs.get(d.page) {
         let drawn = Rect::new(t.x - 2, t.y - 2, t.w + 4, t.h + 3);
-        crate::properties::tab(fb, c, drawn);
+        crate::properties::front_tab(fb, c, drawn);
         tab_text(fb, d.page, t.y + tab_text_y(d.era, d.page, d.page));
         // It also covers the page frame's inner line below it.
         // (Windows 95 and 98: from the tab's own left edge unless it is the first tab.)
         let from = if d.page > 0 && d.era != Era::Win2000 { drawn.x } else { drawn.x + 2 };
-        fb.hline(from, l.page.y + 1, drawn.right() - from, c.face);
+        if !c.luna {
+            fb.hline(from, l.page.y + 1, drawn.right() - from, c.face);
+        }
         if d.focus == Part::Tab(d.page) && keys {
             dialog::focus_dots(fb, t.inset(1, 1, 1, 1), (0, 0), c.text);
         }

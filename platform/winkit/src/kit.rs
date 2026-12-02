@@ -184,6 +184,11 @@ struct Host<H: Hosted> {
     luna_held: Option<bevel_core::window::TitleButton>,
     /// What the form's frame showed at its last painting (XP's frame is drawn and hit from it).
     luna_rec: RefCell<Option<bevel_core::luna::Record>>,
+    /// Under XP's style (the kit's Luna skin, `luna_controls`): where the pointer is on the form, for
+    /// the controls' hot states, and the part under it (a change paints the window again; nothing
+    /// else, no timer).
+    hot_at: Option<(i32, i32)>,
+    hot_part: Option<PartOf<H>>,
     /// Partial repaints (Paint's canvas, 2026-12-01): the window's 1x picture as last painted,
     /// kept only for a form that has named the parts it changed (`Form::take_dirty`), and those
     /// parts waiting to be painted. Every other window paints whole as before.
@@ -362,7 +367,11 @@ impl<H: Hosted> Host<H> {
         // (`luna::lay_masters`), at whole and quarter sizes alike.
         let masters = self.luna && q > 4 && bevel_core::luna::upscaled();
         let ((((), recs), icons), form_ops) =
-            bevel_core::luna::parts(masters, || bevel_core::luna::with_icons(whole, || bevel_core::luna::record(|| form.paint(&mut fb, self.look.theme, &self.look.fonts()))));
+            bevel_core::luna::parts(masters, || {
+                bevel_core::luna::with_icons(whole, || {
+                    bevel_core::luna::record(|| bevel_core::luna_controls::with_hot(self.hot_at, || form.paint(&mut fb, self.look.theme, &self.look.fonts())))
+                })
+            });
         let (ox, mut oy) = self.origin;
         let mut ops: Vec<bevel_core::luna::Op> = form_ops.into_iter().map(|op| op.moved(ox, self.origin.1)).collect();
         // The caption's icon, noted as the form's icons are (XP's own laid smooth above size 1).
@@ -538,7 +547,16 @@ impl<H: Hosted> Host<H> {
             }
             WM_MOUSEMOVE => {
                 let (x, y) = at(lparam);
-                let changed = self.ctl.mouse_move(form, x, y);
+                // The kit's Luna skin: a control under the pointer shows its hot state; the window
+                // is painted again only when the part under the pointer changes.
+                let mut hot_changed = false;
+                if self.look.theme.colors.luna {
+                    self.hot_at = Some((x, y));
+                    let part = form.hit(x, y);
+                    hot_changed = part != self.hot_part;
+                    self.hot_part = part;
+                }
+                let changed = self.ctl.mouse_move(form, x, y) || hot_changed;
                 let pending = form.pending();
                 if !std::mem::replace(&mut self.leave_armed, true) {
                     let mut track =
@@ -550,7 +568,9 @@ impl<H: Hosted> Host<H> {
             }
             WM_MOUSELEAVE => {
                 self.leave_armed = false;
-                (Some(0), Vec::new(), form.pointer_left())
+                self.hot_at = None;
+                let was_hot = self.hot_part.take().is_some();
+                (Some(0), Vec::new(), form.pointer_left() || was_hot)
             }
             WM_LBUTTONUP => {
                 let (x, y) = at(lparam);
@@ -1080,7 +1100,7 @@ pub fn open_another<H: Hosted>(
     }
     let mut icons: [HICON; 2] = [null_mut(); 2];
     if let Kind::Program { small, big } | Kind::ResizableProgram { small, big } = &kind {
-        install_icons(hwnd, &mut icons, [small.as_ref(), big.as_ref()]);
+        install_icons(hwnd, &mut icons, [small.as_ref(), big.as_ref()], look.theme.colors.luna);
     }
     let resizable = matches!(kind, Kind::ResizableProgram { .. });
     let modal_owner = if matches!(kind, Kind::Dialog { .. }) { owner } else { null_mut() };
@@ -1101,6 +1121,8 @@ pub fn open_another<H: Hosted>(
         luna_hot: None,
         luna_held: None,
         luna_rec: RefCell::new(luna),
+        hot_at: None,
+        hot_part: None,
         kept: RefCell::new(None),
         parts: RefCell::new(Vec::new()),
         uses_parts: Cell::new(false),
@@ -1301,12 +1323,15 @@ pub fn tell_programs_look_changed() {
 
 /// Switches a running program's taskbar and Alt+Tab icons to the current look.
 pub fn set_program_icons<H: Hosted>(small: &Icon, big: &Icon) {
-    lift::<H, _>(|host| install_icons(host.hwnd, &mut host.icons, [Some(small), Some(big)]));
+    lift::<H, _>(|host| install_icons(host.hwnd, &mut host.icons, [Some(small), Some(big)], host.look.theme.colors.luna));
 }
 
-fn install_icons(hwnd: HWND, handles: &mut [HICON; 2], pictures: [Option<&Icon>; 2]) {
+/// `luna`: under the XP style Calculator's, Minesweeper's and Solitaire's classic pictures are given
+/// as XP's own (`luna_controls::program_icon`), for the taskbar and Alt+Tab.
+fn install_icons(hwnd: HWND, handles: &mut [HICON; 2], pictures: [Option<&Icon>; 2], luna: bool) {
     for ((slot, picture), which) in handles.iter_mut().zip(pictures).zip([ICON_SMALL, ICON_BIG]) {
-        if let Some(icon) = picture.and_then(icon_handle) {
+        let xp = picture.filter(|_| luna).and_then(bevel_core::luna_controls::program_icon);
+        if let Some(icon) = xp.as_ref().or(picture).and_then(icon_handle) {
             // SAFETY: this window receives our new handle before the old handle is destroyed.
             unsafe {
                 SendMessageW(hwnd, WM_SETICON, which as usize, icon as LPARAM);

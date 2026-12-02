@@ -298,6 +298,22 @@ pub(crate) fn art(fb: &mut Framebuffer, rows: &[&str], x: i32, y: i32, color: im
     }
 }
 
+/// Under the XP style an option button is Luna's 13-pixel radio button, one pixel left of the
+/// classic 12-pixel circle whose picture starts at (`x`, `y`) (Calculator's, measured): drawn, and
+/// true. In the classic looks nothing is drawn and false (the caller draws the classic circle).
+pub(crate) fn luna_option(fb: &mut Framebuffer, c: &Colors, x: i32, y: i32, on: bool, held: bool, enabled: bool) -> bool {
+    if c.luna {
+        crate::luna_controls::radio_button(fb, x - 1, y, on, held, enabled);
+    }
+    c.luna
+}
+
+/// How far a check box's or option button's label moves under the XP style: 2 pixels left (XP's
+/// label is 17 from Luna's picture; measured on Calculator's and Solitaire's), 0 in the classic looks.
+pub(crate) fn label_dx(c: &Colors) -> i32 {
+    if c.luna { -2 } else { 0 }
+}
+
 /// A raised 2px bevel (buttons): highlight/dark outside, light/shadow inside.
 pub(crate) fn raised(fb: &mut Framebuffer, r: Rect, c: &Colors) {
     fb.frame(r, c.highlight, c.dark_shadow);
@@ -375,6 +391,10 @@ pub(crate) fn push_button(
     keys: bool,
 ) {
     let c = &theme.colors;
+    if c.luna {
+        crate::luna_controls::push_button(fb, font, r, label, framed, pressed, focused, enabled, keys);
+        return;
+    }
     let inner = if framed {
         fb.frame(r, c.text, c.text);
         r.inset(1, 1, 1, 1)
@@ -403,6 +423,9 @@ pub(crate) fn push_button(
 
 /// A sunken 2px well (edit fields): shadow/highlight outside, dark/light inside, white within.
 pub(crate) fn well(fb: &mut Framebuffer, r: Rect, c: &Colors) -> Rect {
+    if c.luna {
+        return crate::luna_controls::field(fb, r, true);
+    }
     fb.frame(r, c.shadow, c.highlight);
     fb.frame(r.inset(1, 1, 1, 1), c.dark_shadow, c.light);
     let inside = r.inset(2, 2, 2, 2);
@@ -412,6 +435,10 @@ pub(crate) fn well(fb: &mut Framebuffer, r: Rect, c: &Colors) -> Rect {
 
 /// The drop-down button at the right end of a field: a window-style bevel and a 7×4 arrow.
 pub(crate) fn drop_down(fb: &mut Framebuffer, r: Rect, c: &Colors, pressed: bool) {
+    if c.luna {
+        crate::luna_controls::combo_button(fb, r, pressed, true);
+        return;
+    }
     fb.fill(r, c.face);
     if pressed {
         fb.frame(r, c.shadow, c.shadow);
@@ -547,7 +574,14 @@ pub fn paint_dialog(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, dialog: 
             text(fb, 60, 40, &[prompt]);
             for (i, &(_, label, _)) in shut_down_choices(era).iter().enumerate() {
                 let Some(r) = layout.rect(Part::Option(i)) else { continue };
-                let rows = if dialog.choice == i { &OPTION_ON } else { &OPTION_OFF };
+                let on = dialog.choice == i;
+                let rows: &[&str] = if luna_option(fb, c, r.x, r.y + 2, on, false, true) {
+                    &[]
+                } else if on {
+                    OPTION_ON
+                } else {
+                    OPTION_OFF
+                };
                 art(fb, rows, r.x, r.y + 2, |b| match b {
                     b'g' => Some(c.shadow),
                     b'#' => Some(c.dark_shadow),

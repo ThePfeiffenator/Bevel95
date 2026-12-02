@@ -183,6 +183,12 @@ pub fn look_chosen(running: (Era, BarStyle), saved: BarStyle, chosen: (Era, BarS
     ((era, chosen.1) != running, chosen.1 != saved)
 }
 
+/// The theme Bevel95's own windows draw with when the bar draws with `bar`: under the XP style XP's
+/// dialog colours and Luna controls (`WINXP_DIALOGS`), else the bar's own.
+pub fn windows_theme(bar: &'static Theme) -> &'static Theme {
+    if bar.bar_style == BarStyle::Xp { &WINXP_DIALOGS } else { bar }
+}
+
 /// The theme the bar draws with: the look's in `depth` colors, or XP's (always True Color).
 pub fn bar_theme(era: Era, depth: Depth, style: BarStyle) -> &'static Theme {
     match style {
@@ -232,6 +238,9 @@ pub struct Colors {
     /// The desktop as each Windows first showed it (its system color Desktop): teal in
     /// Windows 95 and 98, blue in Windows 2000. The reference PCs' True Color captures.
     pub desktop: u32,
+    /// The kit's controls are drawn by XP's Luna theme (`luna_controls`; only `WINXP_DIALOGS`): the
+    /// shared control painters ask this, so the classic looks' path is untouched.
+    pub luna: bool,
 }
 
 /// The bar itself. The buttons and the clock well all share one row.
@@ -512,6 +521,7 @@ pub const WIN95: Theme = Theme {
         tip_border: rgb(0x000000),
         etch: rgb(0xFFFFFF),
         desktop: rgb(0x008080),
+        luna: false,
     },
     bar_style: BarStyle::Classic,
     bar: BarMetrics { height: 28, edge: 2, pad_y: 2 },
@@ -701,6 +711,7 @@ pub const WIN2000: Theme = Theme {
         tip_border: rgb(0x000000),
         etch: rgb(0xFFFFFF),
         desktop: rgb(0x3A6EA5),
+        luna: false,
     },
     start: StartMetrics { label_margin_right: 0, focus_rect: false, ..WIN95.start },
     // The reference PC with no icons and screenshot S11 with one: the clock's part 46 + 19
@@ -804,6 +815,26 @@ pub const WINXP_MENUS: Theme = Theme {
 /// XP's folder window's file area (XP folder windows): the selection 316AC5 with white letters,
 /// behind (the window without the keyboard) Luna's face ECE9D8 with black (the survey, section 6).
 pub const WINXP_FILES: Theme = Theme { colors: Colors { face: rgb(0xECE9D8), ..WINXP_MENUS.colors }, ..WINXP_MENUS };
+
+/// Bevel95's windows under the XP style (XP's controls, 2026-12-02): XP's own system colours under
+/// Luna (the XP programs' survey, section 4: the dialog face ECE9D8, the 3D edges ACA899 / 716F64 /
+/// F1EFE2 / FFFFFF that unthemed parts such as Calculator's M box are drawn with, the selection
+/// 316AC5), and the controls drawn by the Luna skin (`luna`). A grayed label is not etched (the etch
+/// is the face; Luna's grayed text, PROVISIONAL: drawn in ACA899 where XP's themed controls use
+/// A1A192). The menus stay `WINXP_MENUS`'s.
+pub const WINXP_DIALOGS: Theme = Theme {
+    colors: Colors {
+        face: rgb(0xECE9D8),
+        light: rgb(0xF1EFE2),
+        highlight: rgb(0xFFFFFF),
+        shadow: rgb(0xACA899),
+        dark_shadow: rgb(0x716F64),
+        etch: rgb(0xECE9D8),
+        luna: true,
+        ..WINXP_MENUS.colors
+    },
+    ..WINXP_MENUS
+};
 
 /// Windows 7 Basic's taskbar (brief 114; `seven`, `seven_bar`): the 2000 look for everything else,
 /// the bar 40 high, its slots 60 wide every 62 from x 59, notification icons every 24. Always True

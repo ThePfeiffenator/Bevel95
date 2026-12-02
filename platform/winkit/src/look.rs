@@ -50,7 +50,7 @@ pub fn load() -> (Era, Look) {
 fn for_settings(settings: &config::Config, scale: Scale) -> Look {
     bevel_core::luna::set_upscaled(settings.xp_upscaled);
     let look = for_look(settings.era, settings.colors, scale);
-    if settings.bar_style == theme::BarStyle::Xp { Look { theme: &theme::WINXP, ..look } } else { look }
+    if settings.bar_style == theme::BarStyle::Xp { Look { theme: &theme::WINXP_DIALOGS, ..look } } else { look }
 }
 
 fn settings() -> config::Config {
@@ -119,13 +119,13 @@ pub fn for_era(era: Era, scale: Scale) -> Look {
     let settings = settings();
     let look = for_look(era, settings.colors, scale);
     // The 2000 look under XP's bar style: XP's frame (XP folder windows).
-    if era == Era::Win2000 && settings.bar_style == theme::BarStyle::Xp { Look { theme: &theme::WINXP, ..look } } else { look }
+    if era == Era::Win2000 && settings.bar_style == theme::BarStyle::Xp { Look { theme: &theme::WINXP_DIALOGS, ..look } } else { look }
 }
 
 /// `for_look` with the bar's style: the 2000 look under XP's style gets XP's frame (XP folder windows).
 pub fn for_look_in(era: Era, depth: Depth, scale: Scale, style: theme::BarStyle) -> Look {
     let look = for_look(era, depth, scale);
-    if era == Era::Win2000 && style == theme::BarStyle::Xp { Look { theme: &theme::WINXP, ..look } } else { look }
+    if era == Era::Win2000 && style == theme::BarStyle::Xp { Look { theme: &theme::WINXP_DIALOGS, ..look } } else { look }
 }
 
 /// The stored letters and theme of `era` in `depth` colors at `scale`. Nothing here asks Windows:

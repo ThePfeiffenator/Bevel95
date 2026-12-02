@@ -327,6 +327,8 @@ pub enum Part {
     /// The task pane's header and its round button (`folder::xp_tasks`).
     TaskHeader,
     TaskButton,
+    /// A control of the kit's Luna skin (`luna_controls::TABLE`, by its row's name): no master yet.
+    Control(&'static str),
 }
 
 pub use crate::luna_masters::{Op, corner_insets, lay_icon_part, lay_part, lay_masters, master, parts, use_folder_masters, within};
@@ -350,7 +352,8 @@ pub(crate) fn picture(part: Part) -> Icon {
         | Part::HeaderItem
         | Part::Tab
         | Part::TaskHeader
-        | Part::TaskButton => return Icon { width: 0, height: 0, pixels: Vec::new() },
+        | Part::TaskButton
+        | Part::Control(_) => return Icon { width: 0, height: 0, pixels: Vec::new() },
         Part::Caption => (CAPTION_PIC, 66),
         Part::Maximized => (MAXIMIZED_PIC, 66),
         Part::Left => (LEFT_PIC, 5),
@@ -466,6 +469,8 @@ fn paint_kind(fb: &mut Framebuffer, rec: &Record, hot: Option<TitleButton>) -> V
     }
     let shown = buttons(rec, w);
     if let Some(icon) = &rec.icon {
+        // Calculator's, Minesweeper's and Solitaire's classic pictures show as XP's own (XP's controls).
+        let icon = &crate::luna_controls::program_icon(icon).unwrap_or_else(|| icon.clone());
         draw_xp_icon(fb, (0, 0), icon, f + 2, f + 4, |n| CAPTION_BIGGER.get().and_then(|b| b(icon, n)));
     }
     let font = crate::text::xp_caption();

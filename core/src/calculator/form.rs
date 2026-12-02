@@ -770,18 +770,31 @@ impl CalculatorWindow {
         }
         // The display: sunken, white, the text right-aligned and cut off at its inside edges.
         let display = at(g.display);
-        sunken(fb, theme, display);
-        let inside = display.inset(2, 2, 2, 2);
-        fb.fill(inside, rgb(0xFFFFFF));
         // Windows 2000 ends a number (not an error's text) with a space: 3 pixels further left.
         let mut text = self.engine.display();
         if self.era == Era::Win2000 && self.engine.error().is_none() && !text.starts_with('(') {
             text.push(' ');
         }
-        let mut strip = Framebuffer::new(inside.w, inside.h, rgb(0xFFFFFF));
-        let x = display.right() - g.text_margin - regular.measure(&text) - inside.x;
-        regular.draw(&mut strip, x, (display.h - regular.height) / 2 - 2 + g.text_dy, &text, c.text);
-        fb.blit(&strip, inside.x, inside.y);
+        // Where the classic display puts the text (the picture's left and top, in the window).
+        let text_x = display.right() - g.text_margin - regular.measure(&text);
+        let text_y = display.y + 2 + (display.h - regular.height) / 2 - 2 + g.text_dy;
+        if c.luna {
+            // XP (the programs' survey, 1.2): a read-only edit box drawn as enabled, Luna's 1-pixel
+            // 7F9DB9 box at client (8, 2), 23 rows; the text 2 pixels further left and 1 row higher.
+            let boxed = at(Rect::new(g.display.x, 2, g.display.w, 23));
+            crate::luna_controls::field(fb, boxed, true);
+            let inside = boxed.inset(1, 1, 1, 1);
+            let mut strip = Framebuffer::new(inside.w, inside.h, rgb(0xFFFFFF));
+            regular.draw(&mut strip, text_x - 2 - inside.x, text_y - 1 - inside.y, &text, c.text);
+            fb.blit(&strip, inside.x, inside.y);
+        } else {
+            sunken(fb, theme, display);
+            let inside = display.inset(2, 2, 2, 2);
+            fb.fill(inside, rgb(0xFFFFFF));
+            let mut strip = Framebuffer::new(inside.w, inside.h, rgb(0xFFFFFF));
+            regular.draw(&mut strip, text_x - inside.x, text_y - inside.y, &text, c.text);
+            fb.blit(&strip, inside.x, inside.y);
+        }
         // The memory box, with "M" while the memory holds a number.
         let memory = at(g.memory);
         sunken(fb, theme, memory);
@@ -793,6 +806,17 @@ impl CalculatorWindow {
         }
         for (i, b) in self.buttons().iter().enumerate() {
             let r = self.button_rect(i);
+            if c.luna {
+                // XP: ordinary push buttons drawn by Luna in 2000's rectangles; a key typed shows no
+                // flash; a greyed key is Luna's disabled button with an ACA899 caption; the caption
+                // does not move while held (the programs' survey, 1.2).
+                let grayed = self.grayed(b);
+                crate::luna_controls::push_button_face(fb, r, self.pressed == Some(Part::Button(i)), !grayed);
+                let w = regular.measure(b.label);
+                let color = if grayed { c.shadow } else { b.color };
+                regular.draw(fb, r.x + (r.w - w) / 2, r.y + (r.h - regular.height) / 2, b.label, color);
+                continue;
+            }
             let down = self.pressed == Some(Part::Button(i)) || self.flash.is_some_and(|(f, ..)| f == i);
             push_button(fb, theme, self.era, r, down);
             if self.era == Era::Win95 {
@@ -821,8 +845,12 @@ impl CalculatorWindow {
         let at = |r: Rect| Rect::new(CLIENT.0 + r.x, CLIENT.1 + r.y, r.w, r.h);
         for group in k.groups {
             let r = at(group);
-            fb.frame(r, c.shadow, c.highlight);
-            fb.frame(r.inset(1, 1, 1, 1), c.highlight, c.shadow);
+            if c.luna {
+                crate::luna_controls::group_box(fb, font, r, "", false);
+            } else {
+                fb.frame(r, c.shadow, c.highlight);
+                fb.frame(r.inset(1, 1, 1, 1), c.highlight, c.shadow);
+            }
         }
         // While an error shows, 95 and 98 switch the option buttons and check boxes off.
         let enabled = self.engine.error().is_none() || self.era == Era::Win2000;
@@ -834,7 +862,19 @@ impl CalculatorWindow {
                 font.draw(fb, x, y, text, c.shadow);
             }
         };
-        for (part, (x, y), text, on) in self.radios() {
+        if c.luna {
+            // XP: RadioButton13 one pixel left of 2000's circle, CheckBox13 in 2000's box; every
+            // label 2 pixels left of 2000's (17 from the picture's left).
+            for (part, (x, y), text, on) in self.radios() {
+                crate::luna_controls::radio_button(fb, x - 1, y, on, self.pressed == Some(part), enabled);
+                label(fb, x + 15, y, text);
+            }
+            for (part, (x, y), text, on) in self.checks() {
+                crate::luna_controls::check_box(fb, x, y, on, self.pressed == Some(part), enabled);
+                label(fb, x + 16, y, text);
+            }
+        }
+        for (part, (x, y), text, on) in self.radios().into_iter().filter(|_| !c.luna) {
             let held = self.pressed == Some(part) || !enabled;
             let rows = if on { &OPTION_ON } else { &OPTION_OFF };
             dialog::art(fb, rows, x, y, |b| match b {
@@ -863,7 +903,7 @@ impl CalculatorWindow {
             }
             label(fb, x + 17, y, text);
         }
-        for (part, (x, y), text, on) in self.checks() {
+        for (part, (x, y), text, on) in self.checks().into_iter().filter(|_| !c.luna) {
             crate::properties::check_box(fb, c, x, y, on, self.pressed == Some(part), enabled);
             label(fb, x + 18, y, text);
         }

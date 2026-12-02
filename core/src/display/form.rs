@@ -942,13 +942,14 @@ impl DisplayProperties {
                 font.draw(fb, t.x + TAB_PAD, t.y + 3, self.pages[i].title(), c.text);
             }
         }
-        fb.frame(PAGE, c.highlight, c.dark_shadow);
-        fb.frame(PAGE.inset(1, 1, 1, 1), c.light, c.shadow);
+        crate::properties::page_frame(fb, c, PAGE);
         if let Some(&t) = tabs.get(self.page) {
             let drawn = Rect::new(t.x - 2, t.y - 2, t.w + 4, t.h + 3);
-            tab(fb, c, drawn);
+            crate::properties::front_tab(fb, c, drawn);
             // Under the chosen tab the page's light inner line is not drawn (the Reference PCs).
-            fb.fill(Rect::new(drawn.x + 2, PAGE.y + 1, drawn.w - 2, 1), c.face);
+            if !c.luna {
+                fb.fill(Rect::new(drawn.x + 2, PAGE.y + 1, drawn.w - 2, 1), c.face);
+            }
             font.draw(fb, t.x + TAB_PAD, drawn.y + 3, self.pages[self.page].title(), c.text);
             if self.focus == Part::Tab(self.page) && keys {
                 dialog::focus_dots(fb, t.inset(1, 1, 1, 1), (0, 0), c.text);
@@ -1014,7 +1015,13 @@ impl DisplayProperties {
                 text(fb, du(o, 135, 196, 26, 8), "&Display:", true);
                 for (part, label, on) in [(Part::Tile, "&Tile", self.shown.show == Show::Tile), (Part::Center, "&Center", self.shown.show != Show::Tile)] {
                     let Some(r) = rect(part) else { continue };
-                    let rows = if on { OPTION_ON } else { OPTION_OFF };
+                    let rows: &[&str] = if dialog::luna_option(fb, c, r.x + 1, r.y, on, held(part), true) {
+                        &[]
+                    } else if on {
+                        OPTION_ON
+                    } else {
+                        OPTION_OFF
+                    };
                     dialog::art(fb, rows, r.x + 1, r.y, |b| match b {
                         b'g' => Some(c.shadow),
                         b'#' => Some(c.dark_shadow),

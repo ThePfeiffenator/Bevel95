@@ -439,6 +439,8 @@ pub fn name(part: Part, state: i32) -> Option<String> {
         Part::TaskButton => {
             format!("taskpane-button-normal-{}", ["collapse", "collapse-hot", "expand", "expand-hot"].get(s)?)
         }
+        // The kit's Luna skin (`luna_controls`): no masters yet (private/todo.md's masters table).
+        Part::Control(_) => return None,
     })
 }
 
@@ -498,6 +500,7 @@ pub fn one_x_width(part: Part) -> i32 {
         Part::HeaderItem | Part::Tab => 18,
         Part::TaskHeader => 186,
         Part::TaskButton => 21,
+        Part::Control(name) => crate::luna_controls::TABLE.iter().find(|r| r.name == name).map_or(1, |r| r.width),
     }
 }
 
