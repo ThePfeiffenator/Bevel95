@@ -4268,6 +4268,20 @@ it, but write nothing).
     which ShellExecute would also look for in the working folder, now go by their whole paths
     under %SystemRoot%. comctl32.dll for the header divider's pointer is loaded as a picture file
     only (no code of it runs) and stays as it was.
+  - **Repairs after the audit of 2026-12-02** (finding 3, confirmed in the code: folders.exe's
+    `open_target_from` and the desktop's `open_item` passed no folder to ShellExecute): **an item
+    opened from a folder window or the classic or XP desktop starts in its own folder**, as
+    Windows' Explorer starts it (`shell::own_folder_of`: the item's folder as ShellExecute's
+    directory; a shortcut's "Start in", when it has one, is applied by Windows over it). A batch
+    file meant for its own folder no longer acts on the profile; a portable program finds the
+    files beside it. Still the profile: a shell name (`shell:`, `::{...}`: My Computer, the
+    Recycle Bin, Control Panel items through `shell_open`), a web address, a name that is not a
+    whole path, a folder that is not there, and anything in Bevel95's own folder (installed or
+    this copy's, and its `programs`): Bevel95's programs never run with Bevel95's folder as their
+    working folder. The Folders tree holds folders only (they open in a folder window, nothing is
+    started). Unchanged, as each was: the Start menu, Quick Launch and Quick Search start in the
+    profile (a shortcut's own "Start in" wins), Run in the profile as Windows' Run does, and the
+    address bar in the folder shown. Test: `shell::working_folder_tests::an_opened_item_starts_in_its_own_folder`.
   - **Every program or panel of Windows that Bevel95 starts goes by its whole path** (the third
     safety review of 2026-11-18, C1: the other bare names were left, and with the person's own
     folder as the working folder, a file named `control.exe` or `ncpa.cpl` there would have run

@@ -1507,10 +1507,15 @@ pub fn open_item(id: String) {
         // One of a portable copy's own programs is told where its data is (`log::flag_for`).
         let flag = crate::log::flag_for(std::path::Path::new(&target)).map(crate::util::wide);
         let params = flag.as_ref().map_or(null(), |f| f.as_ptr());
-        // SAFETY: COM for this thread; a null verb is the item's default command.
+        // A file or a shortcut on the desktop starts in its own folder, as Explorer starts it
+        // (the audit of 2026-12-02, finding 3); the desktop's own icons keep the profile.
+        let dir = bevel_winkit::shell::own_folder_of(&target).map(|d| crate::util::wide(&d.to_string_lossy()));
+        let dir = dir.as_ref().map_or(null(), |d| d.as_ptr());
+        // SAFETY: COM for this thread; null-terminated strings that live through the call; a null
+        // verb is the item's default command.
         let result = unsafe {
             windows_sys::Win32::System::Com::CoInitializeEx(null(), windows_sys::Win32::System::Com::COINIT_APARTMENTTHREADED as u32);
-            windows_sys::Win32::UI::Shell::ShellExecuteW(null_mut(), null(), file.as_ptr(), params, null(), windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL)
+            windows_sys::Win32::UI::Shell::ShellExecuteW(null_mut(), null(), file.as_ptr(), params, dir, windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL)
         };
         if result as usize <= 32 {
             log(&format!("desktop: could not open {} (ShellExecute error {})", item_kind(&id), result as usize));

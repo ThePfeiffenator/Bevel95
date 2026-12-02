@@ -3895,8 +3895,12 @@ fn open_target_from(t: Target, here: Option<(usize, usize)>) {
                 // One of a portable copy's own programs is told where its data is (`log::flag_for`).
                 let flag = bevel_winkit::log::flag_for(Path::new(&target)).map(wide);
                 let params = flag.as_ref().map_or(null(), |f| f.as_ptr());
-                // SAFETY: a null-terminated name; a null verb is its default command.
-                let r = unsafe { ShellExecuteW(null_mut(), null(), file.as_ptr(), params, null(), SW_SHOWNORMAL) };
+                // In its own folder, as Explorer starts it (the audit of 2026-12-02, finding 3).
+                let dir = bevel_winkit::shell::own_folder_of(&target).map(|d| wide(&d.to_string_lossy()));
+                let dir = dir.as_ref().map_or(null(), |d| d.as_ptr());
+                // SAFETY: null-terminated strings that live through the call; a null verb is its
+                // default command.
+                let r = unsafe { ShellExecuteW(null_mut(), null(), file.as_ptr(), params, dir, SW_SHOWNORMAL) };
                 if r as usize <= 32 {
                     log(&format!("folders: could not open an item (ShellExecute error {})", r as usize));
                 }

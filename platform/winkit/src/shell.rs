@@ -64,6 +64,47 @@ pub fn start_in_profile() {
     }
 }
 
+/// The working folder an item opened from a folder window or the desktop (a file, or a shortcut
+/// in them) starts in, as Windows' Explorer starts it: the item's own folder, passed to
+/// ShellExecute as its directory (the audit of 2026-12-02, finding 3: it ran in the person's
+/// profile, so a batch file meant for its own folder acted on the profile). A shortcut's "Start
+/// in", when it has one, is applied by Windows over it. None, so the person's profile stays the
+/// working folder (Bevel95's rule), for a shell name (`shell:`, `::{...}`), a web address, a name
+/// that is not a whole path (a typed name is never looked for in a working folder), an item whose
+/// folder is not there, and anything in Bevel95's own folder (its programs never run with
+/// Bevel95's folder as their working folder). Called off every window's thread (it asks the disk).
+pub fn own_folder_of(target: &str) -> Option<PathBuf> {
+    let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
+    let root = exe_dir.map(|d| if d.file_name().is_some_and(|n| n.eq_ignore_ascii_case("programs")) { d.parent().map_or(d.clone(), Path::to_path_buf) } else { d });
+    let installed = crate::log::installed_dir();
+    let mut bevel = vec![installed.join("programs"), installed];
+    if let Some(root) = root {
+        bevel.push(root.join("programs"));
+        bevel.push(root);
+    }
+    own_folder_in(target, &bevel).filter(|dir| dir.is_dir())
+}
+
+/// `own_folder_of` without the disk: `bevel` are Bevel95's own folders.
+fn own_folder_in(target: &str, bevel: &[PathBuf]) -> Option<PathBuf> {
+    let lower = target.to_ascii_lowercase();
+    if lower.starts_with("shell:") || lower.starts_with("::") || lower.contains("://") {
+        return None;
+    }
+    let path = Path::new(target);
+    if !path.is_absolute() {
+        return None;
+    }
+    let dir = path.parent().filter(|d| !d.as_os_str().is_empty())?;
+    let same = |a: &Path, b: &Path| {
+        a.as_os_str().to_string_lossy().trim_end_matches('\\').eq_ignore_ascii_case(b.as_os_str().to_string_lossy().trim_end_matches('\\'))
+    };
+    if bevel.iter().any(|b| same(dir, b)) {
+        return None;
+    }
+    Some(dir.to_path_buf())
+}
+
 /// Windows' own program or panel `name` (control.exe, ncpa.cpl, SndVol.exe, ...) by its whole path
 /// in Windows' system folder: never a file of that name in the working folder (the person's own
 /// folder, where any program may write) or elsewhere on the search path (the third safety review
@@ -811,6 +852,40 @@ mod kind_tests {
         let now = started.elapsed();
         println!("5,000 text files: before {} ms named, {} ms with every picture; now {} ms with every picture ({read} read afterwards)", named.as_millis(), before.as_millis(), now.as_millis());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod working_folder_tests {
+    use super::*;
+
+    /// Which folder each kind of start from a folder window or the desktop gets (the audit of
+    /// 2026-12-02, finding 3): a file and a shortcut their own folder (Windows applies a shortcut's
+    /// "Start in" over it), everything else none, so the person's profile stays the working folder.
+    #[test]
+    fn an_opened_item_starts_in_its_own_folder() {
+        let bevel = [PathBuf::from(r"C:\Users\someone\AppData\Local\Bevel95"), PathBuf::from(r"C:\Users\someone\AppData\Local\Bevel95\programs")];
+        let at = |t: &str| own_folder_in(t, &bevel);
+        assert_eq!(at(r"D:\Tools\cleanup.bat"), Some(PathBuf::from(r"D:\Tools")), "a file: its own folder");
+        assert_eq!(at(r"C:\Users\someone\Desktop\Game.lnk"), Some(PathBuf::from(r"C:\Users\someone\Desktop")), "a shortcut: its folder");
+        assert_eq!(at(r"\\server\share\run.cmd"), Some(PathBuf::from(r"\\server\share\")), "a file on a share");
+        assert_eq!(at(r"E:\readme.txt"), Some(PathBuf::from(r"E:\")), "a file at a drive's top");
+        for none in [
+            "shell:RecycleBinFolder",
+            "shell:::{20D04FE0-3AEA-1069-A2D8-08002B30309D}",
+            "::{645FF040-5081-101B-9F08-00AA002F954E}",
+            "https://example.com/",
+            "notepad",
+            r"Tools\cleanup.bat",
+            r"C:\Users\someone\AppData\Local\Bevel95\bevel95.exe",
+            r"c:\users\someone\appdata\local\bevel95\PROGRAMS\folders.exe",
+        ] {
+            assert_eq!(at(none), None, "{none}: the person's profile");
+        }
+        // The disk is asked too: a folder that is not there gives none.
+        assert_eq!(own_folder_of(r"Q:\surely\not\here\file.txt"), None);
+        let here = std::env::temp_dir();
+        assert!(own_folder_of(&here.join("some file.txt").to_string_lossy()).is_some_and(|d| d.is_dir()));
     }
 }
 
