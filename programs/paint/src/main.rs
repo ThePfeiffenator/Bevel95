@@ -7,6 +7,8 @@
 //! bars show) in paint.txt next to settings.txt. Like the real one, several can be open at once.
 #![windows_subsystem = "windows"]
 
+mod files;
+
 use bevel_core::paint::MenuStyle;
 use bevel_core::paint_app::menus::{self, Row};
 use bevel_core::paint_app::settings::Settings;
@@ -22,10 +24,15 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 /// Paint's window and what belongs to it.
-struct Paint {
+pub(crate) struct Paint {
     form: PaintWindow,
     settings: Settings,
     scale: bevel_core::scale::Scale,
+}
+
+/// Closes Paint for good (after the question, or when nothing changed).
+pub(crate) fn really_close() {
+    kit::close::<Paint>();
 }
 
 impl Hosted for Paint {
@@ -46,7 +53,7 @@ impl Hosted for Paint {
                 }
             }
             Part::Maximize => kit::toggle_maximize::<Paint>(),
-            Part::Close => kit::close::<Paint>(),
+            Part::Close => files::leave_then(files::After::Exit, false),
             Part::Menu(first) => menu_bar(first),
             Part::Icon => menu::track_window::<Paint>(Part::Icon, |f| f.era, false, false),
             Part::TitleMenu => menu::track_window::<Paint>(Part::Icon, |f| f.era, true, false),
@@ -54,6 +61,10 @@ impl Hosted for Paint {
             Part::Ask(command) => run(command),
             _ => {}
         }
+    }
+    /// Alt+F4, the window menu's Close, the taskbar's Close: the same question as Exit.
+    fn request_close() {
+        files::leave_then(files::After::Exit, true);
     }
     fn resized(&mut self, size: (i32, i32), maximized: bool) {
         self.form.set_size(size, maximized);
@@ -108,6 +119,7 @@ fn remember_window(p: &mut Paint, hwnd: HWND) {
     p.settings.tool_box = p.form.tool_box;
     p.settings.color_box = p.form.color_box;
     p.settings.status_bar = p.form.status_bar;
+    p.settings.recent = p.form.recent.clone();
 }
 
 fn save(p: &mut Paint) {
@@ -120,7 +132,7 @@ fn save(p: &mut Paint) {
 }
 
 /// The part of the screen a window may use, of the screen nearest `wanted`.
-fn work_area(wanted: &RECT) -> RECT {
+pub(crate) fn work_area(wanted: &RECT) -> RECT {
     let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
     // SAFETY: a valid rectangle and out-pointer.
     if unsafe { GetMonitorInfoW(MonitorFromRect(wanted, MONITOR_DEFAULTTONEAREST), &mut info) } == 0 {
@@ -145,18 +157,26 @@ fn screen_width(scale: bevel_core::scale::Scale) -> i32 {
 
 /// Carries out a command of the menus or of a shortcut key.
 fn run(command: Command) {
-    let mut done = false;
+    use files::After;
+    match command {
+        Command::New => return files::leave_then(After::New, false),
+        Command::Open => return files::leave_then(After::Open, false),
+        Command::Recent(i) => {
+            if let Some(path) = kit::with::<Paint, _>(|p| p.form.recent.get(i).cloned()).flatten() {
+                files::leave_then(After::OpenPath(path), false);
+            }
+            return;
+        }
+        Command::Save => return files::save(None),
+        Command::SaveAs => return files::save_as(None),
+        Command::Exit => return files::leave_then(After::Exit, false),
+        _ => {}
+    }
     kit::update::<Paint>(|p| {
         if p.form.enabled(command) {
-            done = p.form.command(command);
+            p.form.command(command);
         }
     });
-    if done {
-        return;
-    }
-    if command == Command::Exit && kit::with::<Paint, _>(|p| p.form.enabled(command)) == Some(true) {
-        kit::close::<Paint>();
-    }
 }
 
 /// The menu bar: title `first`'s menu, then the others as the arrows or the pointer go to them;
@@ -304,6 +324,10 @@ fn main() {
     }
     if maximized {
         kit::toggle_maximize::<Paint>();
+    }
+    files::show_title();
+    if let Some(path) = files::from_command_line() {
+        files::read(path);
     }
     kit::run_until_closed::<Paint>();
 }

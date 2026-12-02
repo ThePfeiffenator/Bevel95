@@ -1,0 +1,241 @@
+//! "Save changes to untitled?": the message box Windows 98's Paint showed before a changed picture
+//! was left (New, Open, a recent file, Exit, the window's X), measured on the Reference PC
+//! (`win98-truecolor-paint-msg-save-changes`): MB_YESNOCANCEL with the warning picture, titled
+//! "Paint", 266 x 119 for the one line, the picture at (14, 33), the line at (62, 42) (one line is
+//! centred on the picture), Yes, No and Cancel 75 x 23 at y 82 from x 14, 6 apart. Yes has the
+//! focus and is the default; Esc and the title bar's X answer Cancel. Placed in the middle of the
+//! work area (98's box stood there: 267, 227 on its 800 x 572 work area).
+//!
+//! A longer question (a saved picture's full path) makes the box wider, up to a line of 400
+//! pixels, then wraps (USER's own rule for that is PROVISIONAL: not measured).
+
+use crate::dialog;
+use crate::fb::{Framebuffer, Rect};
+use crate::kit::{Effect, Form, Key, Mods, Press};
+use crate::text::Fonts;
+use crate::theme::{Era, Theme};
+use crate::window::{self, ButtonLook, Frame, TitleButton};
+
+pub const TITLE: &str = "Paint";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Yes,
+    No,
+    Cancel,
+    Close,
+}
+
+/// What the person answered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Answer {
+    /// Save first, then go on.
+    Yes,
+    /// Go on without saving.
+    No,
+    /// Stay: nothing happens.
+    Cancel,
+}
+
+impl Part {
+    /// The answer a button gives (the X is Cancel).
+    pub fn answer(self) -> Answer {
+        match self {
+            Part::Yes => Answer::Yes,
+            Part::No => Answer::No,
+            Part::Cancel | Part::Close => Answer::Cancel,
+        }
+    }
+}
+
+const ICON_AT: (i32, i32) = (14, 33);
+const TEXT_X: i32 = 62;
+const TEXT_TOP: i32 = 33;
+const BUTTON: (i32, i32) = (75, 23);
+const GAP: i32 = 6;
+const LEFT: i32 = 14;
+/// The width the three buttons need: 14 + 3 x 75 + 2 x 6 + 15.
+const MIN_W: i32 = 266;
+const RIGHT: i32 = 15;
+const MAX_LINE: i32 = 400;
+
+pub struct SaveQuestion {
+    pub era: Era,
+    text: String,
+    lines: Vec<String>,
+    size: (i32, i32),
+    text_y: i32,
+    buttons_y: i32,
+    focus: Part,
+    pressed: Option<Part>,
+    active: bool,
+    keys: bool,
+}
+
+impl SaveQuestion {
+    /// The question `text` (`file::save_question`); `by_keyboard`: opened by a key, so Windows 2000
+    /// underlines the access keys from the start (95 and 98 always did).
+    pub fn new(era: Era, text: &str, by_keyboard: bool) -> SaveQuestion {
+        SaveQuestion {
+            era,
+            text: text.to_string(),
+            lines: vec![text.to_string()],
+            size: (MIN_W, 119),
+            text_y: 42,
+            buttons_y: 82,
+            focus: Part::Yes,
+            pressed: None,
+            active: true,
+            keys: era.always_shows_keys() || by_keyboard,
+        }
+    }
+
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+}
+
+impl Form for SaveQuestion {
+    type Part = Part;
+
+    fn title(&self) -> &str {
+        TITLE
+    }
+    fn size(&self) -> (i32, i32) {
+        self.size
+    }
+    fn layout(&mut self, fonts: &Fonts) {
+        let font = fonts.regular;
+        let lines = dialog::wrap(font, &self.text, MAX_LINE);
+        let widest = lines.iter().map(|l| font.measure(l)).max().unwrap_or(0);
+        let block = (13 * lines.len() as i32).max(32);
+        self.text_y = TEXT_TOP + (block - 13 * lines.len() as i32) / 2;
+        self.buttons_y = TEXT_TOP + block + 17;
+        self.size = ((TEXT_X + widest + RIGHT).max(MIN_W), self.buttons_y + BUTTON.1 + 14);
+        self.lines = lines;
+    }
+    fn paint(&self, fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts) {
+        let close = ButtonLook {
+            button: TitleButton::Close,
+            rect: window::title_button_rect(self.size.0, TitleButton::Close),
+            pressed: self.pressed == Some(Part::Close),
+            enabled: true,
+        };
+        window::paint_frame(fb, theme, fonts, &Frame { era: self.era, title: TITLE, active: self.active, icon: None, buttons: &[close] });
+        crate::colors16::draw_picture(fb, theme, &crate::icons::WARNING.icon(), ICON_AT.0, ICON_AT.1);
+        let font = fonts.regular;
+        for (n, line) in self.lines.iter().enumerate() {
+            font.draw(fb, TEXT_X, self.text_y + 13 * n as i32, line, theme.colors.text);
+        }
+        for (part, label) in [(Part::Yes, "&Yes"), (Part::No, "&No"), (Part::Cancel, "Cancel")] {
+            let focused = self.focus == part;
+            dialog::push_button(
+                fb,
+                theme,
+                font,
+                self.rect(part).unwrap_or_default(),
+                label,
+                focused,
+                self.pressed == Some(part),
+                self.active && self.keys && focused,
+                true,
+                self.keys,
+            );
+        }
+    }
+    fn rect(&self, part: Part) -> Option<Rect> {
+        // The buttons stand at the box's middle when the box is wider than they need.
+        let x0 = LEFT + (self.size.0 - MIN_W) / 2;
+        let at = |k: i32| Rect::new(x0 + k * (BUTTON.0 + GAP), self.buttons_y, BUTTON.0, BUTTON.1);
+        Some(match part {
+            Part::Yes => at(0),
+            Part::No => at(1),
+            Part::Cancel => at(2),
+            Part::Close => window::title_button_rect(self.size.0, TitleButton::Close),
+        })
+    }
+    fn hit(&self, x: i32, y: i32) -> Option<Part> {
+        [Part::Yes, Part::No, Part::Cancel, Part::Close].into_iter().find(|&p| self.rect(p).is_some_and(|r| r.contains(x, y)))
+    }
+    fn enabled(&self, _: Part) -> bool {
+        true
+    }
+    fn focus(&self) -> Part {
+        self.focus
+    }
+    fn set_focus(&mut self, part: Part) {
+        if part != Part::Close {
+            self.focus = part;
+        }
+    }
+    fn tab_stops(&self) -> Vec<Part> {
+        vec![Part::Yes, Part::No, Part::Cancel]
+    }
+    fn set_pressed(&mut self, part: Option<Part>) {
+        self.pressed = part;
+    }
+    fn set_active(&mut self, active: bool) {
+        self.active = active;
+    }
+    fn show_keys(&mut self) {
+        self.keys = true;
+    }
+    fn enter(&self) -> Part {
+        self.focus
+    }
+    fn escape(&self) -> Part {
+        Part::Cancel
+    }
+    fn key(&mut self, key: Key, _: Mods) -> Option<Vec<Effect<Part>>> {
+        // The arrows go from button to button, as in Windows' message boxes.
+        let order = [Part::Yes, Part::No, Part::Cancel];
+        let i = order.iter().position(|&p| p == self.focus).unwrap_or(0);
+        match key {
+            Key::Left | Key::Up => self.focus = order[(i + 2) % 3],
+            Key::Right | Key::Down => self.focus = order[(i + 1) % 3],
+            _ => return None,
+        }
+        Some(Vec::new())
+    }
+    fn access(&mut self, ch: char) -> Vec<Effect<Part>> {
+        match ch.to_ascii_lowercase() {
+            'y' => vec![Effect::Activate(Part::Yes)],
+            'n' => vec![Effect::Activate(Part::No)],
+            _ => Vec::new(),
+        }
+    }
+    fn typed(&mut self, ch: char) -> Vec<Effect<Part>> {
+        self.access(ch)
+    }
+    fn space(&mut self) -> Vec<Effect<Part>> {
+        vec![Effect::Activate(self.focus)]
+    }
+    fn press(&mut self, part: Option<Part>, _: i32, _: i32) -> Press<Part> {
+        let Some(part) = part else { return Press::Nothing };
+        self.set_focus(part);
+        Press::Hold(part)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_button_gives_its_answer_and_esc_is_cancel() {
+        assert_eq!(Part::Yes.answer(), Answer::Yes);
+        assert_eq!(Part::No.answer(), Answer::No);
+        assert_eq!(Part::Cancel.answer(), Answer::Cancel);
+        assert_eq!(Part::Close.answer(), Answer::Cancel);
+        let mut q = SaveQuestion::new(Era::Win98, "Save changes to untitled?", false);
+        assert_eq!(q.escape(), Part::Cancel);
+        assert_eq!(q.enter(), Part::Yes);
+        assert_eq!(q.access('n'), vec![Effect::Activate(Part::No)]);
+        assert_eq!(q.access('Y'), vec![Effect::Activate(Part::Yes)]);
+        q.key(Key::Right, Mods::default());
+        q.key(Key::Right, Mods::default());
+        assert_eq!(q.enter(), Part::Cancel);
+        q.key(Key::Right, Mods::default());
+        assert_eq!(q.enter(), Part::Yes);
+    }
+}

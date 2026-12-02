@@ -9945,3 +9945,53 @@ so a failed save never harms the old file, the question before saving over a fil
 untitled?"), the title after a save, Exit's question; Open needs Bevel95's picture reader
 (`platform/win/src/picture_file.rs`), which lives in the bar's crate: the next builder moves it to
 `bevel-winkit` (shared, unchanged) so that paint.exe can use it.
+**Step 5: files** (the brief's first item this round: what a child needs first is to keep a drawing).
+- **New, Open, Save, Save As, the recent files, Exit and the window's X** (`programs/paint/src/files.rs`,
+  `paint_app::file`, `paint_app::question`). A changed picture (`PaintWindow::modified`: `undo::History`
+  counts every recorded, undone and redone step; the count at the last new, opened or saved picture is kept)
+  is never left without 98's question **"Save changes to untitled?"** (a saved picture is named by its full
+  path, as MFC did): Yes saves first and goes on only when the save worked (a cancelled Save As or a failed
+  save stays), No goes on, Cancel, Esc and its X stay. Exit, the X, Alt+F4 and the taskbar's Close all ask
+  (`Hosted::request_close`). Undo back to the start still counts as a change (as 98's MFC did). The box is
+  `SaveQuestion` (MB_YESNOCANCEL: the warning picture at 14, 33, the line at 62, 42, Yes/No/Cancel 75 x 23
+  at y 82 from 14, 6 apart, 266 x 119, in the middle of the work area): **0 pixels differ** from
+  `msg-save-changes` (`paint_pc.rs`, `the_save_question_matches_98s`). A longer question widens the box up
+  to a line of 400 pixels and then wraps (PROVISIONAL: USER's rule not measured).
+- **Open** reads through Bevel95's own picture reader, moved unchanged from the bar's crate into
+  `bevel-winkit` (`winkit::picture_file`; the bar uses it from there; its test helpers are public under
+  `test-scratch` for the bar's picture tests): BMP, DIB, JPEG, PNG, GIF's first picture, upright. A picture
+  larger than 4096 x 4096 (`file::canvas_of`) or one that cannot be read is refused with a plain message
+  (the look's error box, `confirm::show_message`; 98's words "Paint cannot read this file. ..." PROVISIONAL,
+  not captured; "too large" in Bevel95's own words), and the picture shown stays. See-through pixels (PNG,
+  GIF) are laid on white. A new or opened picture empties Undo.
+- **Save** writes 98's 24-bit bitmap (`bmp::write24`) through `state_file::write_whole`: a temporary name in
+  the same folder, flushed, then put in place in one step; a failure (read-only, held open by another
+  program, a folder in the way, a full disk) leaves the old file whole and no temporary file, and says so
+  ("Paint could not save this file. ... The file on the disk has not been changed.", Bevel95's words). Over
+  an existing file only after Windows' own Save As window asked (OFN_OVERWRITEPROMPT), or by Save to the
+  picture's own file. `.bmp` is added when no extension is typed (the window's `lpstrDefExt`, and
+  `file::with_extension` after it). After a save the title is "name - Paint" (98's "p24 - Paint"), and the
+  window's own text follows (the taskbar shows it). File > New makes a white picture of the current size.
+- **The file windows** are Windows 11's own (`winkit::file_window`: `GetOpenFileNameW`, `GetSaveFileNameW`;
+  Open offers 98's three kinds, "All Picture Files" with what the reader takes; Save As 98's "24-bit Bitmap
+  (*.bmp;*.dib)" alone), on a thread of their own with a hidden owner of that thread over Paint (as Display
+  Properties' Browse...: the two threads' input never joined); reading and writing the file also run on a
+  thread of their own. `winkit::off_thread::run` is the new shared piece: the work on a thread, the answer
+  back on the window's thread through a message-only window. Paint's window is disabled while a file window,
+  a reading or a writing runs, so nothing changes the picture under a save. No file is added to Windows'
+  Recent items (OFN_DONTADDTORECENT, as Browse...).
+- **A file on the command line** is opened at the start (so "Open with" and a double-click on a picture can
+  work later); arguments starting with `--` are Bevel95's own and skipped.
+- **paint.txt** keeps the four recent files (the File menu shows them as MFC did: the path without its
+  extension, a long one with "..." after the drive) and `folder = ` the last picture's folder, where the file
+  windows open.
+- The log gets no file names: only that a picture could not be read, was too large, or could not be saved
+  (with Windows' error number).
+- windows-sys features added: `Win32_Graphics_GdiPlus`, `Win32_UI_Controls`, `Win32_UI_Controls_Dialogs` in
+  `bevel-winkit`; `Win32_UI_Input_KeyboardAndMouse` in `paint`.
+- Tests: `paint_app::file` (the title's name, `.bmp` added, folders, the recent list and its labels,
+  see-through on white, the size limit), `paint_app::question` (the three answers, Esc and the X are Cancel,
+  the arrows), `paint_app::tests::a_changed_picture_is_marked_until_saved`, `programs/paint/tests/saving.rs`
+  (the bytes on the disk are 98's 126-byte bitmap, also against 98's own p24.bmp when the private files are
+  there; a read-only file, a file held open without sharing and a folder in the way: the old file whole, no
+  temporary file left), `winkit::off_thread` (answers come back to the asking thread, each to its own).

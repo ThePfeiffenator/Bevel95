@@ -298,6 +298,25 @@ fn shapes_match_98s() {
     println!("exact families: {exact} differ; provisional: {provisional} differ (of {total})");
     assert_eq!(exact, 0, "{}", report.join("\n"));
 }
+/// "Save changes to untitled?" against 98's (`msg-save-changes`: the box at 267, 227).
+#[test]
+#[ignore = "needs the owner's Windows 98 captures in private/"]
+fn the_save_question_matches_98s() {
+    use bevel_core::paint_app::question::SaveQuestion;
+    let (r, b) = fonts();
+    let fonts = Fonts { regular: &r, bold: &b };
+    let mut q = SaveQuestion::new(Era::Win98, "Save changes to untitled?", false);
+    q.layout(&fonts);
+    assert_eq!(q.size(), (266, 119));
+    let mut fb = Framebuffer::new(266, 119, 0);
+    q.paint(&mut fb, &WIN98, &fonts);
+    let theirs = capture("msg-save-changes");
+    show(&fb, &Framebuffer { width: 266, height: 119, pixels: (0..119).flat_map(|y| (0..266).map(move |x| (x, y))).map(|(x, y)| theirs.get(267 + x, 227 + y)).collect() });
+    let (n, first) = diff(&fb, (267, 227), &theirs, Rect::new(267, 227, 266, 119));
+    println!("save question: {n} pixels differ {first:?}");
+    assert_eq!(n, 0);
+}
+
 #[test]
 #[ignore = "needs 98's saved files in private/"]
 fn a_saved_picture_is_byte_for_byte_98s_file() {

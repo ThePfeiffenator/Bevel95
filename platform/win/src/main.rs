@@ -39,7 +39,8 @@ mod layered;
 mod monitor_lines;
 mod often;
 mod own_icon;
-mod picture_file;
+// The picture reader, shared with Paint since 2026-12-01 (decisions.md, "Paint").
+use bevel_winkit::picture_file;
 mod pictures;
 mod popup;
 mod portable_links;

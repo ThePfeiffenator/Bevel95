@@ -68,6 +68,9 @@ pub struct History {
     undone: Vec<Step>,
     depth: usize,
     budget: usize,
+    /// Counts every recorded, undone and redone step: the picture is unchanged since a save while
+    /// it equals the count taken then (`changes`).
+    changes: u64,
 }
 
 impl Default for History {
@@ -85,7 +88,12 @@ fn inside(r: Rect, w: i32, h: i32) -> Rect {
 
 impl History {
     pub fn new(depth: usize, budget: usize) -> History {
-        History { done: Vec::new(), undone: Vec::new(), depth: depth.max(1), budget }
+        History { done: Vec::new(), undone: Vec::new(), depth: depth.max(1), budget, changes: 0 }
+    }
+
+    /// The count of changes so far (every record, Undo and Repeat adds one; never goes back).
+    pub fn changes(&self) -> u64 {
+        self.changes
     }
 
     pub fn set_depth(&mut self, depth: usize) {
@@ -110,6 +118,7 @@ impl History {
         };
         self.undone.clear();
         self.done.push(step);
+        self.changes += 1;
         self.trim();
     }
 
@@ -136,6 +145,7 @@ impl History {
         let Some(step) = self.done.pop() else { return false };
         step.before.lay(p);
         self.undone.push(step);
+        self.changes += 1;
         true
     }
 
@@ -144,6 +154,7 @@ impl History {
         let Some(step) = self.undone.pop() else { return false };
         step.after.lay(p);
         self.done.push(step);
+        self.changes += 1;
         true
     }
 

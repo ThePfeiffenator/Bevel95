@@ -17,6 +17,8 @@ pub struct Settings {
     pub recent: Vec<String>,
     /// How many steps Undo keeps, when written by hand (`paint_undo = 3` for 98's three); else `undo::DEPTH`.
     pub undo_depth: Option<usize>,
+    /// The folder the last picture was opened from or saved in (the file windows open there).
+    pub folder: Option<String>,
 }
 
 impl Default for Settings {
@@ -30,6 +32,7 @@ impl Default for Settings {
             status_bar: true,
             recent: Vec::new(),
             undo_depth: None,
+            folder: None,
         }
     }
 }
@@ -67,6 +70,7 @@ impl Settings {
                 "status_bar" => s.status_bar = value != "0",
                 "paint_undo" => s.undo_depth = value.parse::<usize>().ok().filter(|&n| (1..=1000).contains(&n)),
                 "recent" if !value.is_empty() && s.recent.len() < 4 => s.recent.push(value.to_string()),
+                "folder" if !value.is_empty() => s.folder = Some(value.to_string()),
                 _ => {}
             }
         }
@@ -86,6 +90,9 @@ impl Settings {
         }
         for r in &self.recent {
             t += &format!("recent = {r}\r\n");
+        }
+        if let Some(f) = &self.folder {
+            t += &format!("folder = {f}\r\n");
         }
         t
     }
@@ -107,6 +114,7 @@ mod tests {
             status_bar: false,
             recent: vec!["C:\\a.bmp".into(), "D:\\b c.bmp".into()],
             undo_depth: Some(3),
+            folder: Some("D:\\Drawings".into()),
         };
         assert_eq!(Settings::parse(&s.to_text()), s);
         let odd = Settings::parse("picture = 0,5\nwindow = 1,2,0,4\npicture = 99999,3\nrecent = \n");

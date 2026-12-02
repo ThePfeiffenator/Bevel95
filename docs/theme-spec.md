@@ -2057,3 +2057,8 @@ Drawn by `core::folder::xp_bar`; window rows (XP's, the frame's 30 included), 80
   etched 808080/FFFFFF on its last two rows. The 28 colors: `paint_app::PALETTE`.
 - Status bar 23 high: panes from y 2, 21 high (808080 top/left, FFFFFF bottom/right): the first
   max(width - 238, screen / 4 + 6), then 117 and 117 with 2 between; text at (2, 3) inside the edge.
+- "Save changes to untitled?" (`msg-save-changes`): a message box titled "Paint", 266 x 119, in the middle
+  of the work area (267, 227 on 98's 800 x 572); the warning picture at (14, 33), the one line at (62, 42)
+  (centred on the picture's 32 rows), Yes, No, Cancel 75 x 23 at y 82, x 14, 95, 176; Yes the default.
+  0 pixels differ (`paint_pc.rs`, `the_save_question_matches_98s`).
+- After a save the title is the file's name without its extension: "p24 - Paint".

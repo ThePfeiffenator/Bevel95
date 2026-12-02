@@ -57,7 +57,7 @@ fn gdiplus() -> bool {
 
 /// Reads the file at `path` whole (at most `display::MAX_FILE_BYTES`) and decodes it (the tests'
 /// way in; the bar reads in two steps, `load_file` then `read_owned`, and looks between them).
-#[cfg(test)]
+#[cfg(any(test, feature = "test-scratch"))]
 pub fn read_file(path: &Path) -> Result<Picture, Refused> {
     read_owned(std::borrow::Cow::Owned(load_file(path)?))
 }
@@ -360,15 +360,16 @@ fn orientation(image: *mut GpImage) -> u16 {
     }
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
+/// The tests' own pictures; also for the bar's tests of its picture slots (	est-scratch).
+#[cfg(any(test, feature = "test-scratch"))]
+pub mod tests {
     //! The tests write their own pictures into the scratch folder: never a picture of anyone's.
     use super::*;
     use std::ptr::null;
     use windows_sys::Win32::Graphics::GdiPlus::{GdipCreateBitmapFromScan0, GdipGetImageEncoders, GdipGetImageEncodersSize, GdipSaveImageToFile, ImageCodecInfo};
 
     /// A test picture: a gradient with fine lines (every pixel says where it is).
-    pub(crate) fn test_pixels(w: i32, h: i32) -> Vec<u32> {
+    pub fn test_pixels(w: i32, h: i32) -> Vec<u32> {
         (0..h)
             .flat_map(|y| (0..w).map(move |x| if x % 7 == 0 { 0xFF00_0000 } else { 0xFF00_0000 | ((x * 255 / w.max(1)) as u32) << 16 | ((y * 255 / h.max(1)) as u32) << 8 | 0x40 }))
             .collect()
@@ -376,7 +377,7 @@ pub(crate) mod tests {
 
     /// Saves `pixels` as a file of the kind whose MIME type is `mime` ("image/png", ...) through
     /// GDI+'s own encoders.
-    pub(crate) fn save(path: &Path, w: i32, h: i32, pixels: &[u32], mime: &str) {
+    pub fn save(path: &Path, w: i32, h: i32, pixels: &[u32], mime: &str) {
         assert!(gdiplus());
         let mut bitmap: *mut GpBitmap = null_mut();
         let wide: Vec<u16> = path.as_os_str().encode_wide_nul();
@@ -416,7 +417,7 @@ pub(crate) mod tests {
 
     /// A BMP written by hand (24 bits, bottom-up), so that the reader is tried on a file no
     /// encoder of Windows' made.
-    pub(crate) fn bmp(w: i32, h: i32, pixels: &[u32]) -> Vec<u8> {
+    pub fn bmp(w: i32, h: i32, pixels: &[u32]) -> Vec<u8> {
         let row = ((w * 3 + 3) / 4 * 4) as usize;
         let mut out = Vec::new();
         let size = 54 + row * h as usize;
@@ -442,7 +443,7 @@ pub(crate) mod tests {
     }
 
     /// A JPEG's bytes with an EXIF block saying `orientation` put in right after its start.
-    pub(crate) fn with_orientation(jpeg: &[u8], orientation: u16) -> Vec<u8> {
+    pub fn with_orientation(jpeg: &[u8], orientation: u16) -> Vec<u8> {
         // TIFF header (little-endian), one IFD entry: tag 0x0112, type 3 (SHORT), count 1, value.
         let mut tiff = Vec::new();
         tiff.extend_from_slice(b"II*\0");
@@ -464,7 +465,7 @@ pub(crate) mod tests {
         out
     }
 
-    pub(crate) fn scratch(name: &str) -> std::path::PathBuf {
+    pub fn scratch(name: &str) -> std::path::PathBuf {
         let dir = crate::log::data_dir().join("picture-tests");
         assert!(!dir.to_string_lossy().contains("AppData\\Local\\Bevel95\\"), "a scratch data folder");
         std::fs::create_dir_all(&dir).unwrap();
@@ -664,7 +665,7 @@ pub(crate) mod tests {
     /// How close Windows 2000's JPEGs decoded here come to what Windows 2000 itself drew (the
     /// Reference PC's captures, read only): the desktop right of the icons and above the taskbar
     /// (x 100..799, y 0..570). Run on request:
-    /// `cargo test -p bevel95 --bin bevel95 -- --ignored --nocapture how_close`.
+    /// `cargo test -p bevel-winkit --lib -- --ignored --nocapture how_close`.
     #[test]
     #[ignore = "needs the private reference captures; prints numbers"]
     fn how_close_2000s_jpegs_come() {
@@ -716,7 +717,7 @@ pub(crate) mod tests {
     #[test]
     fn reading_leaves_nothing_behind() {
         let me = std::env::current_exe().unwrap();
-        let out = bevel_winkit::quiet::command(me)
+        let out = crate::quiet::command(me)
             .args(["--ignored", "--exact", "picture_file::tests::reading_leaves_nothing_behind_alone", "--test-threads=1"])
             .output()
             .unwrap();

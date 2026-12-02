@@ -11,8 +11,10 @@
 
 pub mod art;
 pub mod bmp;
+pub mod file;
 pub mod menus;
 pub mod picture;
+pub mod question;
 pub mod settings;
 pub mod tools;
 pub mod undo;
@@ -389,6 +391,10 @@ pub struct PaintWindow {
     pub recent: Vec<String>,
     /// Undo and Repeat (many steps: `undo`).
     pub history: undo::History,
+    /// The picture's file, once opened or saved (its full path).
+    pub path: Option<String>,
+    /// `history.changes()` when the picture was last new, opened or saved.
+    saved_changes: u64,
     size: (i32, i32),
     maximized: bool,
     active: bool,
@@ -428,6 +434,8 @@ impl PaintWindow {
             menu_help: None,
             recent: Vec::new(),
             history: undo::History::default(),
+            path: None,
+            saved_changes: 0,
             size: FIRST_WINDOW,
             maximized: false,
             active: true,
@@ -454,6 +462,53 @@ impl PaintWindow {
 
     pub fn set_era(&mut self, era: Era) {
         self.era = era;
+    }
+
+    /// Whether the picture changed since it was new, opened or saved (Exit, New and Open ask then).
+    pub fn modified(&self) -> bool {
+        self.history.changes() != self.saved_changes
+    }
+
+    /// Lays a new picture in: what was drawn, dragged or undone before goes, and so does Undo.
+    fn take_picture(&mut self, picture: Picture, path: Option<String>) {
+        self.drag = None;
+        self.stroke = None;
+        self.picture = picture;
+        self.history.clear();
+        self.saved_changes = self.history.changes();
+        self.name = path.as_deref().map_or_else(|| file::UNTITLED.to_string(), file::title_name);
+        self.path = path;
+        self.scroll = (0, 0);
+        self.dirty = None;
+        self.relayout();
+    }
+
+    /// File > New: a white picture of the last picture's size, untitled.
+    pub fn new_picture(&mut self) {
+        let (w, h) = (self.picture.w, self.picture.h);
+        self.take_picture(Picture::new(w, h, 0xFFFFFF), None);
+    }
+
+    /// A picture opened from the file at `path` (first in the recent files).
+    pub fn opened(&mut self, picture: Picture, path: &str) {
+        self.take_picture(picture, Some(path.to_string()));
+        self.recent = file::recent_with(&self.recent, path);
+    }
+
+    /// The picture was saved as `path`: the title names it, it is unchanged from now on, and it
+    /// comes first in the recent files.
+    pub fn saved_as(&mut self, path: &str) {
+        self.saved_changes = self.history.changes();
+        self.path = Some(path.to_string());
+        self.name = file::title_name(path);
+        self.recent = file::recent_with(&self.recent, path);
+        self.dirty = None;
+        self.relayout();
+    }
+
+    /// The question asked before this picture is left.
+    pub fn save_question(&self) -> String {
+        file::save_question(self.path.as_deref())
     }
 
     pub fn layout_now(&self) -> &Layout {
@@ -605,6 +660,8 @@ impl PaintWindow {
         use Command::*;
         match c {
             ToolBox | ColorBox | StatusBar | NormalSize | LargeSize | Exit | About => true,
+            New | Open | Save | SaveAs => true,
+            Recent(i) => i < self.recent.len(),
             ShowGrid => self.zoom >= 4,
             Undo => self.history.can_undo(),
             Repeat => self.history.can_redo(),
@@ -1199,7 +1256,7 @@ pub fn brush_mask(i: usize) -> Vec<(i32, i32)> {
 
 /// The short name the File menu shows for a recent file.
 fn short_name(path: &str) -> String {
-    path.to_string()
+    file::recent_label(path).replace('&', "&&")
 }
 
 /// A sunken edge two pixels deep: outer `so`/`ho`, inner `si`/`hi` (Windows' client edge and
@@ -1747,6 +1804,36 @@ impl Intersect for Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A change marks the picture; Undo back to the start still counts (as 98's MFC did); New, an
+    /// opened file and a save clear the mark; the title follows the file.
+    #[test]
+    fn a_changed_picture_is_marked_until_saved() {
+        let mut w = PaintWindow::new(Era::Win98, (10, 8));
+        assert!(!w.modified());
+        assert_eq!(w.title(), "untitled - Paint");
+        let before = w.picture.clone();
+        w.picture.set(1, 1, 0);
+        w.history.record(&before, &w.picture, Rect::new(1, 1, 1, 1));
+        assert!(w.modified());
+        assert_eq!(w.save_question(), "Save changes to untitled?");
+        w.saved_as("C:\\pics\\cat.bmp");
+        assert!(!w.modified());
+        assert_eq!(w.title(), "cat - Paint");
+        assert_eq!(w.recent, vec!["C:\\pics\\cat.bmp".to_string()]);
+        assert_eq!(w.save_question(), "Save changes to C:\\pics\\cat.bmp?");
+        w.command(Command::Undo);
+        assert!(w.modified());
+        w.new_picture();
+        assert!(!w.modified() && !w.history.can_undo());
+        assert_eq!((w.picture.w, w.picture.h, w.path.clone()), (10, 8, None));
+        assert_eq!(w.title(), "untitled - Paint");
+        w.opened(Picture::new(3, 2, 0xFF0000), "D:\\x.png");
+        assert!(!w.modified());
+        assert_eq!(w.title(), "x - Paint");
+        assert_eq!(w.recent[0], "D:\\x.png");
+        assert!(w.enabled(Command::Recent(1)) && !w.enabled(Command::Recent(2)));
+    }
 
     #[test]
     fn the_first_window_lays_out_as_98s() {

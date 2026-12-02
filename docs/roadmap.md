@@ -64,8 +64,9 @@ here is promised, and an issue is the place to say what matters to you.
 - Under both: Quick Launch (XP), Bevel95's own programs; under 7 the desktop.
 
 ## Programs
-- Paint (Windows 98's) is being built in steps (decisions.md, "Paint"): the window is in; the tools,
-  files and its place in the Start menu come next; then 95's, 2000's and XP's. More classic programs:
+- Paint (Windows 98's) is being built in steps (decisions.md, "Paint"): the window, the first drawing
+  tools and its files (New, Open, Save as 98's 24-bit bitmap) are in; its place in the Start menu, the
+  remaining tools, the selections, the Text tool and the Image menu come next; then 95's, 2000's and XP's. More classic programs:
   Notepad and others. Today there are Minesweeper, Solitaire and
   the Calculator (with their Help books, whose words are written anew for Bevel95).
 - Windows 95's small "Topics Found" window in Help's index.
