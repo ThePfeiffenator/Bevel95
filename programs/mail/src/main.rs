@@ -11,6 +11,7 @@
 
 mod compose;
 mod play;
+mod read;
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -151,6 +152,8 @@ fn start_next() {
                     let r = s.draft(&id);
                     Answer::OpenDraft(id, r)
                 }
+                // Only the messages the store itself lists in that folder go.
+                Request::EmptyFolder(folder) => Answer::Changed(s.envelopes(&folder).and_then(|list| list.iter().try_for_each(|e| s.delete_forever(&e.id)))),
             }
         },
         |answer| {
@@ -171,12 +174,61 @@ fn start_next() {
                 QUEUE.with(|q| q.borrow_mut().extend(asked));
             });
             start_next();
+            read::follow();
         },
     );
     if !started {
         RUNNING.with(|r| r.set(false));
         log("Outlook Express: a call to the play mailbox could not be started");
     }
+}
+
+/// What the main window asked of the store is queued and started (after a change made from outside
+/// its own input: a question's answer, the message window's buttons).
+pub(crate) fn flush() {
+    kit::update::<Mail>(|m| {
+        let asked = m.form.take_requests();
+        QUEUE.with(|q| q.borrow_mut().extend(asked));
+    });
+    start_next();
+    read::follow();
+}
+
+fn main_place() -> Option<Place> {
+    let owner = kit::hwnd::<Mail>()?;
+    let look = kit::look_of::<Mail>()?;
+    let era = kit::with::<Mail, _>(|m| m.form.era)?;
+    let mut r = RECT::default();
+    // SAFETY: our own window and a local rectangle.
+    unsafe { GetWindowRect(owner, &mut r) };
+    Some(Place { look, era, kind: Kind::Dialog { owner }, work: work_area(&r) })
+}
+
+/// Delete on the selected message: to Deleted Items, or, in Deleted Items, for good after 98's
+/// question.
+pub(crate) fn delete_selected() {
+    let effects = kit::with::<Mail, _>(|m| m.form.command(Command::Delete)).unwrap_or_default();
+    if effects.contains(&bevel_core::kit::Effect::Activate(Part::Ask(Command::Delete))) {
+        if let Some(place) = main_place() {
+            let yes: Box<dyn FnOnce()> = Box::new(|| {
+                kit::update::<Mail>(|m| m.form.delete_selected_forever());
+                flush();
+            });
+            confirm::ask_then(place, bevel_core::delete_confirm::Question::MailForever, false, yes);
+        }
+        return;
+    }
+    flush();
+}
+
+/// A popup menu at the pointer over the main window; the row chosen.
+fn popup(m: bevel_core::paint::Menu) -> Option<usize> {
+    let (hwnd, look) = (kit::hwnd::<Mail>()?, kit::look_of::<Mail>()?);
+    let mut p = windows_sys::Win32::Foundation::POINT::default();
+    // SAFETY: a valid out-pointer.
+    unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut p) };
+    let request = MenuRequest { owner: hwnd, menu: m, style: MenuStyle::Popup, at: (p.x, p.y), above: None, titles: &[] };
+    menu::track_cascade(&look, request, &|_| None, |_, _| {}).chosen.map(|(i, _)| i)
 }
 
 /// Something a New Message window asks of the store: queued with the main window's requests.
@@ -279,9 +331,52 @@ fn run(command: Command) {
         Command::OpenMessage => match kit::with::<Mail, _>(|m| m.form.selected_message()).flatten() {
             // A draft is edited again in a New Message window.
             Some((id, FolderKind::Drafts)) => ask(Request::OpenDraft(id)),
-            // A message in its own window comes in the next step.
-            _ => {}
+            // Any other in its own window, once its text is here.
+            Some(_) => {
+                if let Some(Some((e, body))) = kit::with::<Mail, _>(|m| m.form.answer_source()) {
+                    read::open(e, &body);
+                }
+            }
+            None => {}
         },
+        Command::Delete => delete_selected(),
+        Command::EmptyFolder => {
+            let folder = kit::with::<Mail, _>(|m| m.form.menu_folder.clone().or(m.form.current.clone())).flatten();
+            if let (Some(folder), Some(place)) = (folder, main_place()) {
+                let yes: Box<dyn FnOnce()> = Box::new(move || {
+                    kit::update::<Mail>(|m| m.form.empty_folder(folder));
+                    flush();
+                });
+                confirm::ask_then(place, bevel_core::delete_confirm::Question::MailForever, false, yes);
+            }
+        }
+        Command::FolderMenu => {
+            let Some((deleted, can_empty, folder)) = kit::with::<Mail, _>(|m| {
+                let folder = m.form.menu_folder.clone();
+                let deleted = folder.as_ref().is_some_and(|f| f.0 == FolderKind::Deleted.name());
+                (deleted, m.form.enabled(Command::EmptyFolder), folder)
+            }) else {
+                return;
+            };
+            let (m, commands) = menus::folder_menu(deleted, can_empty);
+            match popup(m).and_then(|i| commands.get(i).copied().flatten()) {
+                Some(Command::FolderMenu) => {
+                    if let Some(f) = folder {
+                        kit::update::<Mail>(|m| m.form.open_folder(f));
+                    }
+                }
+                Some(c) => run(c),
+                None => {}
+            }
+            kit::with::<Mail, _>(|m| m.form.menu_folder = None);
+        }
+        Command::ListMenu => {
+            let Some((m, commands)) = kit::with::<Mail, _>(|m| menus::list_menu(&|c| m.form.enabled(c))) else { return };
+            kit::update::<Mail>(|_| {});
+            if let Some(c) = popup(m).and_then(|i| commands.get(i).copied().flatten()) {
+                run(c);
+            }
+        }
         _ => {
             let effects = kit::with::<Mail, _>(|m| m.form.command(command)).unwrap_or_default();
             if effects.iter().all(|e| matches!(e, bevel_core::kit::Effect::Activate(Part::Ask(c)) if *c == command)) {

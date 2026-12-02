@@ -2133,3 +2133,11 @@ All x and y from the window's top left corner.
   here from 175, 3 rows under the header as the read window's (`read-message-window`: header 72..171, body from 175).
 - The status bar: parts 408..425; 4..401, 404..495 and 498..525 (the last to the edge); the size grip over the last
   part's corner (a face square 513..525 x 413..425, then the scroll bars' grip pattern ending at 523, 423).
+
+### A message in its own window (`win98-truecolor-oe-read-message-window`: 530 x 430 at (0, 0))
+- The rebar and the header box as the New Message window's; the toolbar from x 5: Save, Print | Copy | Delete |
+  Reply to Author, Reply to All, Forward | Previous, Next | Address Book | two security buttons (pictures at
+  11, 38, 73, 108, 143, 170, 197, 232, 259, 294, ...: 27 apart, separators 8).
+- The header's labels From, Date, To, Subject as the New Message window's; the values regular black from x 66, the
+  same rows; the date in 98's long form ("Tuesday, December 01, 2026 8:53 PM").
+- The body's edit box 5..524 x 175..404; the status bar one part 4..525 x 406..425.

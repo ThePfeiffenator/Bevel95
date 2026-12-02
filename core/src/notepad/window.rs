@@ -221,6 +221,8 @@ pub struct NotepadWindow {
     /// Then only the edit box is laid out, painted and hit, Word Wrap is always on, and only the
     /// edit box's own commands are carried out (`embed`).
     embedded: Option<Rect>,
+    /// The text cannot be changed (`lock`).
+    locked: bool,
 }
 
 impl NotepadWindow {
@@ -256,6 +258,7 @@ impl NotepadWindow {
             last_search: Search { down: true, ..Search::default() },
             reading: false,
             embedded: None,
+            locked: false,
         };
         w.retitle();
         w.relayout();
@@ -423,7 +426,13 @@ impl NotepadWindow {
 
     /// Whether the text may be changed (not while reading, not a read-only file).
     pub fn editable(&self) -> bool {
-        !self.reading && self.read_only.is_none()
+        !self.reading && self.read_only.is_none() && !self.locked
+    }
+
+    /// Shows its text without letting it change (an embedding form's received message): selecting,
+    /// copying and scrolling stay.
+    pub fn lock(&mut self) {
+        self.locked = true;
     }
 
     // Selection.

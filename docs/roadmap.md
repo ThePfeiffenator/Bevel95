@@ -70,8 +70,8 @@ here is promised, and an issue is the place to say what matters to you.
   with its dialogs, View Bitmap and Set As Wallpaper are in; wide lines exact come next; then 95's, 2000's and XP's.
 - Outlook Express (Windows 98's OE 4, decisions.md, "Outlook Express"): the look first, over a local play
   mailbox behind a `Store` trait; no mail is sent or fetched. Composing plain text is in (the New Message window
-  with Notepad's editor, drafts, replies; Send leaves the message in the Outbox). Next: reading in its own window,
-  then real mail through a bundled command-line mail tool (the owner's plan).
+  with Notepad's editor, drafts, replies; Send leaves the message in the Outbox), and so is reading in its own
+  window. Next: real mail through a bundled command-line mail tool (the owner's plan).
 - Notepad (Windows 98's, decisions.md, "Notepad"): one font (Fixedsys), one format (UTF-8, UTF-16 and ANSI read,
   each saved back as it was; what would not come back exactly opened read-only), no size limit in practice,
   Word Wrap, Find, Time/Date, in the Start menu and Quick Search. Next: 2000's and XP's Notepad (Lucida

@@ -7,6 +7,7 @@
 
 pub mod compose;
 pub mod menus;
+pub mod read;
 pub mod settings;
 pub mod store;
 pub mod window;
@@ -142,7 +143,7 @@ pub mod art {
         draw(fb, STATES, 256, (16 * i as i32, 16, 16), x, y);
     }
 
-    const SMALL: &[u8; 19 * 16 * 16 * 3] = crate::art::exactly("mail/small-tools", crate::art::ANY);
+    const SMALL: &[u8; 20 * 16 * 16 * 3] = crate::art::exactly("mail/small-tools", crate::art::ANY);
     const CARD: &[u8; 16 * 16 * 3] = crate::art::exactly("mail/card", crate::art::ANY);
     const HEADER_LOGO: &[u8; 32 * 32 * 3] = crate::art::exactly("mail/header-logo", crate::art::ANY);
 
@@ -151,18 +152,18 @@ pub mod art {
     /// white copy a pixel down and right under a grey one). The pictures: 0 Send, 1 Undo, 2 Cut, 3 Copy,
     /// 4 Paste, 5 Check Names, 6 Select Recipients, 7 Insert File, 8 Insert Signature, 9 Digitally Sign,
     /// 10 Encrypt, 11 Save, 12 Print, 13 Delete, 14 Reply to Author, 15 Reply to All, 16 Forward, 17
-    /// Previous, 18 Next.
+    /// Previous, 18 Next, 19 Address Book.
     pub fn small_tool(fb: &mut Framebuffer, i: usize, x: i32, y: i32, grey: bool) {
         let sx = 16 * i as i32;
         if !grey {
-            draw(fb, SMALL, 19 * 16, (sx, 16, 16), x, y);
+            draw(fb, SMALL, 20 * 16, (sx, 16, 16), x, y);
             return;
         }
         let ink = |c: u32| c != KEY && c != 0xC0C0C0 && c != 0xFFFFFF;
         for (d, color) in [(1, 0xFFFF_FFFF), (0, 0xFF80_8080)] {
             for dy in 0..16 {
                 for dx in 0..16 {
-                    if ink(at(SMALL, 19 * 16, sx + dx, dy)) {
+                    if ink(at(SMALL, 20 * 16, sx + dx, dy)) {
                         fb.set(x + dx + d, y + dy + d, color);
                     }
                 }

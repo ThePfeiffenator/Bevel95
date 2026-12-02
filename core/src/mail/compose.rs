@@ -68,6 +68,7 @@ pub enum SmallTool {
     Forward,
     Previous,
     Next,
+    AddressBook,
 }
 
 impl SmallTool {

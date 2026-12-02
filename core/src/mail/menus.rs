@@ -30,6 +30,9 @@ pub enum Command {
     EmptyFolder,
     /// Not in a menu: the selected message in its own window (Enter, a double click).
     OpenMessage,
+    /// Not in a menu: a right click on a folder (its menu: Open, Empty Folder) or on the message list.
+    FolderMenu,
+    ListMenu,
 }
 
 impl Command {
@@ -55,9 +58,66 @@ impl Command {
             Forward => "&Forward\tCtrl+F",
             About => "&About",
             EmptyFolder => "&Empty Folder",
-            OpenMessage => "&Open",
+            OpenMessage | FolderMenu | ListMenu => "&Open",
         }
     }
+}
+
+/// A folder's right-click menu (MSIMNUI.DLL's, `folder-context-menu-deleted-items`): Open (bold),
+/// Empty Folder on Deleted Items; New Folder and Properties wait (not shown). Its rows' commands.
+pub fn folder_menu(deleted: bool, can_empty: bool) -> (Menu, Vec<Option<Command>>) {
+    let mut open = MenuEntry::item("&Open", None);
+    open.bold = true;
+    let mut entries = vec![open];
+    let mut commands = vec![Some(Command::FolderMenu)];
+    if deleted {
+        entries.push(MenuEntry::separator());
+        commands.push(None);
+        let mut e = MenuEntry::item(Command::EmptyFolder.label(), None);
+        e.disabled = !can_empty;
+        entries.push(e);
+        commands.push(Some(Command::EmptyFolder));
+    }
+    let mut m = Menu::new(entries);
+    m.show_keys = true;
+    (m, commands)
+}
+
+/// The message list's right-click menu (MSIMNUI.DLL's context menu of a mail folder) with the kept
+/// entries: Open (bold) | Mark as Read, Mark as Unread | Delete | Reply to Author, Reply to All, Forward.
+pub fn list_menu(enabled: &dyn Fn(Command) -> bool) -> (Menu, Vec<Option<Command>>) {
+    let rows: [Option<(&str, Command)>; 10] = [
+        Some(("&Open", Command::OpenMessage)),
+        None,
+        Some(("Mark as R&ead", Command::MarkRead)),
+        Some(("Mark as U&nread", Command::MarkUnread)),
+        None,
+        Some(("&Delete", Command::Delete)),
+        None,
+        Some(("Reply to Aut&hor", Command::Reply)),
+        Some(("Reply to A&ll", Command::ReplyAll)),
+        Some(("&Forward", Command::Forward)),
+    ];
+    let mut entries = Vec::new();
+    let mut commands = Vec::new();
+    for (k, row) in rows.iter().enumerate() {
+        match row {
+            None => {
+                entries.push(MenuEntry::separator());
+                commands.push(None);
+            }
+            Some((label, c)) => {
+                let mut e = MenuEntry::item(label, None);
+                e.disabled = !enabled(*c);
+                e.bold = k == 0;
+                entries.push(e);
+                commands.push(Some(*c));
+            }
+        }
+    }
+    let mut m = Menu::new(entries);
+    m.show_keys = true;
+    (m, commands)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

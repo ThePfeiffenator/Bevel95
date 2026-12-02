@@ -213,10 +213,23 @@ fn run(c: compose::Command) {
         Command::Send => send(hwnd),
         Command::NewMessage => open(Draft::default(), None),
         Command::About => crate::message("About Outlook Express", crate::ABOUT),
+        // Edit's entries: the clipboard is the person's own, read and written only for them.
         _ => {
+            let mut copied = None;
+            let mut paste = false;
             kit::update::<Compose>(|p| {
-                p.form.command(c);
+                let effects = p.form.command(c);
+                if effects.contains(&bevel_core::kit::Effect::Copy) {
+                    copied = bevel_core::kit::Form::take_copy(&mut p.form);
+                }
+                paste = effects.contains(&bevel_core::kit::Effect::Paste);
             });
+            if let Some(text) = copied {
+                clipboard::set_text(hwnd, &text);
+            }
+            if paste && let Some(text) = clipboard::text() {
+                kit::update::<Compose>(|p| bevel_core::kit::Form::paste(&mut p.form, &text));
+            }
         }
     }
 }

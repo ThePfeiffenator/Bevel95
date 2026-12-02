@@ -10775,3 +10775,41 @@ Ids are "<folder>/<n>.mail"; any other form is refused, so no id reaches outside
   mail.txt says `told_outbox = 1`; Reply on the welcome message filled To, "Re: ..." and the quote
   (`caps/reply-box.png`); Alt+F4 then N closed it with nothing kept. Not tried live: Windows ending the session
   with a message open (the helper posts only to the main window).
+
+**Step 2: a message in its own window, Deleted Items, dragging, the right-click menus** (`core::mail::read`,
+`programs/mail/src/read.rs`).
+- **The window** as 98's `read-message-window`: 530 x 430 at the main window's corner (PROVISIONAL), its caption
+  picture MSIMNUI.DLL icon image 28, the title the subject ("(No Subject)" without one), menus File Edit View Tools
+  Compose Help, the small toolbar Save, Print | Copy | Delete | Reply to Author, Reply to All, Forward | Previous,
+  Next | Address Book | Digitally Sign, Encrypt (bitmap 1's cells as measured; Address Book is cell 35, a pixel
+  right of the New Message window's Select Recipients), the header box as the New Message window's with From,
+  Date (98's long form), To, Subject and their values from x 66, the body 175..404 as Notepad's edit box hosted
+  and **locked** (`NotepadWindow::lock`: select, copy, scroll, never change), one status bar part 406..425.
+  **One window at a time** (98 opened one per message: PROVISIONAL); it opens on Enter or a double click on a
+  message once its text is here (a draft opens in a New Message window instead).
+- Kept: File: Close. Edit: Copy, Select All, Delete. View: Previous Message, Next Message. Tools: Address Book
+  (grey). Compose: Reply to Author, Reply to All, Forward. Help: About. Save and Print (and the security buttons)
+  are grey: saving a message as a file and printing wait. Esc closes the window (PROVISIONAL).
+- **Previous, Next and Delete act on the main window's list**; the window follows the message selected there
+  (`read::follow` after every answer of the store and every change): Delete moves the message to Deleted Items and
+  shows the next one, or closes the window when none is left.
+- **Deleted Items**: a Delete there is for good, after 98's question "Are you sure you wish to permanently delete
+  these message(s)?" (MSIMNUI.DLL string 4471; `delete_confirm::Question::MailForever`, the look's confirm window
+  with its warning picture: 98 showed its question picture, PROVISIONAL; that 98 asked the same words for a Delete
+  there is PROVISIONAL too). **Empty Folder** (Deleted Items' right-click menu) asks the same and deletes every
+  message the store itself lists in that folder (`Request::EmptyFolder`), never anything else.
+- **Dragging a message onto a folder** in the folder list moves it there (`move_selected`): a drag starts past 2
+  pixels, the folder under the pointer is lit (navy with white letters, the folder shown drawn plain meanwhile:
+  PROVISIONAL), its own folder is never a target. Only inside the window: no text or file is dragged out of the
+  program, and nothing is dropped in.
+- **The right-click menus** with the kept entries: a folder's Open (bold) and, on Deleted Items, Empty Folder (New
+  Folder and Properties wait); the message list's Open (bold) | Mark as Read, Mark as Unread | Delete | Reply to
+  Author, Reply to All, Forward (a right click selects the row first, as 98's did).
+- Tests: `mail::read::tests` (header, title, locked text, Previous/Next as told, Copy and Select All),
+  `mail::window::tests::a_message_dragged_onto_a_folder_moves_there_and_deleted_items_asks`. Not compared with 98's
+  capture (the capture's body is an HTML page; the chrome is built from the New Message window's measured parts).
+- **Live** (`tools/dev/mail.ps1`): a double click on the welcome message opened it (`caps/readwin-box.png`); Del in
+  that window moved it to Deleted Items and closed the window (the Inbox was empty); in Deleted Items, Del asked
+  the question and Enter deleted the file; the Outbox's message dragged onto Drafts landed in `Drafts\1.mail`. Not
+  tried live: the right-click menus (menus opened by simulated clicks close at once) and Previous/Next with several
+  messages.

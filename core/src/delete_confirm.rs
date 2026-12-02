@@ -45,6 +45,10 @@ pub enum Question {
     /// two paragraphs there, one here), in this window with the look's warning picture
     /// (PROVISIONAL: IE's own message box was not captured).
     CloseWindow,
+    /// Outlook Express's question before messages are deleted for good (Deleted Items' Empty Folder, a
+    /// Delete there): MSIMNUI.DLL's string 4471 (`msg-empty-deleted-items-2`), in this window with the
+    /// look's warning picture (98's showed its question picture: PROVISIONAL).
+    MailForever,
 }
 
 impl Question {
@@ -55,6 +59,7 @@ impl Question {
             Question::Several(_) | Question::EmptySeveral(_) => "Confirm Multiple File Delete",
             Question::KeepSize => crate::about::NAME,
             Question::CloseWindow => "Microsoft Internet Explorer",
+            Question::MailForever => "Outlook Express",
         }
     }
 
@@ -75,6 +80,7 @@ impl Question {
                 "A size between whole numbers is not as sharp as a whole size. Do you want to keep this size?".into()
             }
             Question::CloseWindow => "The Web page you are viewing is trying to close the window. Do you want to close this window?".into(),
+            Question::MailForever => "Are you sure you wish to permanently delete these message(s)?".into(),
         }
     }
 
@@ -86,13 +92,13 @@ impl Question {
             Question::Folder(_) => Some(1),
             Question::Several(_) => Some(2),
             Question::EmptyOne(_) | Question::EmptySeveral(_) => Some(3),
-            Question::KeepSize | Question::CloseWindow => None,
+            Question::KeepSize | Question::CloseWindow | Question::MailForever => None,
         }
     }
 
     fn layout(&self) -> &'static Layout {
         match self {
-            Question::File(_) | Question::EmptyOne(_) | Question::RemoveFromBand(_) | Question::KeepSize | Question::CloseWindow => &ONE,
+            Question::File(_) | Question::EmptyOne(_) | Question::RemoveFromBand(_) | Question::KeepSize | Question::CloseWindow | Question::MailForever => &ONE,
             Question::Folder(_) => &FOLDER,
             Question::Several(_) | Question::EmptySeveral(_) => &SEVERAL,
         }

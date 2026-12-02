@@ -166,6 +166,8 @@ pub enum Request {
     Queue { ticket: u64, draft: Draft, replacing: Option<(MessageId, Draft)> },
     /// A draft to edit again in a New Message window.
     OpenDraft(MessageId),
+    /// Every message of a folder deleted for good (Deleted Items' Empty Folder).
+    EmptyFolder(FolderId),
 }
 
 /// What the store answered.
@@ -289,6 +291,8 @@ enum Drag {
     ListSplit(i32, i32),
     ListThumb(i32, usize),
     BodyThumb(i32, usize),
+    /// A message pressed in the list: where, and whether it has moved far enough to be dragged.
+    Message(i32, i32, bool),
 }
 
 /// The list's columns: the folder's kind decides "From/Received" or "To/Sent".
@@ -331,6 +335,10 @@ pub struct MailWindow {
     requests: Vec<Request>,
     /// A plain note for the status bar (a store's refusal, "Loading...").
     note: Option<String>,
+    /// The folder a dragged message is over (its place in the folder list).
+    drop_folder: Option<usize>,
+    /// The folder a right click was on (its menu acts on it).
+    pub menu_folder: Option<FolderId>,
 }
 
 impl MailWindow {
@@ -365,6 +373,8 @@ impl MailWindow {
             drag: None,
             requests: vec![Request::Folders],
             note: None,
+            drop_folder: None,
+            menu_folder: None,
         };
         w.retitle();
         w.relayout();
@@ -626,10 +636,39 @@ impl MailWindow {
 
     /// Delete: the selected message goes to Deleted Items (98's), the next one is selected.
     pub fn delete_selected(&mut self) {
-        let (Some(row), Some(to)) = (self.selected_row(), self.folder_of(FolderKind::Deleted)) else { return };
+        let Some(to) = self.folder_of(FolderKind::Deleted) else { return };
+        self.move_selected(to);
+    }
+
+    /// The selected message moved to folder `to` (Delete, a drop on a folder); the next is selected.
+    pub fn move_selected(&mut self, to: FolderId) {
         if self.current.as_ref() == Some(&to) {
             return;
         }
+        self.take_selected(|id| Request::Move(id, to));
+    }
+
+    /// The selected message deleted for good (a Delete in Deleted Items, after the question).
+    pub fn delete_selected_forever(&mut self) {
+        self.take_selected(Request::DeleteForever);
+    }
+
+    /// Folder `id` emptied for good (Deleted Items' Empty Folder, after the question).
+    pub fn empty_folder(&mut self, id: FolderId) {
+        if self.current.as_ref() == Some(&id) {
+            if let Loading::Ready(list) = &mut self.list {
+                list.clear();
+            }
+            self.selected = None;
+            self.resort();
+            self.show_body();
+        }
+        self.requests.push(Request::EmptyFolder(id));
+        self.requests.push(Request::Folders);
+    }
+
+    fn take_selected(&mut self, request: impl FnOnce(MessageId) -> Request) {
+        let Some(row) = self.selected_row() else { return };
         let i = self.order[row];
         let Loading::Ready(list) = &mut self.list else { return };
         let gone = list.remove(i);
@@ -637,7 +676,7 @@ impl MailWindow {
             self.count_unread(-1);
         }
         let id = gone.id.clone();
-        self.requests.push(Request::Move(id, to));
+        self.requests.push(request(id));
         self.requests.push(Request::Folders);
         self.selected = None;
         self.resort();
@@ -730,7 +769,7 @@ impl MailWindow {
     pub fn enabled(&self, c: Command) -> bool {
         let has = self.selected_row().is_some();
         match c {
-            Command::Delete => has && self.current_kind() != FolderKind::Deleted,
+            Command::Delete => has,
             Command::MarkRead => self.selected_envelope().is_some_and(|e| !e.flags.read),
             Command::MarkUnread => self.selected_envelope().is_some_and(|e| e.flags.read),
             Command::MarkAllRead => self.envelopes().iter().any(|e| !e.flags.read),
@@ -742,7 +781,11 @@ impl MailWindow {
             Command::NewMessage => true,
             // A reply or forward quotes the message: once its text is here.
             Command::Reply | Command::ReplyAll | Command::Forward => self.answer_source().is_some(),
-            Command::EmptyFolder => self.current_kind() == FolderKind::Deleted && !self.envelopes().is_empty(),
+            // The folder right-clicked (else the one shown) is Deleted Items and holds messages.
+            Command::EmptyFolder => {
+                let id = self.menu_folder.as_ref().or(self.current.as_ref());
+                self.folder_list().iter().any(|f| Some(&f.id) == id && f.kind == FolderKind::Deleted && f.total > 0)
+            }
             _ => true,
         }
     }
@@ -775,6 +818,8 @@ impl MailWindow {
             return Vec::new();
         }
         match c {
+            // In Deleted Items a Delete is for good: the Windows side asks first (98's question).
+            Command::Delete if self.current_kind() == FolderKind::Deleted => return vec![Effect::Activate(Part::Ask(c))],
             Command::Delete => self.delete_selected(),
             Command::MarkRead => self.set_read_selected(true),
             Command::MarkUnread => self.set_read_selected(false),
@@ -979,10 +1024,14 @@ impl MailWindow {
                 super::art::folder(&mut pane, f.kind, false, 19, y);
                 let font = if f.unread > 0 { fonts.bold } else { fonts.regular };
                 let w = font.measure(&f.name);
-                let chosen = self.current.as_ref() == Some(&f.id);
+                // While a message is dragged over a folder, that folder is lit as the place it would
+                // go (the tree's drop highlight: navy with white letters, PROVISIONAL), the chosen one
+                // drawn plain meanwhile.
+                let lit = self.drop_folder == Some(k);
+                let chosen = if self.drop_folder.is_some() { lit } else { self.current.as_ref() == Some(&f.id) };
                 let tx = 40;
                 if chosen {
-                    let focused = self.focus == Pane::Folders && self.active;
+                    let focused = (self.focus == Pane::Folders && self.active) || lit;
                     pane.fill(Rect::new(tx - 2, y, w + 5, ROW_H), if focused { NAVY } else { c.face });
                     font.draw(&mut pane, tx, y + 1, &f.name, if focused { WHITE } else { c.text });
                 } else {
@@ -1541,7 +1590,9 @@ impl Form for MailWindow {
             Some(Part::Row(n)) => {
                 self.focus = Pane::List;
                 self.select_row(n);
-                Press::Done
+                // Held, the message may be dragged onto a folder.
+                self.drag = Some(Drag::Message(x, y, false));
+                Press::Grab(Part::Row(n), 0)
             }
             Some(Part::List) => {
                 self.focus = Pane::List;
@@ -1639,17 +1690,50 @@ impl Form for MailWindow {
                 self.body_top = b.dragged(top as i32, y - y0);
                 before != self.body_top
             }
+            Some(Drag::Message(x0, y0, moving)) => {
+                // A drag starts past Windows' 4-pixel square (SM_CXDRAG's default).
+                let moving = moving || (x - x0).abs() > 2 || (y - y0).abs() > 2;
+                self.drag = Some(Drag::Message(x0, y0, moving));
+                let before = self.drop_folder;
+                self.drop_folder = if moving && self.layout.tree.contains(x, y) {
+                    self.folder_at(x, y).filter(|&k| self.folder_list().get(k).is_some_and(|f| Some(&f.id) != self.current.as_ref()))
+                } else {
+                    None
+                };
+                before != self.drop_folder
+            }
             None => false,
         }
     }
 
     fn dropped(&mut self, _part: Part, _x: i32, _y: i32) -> Vec<Effect<Part>> {
+        if let (Some(Drag::Message(_, _, true)), Some(k)) = (self.drag, self.drop_folder)
+            && let Some(id) = self.folder_list().get(k).map(|f| f.id.clone())
+        {
+            self.move_selected(id);
+        }
         self.drag = None;
+        self.drop_folder = None;
         Vec::new()
     }
 
-    fn button(&mut self, _button: Button, _down: bool, _x: i32, _y: i32) -> Vec<Effect<Part>> {
-        Vec::new()
+    fn button(&mut self, button: Button, down: bool, x: i32, y: i32) -> Vec<Effect<Part>> {
+        if button != Button::Right || down {
+            return Vec::new();
+        }
+        self.leave_menus();
+        match self.hit(x, y) {
+            Some(Part::Folder(k)) => {
+                self.menu_folder = self.folder_list().get(k).map(|f| f.id.clone());
+                vec![Effect::Activate(Part::Ask(Command::FolderMenu))]
+            }
+            Some(Part::Row(n)) => {
+                self.focus = Pane::List;
+                self.select_row(n);
+                vec![Effect::Activate(Part::Ask(Command::ListMenu))]
+            }
+            _ => Vec::new(),
+        }
     }
 
     fn wheel(&mut self, notches: i32) {
@@ -1771,6 +1855,36 @@ mod tests {
         assert_eq!(l.list, Rect::new(204, 98, 596, 226));
         assert_eq!(l.preview, Rect::new(204, 327, 596, 225));
         assert_eq!(l.status, Some(Rect::new(0, 552, 800, 20)));
+    }
+
+    #[test]
+    fn a_message_dragged_onto_a_folder_moves_there_and_deleted_items_asks() {
+        let mut w = ready();
+        w.take_requests();
+        let row = w.layout.rows_area(false);
+        let (x, y) = (row.x + 50, row.y + 3);
+        assert!(matches!(w.press(Some(Part::Row(0)), x, y), Press::Grab(..)));
+        w.take_requests();
+        // Over Drafts in the folder list (the fifth folder, one row below the root per folder).
+        let t = w.layout.tree.inset(2, 2, 2, 2);
+        let (fx, fy) = (t.x + 50, t.y + ROW_H * 5 + 4);
+        assert!(w.drag(Part::Row(0), 0, 0, fx, fy), "the folder is lit");
+        assert_eq!(w.drop_folder, Some(4));
+        w.dropped(Part::Row(0), fx, fy);
+        let asked = w.take_requests();
+        assert!(asked.contains(&Request::Move(MessageId("a".into()), FolderId("Drafts".into()))), "{asked:?}");
+        assert_eq!(w.drop_folder, None);
+        // In Deleted Items, Delete asks first; the answer deletes for good.
+        w.open_folder(FolderId("Deleted Items".into()));
+        w.answer(Answer::List(FolderId("Deleted Items".into()), Ok(vec![env("d", "Di", 1, true)])));
+        w.focus = Pane::List;
+        w.key(Key::Home, Mods::default());
+        w.take_requests();
+        assert_eq!(w.command(Command::Delete), vec![Effect::Activate(Part::Ask(Command::Delete))]);
+        w.delete_selected_forever();
+        assert!(w.take_requests().contains(&Request::DeleteForever(MessageId("d".into()))));
+        w.empty_folder(FolderId("Deleted Items".into()));
+        assert!(w.take_requests().contains(&Request::EmptyFolder(FolderId("Deleted Items".into()))));
     }
 
     #[test]
