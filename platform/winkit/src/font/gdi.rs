@@ -810,6 +810,7 @@ mod tests {
     /// place, the cell, the baseline, the overhang), for every stored face, size and weight and
     /// every alphabet; and every font the programs use is stored (brief 89).
     #[test]
+    #[ignore = "compares with the fonts installed on this PC (another PC's, GitHub's among them, may differ); run with tools\\proofs.ps1"]
     fn the_stored_letters_are_what_windows_draws() {
         let mut faces: Vec<(&str, i32, bool)> = bevel_core::text::stored_list().collect();
         for f in all_fonts() {
@@ -941,6 +942,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "compares with the fonts installed on this PC (another PC's, GitHub's among them, may differ); run with tools\\proofs.ps1"]
     fn fixtures_match_this_pcs_fonts() {
         for (face, px, bold) in all_fonts() {
             let path = fixture_dir().join(fixture_name(face, px, bold));
@@ -1016,6 +1018,7 @@ mod tests {
     /// A word of each code page, drawn from the atlas, is what GDI draws in one TextOutW call with
     /// the font asked in that code page.
     #[test]
+    #[ignore = "compares with the fonts installed on this PC (another PC's, GitHub's among them, may differ); run with tools\\proofs.ps1"]
     fn other_alphabets_draw_strings_exactly_like_gdi() {
         let words = [
             (1250, "Kraj\u{f3}w \u{141}\u{f3}d\u{17a} \u{10c}esk\u{e1} \u{15e}\u{165}"),
@@ -1038,6 +1041,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "compares with the fonts installed on this PC (another PC's, GitHub's among them, may differ); run with tools\\proofs.ps1"]
     fn atlas_draws_strings_exactly_like_gdi() {
         let samples = [
             "Start",
@@ -1116,6 +1120,7 @@ mod tests {
     /// Serif: "&Close" in their window menus, seen in the v86 emulator); today's Windows
     /// does not, so here only the overhang itself is checked for bold.
     #[test]
+    #[ignore = "compares with the fonts installed on this PC (another PC's, GitHub's among them, may differ); run with tools\\proofs.ps1"]
     fn access_key_underline_matches_gdi() {
         for t in [&WIN95, &WIN2000] {
             let font = render(t.font_face, t.font_px, false).unwrap();
