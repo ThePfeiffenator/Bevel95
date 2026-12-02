@@ -15,6 +15,7 @@ pub mod file;
 pub mod menus;
 pub mod picture;
 pub mod question;
+pub mod select;
 pub mod settings;
 pub mod tools;
 pub mod undo;
@@ -356,6 +357,20 @@ enum Draw {
     Spray(i32, u32, u32, u32),
 }
 
+/// What a drag of a Select tool does.
+#[derive(Clone, Debug)]
+enum SelDrag {
+    /// A rectangle dragged out from its first corner to the pointer (picture pixels).
+    Make((i32, i32), (i32, i32)),
+    /// A free-form loop being drawn.
+    Free(Vec<(i32, i32)>),
+    /// The selection moved: grabbed at this picture point with its corner there; Ctrl held at the
+    /// press (a copy); lifted yet.
+    Move((i32, i32), (i32, i32), bool),
+    /// One of its handles dragged.
+    Stretch((i32, i32)),
+}
+
 /// A Polygon or a Curve, built over several clicks (notes §4.9, §4.12).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MultiKind {
@@ -438,6 +453,14 @@ pub struct PaintWindow {
     spray_seed: u32,
     /// The Magnifier's box under the pointer (picture pixels): what a click would show at 4x.
     magnify: Option<Rect>,
+    /// The Select tools' selection, standing or floating.
+    pub selection: Option<select::Selection>,
+    /// What Cut or Copy took last (Paint's own; the Windows side also puts it on the clipboard).
+    pub clip: Option<Picture>,
+    /// A drag of a Select tool.
+    sel_drag: Option<SelDrag>,
+    /// Ctrl as it was at the last press (a Ctrl drag of a selection copies it).
+    ctrl: bool,
     /// The only parts the last event changed, when it knows them (Form::take_dirty).
     dirty: Option<Vec<Rect>>,
     icon: Icon,
@@ -479,6 +502,10 @@ impl PaintWindow {
             multi: None,
             spray_seed: 0x2545_F491,
             magnify: None,
+            selection: None,
+            clip: None,
+            sel_drag: None,
+            ctrl: false,
             dirty: None,
             icon: art::window_icon(16),
             title: String::new(),
@@ -499,7 +526,7 @@ impl PaintWindow {
 
     /// Whether the picture changed since it was new, opened or saved (Exit, New and Open ask then).
     pub fn modified(&self) -> bool {
-        self.history.changes() != self.saved_changes
+        self.history.changes() != self.saved_changes || self.selection.as_ref().is_some_and(|s| s.lifted())
     }
 
     /// Lays a new picture in: what was drawn, dragged or undone before goes, and so does Undo.
@@ -507,6 +534,8 @@ impl PaintWindow {
         self.drag = None;
         self.stroke = None;
         self.multi = None;
+        self.selection = None;
+        self.sel_drag = None;
         self.picture = picture;
         self.history.clear();
         self.saved_changes = self.history.changes();
@@ -698,7 +727,11 @@ impl PaintWindow {
             New | Open | Save | SaveAs => true,
             Recent(i) => i < self.recent.len(),
             ShowGrid => self.zoom >= 4,
-            Undo => self.history.can_undo(),
+            Cut | Copy | ClearSelection | CopyTo => self.selection.is_some(),
+            // Paste: PROVISIONAL, always offered (98 grayed it when the clipboard held no picture;
+            // a Paste with none does nothing).
+            Paste | SelectAll | PasteFrom | DrawOpaque => true,
+            Undo => self.history.can_undo() || self.selection.as_ref().is_some_and(|s| s.lifted()),
             Repeat => self.history.can_redo(),
             // Built in later steps of the first version (decisions.md, "Paint").
             _ => false,
@@ -718,6 +751,27 @@ impl PaintWindow {
 
     /// Carries out a command that changes only the window; true if it was one.
     pub fn command(&mut self, c: Command) -> bool {
+        if self.selection_command(c) {
+            self.relayout();
+            return true;
+        }
+        if c == Command::Undo && self.selection.is_some() {
+            self.sel_drag = None;
+            match self.selection.take() {
+                // Undo while it floats puts everything back as before the lift
+                // (`sel-3-undo-while-floating`): no step of its own.
+                Some(s) if s.lifted() => {
+                    self.picture = s.before;
+                    self.dirty = None;
+                    self.relayout();
+                    return true;
+                }
+                _ => {}
+            }
+        }
+        if matches!(c, Command::Repeat) {
+            self.drop_selection();
+        }
         match c {
             Command::ToolBox => self.tool_box = !self.tool_box,
             Command::ColorBox => self.color_box = !self.color_box,
@@ -832,6 +886,15 @@ impl PaintWindow {
             _ if matches!(self.stroke.as_ref().map(|s| &s.draw), Some(Draw::Shape(_))) => {
                 let s = self.stroke.as_ref().unwrap();
                 format!("{}x{}", (s.last.0 - s.start.0).abs(), (s.last.1 - s.start.1).abs())
+            }
+            _ if matches!(self.sel_drag, Some(SelDrag::Make(..))) => {
+                let Some(SelDrag::Make(a, b)) = self.sel_drag else { unreachable!() };
+                let r = select::between(a, b);
+                format!("{}x{}", r.w, r.h)
+            }
+            _ if self.selection.is_some() => {
+                let r = self.selection.as_ref().unwrap().rect;
+                format!("{}x{}", r.w, r.h)
             }
             _ => String::new(),
         }
@@ -1186,6 +1249,288 @@ impl PaintWindow {
         }
     }
     // -----------------------------------------------------------------------------------------
+    // The selection (`select`).
+
+    /// The window rectangle one pixel outside picture rectangle `r` (the dashed outline's place).
+    fn sel_outline(&self, r: Rect) -> Rect {
+        let (ox, oy) = self.canvas_origin();
+        let z = self.zoom;
+        Rect::new(ox + r.x * z - 1, oy + r.y * z - 1, r.w * z + 2, r.h * z + 2)
+    }
+
+    /// What a selection at `r` covers on the window: its pixels, outline and handles.
+    fn sel_area(&self, r: Rect) -> Rect {
+        self.sel_outline(r).inset(-1, -1, -1, -1).intersect(self.layout.view)
+    }
+
+    /// Handle `h`'s 3 x 3 place on the outline of `r`, its middle on the dashed line.
+    fn sel_handle_rect(&self, r: Rect, h: (i32, i32)) -> Rect {
+        let o = self.sel_outline(r);
+        let x = o.x + [0, o.w / 2, o.w - 1][h.0 as usize];
+        let y = o.y + [0, o.h / 2, o.h - 1][h.1 as usize];
+        Rect::new(x - 1, y - 1, 3, 3)
+    }
+
+    fn sel_handle_at(&self, x: i32, y: i32) -> Option<(i32, i32)> {
+        let s = self.selection.as_ref()?;
+        select::HANDLES.into_iter().find(|&h| self.sel_handle_rect(s.rect, h).contains(x, y))
+    }
+
+    fn sel_inside(&self, x: i32, y: i32) -> bool {
+        self.selection.as_ref().is_some_and(|s| {
+            let (ox, oy) = self.canvas_origin();
+            let z = self.zoom;
+            Rect::new(ox + s.rect.x * z, oy + s.rect.y * z, s.rect.w * z, s.rect.h * z).contains(x, y)
+        })
+    }
+
+    fn selecting(&self) -> bool {
+        matches!(self.tool, Tool::Select | Tool::FreeSelect)
+    }
+
+    /// The selection is dropped where it stands: a floating one is stamped into the picture, and
+    /// everything from its lift to here is one Undo step. Called before anything else changes the
+    /// picture, saves it or takes another tool.
+    pub fn drop_selection(&mut self) {
+        self.sel_drag = None;
+        let Some(mut s) = self.selection.take() else { return };
+        if s.lifted() {
+            s.stamp(&mut self.picture, self.options.opaque, self.bg);
+            self.history.record(&s.before, &self.picture, s.changed);
+        }
+        self.dirty = None;
+    }
+
+    /// A press of a Select tool at window point (x, y): a handle, the inside (a move; Ctrl: a
+    /// copy), or a new selection. True if it took the press.
+    fn sel_press(&mut self, x: i32, y: i32) -> bool {
+        if !self.selecting() {
+            return false;
+        }
+        let at = self.picture_point(x, y);
+        if let Some(h) = self.sel_handle_at(x, y) {
+            if let Some(s) = self.selection.as_mut() {
+                s.lift(&mut self.picture, self.bg, false);
+            }
+            self.sel_drag = Some(SelDrag::Stretch(h));
+        } else if self.sel_inside(x, y) {
+            let s = self.selection.as_mut().unwrap();
+            // A Ctrl drag of a floating selection leaves a copy where it stands.
+            if self.ctrl && s.lifted() {
+                s.stamp(&mut self.picture, self.options.opaque, self.bg);
+            }
+            self.sel_drag = Some(SelDrag::Move(at, (s.rect.x, s.rect.y), self.ctrl));
+        } else {
+            self.drop_selection();
+            self.sel_drag = Some(if self.tool == Tool::Select { SelDrag::Make(at, at) } else { SelDrag::Free(vec![at]) });
+        }
+        self.pointer_at = Some(at);
+        self.dirty = None;
+        true
+    }
+
+    /// The drag goes on to window point (x, y).
+    fn sel_drag_to(&mut self, x: i32, y: i32) -> bool {
+        let at = self.picture_point(x, y);
+        let Some(drag) = self.sel_drag.as_mut() else { return false };
+        let old = self.selection.as_ref().map(|s| s.rect);
+        let mut parts: Vec<Rect> = Vec::new();
+        match drag {
+            SelDrag::Make(start, end) => {
+                if *end == at {
+                    return false;
+                }
+                let before = select::between(*start, *end);
+                *end = at;
+                let after = select::between(*start, at);
+                parts.push(self.sel_area(before));
+                parts.push(self.sel_area(after));
+            }
+            SelDrag::Free(path) => {
+                if path.last() == Some(&at) {
+                    return false;
+                }
+                let last = *path.last().unwrap();
+                path.push(at);
+                parts.push(self.on_window(bounds(&[last, at])));
+            }
+            SelDrag::Move(grab, corner, copy) => {
+                let (grab, corner, copy) = (*grab, *corner, *copy);
+                let Some(s) = self.selection.as_mut() else { return false };
+                let to = (corner.0 + at.0 - grab.0, corner.1 + at.1 - grab.1);
+                if (s.rect.x, s.rect.y) == to {
+                    return false;
+                }
+                // Lifted at the first move (notes §4.13): the hole, or the original left (Ctrl).
+                s.lift(&mut self.picture, self.bg, copy);
+                s.rect.x = to.0;
+                s.rect.y = to.1;
+            }
+            SelDrag::Stretch(h) => {
+                let h = *h;
+                let (ox, oy) = self.canvas_origin();
+                let z = self.zoom;
+                // The handle goes to the pixel edge nearest the pointer.
+                let edge = ((x - ox + z / 2).div_euclid(z), (y - oy + z / 2).div_euclid(z));
+                let Some(s) = self.selection.as_mut() else { return false };
+                let r = select::stretched(s.rect, h, edge.0, edge.1);
+                if r == s.rect {
+                    return false;
+                }
+                s.rect = r;
+            }
+        }
+        if let (Some(o), Some(n)) = (old, self.selection.as_ref().map(|s| s.rect)) {
+            parts.push(self.sel_area(o));
+            parts.push(self.sel_area(n));
+        }
+        parts.extend(self.position_pane());
+        parts.extend(self.size_pane());
+        self.pointer_at = Some(at);
+        self.dirty = Some(parts.into_iter().filter(|r| r.w > 0 && r.h > 0).collect());
+        true
+    }
+
+    /// The button came up: a dragged rectangle or loop becomes the selection.
+    fn sel_release(&mut self, x: i32, y: i32) {
+        self.sel_drag_to(x, y);
+        match self.sel_drag.take() {
+            Some(SelDrag::Make(a, b)) => self.selection = select::Selection::new(select::between(a, b), None, &self.picture),
+            Some(SelDrag::Free(path)) if path.len() > 2 => {
+                self.selection = select::free_form(&path).and_then(|(r, m)| select::Selection::new(r, Some(m), &self.picture));
+            }
+            _ => {}
+        }
+        self.dirty = None;
+    }
+
+    /// A picture pasted (Edit > Paste, Paste From...): it arrives floating at the top-left of the
+    /// visible picture, the Select tool chosen; a picture larger than this one grows it (with the
+    /// background color; PROVISIONAL: 98's question "...Would you like the bitmap enlarged?" is in
+    /// its resources but was not captured, so it grows without asking). False if it is larger
+    /// than Paint takes (4096 x 4096).
+    pub fn paste_picture(&mut self, pic: Picture) -> bool {
+        if pic.w > settings::MAX_SIDE || pic.h > settings::MAX_SIDE {
+            return false;
+        }
+        self.drop_selection();
+        self.finish_multi();
+        let before = self.picture.clone();
+        if pic.w > self.picture.w || pic.h > self.picture.h {
+            self.picture = self.picture.resized(self.picture.w.max(pic.w), self.picture.h.max(pic.h), self.bg);
+            self.relayout();
+        }
+        let v = self.layout.view;
+        let (vx, vy) = self.picture_point(v.x, v.y);
+        let at = (vx.clamp(0, (self.picture.w - pic.w).max(0)), vy.clamp(0, (self.picture.h - pic.h).max(0)));
+        self.selection = Some(select::Selection::floating(pic, at, before));
+        self.tool = Tool::Select;
+        self.dirty = None;
+        true
+    }
+
+    /// The selection's pixels as Copy takes them, if there is one.
+    pub fn selection_content(&self) -> Option<Picture> {
+        self.selection.as_ref().map(|s| s.content(&self.picture, self.bg))
+    }
+
+    /// The selection's commands (Edit's Cut, Copy, Paste, Clear Selection, Select All; Image's
+    /// Draw Opaque). True if `c` was one.
+    fn selection_command(&mut self, c: Command) -> bool {
+        match c {
+            Command::Copy | Command::Cut => {
+                let Some(pic) = self.selection_content() else { return true };
+                self.clip = Some(pic);
+                if c == Command::Cut {
+                    self.selection_command(Command::ClearSelection);
+                }
+            }
+            Command::ClearSelection => {
+                if let Some(s) = self.selection.take() {
+                    let (before, changed) = s.clear(&mut self.picture, self.bg);
+                    self.history.record(&before, &self.picture, changed);
+                }
+                self.sel_drag = None;
+            }
+            Command::Paste => {
+                if let Some(pic) = self.clip.clone() {
+                    self.paste_picture(pic);
+                }
+            }
+            Command::SelectAll => {
+                self.drop_selection();
+                self.finish_multi();
+                self.tool = Tool::Select;
+                self.selection = select::Selection::new(Rect::new(0, 0, self.picture.w, self.picture.h), None, &self.picture);
+            }
+            Command::DrawOpaque => self.options.opaque = !self.options.opaque,
+            _ => return false,
+        }
+        self.dirty = None;
+        true
+    }
+
+    /// The selection and what is being dragged out, drawn over the picture inside `clip`.
+    fn paint_selection(&self, fb: &mut Framebuffer, clip: Rect, canvas: Rect) {
+        let (ox, oy) = self.canvas_origin();
+        let z = self.zoom;
+        let pix = |x: i32, y: i32| ((x - ox).div_euclid(z), (y - oy).div_euclid(z));
+        if let Some(s) = self.selection.as_ref().filter(|s| s.lifted()) {
+            let r = Rect::new(ox + s.rect.x * z, oy + s.rect.y * z, s.rect.w * z, s.rect.h * z).intersect(canvas);
+            for y in r.y..r.bottom() {
+                for x in r.x..r.right() {
+                    let (px, py) = pix(x, y);
+                    if let Some(c) = s.pixel_at(px, py, self.options.opaque, self.bg) {
+                        fb.set(x, y, c | 0xFF00_0000);
+                    }
+                }
+            }
+        }
+        if let Some(SelDrag::Free(path)) = &self.sel_drag {
+            // The loop as it is drawn (PROVISIONAL: 98's line while dragging not captured): black.
+            for pair in path.windows(2) {
+                for (px, py) in tools::line_points(pair[0], pair[1]) {
+                    let r = Rect::new(ox + px * z, oy + py * z, z, z).intersect(clip);
+                    fb.fill(r, 0xFF00_0000);
+                }
+            }
+        }
+    }
+
+    /// The dashed outline (navy, 4 on and 4 off, 1 pixel outside; notes §4.13) and, for a
+    /// selection, its 8 handles (3 x 3 navy).
+    fn paint_selection_frame(&self, fb: &mut Framebuffer, clip: Rect) {
+        const NAVY: u32 = 0xFF00_0080;
+        let (r, handles) = match (&self.sel_drag, &self.selection) {
+            (Some(SelDrag::Make(a, b)), _) => (select::between(*a, *b), false),
+            (Some(SelDrag::Free(_)), _) => return,
+            (_, Some(s)) => (s.rect, true),
+            _ => return,
+        };
+        let o = self.sel_outline(r);
+        let mut dot = |x: i32, y: i32, on: bool| {
+            if clip.contains(x, y) {
+                fb.set(x, y, if on { NAVY } else { 0xFFFF_FFFF });
+            }
+        };
+        for x in o.x..o.right() {
+            let on = (x - o.x) / 4 % 2 == 0;
+            dot(x, o.y, on);
+            dot(x, o.bottom() - 1, on);
+        }
+        for y in o.y..o.bottom() {
+            let on = (y - o.y) / 4 % 2 == 0;
+            dot(o.x, y, on);
+            dot(o.right() - 1, y, on);
+        }
+        if handles {
+            for h in select::HANDLES {
+                fb.fill(self.sel_handle_rect(r, h).intersect(clip), NAVY);
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
     // Painting.
 
     fn paint_tool_box(&self, fb: &mut Framebuffer, theme: &Theme, b: Rect) {
@@ -1417,6 +1762,7 @@ impl PaintWindow {
                 fb.pixels[row + x as usize] = self.picture.px[src + ((x - ox) / z) as usize];
             }
         }
+        self.paint_selection(fb, canvas, canvas);
         if self.grid && z >= 4 {
             for y in canvas.y..canvas.bottom() {
                 for x in canvas.x..canvas.right() {
@@ -1449,6 +1795,7 @@ impl PaintWindow {
                 fb.blit_part(&hb, Rect::new(part.x - r.x, part.y - r.y, part.w, part.h), part.x, part.y);
             }
         }
+        self.paint_selection_frame(fb, clip);
     }
 }
 
@@ -1667,6 +2014,10 @@ impl Form for PaintWindow {
         if let Some(i) = (0..PALETTE.len()).find(|&i| self.layout.color(i).is_some_and(|r| r.contains(x, y))) {
             return Some(Part::Color(i));
         }
+        // The selection's handles may stand over the margin (and over the canvas's own handles).
+        if self.selecting() && (self.sel_handle_at(x, y).is_some() || self.sel_inside(x, y)) && self.layout.view.contains(x, y) {
+            return Some(Part::Canvas);
+        }
         if let Some(h) = self.handle_at(x, y) {
             return Some(Part::Handle(h));
         }
@@ -1739,9 +2090,16 @@ impl Form for PaintWindow {
             self.drag = None;
             self.cancel_multi();
             self.cancel_stroke();
+            // Esc ends the selection: dropped where it stands (notes §4.13, `sel-4-esc`).
+            self.drop_selection();
             return Some(Vec::new());
         }
-        if let Some(c) = shortcut(key, mods) {
+        let c = match key {
+            Key::Delete if !mods.ctrl && !mods.shift => Some(Command::ClearSelection),
+            Key::F4 if !mods.ctrl && !mods.shift => Some(Command::Repeat),
+            _ => shortcut(key, mods),
+        };
+        if let Some(c) = c {
             return Some(vec![Effect::Activate(Part::Ask(c))]);
         }
         Some(Vec::new())
@@ -1791,6 +2149,7 @@ impl Form for PaintWindow {
             Some(p @ (Part::Icon | Part::Menu(_))) => Press::Act(p),
             Some(Part::Tool(i)) => {
                 self.finish_multi();
+                self.drop_selection();
                 self.tool = Tool::ALL[i];
                 self.magnify = None;
                 Press::Done
@@ -1836,6 +2195,7 @@ impl Form for PaintWindow {
                 self.cancel_stroke();
                 Press::Done
             }
+            Some(Part::Canvas) if self.sel_press(x, y) => Press::Grab(Part::Canvas, 0),
             Some(Part::Canvas) if self.multi_press(x, y, false) => Press::Grab(Part::Canvas, 0),
             Some(Part::Canvas) if self.start_stroke(x, y, false) && self.stroke.is_some() => Press::Grab(Part::Canvas, 0),
             Some(Part::Canvas) => Press::Done,
@@ -1869,6 +2229,9 @@ impl Form for PaintWindow {
 
     fn drag(&mut self, _part: Part, _grab_y: i32, _value: i32, x: i32, y: i32) -> bool {
         self.dirty = None;
+        if self.sel_drag.is_some() {
+            return self.sel_drag_to(x, y);
+        }
         if self.multi.as_ref().is_some_and(|m| m.held) {
             return self.multi_drag(x, y);
         }
@@ -1904,6 +2267,10 @@ impl Form for PaintWindow {
 
     fn dropped(&mut self, _part: Part, x: i32, y: i32) -> Vec<Effect<Part>> {
         self.dirty = None;
+        if self.sel_drag.is_some() {
+            self.sel_release(x, y);
+            return Vec::new();
+        }
         if self.multi.as_ref().is_some_and(|m| m.held) {
             self.multi_drop(x, y);
             return Vec::new();
@@ -2025,9 +2392,21 @@ impl Form for PaintWindow {
     fn pointer(&self, x: i32, y: i32) -> Pointer {
         match self.hit(x, y) {
             Some(Part::Handle(Handle::Right)) => Pointer::SizeWE,
+            Some(Part::Canvas) if self.selecting() => match self.sel_handle_at(x, y) {
+                Some((0, 0) | (2, 2)) => Pointer::Drawn(&art::CURSOR_SIZE_NWSE),
+                Some((2, 0) | (0, 2)) => Pointer::Drawn(&art::CURSOR_SIZE_NESW),
+                Some((_, 1)) => Pointer::Drawn(&art::CURSOR_SIZE_WE),
+                Some(_) => Pointer::Drawn(&art::CURSOR_SIZE_NS),
+                None if self.sel_inside(x, y) => Pointer::Drawn(&art::CURSOR_MOVE),
+                None => self.tool_pointer(),
+            },
             Some(Part::Canvas) => self.tool_pointer(),
             _ => Pointer::Arrow,
         }
+    }
+
+    fn mouse_mods(&mut self, mods: Mods) {
+        self.ctrl = mods.ctrl;
     }
 
     fn take_dirty(&mut self) -> Option<Vec<Rect>> {

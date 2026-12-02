@@ -10087,3 +10087,51 @@ untitled?"), the title after a save, Exit's question; Open needs Bevel95's pictu
   folder, never the installed one): the pencil, the eraser's square and the magnifier read back as above;
   the box (`caps/magnifier-box-main.png`), a click to 4x, a Pencil stroke there and the grid
   (`caps/zoom4-pencil-main.png`). Pointers cannot be photographed (PrintWindow leaves them out).
+**Step 9: the two Select tools** (plan.md section 6, rule by rule; `paint_app::select`, the window's
+`selection`, `sel_drag`; tests `select::tests`, `core/tests/paint_select.rs`).
+- **The rectangle**: dragged out like a shape's box (the start pixel in, the end pixel out: PROVISIONAL for
+  the selection) and cut to the picture; the dashed outline 1 pixel outside it, navy 4 on and 4 off
+  counted from its corner, white between (PROVISIONAL: the gaps' color and the dashes' phase not measured),
+  and 8 navy handles 3 x 3 centred on the outline at the corners and middles (`select-dashed`, looked at,
+  not compared pixel for pixel). The status bar's third pane shows its size.
+- **Lifting and dropping**: the pixels lift at the first move, not at the press (a click inside changes
+  nothing), and their place takes the background color; the selection floats (drawn over the picture,
+  clipped to it) until a click outside it, Esc, another tool, Select All, Paste, Repeat or a save drops it
+  where it stands (stamped, cut at the picture's edges). **Ctrl** at the press leaves the original (a copy);
+  Ctrl on a selection already floating leaves a copy where it stands. **Opaque/transparent** (the options
+  box's pair, Image > Draw Opaque): transparent leaves out the pixels of the background color as it is
+  now. **Undo**: everything from the lift to the drop is one step; Undo while it floats puts the picture
+  back as before the lift and adds no step (`sel-3-undo-while-floating`); a picture with a floating
+  selection counts as changed (Exit asks).
+- **Clear Selection (Del)**: its place becomes the background color, one step. **Select All (Ctrl+A)**: the
+  whole picture, the Select tool chosen. **Cut, Copy, Paste** inside Paint: Copy keeps the selection at its
+  shown size (a free-form one with the background color outside its loop: PROVISIONAL), Cut also clears
+  it; Paste brings it floating at the top-left of what shows, the Select tool chosen; a pasted picture
+  larger than the picture grows it (the background color), without asking: PROVISIONAL (98's question "The
+  image in the clipboard is larger than the bitmap. Would you like the bitmap enlarged?" is in its
+  resources, its box was not captured). Larger than 4096 x 4096: refused, Open's message. Paste is always
+  offered (PROVISIONAL: 98 grayed it without a picture on the clipboard).
+- **Windows' clipboard** (`winkit::clipboard::dib`, `set_dib`; `paint_app::bmp::dib24`, `read_dib`): Cut and
+  Copy also put the selection on the person's clipboard as CF_DIB (24 bits); Paste reads CF_DIB from it
+  first (1, 4, 8, 16, 24 and 32 bits, bit fields, V4/V5 headers, top-down; a 32-bit picture whose alpha is
+  used is laid on white), and only without a picture there what Paint copied last. CF_BITMAP needs no code
+  of its own: Windows gives every bitmap on the clipboard as CF_DIB too. The clipboard is written only at
+  the person's Cut or Copy; no test reaches it (the module's guard).
+- **Free-Form Select**: the loop drawn black as it is dragged (PROVISIONAL), closed by a straight line;
+  the selection is its bounding box with a mask of the loop and its inside (even-odd, `tools::polygon_inside`);
+  only the masked pixels lift, move and stamp.
+- **The handles** stretch the floating pixels nearest neighbour (`select::stretched`: the edges a handle
+  holds follow the pixel edge nearest the pointer, never past the other edge; the sampling `source x =
+  x * source width / shown width`, PROVISIONAL: 98's rule not measured). Each handle shows 98's own
+  resize pointer (cursor groups 8025 to 8028), the inside 98's four arrows (8012).
+- **Copy To... / Paste From...** (`files::copy_to`, `paste_from`): Windows' Save As window and the selection
+  written as 98's 24-bit bitmap through `state_file::write_whole` (the picture's file and title stay);
+  Windows' Open window and the picture read by Open's reader, pasted floating. Save drops a floating
+  selection first.
+- Left out: the Shift trail (not measured on 98).
+- Live (scratch data; the owner's clipboard held text: read first, put back after, its text never shown):
+  a picture another program put on the clipboard (30 x 20) pasted into Paint floating at the top left
+  (`caps/pasted-main.png`); Ctrl+A, Ctrl+C put the 400 x 300 picture on the clipboard (read back by another
+  program, its pixel the pasted green); the clipboard's text was put back. The mouse tries of this step
+  were not made: the owner's browser covered the whole screen at the time, and the helper refuses to click
+  through another window; the tests drive every rule instead.

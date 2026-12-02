@@ -62,9 +62,154 @@ pub fn read24(bytes: &[u8]) -> Option<Picture> {
     Some(p)
 }
 
+/// The clipboard's CF_DIB for `p`: the file without its 14-byte file header (a 40-byte
+/// BITMAPINFOHEADER and 24-bit rows bottom-up), as Paint puts a copy on the clipboard.
+pub fn dib24(p: &Picture) -> Vec<u8> {
+    write24(p).split_off(14)
+}
+
+/// A clipboard's CF_DIB (another program's copy): BITMAPINFOHEADER or a later header (V4, V5),
+/// 1, 4, 8, 16, 24 or 32 bits, no compression or bit fields, rows bottom-up or top-down (a
+/// negative height). `None` for anything else, or larger than Paint takes (4096 x 4096). The
+/// see-through of a 32-bit picture is laid on white (as Open does).
+pub fn read_dib(bytes: &[u8]) -> Option<Picture> {
+    let u32_at = |i: usize| bytes.get(i..i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let u16_at = |i: usize| bytes.get(i..i + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
+    let header = u32_at(0)? as usize;
+    if header < 40 {
+        return None;
+    }
+    let (w, h) = (u32_at(4)? as i32, u32_at(8)? as i32);
+    let (bits, compression) = (u16_at(14)?, u32_at(16)?);
+    let top_down = h < 0;
+    let h = h.checked_abs()?;
+    if w <= 0 || h == 0 || w > super::settings::MAX_SIDE || h > super::settings::MAX_SIDE {
+        return None;
+    }
+    // Bit fields: after a 40-byte header the three masks follow it; a V4/V5 header holds them.
+    let masks = match (compression, bits) {
+        (0, 16) => Some((0x7C00, 0x03E0, 0x001F)),
+        (0, 32) => Some((0xFF_0000, 0xFF00, 0xFF)),
+        (3, 16 | 32) => Some((u32_at(40)?, u32_at(44)?, u32_at(48)?)),
+        (0, 1 | 4 | 8 | 24) => None,
+        _ => return None,
+    };
+    let alpha = if header >= 56 && compression == 3 { u32_at(52).unwrap_or(0) } else if bits == 32 && compression == 0 { 0xFF00_0000 } else { 0 };
+    let colors = if bits <= 8 {
+        let used = u32_at(32)? as usize;
+        if used == 0 { 1usize << bits } else { used.min(256) }
+    } else {
+        0
+    };
+    let extra = if compression == 3 && header == 40 { 12 } else { 0 };
+    let table = header + extra;
+    let pixels = table + colors * 4;
+    let palette = |i: usize| -> Option<u32> {
+        let b = bytes.get(table + i * 4..table + i * 4 + 3)?;
+        Some(u32::from_be_bytes([0, b[2], b[1], b[0]]))
+    };
+    let stride = (w as usize * bits as usize).div_ceil(32) * 4;
+    let field = |v: u32, mask: u32| -> u32 {
+        if mask == 0 {
+            return 0;
+        }
+        let shift = mask.trailing_zeros();
+        let max = mask >> shift;
+        ((v & mask) >> shift) * 255 / max
+    };
+    // Is the alpha channel used at all? A 32-bit DIB with all-zero alpha is opaque.
+    let mut uses_alpha = false;
+    let mut p = Picture::new(w, h, 0xFFFFFF);
+    for y in 0..h {
+        let src_row = if top_down { y } else { h - 1 - y } as usize;
+        let row = bytes.get(pixels + stride * src_row..pixels + stride * (src_row + 1))?;
+        for x in 0..w as usize {
+            let (c, a) = match bits {
+                1 | 4 | 8 => {
+                    let bit = x * bits as usize;
+                    let byte = row[bit / 8];
+                    let i = (byte >> (8 - bits as usize - bit % 8)) & ((1u16 << bits) - 1) as u8;
+                    (palette(i as usize)?, 255)
+                }
+                24 => (u32::from_be_bytes([0, row[x * 3 + 2], row[x * 3 + 1], row[x * 3]]), 255),
+                16 => {
+                    let v = u16::from_le_bytes([row[x * 2], row[x * 2 + 1]]) as u32;
+                    let (r, g, b) = masks?;
+                    ((field(v, r) << 16) | (field(v, g) << 8) | field(v, b), 255)
+                }
+                _ => {
+                    let v = u32::from_le_bytes([row[x * 4], row[x * 4 + 1], row[x * 4 + 2], row[x * 4 + 3]]);
+                    let (r, g, b) = masks?;
+                    let a = if alpha != 0 { field(v, alpha) } else { 255 };
+                    ((field(v, r) << 16) | (field(v, g) << 8) | field(v, b), a)
+                }
+            };
+            // A 32-bit picture whose alpha is zero everywhere does not use it (it is opaque).
+            if bits == 32 && a != 0 {
+                uses_alpha = true;
+            }
+            let i = y as usize * w as usize + x;
+            p.px[i] = (c & 0xFF_FFFF) | (a << 24);
+        }
+    }
+    // Laid on white where it is see-through (only when the picture uses its alpha at all).
+    for px in &mut p.px {
+        let a = *px >> 24;
+        if !uses_alpha || a == 255 {
+            *px |= 0xFF00_0000;
+            continue;
+        }
+        let mix = |s: u32| (s * a + 255 * (255 - a) + 127) / 255;
+        let (r, g, b) = ((*px >> 16) & 0xFF, (*px >> 8) & 0xFF, *px & 0xFF);
+        *px = 0xFF00_0000 | (mix(r) << 16) | (mix(g) << 8) | mix(b);
+    }
+    Some(p)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_clipboard_dib_goes_out_and_comes_back_in_every_depth() {
+        let mut p = Picture::new(5, 3, 0xFFFFFF);
+        p.set(0, 0, 0xFF0000);
+        p.set(4, 2, 0x0080FF);
+        let d = dib24(&p);
+        assert_eq!(u32::from_le_bytes([d[0], d[1], d[2], d[3]]), 40);
+        assert_eq!(read_dib(&d), Some(p.clone()));
+        // A 32-bit top-down DIB with an unused (zero) alpha channel is opaque.
+        let mut d32 = d[..40].to_vec();
+        d32[8..12].copy_from_slice(&(-3i32).to_le_bytes());
+        d32[14..16].copy_from_slice(&32u16.to_le_bytes());
+        for y in 0..3 {
+            for x in 0..5 {
+                let c = p.get(x, y).unwrap();
+                d32.extend_from_slice(&[c as u8, (c >> 8) as u8, (c >> 16) as u8, 0]);
+            }
+        }
+        assert_eq!(read_dib(&d32), Some(p.clone()));
+        // A 1-bit picture with a black and a white entry.
+        let mut d1 = d[..40].to_vec();
+        d1[4..8].copy_from_slice(&2i32.to_le_bytes());
+        d1[8..12].copy_from_slice(&1i32.to_le_bytes());
+        d1[14..16].copy_from_slice(&1u16.to_le_bytes());
+        d1.extend_from_slice(&[0, 0, 0, 0, 255, 255, 255, 0]);
+        d1.extend_from_slice(&[0b0100_0000, 0, 0, 0]);
+        let q = read_dib(&d1).unwrap();
+        assert_eq!(q.px, vec![0xFF00_0000, 0xFFFF_FFFF]);
+        // 16-bit 5-5-5: pure red.
+        let mut d16 = d[..40].to_vec();
+        d16[4..8].copy_from_slice(&1i32.to_le_bytes());
+        d16[8..12].copy_from_slice(&1i32.to_le_bytes());
+        d16[14..16].copy_from_slice(&16u16.to_le_bytes());
+        d16.extend_from_slice(&[0x00, 0x7C, 0, 0]);
+        assert_eq!(read_dib(&d16).unwrap().px, vec![0xFFFF_0000]);
+        // Larger than 4096 is refused.
+        let mut big = d.clone();
+        big[4..8].copy_from_slice(&5000i32.to_le_bytes());
+        assert_eq!(read_dib(&big), None);
+    }
 
     #[test]
     fn a_seven_by_three_picture_is_126_bytes_as_98s() {

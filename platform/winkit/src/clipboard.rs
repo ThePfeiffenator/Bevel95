@@ -1,4 +1,5 @@
-//! The person's clipboard, plain text only (CF_UNICODETEXT), for Bevel95's text fields (brief 95).
+//! The person's clipboard: plain text (CF_UNICODETEXT) for Bevel95's text fields (brief 95), and
+//! pictures (CF_DIB) for Paint's Cut, Copy and Paste.
 //!
 //! The clipboard is the person's own: Bevel95 writes it only when the person presses Cut or Copy,
 //! and its text is never written to the log, a test's output or anywhere else; a failed call is
@@ -18,7 +19,7 @@ use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard, SetClipboardData,
 };
 use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock};
-use windows_sys::Win32::System::Ole::CF_UNICODETEXT;
+use windows_sys::Win32::System::Ole::{CF_DIB, CF_UNICODETEXT};
 
 use crate::log::counted;
 
@@ -84,22 +85,57 @@ pub fn has_text() -> bool {
 
 /// Puts `text` on the clipboard for window `owner` (Cut, Copy). False: not done (logged by name).
 pub fn set_text(owner: HWND, text: &str) -> bool {
+    let bytes: Vec<u8> = text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+    set_block(owner, u32::from(CF_UNICODETEXT), &bytes)
+}
+
+/// A picture on the clipboard as a device-independent bitmap (CF_DIB: Windows makes it from
+/// another program's CF_BITMAP or CF_DIBV5 too), its bytes as they are; `None` when there is none.
+pub fn dib() -> Option<Vec<u8>> {
+    // SAFETY: a plain query.
+    if IN_TESTS || unsafe { IsClipboardFormatAvailable(u32::from(CF_DIB)) } == 0 || !open(null_mut()) {
+        return None;
+    }
+    // SAFETY: the clipboard is open; the locked block is read no further than it is long
+    // (`GlobalSize`), unlocked and closed here.
+    unsafe {
+        let handle = GetClipboardData(u32::from(CF_DIB));
+        let bytes = if handle.is_null() {
+            None
+        } else {
+            let len = GlobalSize(handle);
+            let p = GlobalLock(handle) as *const u8;
+            let bytes = (!p.is_null()).then(|| std::slice::from_raw_parts(p, len).to_vec());
+            GlobalUnlock(handle);
+            bytes
+        };
+        CloseClipboard();
+        bytes
+    }
+}
+
+/// Puts a picture (CF_DIB bytes) on the clipboard for window `owner` (Paint's Cut and Copy).
+pub fn set_dib(owner: HWND, dib: &[u8]) -> bool {
+    set_block(owner, u32::from(CF_DIB), dib)
+}
+
+/// Puts `bytes` on the clipboard as `format` for window `owner`. False: not done (logged).
+fn set_block(owner: HWND, format: u32, bytes: &[u8]) -> bool {
     if IN_TESTS {
         return false;
     }
-    let units: Vec<u16> = text.encode_utf16().chain([0]).collect();
     // The block is made and filled first, and only then is the clipboard opened and emptied: a
     // failure never leaves the person's clipboard empty (brief 97).
-    // SAFETY: a moveable global block of the text's size, locked, filled and unlocked here.
+    // SAFETY: a moveable global block of the bytes' size, locked, filled and unlocked here.
     let block = unsafe {
-        let block = GlobalAlloc(GMEM_MOVEABLE, units.len() * 2);
+        let block = GlobalAlloc(GMEM_MOVEABLE, bytes.len().max(1));
         if !block.is_null() {
-            let p = GlobalLock(block) as *mut u16;
+            let p = GlobalLock(block) as *mut u8;
             if p.is_null() {
                 GlobalFree(block);
                 null_mut()
             } else {
-                std::ptr::copy_nonoverlapping(units.as_ptr(), p, units.len());
+                std::ptr::copy_nonoverlapping(bytes.as_ptr(), p, bytes.len());
                 GlobalUnlock(block);
                 block
             }
@@ -120,7 +156,7 @@ pub fn set_text(owner: HWND, text: &str) -> bool {
     // not taken).
     let done = unsafe {
         EmptyClipboard();
-        let done = !SetClipboardData(u32::from(CF_UNICODETEXT), block).is_null();
+        let done = !SetClipboardData(format, block).is_null();
         if !done {
             GlobalFree(block);
         }
@@ -159,6 +195,8 @@ mod tests {
     fn tests_never_reach_the_real_clipboard() {
         assert!(IN_TESTS);
         assert!(!set_text(null_mut(), "a test's words"));
+        assert!(!set_dib(null_mut(), &[0; 44]));
+        assert_eq!(dib(), None);
         assert_eq!(text(), None);
         assert!(!has_text());
     }

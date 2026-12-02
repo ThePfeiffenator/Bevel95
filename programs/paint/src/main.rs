@@ -211,13 +211,44 @@ fn run(command: Command) {
         Command::Save => return files::save(None),
         Command::SaveAs => return files::save_as(None),
         Command::Exit => return files::leave_then(After::Exit, false),
+        Command::CopyTo => return files::copy_to(),
+        Command::PasteFrom => return files::paste_from(),
+        Command::Paste => return paste(),
         _ => {}
+    }
+    // Cut and Copy: Paint keeps the picture, and puts it on the person's clipboard for other
+    // programs (CF_DIB, 24 bits), only when the person asked for it.
+    if matches!(command, Command::Cut | Command::Copy) {
+        let dib = kit::with::<Paint, _>(|p| p.form.selection_content().map(|s| bevel_core::paint_app::bmp::dib24(&s))).flatten();
+        if let (Some(dib), Some(hwnd)) = (dib, kit::hwnd::<Paint>()) {
+            bevel_winkit::clipboard::set_dib(hwnd, &dib);
+        }
     }
     kit::update::<Paint>(|p| {
         if p.form.enabled(command) {
             p.form.command(command);
         }
     });
+}
+
+/// Edit > Paste: the picture on the person's clipboard (another program's or Paint's own copy),
+/// read as a device-independent bitmap; without one, what Paint copied last. A picture larger
+/// than Paint takes (4096 x 4096) is refused with Open's message.
+fn paste() {
+    match bevel_winkit::clipboard::dib() {
+        Some(bytes) => match bevel_core::paint_app::bmp::read_dib(&bytes) {
+            Some(picture) => kit::update::<Paint>(|p| {
+                p.form.paste_picture(picture);
+            }),
+            None => {
+                log("Paint: the clipboard's picture was not pasted (too large, or a kind Paint does not read)");
+                files::message(bevel_core::paint_app::file::TOO_LARGE);
+            }
+        },
+        None => kit::update::<Paint>(|p| {
+            p.form.command(Command::Paste);
+        }),
+    }
 }
 
 /// The menu bar: title `first`'s menu, then the others as the arrows or the pointer go to them;

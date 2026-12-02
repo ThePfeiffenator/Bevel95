@@ -95,7 +95,7 @@ fn window_rect(hwnd: HWND) -> RECT {
 }
 
 /// Paint's message box: the look's error picture, `text` and OK.
-fn message(text: &str) {
+pub(crate) fn message(text: &str) {
     if let Some(place) = place() {
         confirm::show_message(place, "Paint", text);
     }
@@ -195,6 +195,60 @@ fn open_window() {
 /// a picture larger than 4096 x 4096 or unreadable is refused with a plain message, and the
 /// picture shown stays.
 pub fn read(path: String) {
+    read_as(path, false);
+}
+
+/// Edit > Paste From...: Windows' Open window, then the picture read and pasted as a floating
+/// selection (Paint's own reader, its limits and messages as Open's).
+pub fn paste_from() {
+    if busy() {
+        return;
+    }
+    let Some(ask) = ask("Paste From", &file::OPEN_KINDS, "", None) else { return };
+    hold(true);
+    let started = off_thread::run("paint paste-from window", move || file_window::open(&ask), |chosen| match chosen {
+        Some(path) => read_as(path, true),
+        None => hold(false),
+    });
+    if !started {
+        hold(false);
+    }
+}
+
+/// Edit > Copy To...: Windows' Save As window, then the selection written as 98's 24-bit bitmap
+/// (through the same whole-file writing as Save); the picture's own file and title stay.
+pub fn copy_to() {
+    if busy() {
+        return;
+    }
+    let Some(bytes) = kit::with::<Paint, _>(|p| p.form.selection_content().map(|s| bmp::write24(&s))).flatten() else { return };
+    let Some(ask) = ask("Copy To", &file::SAVE_KINDS, "", Some("bmp")) else { return };
+    hold(true);
+    let started = off_thread::run("paint copy-to window", move || file_window::save(&ask), move |chosen| {
+        let Some(path) = chosen else { return hold(false) };
+        let path = file::with_extension(&path);
+        let started = off_thread::run(
+            "paint copy to",
+            move || state_file::write_whole(Path::new(&path), &bytes).map_err(|e| e.raw_os_error()),
+            |result| {
+                hold(false);
+                if let Err(code) = result {
+                    log(&format!("Paint: a selection could not be saved (error {code:?}); the file on the disk is as it was"));
+                    message(file::CANNOT_SAVE);
+                }
+            },
+        );
+        if !started {
+            hold(false);
+        }
+    });
+    if !started {
+        hold(false);
+    }
+}
+
+/// Reads the picture at `path`: opened as the picture, or (`paste`) pasted as a selection.
+fn read_as(path: String, paste: bool) {
     hold(true);
     let reading = path.clone();
     let started = off_thread::run(
@@ -204,6 +258,13 @@ pub fn read(path: String) {
             hold(false);
             let refused = match result {
                 Ok(picture) => match file::canvas_of(picture.width, picture.height, &picture.pixels) {
+                    Some(canvas) if paste => {
+                        kit::update::<Paint>(|p| {
+                            p.form.paste_picture(canvas);
+                            p.settings.folder = file::folder_of(&path);
+                        });
+                        return;
+                    }
                     Some(canvas) => {
                         kit::update::<Paint>(|p| {
                             p.form.opened(canvas, &path);
@@ -266,7 +327,14 @@ pub fn save_as(after: Option<After>) {
 /// on success the title names it, it is unchanged from now on, and `after` follows; on a failure
 /// the old file is as it was, a message says so, and `after` does not follow.
 fn write(path: String, after: Option<After>) {
-    let Some(bytes) = kit::with::<Paint, _>(|p| bmp::write24(&p.form.picture)) else { return };
+    // A floating selection is dropped first: the file has what the window shows.
+    let Some(bytes) = kit::with::<Paint, _>(|p| {
+        p.form.drop_selection();
+        bmp::write24(&p.form.picture)
+    }) else {
+        return;
+    };
+    kit::update::<Paint>(|_| {});
     hold(true);
     let writing = path.clone();
     let started = off_thread::run(

@@ -84,6 +84,11 @@ pub static CURSOR_PICK: crate::kit::CursorArt = cursor("paint/cursor-pick");
 pub static CURSOR_MAGNIFIER: crate::kit::CursorArt = cursor("paint/cursor-magnifier");
 pub static CURSOR_CROSS: crate::kit::CursorArt = cursor("paint/cursor-cross");
 pub static CURSOR_MOVE: crate::kit::CursorArt = cursor("paint/cursor-move");
+/// The selection's handles: top-left/bottom-right, top-right/bottom-left, sides, top and bottom.
+pub static CURSOR_SIZE_NWSE: crate::kit::CursorArt = cursor("paint/cursor-size-nwse");
+pub static CURSOR_SIZE_NESW: crate::kit::CursorArt = cursor("paint/cursor-size-nesw");
+pub static CURSOR_SIZE_WE: crate::kit::CursorArt = cursor("paint/cursor-size-we");
+pub static CURSOR_SIZE_NS: crate::kit::CursorArt = cursor("paint/cursor-size-ns");
 
 fn icon_from(data: &[u8], size: i32) -> Icon {
     const SMALL: usize = 16 * 16 * 4;
