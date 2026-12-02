@@ -11,6 +11,7 @@
 
 pub mod art;
 pub mod bmp;
+pub mod dialogs;
 pub mod file;
 pub mod menus;
 pub mod picture;
@@ -768,10 +769,15 @@ impl PaintWindow {
             // a Paste with none does nothing).
             Paste | SelectAll | PasteFrom | DrawOpaque => true,
             TextToolbar => self.text.is_some(),
+            FlipRotate | InvertColors | Attributes | ClearImage | CustomZoom => true,
+            // View Bitmap works (Ctrl+F), but its menu entry stays grayed until the golden picture
+            // `win98-paint-brush` (View's menu open) may be drawn again: lighting it changes 421 of its
+            // pixels, and golden pictures are redrawn only at the owner's word (private/todo.md).
+            ViewBitmap => false,
+            // 98 grays Set As Wallpaper until the picture has a file (notes §6).
+            WallpaperTiled | WallpaperCentered => self.path.is_some(),
             Undo => self.history.can_undo() || self.selection.as_ref().is_some_and(|s| s.lifted()),
             Repeat => self.history.can_redo(),
-            // Built in later steps of the first version (decisions.md, "Paint").
-            _ => false,
         }
     }
 
@@ -828,6 +834,29 @@ impl PaintWindow {
             self.drop_selection();
         }
         match c {
+            // On the selection when there is one, else on the picture (98's menu text).
+            InvertColors => {
+                if let Some(s) = self.selection.as_mut() {
+                    s.invert(&mut self.picture, self.bg);
+                } else {
+                    let after = self.picture.inverted();
+                    self.history.record(&self.picture, &after, Rect::new(0, 0, after.w, after.h));
+                    self.picture = after;
+                }
+                self.dirty = None;
+                return true;
+            }
+            ClearImage if self.selection.is_some() => return self.selection_command(ClearSelection),
+            ClearImage => {
+                let after = Picture::new(self.picture.w, self.picture.h, self.bg);
+                self.history.record(&self.picture, &after, Rect::new(0, 0, after.w, after.h));
+                self.picture = after;
+                self.dirty = None;
+                return true;
+            }
+            _ => {}
+        }
+        match c {
             Command::ToolBox => self.tool_box = !self.tool_box,
             Command::ColorBox => self.color_box = !self.color_box,
             Command::StatusBar => self.status_bar = !self.status_bar,
@@ -844,6 +873,40 @@ impl PaintWindow {
         }
         self.relayout();
         true
+    }
+
+    /// What OK in Flip and Rotate, Custom Zoom or Attributes asked for: a flip or turn of the
+    /// selection when there is one, else of the picture (one Undo step); a zoom; a new size (the
+    /// picture cut or grown with the background color, from its top-left corner, as a canvas
+    /// handle does).
+    pub fn apply(&mut self, a: dialogs::Answer) {
+        use dialogs::Answer;
+        let turn = match a {
+            Answer::Zoom(z) => return self.set_zoom(z),
+            Answer::Size(w, h) => {
+                self.drop_selection();
+                if (w, h) != (self.picture.w, self.picture.h) {
+                    let after = self.picture.resized(w, h, self.bg);
+                    self.history.record(&self.picture, &after, Rect::new(0, 0, w, h));
+                    self.picture = after;
+                }
+                self.dirty = None;
+                return self.relayout();
+            }
+            Answer::FlipHorizontal => picture::Turn::FlipHorizontal,
+            Answer::FlipVertical => picture::Turn::FlipVertical,
+            Answer::Rotate(d) => picture::Turn::Rotate(d),
+        };
+        self.commit_text();
+        if let Some(s) = self.selection.as_mut() {
+            s.turn(&mut self.picture, self.bg, turn);
+        } else {
+            let after = self.picture.turned(turn);
+            self.history.record(&self.picture, &after, Rect::new(0, 0, after.w, after.h));
+            self.picture = after;
+        }
+        self.dirty = None;
+        self.relayout();
     }
 
     /// The rows of menu `title`.
@@ -2706,6 +2769,14 @@ impl Form for PaintWindow {
             self.cancel_stroke();
             return Vec::new();
         }
+        // The right button starts (or goes on with) a Polygon or a Curve in the background color.
+        if down && self.stroke.is_none() && self.hit(x, y) == Some(Part::Canvas) && self.multi_press(x, y, true) {
+            return Vec::new();
+        }
+        if !down && self.multi.as_ref().is_some_and(|m| m.held) {
+            self.multi_drop(x, y);
+            return Vec::new();
+        }
         if down && self.stroke.is_none() && self.hit(x, y) == Some(Part::Canvas) && self.start_stroke(x, y, true) {
             return Vec::new();
         }
@@ -2740,6 +2811,10 @@ impl Form for PaintWindow {
         self.dirty = None;
         if self.stroke.as_ref().is_some_and(|s| s.right) {
             return self.continue_stroke(x, y);
+        }
+        // A Polygon's or Curve's point held by the right button follows the pointer.
+        if self.multi.as_ref().is_some_and(|m| m.held) {
+            return self.multi_drag(x, y);
         }
         let part = self.hit(x, y);
         let tool = match part {

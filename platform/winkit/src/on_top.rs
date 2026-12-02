@@ -79,6 +79,21 @@ pub fn bar_command(code: usize) -> bool {
     }
 }
 
+/// Paint's Set As Wallpaper: background.txt was written; tells the bar of this program's own copy
+/// to read it again (`Bevel95.Bar.Wallpaper`). False when no bar of this copy runs.
+pub fn bar_wallpaper() -> bool {
+    static WM_WALLPAPER: Private = Private::new("Bevel95.Bar.Wallpaper");
+    let bar_class = wide(BAR_CLASS);
+    // SAFETY: a plain query with a null-terminated class name; the post carries no pointer.
+    unsafe {
+        let bar = FindWindowW(bar_class.as_ptr(), std::ptr::null());
+        if bar.is_null() || !same_copy(bar) {
+            return false;
+        }
+        PostMessageW(bar, WM_WALLPAPER.id(), 0, 0) != 0
+    }
+}
+
 /// The bar found last time and proven to be this program's own copy's (0: none yet).
 static OUR_BAR: AtomicUsize = AtomicUsize::new(0);
 

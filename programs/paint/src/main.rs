@@ -7,7 +7,10 @@
 //! bars show) in paint.txt next to settings.txt. Like the real one, several can be open at once.
 #![windows_subsystem = "windows"]
 
+mod boxes;
 mod files;
+
+use bevel_core::paint_app::dialogs::PaintDialog;
 
 use bevel_core::paint::MenuStyle;
 use bevel_core::paint_app::menus::{self, Row};
@@ -214,6 +217,15 @@ fn run(command: Command) {
         Command::Save => return files::save(None),
         Command::SaveAs => return files::save_as(None),
         Command::Exit => return files::leave_then(After::Exit, false),
+        Command::FlipRotate => return boxes::dialog(|f| PaintDialog::flip_rotate(f.era)),
+        Command::CustomZoom => return boxes::dialog(|f| PaintDialog::custom_zoom(f.era, f.zoom)),
+        Command::Attributes => return boxes::dialog(|f| PaintDialog::attributes(f.era, (f.picture.w, f.picture.h))),
+        Command::About => return boxes::about(),
+        Command::ViewBitmap => return boxes::view_bitmap(),
+        Command::WallpaperTiled | Command::WallpaperCentered => {
+            // The picture as it is on the disk: what is drawn since the last save is not in it.
+            return boxes::set_as_wallpaper(command == Command::WallpaperTiled);
+        }
         Command::CopyTo => return files::copy_to(),
         Command::PasteFrom => return files::paste_from(),
         Command::Paste => return paste(),

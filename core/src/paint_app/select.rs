@@ -138,6 +138,35 @@ impl Selection {
         out
     }
 
+    /// Image > Flip/Rotate on the selection: lifted first, its pixels (and mask) turned, its
+    /// corner kept.
+    pub fn turn(&mut self, p: &mut Picture, bg: u32, t: super::picture::Turn) {
+        self.lift(p, bg, false);
+        let src = self.pixels.take().unwrap();
+        if let Some(m) = &self.mask {
+            let (_, (nw, nh)) = t.place(src.w, src.h, 0, 0);
+            let mut out = vec![false; (nw * nh) as usize];
+            for y in 0..src.h {
+                for x in 0..src.w {
+                    let ((nx, ny), _) = t.place(src.w, src.h, x, y);
+                    out[(ny * nw + nx) as usize] = m[(y * src.w + x) as usize];
+                }
+            }
+            self.mask = Some(out);
+        }
+        let (_, (rw, rh)) = t.place(self.rect.w, self.rect.h, 0, 0);
+        self.rect.w = rw;
+        self.rect.h = rh;
+        self.pixels = Some(src.turned(t));
+    }
+
+    /// Image > Invert Colors on the selection (lifted first).
+    pub fn invert(&mut self, p: &mut Picture, bg: u32) {
+        self.lift(p, bg, false);
+        let src = self.pixels.take().unwrap();
+        self.pixels = Some(src.inverted());
+    }
+
     /// Clear Selection (Del): its place becomes the background color and it goes; returns the
     /// place that changed in the picture.
     pub fn clear(mut self, p: &mut Picture, bg: u32) -> (Picture, Rect) {

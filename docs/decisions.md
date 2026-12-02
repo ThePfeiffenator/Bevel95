@@ -10168,3 +10168,51 @@ untitled?"), the title after a save, Exit's question; Open needs Bevel95's pictu
   list opened (`caps/text-list-main.png`), 32 chosen and Bold, a click outside committed it
   (`caps/text-committed-main.png`: the letters as 4 x 4 blocks; this try showed the box hiding its second
   line, which is why the box now grows).
+**Step 11: the Image menu, Paint's dialogs, View Bitmap, About, Set As Wallpaper, the right button's
+Polygon and Curve** (`paint_app::dialogs`, `picture::Turn`, `PaintWindow::apply`; `programs/paint/src/boxes.rs`;
+tests `dialogs::tests`, `picture::tests`, `file::tests`, `core/tests/paint_image.rs`).
+- **The dialogs are laid out from 98's own templates** in MSPAINT.EXE (dialog units of MS Sans Serif 8: x times
+  3/2, y times 13/8; the client at (3, 22)): Flip and Rotate (112: Flip horizontal, Flip vertical, Rotate by
+  angle with 90/180/270 grayed until it is chosen), Custom Zoom (108: "Current zoom", 100% to 800%), Attributes
+  (105: 357 x 295, as measured; Width and Height in pixels, 1 to 4096; Units' Inches and Cm, Black and white
+  and Transparency shown grayed: not built). The arrows move within a group of radio buttons, the access keys
+  work, Enter is OK, Esc is Cancel. **Against 98's captures** (`paint_pc.rs`, `the_dialogs_match_98s`,
+  ignored): Flip and Rotate 7,394 and Custom Zoom 7,450 pixels differ, most of them the title bar's gradient
+  one step off along its whole length (a dialog's gradient with only a Close button: the shared frame's
+  rule, not changed here) and the labels' and buttons' places a pixel or two off; PROVISIONAL. The
+  Attributes capture is a whole screen in which the finder took the wrong place: not compared.
+- **Flip/Rotate** works on the floating selection when there is one (lifted first; its corner kept; a turn
+  by 90 or 270 swaps its width and height), else on the picture (a turn by 90 or 270 swaps the picture's
+  sides). **Invert Colors** (Ctrl+I): the selection, else the picture. **Clear Image** (Ctrl+Shft+N): the
+  selection's place, else the whole picture, in the background color. **Attributes**: the picture cut or
+  grown from its top-left corner with the background color (as a canvas handle does); Default gives 98's
+  400 x 300. **Custom Zoom**: the zoom chosen (the grid then follows the zoom's own rule, 4x and up). Each
+  change of the picture is one Undo step; a zoom is none. **Draw Opaque**: the options box's pair (step 9).
+- **View Bitmap** (Ctrl+F): a window over the whole screen Paint is on, the picture in its middle on the
+  look's desktop color (98's `view-bitmap`: teal, not black), drawn at Bevel95's size; a click or any key
+  closes it (a floating selection is dropped first). Its entry in the View menu stays grayed for now
+  although Ctrl+F works: lighting it changes 421 pixels of the golden picture `win98-paint-brush` (View's
+  menu open), and golden pictures are drawn again only at the owner's word (private/todo.md); then one line
+  (`enabled`: `ViewBitmap`) is changed.
+- **Help > About Paint**: the shell's About box, the same form as Calculator's (`calculator::dialogs::About::
+  for_program`: Paint's name and title, the pencil cup, no credit as 98's passed none).
+- **File > Set As Wallpaper (Tiled) / (Centered)**: grayed until the picture has a file (98's rule, notes §6:
+  so 98's "You must save the file before choosing it as Wallpaper." is never needed); the look's lines of
+  background.txt get the picture's whole path as a person's own wallpaper, tiled or centred, its pattern
+  kept (`file::wallpaper_text`, through `state_file::change` as Display Properties writes it), then the bar
+  of this copy is told (`winkit::on_top::bar_wallpaper`, the new registered message `Bevel95.Bar.Wallpaper`:
+  the bar reads background.txt again, `display_window::load`, and the classic desktop shows it). What was
+  drawn after the last save is not in the wallpaper (98 used the file too). Not tried live (a live try would
+  save a picture through Windows' Save As window, which might open in the owner's folders); the text
+  change is tested.
+- **The right button** starts (and goes on with) a Polygon or a Curve in the background color, the inside in
+  the foreground color, as the left button's in the other color (the point follows the pointer while the
+  right button is held; the polygon closes with a double click of the left button: PROVISIONAL for the
+  right).
+- Live (scratch data, size 2): Ctrl+R's Flip and Rotate (`caps/flip-box.png`), Down Down Enter turned a drawing
+  by 90 degrees (`caps/rotated-main.png`), Ctrl+E's Attributes then showed 300 x 400 (`caps/attributes-box.png`),
+  Alt+H A's About Paint (`caps/about-box.png`), Ctrl+F's View Bitmap over the whole screen and Esc back
+  (`caps/viewbitmap-box.png`).
+- Left (PROVISIONAL, not done this round): lines 2 to 5 wide and rounded rectangles larger than 15 exact from
+  the captures (the counts in step 3 stand); the dialogs' last pixels; 98's question before a pasted picture
+  grows the picture.

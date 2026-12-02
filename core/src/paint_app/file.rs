@@ -100,6 +100,22 @@ pub const TOO_LARGE: &str = "This picture is too large for Paint. Paint opens pi
 /// What Save says when the file could not be written (Bevel95's own words; the old file is as it was).
 pub const CANNOT_SAVE: &str = "Paint could not save this file. The disk may be full or write-protected, or the file is in use. The file on the disk has not been changed.";
 
+/// File > Set As Wallpaper (Tiled / Centered): background.txt's text with the look's wallpaper
+/// made the picture's file (its whole path, as Display Properties' Browse... keeps a person's own
+/// picture), tiled or centred; the look's pattern and every other look's lines stay.
+pub fn wallpaper_text(text: &str, era: crate::theme::Era, path: &str, tiled: bool) -> String {
+    use crate::display::{self, Show};
+    let i = match era {
+        crate::theme::Era::Win95 => 0,
+        crate::theme::Era::Win98 => 1,
+        crate::theme::Era::Win2000 => 2,
+    };
+    let mut choice = display::parse(text)[i].clone();
+    choice.wallpaper = Some(path.to_string());
+    choice.show = if tiled { Show::Tile } else { Show::Center };
+    display::with_choice(text, era, &choice)
+}
+
 /// A picture read by Bevel95's reader (32-bit, 0xAARRGGBB, not premultiplied) as Paint's canvas:
 /// see-through pixels laid on white (a PNG's or GIF's). None when it is larger than Paint takes.
 pub fn canvas_of(w: i32, h: i32, pixels: &[u32]) -> Option<Picture> {
@@ -123,6 +139,19 @@ pub fn canvas_of(w: i32, h: i32, pixels: &[u32]) -> Option<Picture> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn set_as_wallpaper_changes_only_the_looks_wallpaper() {
+        use crate::display::{Show, parse};
+        use crate::theme::Era;
+        let t = wallpaper_text("", Era::Win98, "C:\\Pictures\\kid.bmp", true);
+        let c = parse(&t);
+        assert_eq!(c[1].wallpaper.as_deref(), Some("C:\\Pictures\\kid.bmp"));
+        assert_eq!(c[1].show, Show::Tile);
+        assert_eq!(c[0], crate::display::Choice::plain(), "95's lines stay");
+        let again = wallpaper_text(&t, Era::Win98, "C:\\Pictures\\kid.bmp", false);
+        assert_eq!(parse(&again)[1].show, Show::Center);
+    }
 
     #[test]
     fn the_title_shows_the_name_without_its_extension() {

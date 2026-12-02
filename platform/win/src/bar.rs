@@ -157,6 +157,9 @@ pub static WM_QUICK_LAUNCH: Private = Private::new("Bevel95.Bar.QuickLaunch");
 /// Display Properties for live tests (`display_window::test_message`): opens and closes it and the
 /// Pattern window, and shows a test's wallpaper or pattern on the desktop without saving it.
 pub static WM_DISPLAY: Private = Private::new("Bevel95.Bar.Display");
+/// Paint's File > Set As Wallpaper wrote the look's lines of background.txt: the bar reads the file
+/// again and the classic desktop shows it (it only reads Bevel95's own file; no parameters).
+pub static WM_WALLPAPER: Private = Private::new("Bevel95.Bar.Wallpaper");
 /// A live test's long menu (brief 92, `private\probes\start-long\live.ps1`): opens a menu of made-up
 /// entries and folders ("Entry 000" ...; wParam: how many entries, 1 to 500) laid out and placed by
 /// the look's own rule as the Programs menu beside the Start menu would be. Its entries start
@@ -4422,6 +4425,12 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
         }
         m if m == WM_DISPLAY.id() => {
             crate::display_window::test_message(wparam, lparam);
+            return 0;
+        }
+        // Paint's Set As Wallpaper wrote background.txt: read it again and show it.
+        m if m == WM_WALLPAPER.id() => {
+            crate::display_window::load();
+            sync_desktop();
             return 0;
         }
         m if m == crate::pictures::WM_PICTURE.id() => {

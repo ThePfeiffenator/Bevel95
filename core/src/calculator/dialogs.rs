@@ -19,6 +19,8 @@ pub enum Part {
 pub struct About {
     pub era: Era,
     memory: String,
+    /// Another program's name, title and picture (Paint's About box is the same shell box).
+    other: Option<(&'static str, &'static str, crate::fb::Icon)>,
     pressed: Option<Part>,
     active: bool,
     keys: bool,
@@ -27,10 +29,19 @@ pub struct About {
 impl About {
     /// `physical_kib`: the memory Windows reports (None: "N/A").
     pub fn new(era: Era, physical_kib: Option<u64>) -> About {
-        About { era, memory: shell_about::memory_text(physical_kib), pressed: None, active: true, keys: era.always_shows_keys() }
+        About { era, memory: shell_about::memory_text(physical_kib), other: None, pressed: None, active: true, keys: era.always_shows_keys() }
+    }
+
+    /// The same shell About box for another of Bevel95's programs (no credit, as 98's passed none):
+    /// its name, its title and its 32 x 32 picture.
+    pub fn for_program(era: Era, physical_kib: Option<u64>, name: &'static str, title: &'static str, icon: crate::fb::Icon) -> About {
+        About { other: Some((name, title, icon)), ..About::new(era, physical_kib) }
     }
 
     fn credit(&self) -> &'static str {
+        if self.other.is_some() {
+            return "";
+        }
         if self.era == Era::Win95 { "Developed for Microsoft\nby Kraig Brockschmidt" } else { "" }
     }
 }
@@ -39,7 +50,7 @@ impl Form for About {
     type Part = Part;
 
     fn title(&self) -> &str {
-        "About Calculator"
+        self.other.as_ref().map_or("About Calculator", |o| o.1)
     }
     fn size(&self) -> (i32, i32) {
         shell_about::size(self.era)
@@ -54,8 +65,9 @@ impl Form for About {
         };
         let frame = Frame { era: self.era, title: self.title(), active: self.active, icon: None, buttons: &[close] };
         window::paint_frame(fb, theme, fonts, &frame);
-        let icon = super::art::icon(self.era, 32);
-        let app = shell_about::App { name: "Calculator", credit: self.credit(), icon: &icon, memory: &self.memory };
+        let icon = self.other.as_ref().map_or_else(|| super::art::icon(self.era, 32), |o| o.2.clone());
+        let name = self.other.as_ref().map_or("Calculator", |o| o.0);
+        let app = shell_about::App { name, credit: self.credit(), icon: &icon, memory: &self.memory };
         shell_about::paint(fb, self.era, theme, fonts.regular, app);
         dialog::push_button(
             fb,

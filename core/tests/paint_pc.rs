@@ -317,6 +317,49 @@ fn the_save_question_matches_98s() {
     assert_eq!(n, 0);
 }
 
+/// Where window `ours` lies in a capture: the first place where its title bar's and frame's
+/// first pixels match.
+fn find_window(ours: &Framebuffer, theirs: &Framebuffer) -> Option<(i32, i32)> {
+    let probe: Vec<(i32, i32)> = (0..ours.width.min(60)).map(|x| (x, 2)).chain((0..ours.height.min(40)).map(|y| (1, y))).collect();
+    for oy in 0..=theirs.height - ours.height {
+        for ox in 0..=theirs.width - ours.width {
+            if probe.iter().all(|&(x, y)| theirs.get(ox + x, oy + y) & 0xFF_FFFF == ours.get(x, y) & 0xFF_FFFF) {
+                return Some((ox, oy));
+            }
+        }
+    }
+    None
+}
+
+#[test]
+#[ignore = "needs the reference captures"]
+fn the_dialogs_match_98s() {
+    use bevel_core::paint_app::dialogs::PaintDialog;
+    let (r, b) = fonts();
+    let fonts = Fonts { regular: &r, bold: &b };
+    let mut total = 0;
+    for (name, mut d) in [
+        ("dlg-flip-rotate", PaintDialog::flip_rotate(Era::Win98)),
+        ("dlg-custom-zoom", PaintDialog::custom_zoom(Era::Win98, 1)),
+        ("attributes-default", PaintDialog::attributes(Era::Win98, (400, 300))),
+    ] {
+        d.layout(&fonts);
+        let (w, h) = d.size();
+        let mut fb = Framebuffer::new(w, h, 0);
+        d.paint(&mut fb, &WIN98, &fonts);
+        let theirs = capture(name);
+        let Some(at) = find_window(&fb, &theirs) else {
+            println!("{name}: the window was not found in the capture");
+            total += 1;
+            continue;
+        };
+        let (n, first) = diff(&fb, at, &theirs, Rect::new(at.0, at.1, w, h));
+        println!("{name}: {w} x {h} at {at:?}, {n} pixels differ, first {first:?}");
+        total += n;
+    }
+    println!("dialogs: {total} pixels differ in all");
+}
+
 #[test]
 #[ignore = "needs 98's saved files in private/"]
 fn a_saved_picture_is_byte_for_byte_98s_file() {
