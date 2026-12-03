@@ -6276,6 +6276,22 @@ false alarms worse, GitHub issue 14); no new crate.
     a roll-back, an even older kept file left untouched and a program finding its own old file);
     install.ps1 itself with one of the owner's programs open (the next install on the owner's PC is
     the first where the owner's programs map the file); a FAT32 or exFAT disk.
+- **On a drive that can go away the file is read whole** (2026-12-03, the owner's decision C of that
+  day): a mapped file's pages are read in from the disk when a picture is first drawn, so a portable
+  copy on a USB stick whose stick is pulled would end (an in-page error) at the first picture it had
+  not drawn yet. Now `winkit::art_file::source_for` decides at the start: the file is mapped only
+  on a fixed, built-in drive (`change_watch::on_fixed_drive`, the folder watches' own test:
+  `GetDriveTypeW` says fixed, and the disk is not on USB, FireWire, SD or MMC, so an external USB
+  disk that calls itself fixed is read whole too); everywhere else (removable, network, CD, a path
+  Windows cannot tell) it is read whole into the program's memory as before the mapped file
+  (`read_whole`: the same length check first, then the same fingerprint and index check, nothing kept
+  when it does not fit). Such a program keeps its pictures in its own memory (about 13 MB each, as
+  before) and holds no file: the stick can be pulled; Windows' own "safely remove" works. It also
+  makes the FAT32/exFAT question above moot for sticks: no program maps a file there. Test:
+  `art_file::tests::a_drive_that_can_go_away_reads_the_file_whole` (a network path and a bare name
+  read whole, this PC's disk mapped; a good file taken, a damaged and a cut one refused, the file
+  free at once). Not tried live: a real USB stick or network share (the test covers the decision
+  and the reading; the drive test itself is the folder watches').
 
 ## Every picture from the owner's own Windows (2026-11-18, groundwork for sharing)
 The owner: "why are we taking "the 16x16 Start flag come from RetroBar" if that's actually a windows

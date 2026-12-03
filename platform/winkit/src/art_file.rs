@@ -5,7 +5,10 @@
 //! built with. Windows shares the file's pages between all programs and reads only what is
 //! touched. A mapped file cannot be overwritten, but it can be renamed: an update renames it aside
 //! (`bevel_core::art_file::old_file_name`) and puts the new one in its place, and a running
-//! program keeps reading its own old bytes and never sees the new file.
+//! program keeps reading its own old bytes and never sees the new file. On a drive that can go
+//! away while the program runs (a USB stick, a card, a CD, a network share) the file is read whole
+//! instead (`source_for`): a mapped file there would end the program at its next picture once the
+//! drive is gone.
 //!
 //! A file that is missing, cannot be read or does not fit ends the program with one plain message
 //! in Windows' own box (`tell`: none of Bevel95's drawing, which needs the file), before anything is
@@ -112,7 +115,8 @@ impl Drop for Mapped {
 /// at once, the view kept for the whole run) and makes it this run's pictures, once it checked.
 /// Nothing is written anywhere. A file whose length is not the one this program expects is told
 /// from its header alone and never mapped (the review of 2026-12-03, finding 6). A file that does
-/// not fit is unmapped again.
+/// not fit is unmapped again. On a drive that can go away (`source_for`) the file is read whole
+/// instead, with the same checks.
 pub fn load_from(path: &Path) -> Result<Facts, Problem> {
     use std::io::Read;
     let unreadable = |e: std::io::Error| match e.kind() {
@@ -125,6 +129,9 @@ pub fn load_from(path: &Path) -> Result<Facts, Problem> {
         let mut head = Vec::with_capacity(art::format::HEADER);
         (&mut file).take(art::format::HEADER as u64).read_to_end(&mut head).map_err(unreadable)?;
         return Err(art::format::wrong_length(&head, len));
+    }
+    if source_for(path) == Source::ReadWhole {
+        return read_whole(file, len);
     }
     let mapped = Mapped::of(&file, len).map_err(unreadable)?;
     drop(file);
@@ -139,6 +146,40 @@ pub fn load_from(path: &Path) -> Result<Facts, Problem> {
         mapped.keep();
     }
     Ok(facts)
+}
+
+/// How the art file at a place is taken in (decisions.md, "The shared art file", "On a drive that
+/// can go away").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// Mapped (the file stays the program's for the whole run): a fixed, built-in drive.
+    Map,
+    /// Read whole into the program's memory, as before the mapped file: a drive that can go away
+    /// while the program runs (a USB stick or disk, a card, a CD, a network share, or anything
+    /// Windows cannot tell). A mapped file there would end the program the first time it draws a
+    /// picture not read yet after the drive went (Windows cannot read the page in).
+    ReadWhole,
+}
+
+/// How the art file at `path` is taken in: mapped only on a fixed, built-in drive
+/// (`change_watch::on_fixed_drive`: `GetDriveTypeW` says fixed and the disk is not on a bus a person
+/// unplugs); everywhere else read whole.
+pub fn source_for(path: &Path) -> Source {
+    if path.parent().is_some_and(crate::change_watch::on_fixed_drive) { Source::Map } else { Source::ReadWhole }
+}
+
+/// The art file read whole from `file` (`len` bytes, as this program expects) and made this run's
+/// pictures once it checked: the same checks as a mapped file's, nothing kept when it does not fit.
+fn read_whole(file: std::fs::File, len: u64) -> Result<Facts, Problem> {
+    use std::io::Read;
+    let mut bytes = Vec::with_capacity(usize::try_from(len).unwrap_or(0));
+    file.take(len).read_to_end(&mut bytes).map_err(|e| Problem::Unreadable(e.raw_os_error()))?;
+    let facts = art::check(&bytes)?;
+    if art::BUILT_IN {
+        // A build for the tests keeps bevel-art's pictures (`install` keeps nothing then).
+        return Ok(facts);
+    }
+    art::install(Box::leak(bytes.into_boxed_slice()))
 }
 
 /// This run's art file, beside the running program's copy (`place_for`): mapped and handed over,
@@ -341,6 +382,37 @@ mod tests {
         assert_eq!(load_from(&path).err(), Some(Problem::Damaged));
         // Not mapped any more: a copy over it is not refused.
         std::fs::write(&path, b"x").unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// On a drive that can go away the art file is read whole, never mapped (decisions.md, "The
+    /// shared art file", on a drive that can go away): a network path, and a path Windows cannot
+    /// tell, are read whole; this PC's own disk (the temporary folder) is mapped. The file read whole
+    /// gives the same answers as a mapped one (a good file taken, a damaged one refused) and holds
+    /// nothing afterwards: it can be written over at once.
+    #[test]
+    fn a_drive_that_can_go_away_reads_the_file_whole() {
+        assert_eq!(source_for(Path::new(r"\\server\share\Bevel95\bevel95.dat")), Source::ReadWhole, "a network share");
+        assert_eq!(source_for(Path::new("bevel95.dat")), Source::ReadWhole, "a place Windows cannot tell");
+        let dir = std::env::temp_dir().join(format!("bevel95-art-file-whole-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("bevel95.dat");
+        assert_eq!(source_for(&path), Source::Map, "this PC's own disk");
+        let good = art::build("0.1.10 test 0");
+        std::fs::write(&path, &good).unwrap();
+        let file = open_shared(&path).unwrap();
+        assert_eq!(read_whole(file, good.len() as u64).map(|f| f.pictures), Ok(art::COUNT as usize));
+        std::fs::write(&path, b"x").expect("nothing holds the file once it was read");
+        let mut damaged = good.clone();
+        damaged[good.len() / 3] ^= 4;
+        std::fs::write(&path, &damaged).unwrap();
+        let file = open_shared(&path).unwrap();
+        assert_eq!(read_whole(file, damaged.len() as u64).err(), Some(Problem::Damaged));
+        // A file shorter than it should be when read: cut.
+        std::fs::write(&path, &good[..good.len() - 100]).unwrap();
+        let file = open_shared(&path).unwrap();
+        assert_eq!(read_whole(file, good.len() as u64).err(), Some(Problem::Cut));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
