@@ -6097,9 +6097,35 @@ false alarms worse, GitHub issue 14); no new crate.
   file at its next start and says so until Setup runs again. An installed copy whose art file is
   missing or other is not "the same copy": the one file offers Update, which repairs it. Remove
   takes the file away; Windows' list of installed apps counts it in the size.
+- **Sizes** (release builds; before a26e315, after e9bba29): installed 80,195,072 bytes ->
+  42,977,046 (the ten programs 29,990,912 and `bevel95.dat` 12,986,134, 653 pictures). Each
+  program: bevel95.exe 16.8 -> 7.2 MB, folders.exe 11.2 -> 4.7, paint.exe 7.9 -> 2.3, mail.exe 6.6
+  -> 2.6, the other six 6.1 to 6.4 -> 2.0 to 2.4. The one file 73.7 MB (0.1.10) -> 43.0 MB, the
+  portable zip 21.6 -> 14.6 MB. The cost: a program's start reads and checks 13 MB (Calculator and
+  Minesweeper, started on a desktop of their own, until their window waits for input, medians of
+  11: 35.3 and 32.7 ms before, 39.7 and 38.7 ms after; the first start after the file was written
+  took about 240 ms, `private/probes/artfile/starttime.ps1`), and each running program holds the
+  file in its own memory (before, Windows read the pictures out of the program file only as they
+  were drawn, and shared those pages).
 - Not done: compressing the installer (step 1 of the size report) and LTO (step 3), the owner's to
   decide separately. A lone companion copied away from its copy no longer starts by itself (it
-  needs its `bevel95.dat`).
+  needs its `bevel95.dat`). Setup offers a same-build one file over an installed copy whose art
+  file is missing as "Replace ... with this older copy" (the stamps are equal, so the files' dates
+  decide): it repairs, but the words are not right for it (PROVISIONAL, private/todo.md).
+- **Tried**: a released Calculator with its `bevel95.dat` missing, cut, damaged and of another
+  layout, each on a desktop of its own with LOCALAPPDATA scratch (`private/probes/artfile/nofile.ps1`):
+  the message each time, nothing written; with the good file it starts. Setup in its test mode on a
+  scratch place (`private/probes/artfile/setup`): 0.1.10's one file installed, this one file over
+  it (Update; the art file in place, the scratch bar started, no `.tmp` left, the size entry 41,970
+  KB); the art file damaged by hand, the installed bar started: the message, the log not written;
+  the one file again repairs it; `--uninstall` with and without the art file: everything gone; under
+  the XP style, Setup's window from the one file in a folder without any art file wears XP's frame
+  (its own art file), and the installed copy's `--setup` without any art file the 2000 look's
+  classic one. Proof: `cargo test --workspace` 1,258 passed, 0 failed, 135 ignored; Clippy clean
+  (Rust 1.99.1); no golden picture changed; `tools\proofs.ps1` 46 of 46; the full `cargo
+  compare-refs` 924 cases with no differing pixel (as before), one skipped for a missing capture
+  as before. Not tried: `--restore` without the file on the owner's PC (it would close the owner's
+  bar; the code and `only_the_bar_needs_the_art_file` show it never asks for the file).
 
 ## Every picture from the owner's own Windows (2026-11-18, groundwork for sharing)
 The owner: "why are we taking "the 16x16 Start flag come from RetroBar" if that's actually a windows
