@@ -1,5 +1,12 @@
-* text=auto
+# Every text file is LF in the repository AND in the working copy, whatever
+# core.autocrlf says on the PC that checks it out, so a build here is the same
+# as GitHub's (programs/explorer-web/start.htm is compiled into the program).
+* text=auto eol=lf
+# the stranger's page is CRLF in the working copy (LF in the repository)
+README.md text eol=crlf
 *.png binary
+*.gif binary
+*.jpg binary
 *.pcm binary
 *.glyphs binary
 *.i4 binary
