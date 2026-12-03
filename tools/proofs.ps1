@@ -21,7 +21,7 @@ $cargo = Join-Path $env:USERPROFILE ".cargo\bin\cargo.exe"
 Set-Location -LiteralPath $root
 
 $include = '(?i)needs the|reads the owner''s private|reads the private|reads private/|installed on this PC'
-$exclude = '(?i)writes|rewrites|probe|timed|measur|compare-refs|regen|taskbar|github|internet'
+$exclude = '(?i)writes|rewrites|probe|timed|a measurement|measures|compare-refs|regen|taskbar|contacts github|internet'
 $pattern = '#\[ignore\s*=\s*"((?:[^"\\]|\\.)*)"\]\s*(?:#\[[^\]]*\]\s*)*(?:pub\s+)?fn\s+(\w+)'
 
 # The cargo target a source file's tests are in.
