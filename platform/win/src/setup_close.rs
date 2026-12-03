@@ -341,7 +341,7 @@ pub(crate) fn close_programs(dir: &Path, job: Job, era: Era, look: impl FnOnce()
                 end(p);
             }
         } else {
-            log(&format!("setup: {} did not close and were left open, as the person answered", names_of(endable.iter().copied()).join(", ")));
+            log(&format!("setup: left open, as the person answered: {}", names_of(endable.iter().copied()).join(", ")));
         }
     }
     kit::close::<CloseHost>();

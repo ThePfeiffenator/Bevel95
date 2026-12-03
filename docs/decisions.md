@@ -1769,10 +1769,21 @@ it, but write nothing).
     message), unticked (nothing made, no record). Not tried live: the Settings box and a moved
     folder's start (a portable bar cannot run beside the owner's bar).
 - **The Portable choice left Setup** (2026-12-03, the owner's decision B of that day: "The portable
-  zip covers it"). Setup's first page on a first run offers Install alone, under the words "Bevel95
-  is not set up on this computer yet. For a portable copy, download the portable zip instead."
-  (PROVISIONAL), and the one file no longer unpacks itself beside itself. Every path that touched it,
-  and what became of it:
+  zip covers it"). The one file no longer unpacks itself beside itself, and Setup's first page on a
+  first run is **a plain statement, with no option button** (the owner, seeing a first try with one
+  lone option button: "It's not really an option anymore"): "Bevel95 is not set up on this computer
+  yet. / Setup will install it for your user account in AppData\Local\Bevel95, with two shortcuts on
+  the desktop. You can remove it again from Windows' list of installed apps. / For a portable copy,
+  download the portable zip instead. / To continue, click Next.", with **Next >** (focused) and
+  **Cancel**, as Windows 95's and 98's own Setup welcome pages read ("To continue, click Next.");
+  PROVISIONAL words. Chosen over dropping the page and opening on the questions, whose < Back would
+  then lead nowhere and which would never say where Bevel95 goes. The same rule for the installed
+  copy's own `--setup`, which offered Remove alone: "Bevel95 is installed on this computer. / Setup
+  can remove it: its programs, their shortcuts, settings, game scores and logs. / To remove it, click
+  Remove." with **Remove** and Cancel (Remove's own question still follows); no golden picture shows
+  it. Another copy over an installed one keeps its option buttons (two or three real choices).
+  (`Setup::shows_choices`; the page's paragraphs split at `\n`.) Every path that touched the
+  Portable choice, and what became of it:
   - **The choice and its box**: `SetupChoice::Portable`, `Part::PortableShortcuts`,
     `Answers::portable_shortcuts` and the "Put shortcuts on the desktop" label are gone, with
     `install::portable_here`, its messages `setup::FOREIGN_SETTINGS` and `SETTINGS_IN_USE`, its check
@@ -1812,6 +1823,71 @@ it, but write nothing).
     over a portable copy replaces that copy's settings unless the person keeps their own when Windows
     asks (the README and the message say so). Leaving settings.txt out of the zip would need another
     way to mark a fresh zip copy as portable; not changed here.
+- **Setup closes the open programs** (2026-12-03, the owner's decision A of that day: "Can't the
+  installer just force quit the current bevel95 with a warning and confirmation before updating?").
+  Before, Update left an open companion as it was (it kept its old version and its old art file) and
+  Remove refused while one ran. Now Update (also Replace and Repair) and Remove, before anything is
+  changed, look for the copy's open programs and deal with them in one window of Setup's own
+  (`core::setup_close`, `platform/win/src/setup_close.rs`), opened as a program's window (not above
+  all others, so a program's own question can come in front of it):
+  - **Which**: processes whose program file is, by its full path, `<copy>\programs\<file>` of the
+    copy being updated or removed (`open_programs`: a process snapshot, each candidate opened and its
+    file asked on the handle; never by name alone, so another copy's or a portable copy's programs,
+    and Setup's own process, are never among them). The handles stay open until Setup is done, so a
+    process number cannot pass to another program meanwhile. The bar is closed by Update and Remove
+    as before (`--restore`).
+  - **Asked**: "These programs of Bevel95 are open. Setup closes them before it updates (removes)
+    Bevel95:", the plain names one a line, "If you have unsaved work in them, save it first.", "To
+    close them and continue, click OK. To leave everything as it is, click Cancel." (one program:
+    "it"). Cancel (Esc, the title's X): nothing was changed (Remove: nothing removed).
+  - **Closed politely**: WM_CLOSE to each visible, enabled, unowned window of Bevel95's own window
+    class of those processes, once per window (a minimized one restored first, so a question it asks
+    is seen; `AllowSetForegroundWindow` for its process). Never Windows' progress window of a copy,
+    never a hidden window, never a window of another process: the web browser's WebView2 helpers
+    (msedgewebview2.exe) are never touched; they end once its windows are gone. Then **Setup waits**,
+    showing "Setup is waiting for these programs to close:" with the names still open and "If a
+    program asks whether to save your work, answer it there.", and **Stop Waiting**. It waits at
+    least 15 s, and for as long as any of them asks the person something (one of its visible windows
+    is disabled under a question, or a Windows message box of its own is up) or runs a file job, plus
+    5 s after the last time that was seen (`WAIT`, `GRACE`).
+  - **The file-jobs mark now means "a file job runs here"**: `winkit::jobs::Running` puts up
+    `Local\Bevel95.FinishingFileJobs.<pid>` while any job of the program runs (and takes it down after
+    the last), as the bar already did once it gave up its place. So folders.exe (and the bar) copying
+    files is seen as such with its windows open or not; the readers (Setup's words, `--restore`,
+    install.ps1) keep their meaning.
+  - **Ended by force only after a second question**: what still runs and is not running a file job is
+    named in "These programs did not close:" / "End them now? Unsaved work in them is lost." / "To end
+    them, click Yes. To leave them open, click No: they keep their old version until you close them
+    and run this Setup again." (Remove: "No: then nothing is removed."), **No** focused and pressed by
+    Enter and Esc. Only Yes calls `TerminateProcess` (`setup_close::end`), after asking the mark again
+    just before; a program running a file job is never offered nor ended (logged, left as it is), and
+    one Windows gave no right to end is left. **This is the only place in Setup that ends a person's
+    program by force.** (`--restore` still ends a hung bar after 3 s, as before; that is the bar.)
+  - **Afterwards** everything goes on as before: Update leaves whatever is still open its old version
+    and its old art file (the existing safety net, `tell_left`), Remove refuses while a program runs
+    (`removable_programs`). If Setup's window cannot be shown, nothing is closed and Setup goes on as
+    before. `tools\install.ps1` is not changed: it never closes a running program.
+  - **Test seam**: in Setup's test mode only (`BEVEL95_SETUP_TEST`), `BEVEL95_SETUP_TEST_KEEP_OPEN=
+    <file>` leaves that program unasked, so it stands for a program that does not close.
+  - Golden pictures new: `<look>-setup-close-programs`, `-setup-closing-programs`,
+    `-setup-end-programs` (True Color) and `<look>-16-` / `-256-setup-close-programs` (15); none
+    changed. Tests: `setup_close::tests` in the core (the words, the buttons, No the default) and on
+    the Windows side (`only_this_copys_programs_are_found_and_ended`: a renamed ping.exe in a scratch
+    copy's `programs\` found and ended, one of the same name in another folder not found;
+    `the_keep_open_seam_needs_the_test_mode`), `jobs::tests::a_running_job_puts_up_the_mark`.
+  - **Tried live** in Setup's test mode on a scratch place (`private/probes/setup-close/live.ps1`, a
+    one file packed from this build; Update reached as "Repair" by deleting the scratch installed
+    `mail.exe`; the owner's bar running and untouched): Calculator open: the question (photographed),
+    Cancel: nothing changed, Calculator still open; again with OK: Calculator closed after 208 ms, the
+    repair done. Notepad with unsaved text: OK, Notepad's own "Do you want to save the changes?" came,
+    Setup's window showed it was waiting and was still waiting 20 s later; Notepad's Cancel: about 5 s
+    later "This program did not close: Notepad. End it now?"; No: the update finished, Notepad still
+    open with its text. Again, Notepad's question answered No (don't save): it closed after 2.9 s and
+    the update finished. Calculator kept open by the test seam: after 15 s the second question; Yes:
+    ended, the update finished. Remove (`--uninstall`) with Paint open: Remove's question, Yes, then
+    the open-programs question, OK: Paint closed, everything removed, no folder left. Not tried live: a
+    program holding the file-jobs mark at the second question (the code asks the mark right before
+    ending; the mark itself is tested), the web browser open (its helpers), Setup's window not showing.
 
 ## Programs: the shared Windows side and program windows (2026-11-09, the owner: "do minesweeper")
 

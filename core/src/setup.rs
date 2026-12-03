@@ -271,7 +271,8 @@ impl Setup {
             page: Page::Choose,
             choice: 0,
             answers: Answers { era, ..Answers::default() },
-            focus: Part::Option(0),
+            // A page that states what happens has no option button: the focus on its button.
+            focus: if Setup::single(kind) { Part::Ok } else { Part::Option(0) },
             pressed: None,
             keys: era.always_shows_keys(),
         }
@@ -280,6 +281,18 @@ impl Setup {
     /// The closing page after `finished`, drawn in `era` (the installed copy's look).
     pub fn finished(finished: Finished, era: Era) -> Setup {
         Setup { page: Page::Done(finished), focus: Part::Ok, ..Setup::in_look(SetupKind::Installed, era) }
+    }
+
+    /// Whether `kind`'s first page offers one thing only (a first run: Install; the installed
+    /// copy's own `--setup`: Remove). Such a page is a plain statement of what happens, with no
+    /// option button (the owner, 2026-12-03: "It's not really an option anymore").
+    fn single(kind: SetupKind) -> bool {
+        matches!(kind, SetupKind::FirstRun | SetupKind::Installed)
+    }
+
+    /// Whether the first page shows its choices as option buttons (more than one).
+    pub fn shows_choices(&self) -> bool {
+        !Setup::single(self.kind)
     }
 
     /// The look the window is drawn in.
@@ -322,12 +335,19 @@ impl Setup {
             // 2026-12-03.)
             (_, SetupKind::FirstRun) => concat!(
                 crate::product_name!(),
-                " is not set up on this computer yet. For a portable copy, download the portable zip instead."
+                " is not set up on this computer yet.\nSetup will install it for your user account in AppData\\Local\\",
+                crate::product_name!(),
+                ", with two shortcuts on the desktop. You can remove it again from Windows' list of installed apps.\n\
+                 For a portable copy, download the portable zip instead.\nTo continue, click Next."
             ),
             (_, SetupKind::OtherCopy { .. }) => {
                 concat!(crate::product_name!(), " is already installed on this computer. What do you want to do with this copy?")
             }
-            (_, SetupKind::Installed) => concat!(crate::product_name!(), " is installed on this computer."),
+            (_, SetupKind::Installed) => concat!(
+                crate::product_name!(),
+                " is installed on this computer.\nSetup can remove it: its programs, their shortcuts, settings, game scores and logs.\n\
+                 To remove it, click Remove."
+            ),
         }
     }
 
@@ -341,6 +361,7 @@ impl Setup {
         match self.page {
             Page::Questions => "&Install",
             Page::Choose if self.leads_on() => "&Next >",
+            Page::Choose if self.kind == SetupKind::Installed => "&Remove",
             Page::Choose => "OK",
             Page::Done(_) => "Close",
         }
@@ -360,7 +381,7 @@ impl Setup {
     /// < Back: the first page again, as it was left.
     pub fn back(&mut self) {
         self.page = Page::Choose;
-        self.focus = Part::Option(self.choice);
+        self.focus = if self.shows_choices() { Part::Option(self.choice) } else { Part::Ok };
     }
 
     /// The chosen look's place in `LOOKS`.
@@ -412,7 +433,14 @@ fn check_rect(font: &Font, x: i32, y: i32, label: &str) -> Rect {
 }
 
 pub fn layout(s: &Setup, font: &Font) -> SetupLayout {
-    let mut lines = dialog::wrap(font, s.text(), WIDTH - 2 * TEXT_X);
+    // Paragraphs (`\n`) with a blank line between them.
+    let mut lines: Vec<String> = Vec::new();
+    for (i, paragraph) in s.text().split('\n').enumerate() {
+        if i > 0 {
+            lines.push(String::new());
+        }
+        lines.extend(dialog::wrap(font, paragraph, WIDTH - 2 * TEXT_X));
+    }
     let mut parts = vec![(Part::TitleClose, dialog::title_button_rects(WIDTH).1)];
     let mut groups = Vec::new();
     let mut note_y = None;
@@ -433,9 +461,13 @@ pub fn layout(s: &Setup, font: &Font) -> SetupLayout {
             return SetupLayout { height: buttons_y + BUTTON.1 + 12, lines, parts, groups, note_y };
         }
         Page::Choose => {
-            for (i, (_, label)) in s.choices().iter().enumerate() {
-                parts.push((Part::Option(i), option_rect(font, OPTION_X, y, label)));
-                y += ROW;
+            if s.shows_choices() {
+                for (i, (_, label)) in s.choices().iter().enumerate() {
+                    parts.push((Part::Option(i), option_rect(font, OPTION_X, y, label)));
+                    y += ROW;
+                }
+            } else {
+                y -= 8; // the statement's last line stands closer to the buttons
             }
         }
         Page::Questions => {
@@ -663,7 +695,8 @@ impl kit::Form for SetupWindow {
     }
     fn tab_stops(&self) -> Vec<Part> {
         match self.setup.page {
-            Page::Choose => vec![Part::Option(self.setup.choice), Part::Ok, Part::Cancel],
+            Page::Choose if self.setup.shows_choices() => vec![Part::Option(self.setup.choice), Part::Ok, Part::Cancel],
+            Page::Choose => vec![Part::Ok, Part::Cancel],
             Page::Questions => [
                 Part::Look(self.setup.look_index()),
                 Part::Desktop,
@@ -717,7 +750,7 @@ impl kit::Form for SetupWindow {
     fn access(&mut self, ch: char) -> Vec<Effect<Part>> {
         match self.setup.page {
             Page::Choose => {
-                if let Some(i) = self.setup.choices().iter().position(|(_, label)| has_key(label, ch)) {
+                if let Some(i) = self.setup.choices().iter().position(|(_, label)| has_key(label, ch)).filter(|_| self.setup.shows_choices()) {
                     self.choose(i);
                 } else if has_key(self.setup.ok_label(), ch) {
                     return vec![Effect::Activate(Part::Ok)];
@@ -859,13 +892,19 @@ mod tests {
         let mut c = Controller::default();
         let chosen: Vec<SetupChoice> = w.setup.choices().iter().map(|&(c, _)| c).collect();
         assert_eq!(chosen, [SetupChoice::Install]);
-        assert!(w.layout.rect(Part::Option(1)).is_none());
-        assert!(w.layout.lines.join(" ").contains("For a portable copy, download the portable zip instead."), "{:?}", w.layout.lines);
+        // A plain statement of what happens: no option button (the owner: "It's not really an
+        // option anymore"); where it goes and how it is removed again.
+        assert!(w.layout.rect(Part::Option(0)).is_none());
+        let all = w.layout.lines.join(" ");
+        assert!(all.contains("For a portable copy, download the portable zip instead."), "{all}");
+        assert!(all.contains("AppData\\Local\\Bevel95") && all.contains("installed apps") && all.contains("click Next"), "{all}");
         assert_eq!(w.setup.ok_label(), "&Next >", "installing goes on to the questions");
         assert!(w.layout.rect(Part::StartWithWindows).is_none() && w.layout.rect(Part::Back).is_none());
-        assert_eq!(w.tab_stops(), [Part::Option(0), Part::Ok, Part::Cancel]);
+        assert_eq!(w.tab_stops(), [Part::Ok, Part::Cancel]);
+        assert_eq!(w.setup.focus, Part::Ok, "Next > has the focus");
         c.key(&mut w, Key::Tab, Mods::default());
-        assert_eq!(w.setup.focus, Part::Ok);
+        assert_eq!(w.setup.focus, Part::Cancel);
+        c.key(&mut w, Key::Tab, Mods::default());
         // The old access keys of the portable choice and its box do nothing now.
         c.key(&mut w, Key::Down, Mods::default());
         w.access('p');
@@ -877,6 +916,21 @@ mod tests {
             assert!(TEXT_X + font().measure(line) <= WIDTH - TEXT_X, "{line}");
         }
         assert!(PORTABLE_COPY_HERE.contains("unzip the new portable zip") && PORTABLE_COPY_HERE.ends_with("Nothing was changed."));
+    }
+
+    /// The installed copy's own `--setup` offers Remove alone: a statement with a Remove button,
+    /// no lone option button; Remove's own question still comes after it (on the Windows side).
+    #[test]
+    fn the_installed_copys_page_states_what_remove_does() {
+        let mut w = SetupWindow::new(Setup::in_look(SetupKind::Installed, Era::Win98), &font());
+        let mut c = Controller::default();
+        assert!(w.layout.rect(Part::Option(0)).is_none());
+        assert_eq!((w.setup.chosen(), w.setup.ok_label(), w.setup.focus), (SetupChoice::Remove, "&Remove", Part::Ok));
+        assert!(w.layout.lines.join(" ").contains("To remove it, click Remove."));
+        assert_eq!(c.key(&mut w, Key::Enter, Mods::default()), vec![Effect::Activate(Part::Ok)]);
+        assert!(w.setup.ok());
+        // More than one choice keeps its option buttons.
+        assert!(SetupWindow::new(Setup::new(SetupKind::OtherCopy { age: Age::Newer, can_run: false }), &font()).layout.rect(Part::Option(1)).is_some());
     }
 
     #[test]
@@ -934,7 +988,7 @@ mod tests {
         // < Back keeps the answers; Next > comes back to them.
         let back = c.access(&mut w, 'b');
         carry_out(&mut w, back);
-        assert_eq!((w.setup.page, w.setup.focus), (Page::Choose, Part::Option(0)));
+        assert_eq!((w.setup.page, w.setup.focus), (Page::Choose, Part::Ok));
         assert_eq!(w.setup.era(), Era::Win95, "the first page is drawn in the chosen look");
         let next = c.access(&mut w, 'n');
         assert_eq!(carry_out(&mut w, next), Some(false));
