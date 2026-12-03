@@ -152,11 +152,25 @@ function Remove-LegacyMedia([string]$destination) {
     } finally { $sha.Dispose() }
 }
 $installedArt = Join-Path $dir "bevel95.dat"
-# The art file an install replaces while one of the programs stays as it was (the open web
-# browser below): kept beside the new one, so that program still starts once closed; every
-# program whose bevel95.dat does not fit tries it first. Taken away by the next install that
-# leaves nothing behind (docs/decisions.md, "The shared art file").
-$oldArt = Join-Path $dir "bevel95.old.dat"
+# The art file an install replaces: programs map it (docs/decisions.md, "The shared art file"), and
+# a mapped file cannot be overwritten, only renamed. So it is renamed aside, never copied over, to
+# bevel95.old.<its fingerprint>.dat: a program that stays as it was (the open web browser below)
+# still starts once closed, as every program whose bevel95.dat does not fit tries the old file with
+# its own fingerprint. Taken away by the next install that leaves nothing behind.
+function Get-OldArtName([string]$path) {
+    $head = New-Object byte[] 40
+    $stream = [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete')
+    try { $n = $stream.Read($head, 0, 40) } finally { $stream.Dispose() }
+    $magic = [Text.Encoding]::ASCII.GetBytes("Bevel95 art file")
+    $ours = $n -eq 40 -and [BitConverter]::ToUInt32($head, 16) -eq 1
+    for ($i = 0; $ours -and $i -lt 16; $i++) { if ($head[$i] -ne $magic[$i]) { $ours = $false } }
+    if ($ours) { return "bevel95.old.{0:x16}.dat" -f [BitConverter]::ToUInt64($head, 32) }
+    return "bevel95.old.other.dat"
+}
+function Get-OldArtFiles {
+    Get-ChildItem -LiteralPath $dir -File -Force -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match '^bevel95\.old\..+\.dat$' -or $_.Name -eq 'bevel95.old.dat' }
+}
 function Test-SameFile([string]$a, [string]$b) {
     (Test-Path -LiteralPath $a -PathType Leaf) -and (Test-Path -LiteralPath $b -PathType Leaf) -and
         (Get-Item -LiteralPath $a).Length -eq (Get-Item -LiteralPath $b).Length -and
@@ -202,19 +216,34 @@ try {
     }
     # The art file just before the bar, once the old bar has ended (the review of 2026-12-03,
     # finding 4: it was installed first, so a bar that did not close was restarted old beside a
-    # new art file that does not fit it). The one it replaces is kept as bevel95.old.dat first.
-    $hadOld = Test-Path -LiteralPath $oldArt
+    # new art file that does not fit it). The one it replaces is renamed aside first (above).
     $hadArt = Test-Path -LiteralPath $installedArt -PathType Leaf
     $artChanges = !(Test-SameFile $art $installedArt)
-    if ($artChanges -and $hadArt) { Install-Program $installedArt $oldArt }
-    Install-Program $art $installedArt
+    $aside = $null
+    if ($artChanges) {
+        if ($hadArt) {
+            $aside = Join-Path $dir (Get-OldArtName $installedArt)
+            # One of that name already: the same pictures. It goes first (File.Move does not replace).
+            if (Test-Path -LiteralPath $aside) { [IO.File]::Delete($aside) }
+            [IO.File]::Move($installedArt, $aside)
+        }
+        $stage = Join-Path $dir ([IO.Path]::GetRandomFileName())
+        try {
+            [IO.File]::Copy($art, $stage)
+            [IO.File]::Move($stage, $installedArt)
+        } catch {
+            if ([IO.File]::Exists($stage)) { [IO.File]::Delete($stage) }
+            if ($aside) { [IO.File]::Move($aside, $installedArt) }
+            throw
+        }
+    }
     try {
         Install-Program $built $installed
     } catch {
-        # The bar was not replaced: the old one gets its art file back.
+        # The bar was not replaced: the old one gets its art file back (renamed back over the new).
         if ($artChanges) {
-            if ($hadArt) { Install-Program $oldArt $installedArt } else { Remove-Item -LiteralPath $installedArt }
-            if (!$hadOld) { Remove-Item -LiteralPath $oldArt -ErrorAction SilentlyContinue }
+            [IO.File]::Delete($installedArt)
+            if ($aside) { [IO.File]::Move($aside, $installedArt) }
         }
         throw
     }
@@ -225,7 +254,7 @@ try {
         # The web browser while a window of it is open: its program and the web engine's helper
         # programs (msedgewebview2.exe, started by it) hold it and its data. It is not replaced then:
         # the open browser keeps its version until the next install (brief 124), and its art file
-        # stays beside the new one as bevel95.old.dat, so it opens again once closed.
+        # stays beside the new one under its old name, so it opens again once closed.
         if ($program -eq "explorer-web.exe" -and (Get-Process explorer-web -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $destination })) {
             Write-Warning "Internet Explorer (explorer-web.exe) is open: it was not replaced. Close its windows and run this script again."
             $left += $program
@@ -233,10 +262,16 @@ try {
         }
         Install-Program (Join-Path $release $program) $destination
     }
+    $oldFiles = @(Get-OldArtFiles)
     if ($left.Count -eq 0) {
-        if (Test-Path -LiteralPath $oldArt -PathType Leaf) { Remove-Item -LiteralPath $oldArt; Write-Host "Removed bevel95.old.dat (no program was left as it was)." }
-    } elseif (Test-Path -LiteralPath $oldArt -PathType Leaf) {
-        Write-Host "Kept bevel95.old.dat for the program(s) left as they were: $($left -join ', ')."
+        # Also one a program still maps (one replaced under a running game): Windows takes its name
+        # away at once and its bytes when that program ends. One it refuses stays for next time.
+        foreach ($old in $oldFiles) {
+            try { [IO.File]::Delete($old.FullName); Write-Host "Removed $($old.Name) (no program was left as it was)." }
+            catch { Write-Host "Could not remove $($old.Name) yet ($($_.Exception.Message)); the next install tries again." }
+        }
+    } elseif ($oldFiles) {
+        Write-Host "Kept $($oldFiles.Name -join ', ') for the program(s) left as they were: $($left -join ', ')."
     }
 } finally {
     # Explorer itself starts it (start.ps1), as it does for the desktop shortcut: the bar is

@@ -12,15 +12,17 @@ so does the folder then.
 
 - `bevel95.exe` and the `programs` folder: the programs.
 - `bevel95.dat`: the pictures and letters all the programs share (Windows XP's and 7's, the
-  larger letters, the wallpapers), kept once instead of inside each program. Every program reads
-  it whole when it starts and lets go of it at once. It belongs to its version: a program that
-  finds it missing or from another version says so and does not start; run the Bevel95 installer
-  again to put it right. Restore Windows taskbar works without it.
-- `bevel95.old.dat`: only after an update that left a program as it was because it was open
-  (Setup names it): the `bevel95.dat` that update replaced, so that program still starts in its
-  old version once it is closed. A program whose `bevel95.dat` does not fit tries this one before
-  it says so; nothing else reads it. The next update that leaves no program behind takes it away,
-  and so does Remove.
+  larger letters, the wallpapers), kept once instead of inside each program. Every running
+  program maps it read-only (Windows then keeps one copy in memory for all of them and reads only
+  the parts that are drawn). It belongs to its version: a program that finds it missing or from
+  another version says so and does not start; run the Bevel95 installer again to put it right.
+  Restore Windows taskbar works without it.
+- `bevel95.old.<16 letters and digits>.dat`: only after an update that left a program as it was
+  because it was open (Setup names it): the `bevel95.dat` that update replaced, renamed aside, so
+  that program still starts in its old version once it is closed. The letters and digits are that
+  file's fingerprint: a program whose `bevel95.dat` does not fit tries the old file with its own
+  fingerprint before it says so; nothing else reads them. The next update that leaves no program
+  behind takes them away, and so does Remove.
 - `settings.txt`: the look, the size and every other setting (Bevel95 Settings and Taskbar
   Properties change it; it explains each line). Edit it in Notepad if you like and save it as UTF-8. A
   file Bevel95 cannot read (UTF-16, say) is left exactly as it is: Bevel95 runs on its defaults

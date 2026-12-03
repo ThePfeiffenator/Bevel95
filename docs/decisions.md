@@ -6068,11 +6068,13 @@ false alarms worse, GitHub issue 14); no new crate.
   file than the bar.
 - **Who reads it**: every program at its start, before anything is written: the companions in
   `winkit::log::program_start` (after the data folder is decided), the bar in `main` for the jobs
-  that start it and the diagnoses (`art_need`). `winkit::art_file::load_at_start` reads the file
+  that start it and the diagnoses (`art_need`). `winkit::art_file::load_at_start` maps the file
   beside the copy's `bevel95.exe` (`place_for`: a companion in `programs\` one folder up, a flat
-  copy beside itself) whole, closes it, checks it and hands it to the core once
-  (`art_file::install`, kept for the run). No handle stays open and nothing reads it again: an
-  update can replace it while an old game runs, and that game never sees the new file. A file that
+  copy beside itself) read-only, checks it and hands it to the core once (`art_file::install`,
+  kept for the run). Since the mapped file of 2026-12-03 (below, "Mapped, not read") it is no
+  longer read whole into each program: no handle stays open, but the view holds the file for the
+  whole run, so an update renames it aside instead of replacing it, and a running game keeps
+  reading its own old bytes and never sees the new file. A file that
   is missing, cannot be read, is cut short, damaged, of another layout or of another version gives
   ONE message in Windows' own box (`art_file::message`: what is wrong, where it belongs, "Run the
   Bevel95 installer again to repair it. Nothing was changed.") and the program ends, writing
@@ -6086,7 +6088,7 @@ false alarms worse, GitHub issue 14); no new crate.
   bytes and never read whole (`format::wrong_length`: cut, longer than it says, another layout, not
   ours, or a whole file of another version's), so a file of many gigabytes named bevel95.dat costs
   nothing. Before the message, two more places are tried, each used without a word when it fits:
-  `bevel95.old.dat` beside it (below, "A program left open"), and, for the bar only, the art file
+  the old art file with this program's own fingerprint beside it (below, "A program left open"), and, for the bar only, the art file
   inside the running program when it is the one file (`install::own_art`: a portable folder holding
   an older art file, or the one file renamed bevel95.exe whose art file went missing, showed the
   message every time, sending the person to run that very file). Where the file beside it is
@@ -6124,15 +6126,16 @@ false alarms worse, GitHub issue 14); no new crate.
   art file comes back, no companion changes, and Setup says to close that bar; a failed art file is
   said as what it is. **A program left open** (the review of 2026-12-03, finding 1: a companion left
   old because it was running met the new file at its next start and refused for good): Install,
-  Update and Portable keep the art file they replace as `bevel95.old.dat` (`OldArt::keep`, written
-  through the staging just before the new one goes in, replacing an earlier one); every program
-  whose `bevel95.dat` does not fit tries it before it says anything
-  (`winkit::art_file::load_either`), so the program left open starts in its old version once
-  closed. When the run leaves no program behind it is taken away again (`settle_old_art`), and so
-  it is after a roll-back that put the old art file back; when the put-back itself fails, the old
-  bar still finds its pictures there. `tools\install.ps1` does the same for the web browser it
+  Update and Portable keep the art file they replace, renamed aside (since the mapped file: never
+  copied) to `bevel95.old.<its fingerprint, 16 hex digits>.dat` (`place_art`, `OldArt::move_aside`,
+  `art_file::old_file_name`); every program whose `bevel95.dat` does not fit tries the old file
+  with its own fingerprint before it says anything (`winkit::art_file::load_either`), so the
+  program left open starts in its old version once closed. When the run leaves no program behind
+  every old art file is taken away again (`settle_old_art`, `old_art_files`); a roll-back renames
+  the old one back into place; when the put-back itself fails, the old bar still finds its
+  pictures under the old name. `tools\install.ps1` does the same for the web browser it
   skips while open (its only program left as it was: a running game is replaced under it by
-  `[IO.File]::Replace`). Remove takes it away too; nothing else reads it. Setup's "left as they
+  `[IO.File]::Replace`). Remove takes them away too; nothing else reads them. Setup's "left as they
   were" message now says they keep their old version, which still opens. An installed copy whose
   art file is missing or other is not "the same copy": the one file offers Update, which repairs it;
   when both carry the same build stamp the choice says so: "Repair the installed Bevel95 from this
@@ -6145,9 +6148,10 @@ false alarms worse, GitHub issue 14); no new crate.
   portable zip 21.6 -> 14.6 MB. The cost: a program's start reads and checks 13 MB (Calculator and
   Minesweeper, started on a desktop of their own, until their window waits for input, medians of
   11: 35.3 and 32.7 ms before, 39.7 and 38.7 ms after; the first start after the file was written
-  took about 240 ms, `private/probes/artfile/starttime.ps1`), and each running program holds the
+  took about 240 ms, `private/probes/artfile/starttime.ps1`), and each running program held the
   file in its own memory (before, Windows read the pictures out of the program file only as they
-  were drawn, and shared those pages).
+  were drawn, and shared those pages). The owner called that "a huge downside": repaired the same
+  day by mapping the file (below, "Mapped, not read").
 - Not done: compressing the installer (step 1 of the size report) and LTO (step 3), the owner's to
   decide separately. A lone companion copied away from its copy no longer starts by itself (it
   needs its `bevel95.dat`).
@@ -6188,6 +6192,66 @@ false alarms worse, GitHub issue 14); no new crate.
   owner's own windows), and a power cut at sign-in (the bar's words are proven by a test). Proof:
   `cargo test --workspace` 1,264 passed, 0 failed, 135 ignored; Clippy clean (Rust 1.99.1); no
   golden picture changed; `tools\proofs.ps1` 46 of 46.
+- **Mapped, not read (2026-12-03, the same day; the owner: reading the file whole into every
+  program was "a huge downside")**: the read-whole rule above was the main session's choice, so
+  that an update could replace the file while programs run; it is replaced. Every program now maps
+  the file read-only (`winkit::art_file::Mapped`: `CreateFileW` with all three share modes,
+  `FILE_SHARE_DELETE` among them; `CreateFileMappingW` `PAGE_READONLY` with the length checked
+  beforehand, so never a view past the file's end; `MapViewOfFile` `FILE_MAP_READ`; both handles
+  closed at once; the view is the `&'static [u8]` the core gets and stays for the whole run). Windows
+  then keeps one copy of the file's pages for every program and reads only what is touched. A file
+  that does not fit is unmapped again before the old one is tried. No new windows-sys feature
+  (`Win32_System_Memory` was there); all `unsafe` stays in winkit.
+  - **What Windows allows, tried on this PC's disk (NTFS, Windows 11)**
+    (`winkit::art_file::tests::a_mapped_file_is_renamed_aside_never_overwritten`): a mapped file
+    cannot be overwritten or cut short (error 1224, "a user-mapped section open"), but it can be
+    renamed, and a file can be renamed over it; even deleting it works (Windows removes the name at
+    once and the bytes when the last view goes); the view keeps reading the old bytes throughout.
+    Writing INTO the file in place is allowed and would show in every view: nothing of Bevel95 does
+    that (below). Not tried: a disk without NTFS's way of renaming over a file still in use (FAT32
+    or exFAT, a portable copy on a USB stick): there renaming over a mapped file, or deleting one,
+    may be refused, and the code does not count on either (next point).
+  - **Replacing it** (`install::place_art`): the art file in place is renamed aside, never copied
+    (`OldArt::move_aside`), then the new one renamed in; a roll-back renames the old one back
+    (`put_back_art`: over the new one, or, on a disk that refuses that, after deleting it).
+    **The old file's name carries its fingerprint**: `bevel95.old.<16 hex digits>.dat`
+    (`art_file::old_file_name`, from the header's fingerprint, `format::fingerprint_in`; a file
+    whose header is not this layout's becomes `bevel95.old.other.dat`, read by no program), and a
+    program whose `bevel95.dat` does not fit tries only the old file with its OWN fingerprint. So an
+    old file still mapped by an even older program left open is never replaced by another version's
+    (it has another name), and that program finds its own again once closed. When the name is taken
+    already (the same pictures, mapped, on a disk that refuses the rename over it) the file gets a
+    name of the run's own (`bevel95.old.<process id>.dat`), read by no program. Every such file
+    (`art_file::is_old_file_name`, also the single `bevel95.old.dat` of the read-whole builds) is
+    taken away when a run leaves no program behind (`settle_old_art`, `old_art_files`), and by
+    Remove; one Windows refuses to delete stays for the next time. `tools\install.ps1` does the same
+    with `[IO.File]::Move` (it used `[IO.File]::Replace`, which would leave `~RF....TMP` copies).
+    Remove refuses while a program of the copy runs (`removable_programs`, as before), so with none
+    running it leaves no folder; with one running it says so and removes nothing, as before.
+  - **The fingerprint is still checked whole at every start**, as before: it touches every page of
+    the file, but those pages are the file's own (shared by every program, never written to the
+    page file, given back by Windows when memory is short), so the check costs no private memory
+    and no more time than before (numbers below). Nothing about the check was weakened: length and
+    header first (a file of another length is never mapped), then XXH64 of the whole contents, then
+    the index, before any picture is drawn.
+  - **Nothing writes into the file in place, on every path** (checked): Setup's Install, Update and
+    Portable and the one file's self-repair (`own_art`) write `<file>.<pid>.tmp` and rename it in;
+    `tools\install.ps1` copies to a random name and renames; the maker (`core/examples/artfile.rs`,
+    used by install.ps1, release.ps1 and GitHub's check) writes `bevel95.dat.partial` and renames;
+    `pack` and release.ps1 only read it. The core reads the index once (`format::read`) into its own
+    table of slices, so no length or offset is read from the file again after the check.
+  - **What still works without the file**: unchanged (`--restore`, `--uninstall`, Setup's windows,
+    the watchdog, the panic path, the start-failure box); the one file's own art file and the tests'
+    built-in art stay in memory and are not mapped (a build for the tests maps a file only to check
+    it and keeps bevel-art's pictures: `art_file::install` keeps nothing under `builtin-art`).
+  - **Numbers** (release builds; Calculator, Minesweeper and Notepad on a private desktop with a
+    scratch LOCALAPPDATA, `private/probes/artmap/measure.ps1`; read whole at d985e8a, mapped after):
+    private bytes with the three running together: Calculator 17,852 -> 5,164 KB, Minesweeper 15,252
+    -> 2,576 KB, Notepad 15,796 -> 3,104 KB (12.7 MB less each); working set unchanged (39.0, 25.7,
+    26.3 MB) but its private part 16,188 -> 3,540, 14,752 -> 2,076, 15,260 -> 2,568 KB: the rest is
+    the shared file (one copy in memory for all). Start until the window waits for input, medians of
+    11: Calculator 42.8 -> 46.6 ms, Minesweeper 45.3 -> 43.4, Notepad 47.3 -> 45.4 (the same within
+    the noise).
 
 ## Every picture from the owner's own Windows (2026-11-18, groundwork for sharing)
 The owner: "why are we taking "the 16x16 Start flag come from RetroBar" if that's actually a windows

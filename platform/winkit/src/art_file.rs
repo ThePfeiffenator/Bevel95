@@ -1,8 +1,11 @@
 //! Bevel95's shared art file at a program's start (decisions.md, "The shared art file"): the file
-//! `bevel95.dat` beside the copy's `bevel95.exe` is read whole, closed at once and handed to the
-//! core (`bevel_core::art_file::install`), which checks it against the fingerprint this program was
-//! built with. Nothing keeps it open and nothing reads it again: an update may replace it while an
-//! old program still runs, and that program never sees the new file.
+//! `bevel95.dat` beside the copy's `bevel95.exe` is mapped read-only (`Mapped`: both handles
+//! closed at once, the view kept for the whole run) and handed to the core
+//! (`bevel_core::art_file::install`), which checks it against the fingerprint this program was
+//! built with. Windows shares the file's pages between all programs and reads only what is
+//! touched. A mapped file cannot be overwritten, but it can be renamed: an update renames it aside
+//! (`bevel_core::art_file::old_file_name`) and puts the new one in its place, and a running
+//! program keeps reading its own old bytes and never sees the new file.
 //!
 //! A file that is missing, cannot be read or does not fit ends the program with one plain message
 //! in Windows' own box (`tell`: none of Bevel95's drawing, which needs the file), before anything is
@@ -19,36 +22,130 @@ pub fn place_for(exe: &Path) -> PathBuf {
     crate::log::copy_folder(exe.parent().unwrap_or(Path::new("."))).join(art::FILE_NAME)
 }
 
-/// Reads the art file at `path` whole (closed again at once) and makes it this run's pictures,
-/// once it checked. Nothing is written anywhere. A file whose length is not the one this program
-/// expects is told from its header alone and never read whole (the review of 2026-12-03,
-/// finding 6: a file of many gigabytes would be read into memory first).
+/// Opens `path` for reading, shared with every other reader and writer and with renaming and
+/// deleting (`FILE_SHARE_DELETE`: an update renames the file aside while programs have it mapped).
+pub fn open_shared(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::io::FromRawHandle;
+    use windows_sys::Win32::Foundation::{GENERIC_READ, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Storage::FileSystem::{CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    // SAFETY: a null-terminated path; no security attributes, no template.
+    let h = unsafe {
+        CreateFileW(wide.as_ptr(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, std::ptr::null(), OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, std::ptr::null_mut())
+    };
+    if h == INVALID_HANDLE_VALUE {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: a handle just opened and owned by nobody else; the File closes it.
+    Ok(unsafe { std::fs::File::from_raw_handle(h) })
+}
+
+/// A whole file mapped read-only into this program (decisions.md, "The shared art file": mapped,
+/// not read). Windows shares its pages between every program that maps the same file and reads
+/// only what is touched. Neither the file nor the mapping keeps a handle open: the view alone
+/// holds the file, which can still be renamed (never overwritten or deleted for good) while it is
+/// mapped. Dropped: unmapped.
+pub struct Mapped {
+    at: *const u8,
+    len: usize,
+}
+
+impl Mapped {
+    /// Maps the first `len` bytes of `file` (its whole length, checked by the caller). Fails when
+    /// the file is shorter than `len` now (never a view past its end).
+    pub fn of(file: &std::fs::File, len: u64) -> std::io::Result<Mapped> {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Memory::{CreateFileMappingW, FILE_MAP_READ, MapViewOfFile, PAGE_READONLY};
+        let size = usize::try_from(len).map_err(|_| std::io::Error::other("too large to map"))?;
+        if size == 0 {
+            return Err(std::io::Error::other("an empty file cannot be mapped"));
+        }
+        // SAFETY: an open file handle; the mapping's handle is closed at once (the view keeps the
+        // mapping and the file for as long as it stays).
+        unsafe {
+            let map = CreateFileMappingW(file.as_raw_handle(), std::ptr::null(), PAGE_READONLY, (len >> 32) as u32, len as u32, std::ptr::null());
+            if map.is_null() {
+                return Err(std::io::Error::last_os_error());
+            }
+            let view = MapViewOfFile(map, FILE_MAP_READ, 0, 0, size);
+            let failed = std::io::Error::last_os_error();
+            CloseHandle(map);
+            if view.Value.is_null() {
+                return Err(failed);
+            }
+            Ok(Mapped { at: view.Value as *const u8, len: size })
+        }
+    }
+
+    /// The whole file at `path`, mapped (`of`).
+    pub fn open(path: &Path) -> std::io::Result<Mapped> {
+        let file = open_shared(path)?;
+        let len = file.metadata()?.len();
+        Mapped::of(&file, len)
+    }
+
+    /// Its bytes.
+    pub fn bytes(&self) -> &[u8] {
+        // SAFETY: a read-only view of `len` bytes, valid until it is unmapped (`Drop`).
+        unsafe { std::slice::from_raw_parts(self.at, self.len) }
+    }
+
+    /// Kept for the whole run: its bytes as `'static` (never unmapped).
+    pub fn keep(self) -> &'static [u8] {
+        let me = std::mem::ManuallyDrop::new(self);
+        // SAFETY: never unmapped now, so the view is valid until the program ends.
+        unsafe { std::slice::from_raw_parts(me.at, me.len) }
+    }
+}
+
+impl Drop for Mapped {
+    fn drop(&mut self) {
+        use windows_sys::Win32::System::Memory::{MEMORY_MAPPED_VIEW_ADDRESS, UnmapViewOfFile};
+        // SAFETY: the view this value mapped, unmapped once.
+        unsafe { UnmapViewOfFile(MEMORY_MAPPED_VIEW_ADDRESS { Value: self.at as *mut _ }) };
+    }
+}
+
+/// Maps the art file at `path` read-only (decisions.md, "The shared art file": both handles closed
+/// at once, the view kept for the whole run) and makes it this run's pictures, once it checked.
+/// Nothing is written anywhere. A file whose length is not the one this program expects is told
+/// from its header alone and never mapped (the review of 2026-12-03, finding 6). A file that does
+/// not fit is unmapped again.
 pub fn load_from(path: &Path) -> Result<Facts, Problem> {
     use std::io::Read;
     let unreadable = |e: std::io::Error| match e.kind() {
         std::io::ErrorKind::NotFound => Problem::Missing,
         _ => Problem::Unreadable(e.raw_os_error()),
     };
-    let mut file = std::fs::File::open(path).map_err(unreadable)?;
+    let mut file = open_shared(path).map_err(unreadable)?;
     let len = file.metadata().map_err(unreadable)?.len();
     if len != art::EXPECTED.len {
         let mut head = Vec::with_capacity(art::format::HEADER);
         (&mut file).take(art::format::HEADER as u64).read_to_end(&mut head).map_err(unreadable)?;
         return Err(art::format::wrong_length(&head, len));
     }
-    let mut data = Vec::with_capacity(len as usize);
-    file.read_to_end(&mut data).map_err(unreadable)?;
+    let mapped = Mapped::of(&file, len).map_err(unreadable)?;
     drop(file);
-    // Kept for the whole run: the core's tables point into it (checked once, there; a file that
-    // does not fit ends the program at once, so its bytes are not missed).
-    art::install(Box::leak(data.into_boxed_slice()))
+    // SAFETY of the lifetime: `install` keeps the bytes only when they fit, and then the view is
+    // kept for the whole run (`keep`); when they do not, it keeps nothing and the view goes.
+    let bytes: &'static [u8] = unsafe { std::slice::from_raw_parts(mapped.at, mapped.len) };
+    let facts = art::install(bytes)?;
+    if art::BUILT_IN {
+        // A build for the tests keeps bevel-art's pictures (`install` keeps nothing then).
+        drop(mapped);
+    } else {
+        mapped.keep();
+    }
+    Ok(facts)
 }
 
-/// This run's art file, beside the running program's copy (`place_for`): read and handed over, or
-/// what is wrong and where the file belongs. When it does not fit, the art file an update kept
-/// beside it (`art::OLD_FILE_NAME`: this program was open during that update and was left as it
-/// was) is tried, and used without a word when it fits; else the first file's problem is told.
-/// A build for the tests reads nothing.
+/// This run's art file, beside the running program's copy (`place_for`): mapped and handed over,
+/// or what is wrong and where the file belongs. When it does not fit, the art file an update kept
+/// beside it with this program's own fingerprint (`art::old_file_name`: this program was open
+/// during that update and was left as it was) is tried, and used without a word when it fits;
+/// else the first file's problem is told. A build for the tests reads nothing.
 pub fn load_at_start() -> Result<(), (Problem, PathBuf)> {
     // Keeps the facts this program expects in its file, for the maker and the pack to read
     // (`art::expected_in`; the linker drops what nothing uses).
@@ -60,11 +157,12 @@ pub fn load_at_start() -> Result<(), (Problem, PathBuf)> {
     load_either(&path)
 }
 
-/// The art file at `path`, else the old one beside it (`load_at_start`).
+/// The art file at `path`, else the old one beside it with this program's fingerprint
+/// (`load_at_start`).
 pub fn load_either(path: &Path) -> Result<(), (Problem, PathBuf)> {
     match load_from(path) {
         Ok(_) => Ok(()),
-        Err(problem) => match load_from(&path.with_file_name(art::OLD_FILE_NAME)) {
+        Err(problem) => match load_from(&path.with_file_name(art::old_file_name(art::EXPECTED.fingerprint))) {
             Ok(_) => Ok(()),
             Err(_) => Err((problem, path.to_path_buf())),
         },
@@ -189,16 +287,77 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// What Windows allows with a mapped file (decisions.md, "The shared art file", the mapped file
+    /// of 2026-12-03), on this PC's disk: it is mapped whole and reads its bytes; it can be renamed
+    /// aside and a new file put in its place, and the view keeps the old bytes; overwriting it (as a
+    /// copy over it would) is refused; once unmapped, nothing of it holds the folder.
+    #[test]
+    fn a_mapped_file_is_renamed_aside_never_overwritten() {
+        let dir = std::env::temp_dir().join(format!("bevel95-art-file-map-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (dat, aside, new) = (dir.join("bevel95.dat"), dir.join("bevel95.old.1.dat"), dir.join("bevel95.dat.1.tmp"));
+        let old_bytes: Vec<u8> = (0..70_000u32).map(|i| (i % 251) as u8).collect();
+        std::fs::write(&dat, &old_bytes).unwrap();
+        let view = Mapped::open(&dat).unwrap();
+        assert!(view.bytes() == old_bytes.as_slice());
+        // A copy over it is refused (Windows' error 1224: a user-mapped section is open).
+        assert_eq!(std::fs::write(&dat, b"new").unwrap_err().raw_os_error(), Some(1224));
+        // Renamed aside, the new one put in place: the view still reads the old bytes.
+        std::fs::rename(&dat, &aside).unwrap();
+        std::fs::write(&new, b"the new version's pictures").unwrap();
+        std::fs::rename(&new, &dat).unwrap();
+        assert_eq!(std::fs::read(&dat).unwrap(), b"the new version's pictures");
+        assert!(view.bytes() == old_bytes.as_slice(), "the running program keeps its own bytes");
+        assert_eq!(std::fs::read(&aside).unwrap(), old_bytes);
+        // Mapped twice (two programs) and put back over the new one (a roll-back).
+        let second = Mapped::open(&aside).unwrap();
+        let newer = Mapped::open(&dat).unwrap();
+        std::fs::rename(&aside, &dat).unwrap();
+        assert_eq!(std::fs::read(&dat).unwrap(), old_bytes);
+        assert_eq!(newer.bytes(), b"the new version's pictures");
+        assert!(view.bytes() == second.bytes());
+        // A file shorter than asked is not mapped past its end; an empty one not at all.
+        let file = open_shared(&dat).unwrap();
+        assert!(Mapped::of(&file, old_bytes.len() as u64 + 4096).is_err());
+        assert!(Mapped::of(&file, 0).is_err());
+        drop(file);
+        drop((view, second, newer));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The art file mapped by `load_from` fits this program, and a file that does not fit is not
+    /// kept mapped: it can be deleted at once.
+    #[test]
+    fn a_file_that_does_not_fit_is_not_kept_mapped() {
+        let dir = std::env::temp_dir().join(format!("bevel95-art-file-unmap-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("bevel95.dat");
+        let mut damaged = art::build("0.1.10 test 0");
+        let last = damaged.len() - 1;
+        damaged[last] ^= 1;
+        std::fs::write(&path, &damaged).unwrap();
+        assert_eq!(load_from(&path).err(), Some(Problem::Damaged));
+        // Not mapped any more: a copy over it is not refused.
+        std::fs::write(&path, b"x").unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// A program left open during an update meets a new bevel95.dat that does not fit it: the old
-    /// file kept beside it (bevel95.old.dat) is used without a word (finding 1 of the review of
-    /// 2026-12-03); when neither fits, the first file's problem is told, at the first file's place.
+    /// file kept beside it with its own fingerprint (`old_file_name`) is used without a word
+    /// (finding 1 of the review of 2026-12-03); an old file of another fingerprint is never tried;
+    /// when neither fits, the first file's problem is told, at the first file's place.
     #[test]
     fn the_old_art_file_is_tried_when_the_new_one_does_not_fit() {
         let dir = std::env::temp_dir().join(format!("bevel95-art-file-old-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("bevel95.dat");
-        let old = dir.join("bevel95.old.dat");
+        let old = dir.join(art::old_file_name(art::EXPECTED.fingerprint));
+        // The single old name of the builds that read the file whole is not tried.
+        std::fs::write(dir.join("bevel95.old.dat"), art::build("0.1.10 test 0")).unwrap();
+        assert_eq!(load_either(&path), Err((Problem::Missing, path.clone())));
         let good = art::build("0.1.10 test 0");
         let other = art::format::file("0.1.11 test 0", 1, &art::format::contents(&[b"a newer version's pictures"]));
         // The new file another version's, the old one this program's: taken.

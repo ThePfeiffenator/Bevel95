@@ -23,12 +23,30 @@ include!(concat!(env!("OUT_DIR"), "/art_file_expected.rs"));
 /// The file's name, beside `bevel95.exe` (a companion in `programs\` finds it one folder up).
 pub const FILE_NAME: &str = "bevel95.dat";
 
-/// The art file an update replaced while one of the copy's programs stayed open and so was left
-/// as it was (the review of 2026-12-03, finding 1): kept beside the new one, so that program
-/// still starts once it is closed. A program whose own file does not fit `FILE_NAME` tries this
-/// one before it says so; nothing else reads it. The next install or update that leaves no
-/// program behind takes it away, and so does Remove.
-pub const OLD_FILE_NAME: &str = "bevel95.old.dat";
+/// The art file an update replaced, kept beside the new one under a name that carries its own
+/// fingerprint, `bevel95.old.<fingerprint in 16 hex digits>.dat` (the review of 2026-12-03,
+/// finding 1, and the mapped file of 2026-12-03): a program left open during the update still
+/// starts once it is closed, and a program whose `FILE_NAME` does not fit tries the old file with
+/// its own fingerprint (and no other) before it says so. The update renames the file aside, never
+/// copies it, as programs may have it mapped; one name per fingerprint, so a file kept for an even
+/// older program is never replaced by another version's. The next install or update that leaves
+/// no program behind takes every such file away, and so does Remove.
+pub fn old_file_name(fingerprint: u64) -> String {
+    format!("{OLD_FILE_START}{fingerprint:016x}.dat")
+}
+
+/// The old art file of a file whose header is not this layout's (no fingerprint to name it by):
+/// kept only for a roll-back, read by no program.
+pub const OLD_FILE_OTHER: &str = "bevel95.old.other.dat";
+
+/// How every kept old art file's name starts (`old_file_name`, `OLD_FILE_OTHER`; also the single
+/// `bevel95.old.dat` of the builds that read the file whole), and ends.
+pub const OLD_FILE_START: &str = "bevel95.old.";
+
+/// Whether `name` is the name of an art file an update kept (`old_file_name`).
+pub fn is_old_file_name(name: &str) -> bool {
+    name.len() > OLD_FILE_START.len() && name.to_ascii_lowercase().starts_with(OLD_FILE_START) && name.to_ascii_lowercase().ends_with(".dat")
+}
 
 /// What a program expects of its art file: the contents' fingerprint, the whole file's length
 /// and the number of pictures.
@@ -183,15 +201,18 @@ pub fn check(data: &[u8]) -> Result<Facts, Problem> {
     check_for(data, &EXPECTED)
 }
 
-/// Takes `data`, the art file read whole, as this run's pictures, once it checked. A second call
-/// keeps the first file (a run never changes its pictures: an update replacing the file while a
-/// program runs is never seen by it).
+/// Takes `data`, the whole art file (mapped by the Windows side, or the one file's own), as this
+/// run's pictures, once it checked; when it does not fit, nothing of it is kept. A second call
+/// keeps the first file (a run never changes its pictures: an update renaming the file aside
+/// while a program runs is never seen by it). A build for the tests checks it and keeps
+/// bevel-art's own pictures.
 pub fn install(data: &'static [u8]) -> Result<Facts, Problem> {
     if data.len() as u64 != LEN {
         return Err(format::wrong_length(&data[..data.len().min(format::HEADER)], data.len() as u64));
     }
     let read = format::read(data, FINGERPRINT, COUNT)?;
     let facts = Facts { stamp: read.stamp, pictures: read.pictures.len() };
+    #[cfg(not(feature = "builtin-art"))]
     let _ = PICTURES.set(read.pictures);
     Ok(facts)
 }
@@ -312,6 +333,27 @@ mod tests {
         // Another version: a whole, sound file with other pictures.
         let other = format::file("x", 1, &format::contents(&[b"another picture"]));
         assert_eq!(check(&other), Err(Problem::OtherVersion));
+    }
+
+    /// An old art file is named by the fingerprint its header carries; every such name (and the
+    /// single old name of the builds that read the file whole) is known as one.
+    #[test]
+    fn an_old_art_file_is_named_by_its_fingerprint() {
+        let good = build("x");
+        assert_eq!(format::fingerprint_in(&good[..format::HEADER]), Some(FINGERPRINT));
+        assert_eq!(format::fingerprint_in(&good[..39]), None);
+        assert_eq!(format::fingerprint_in(b"MZ not an art file, but long enough to be a header......"), None);
+        let mut layout = good[..format::HEADER].to_vec();
+        layout[16] = 2;
+        assert_eq!(format::fingerprint_in(&layout), None);
+        assert_eq!(old_file_name(0x0123_4567_89ab_cdef), "bevel95.old.0123456789abcdef.dat");
+        assert_eq!(old_file_name(1), "bevel95.old.0000000000000001.dat");
+        for name in [old_file_name(FINGERPRINT).as_str(), OLD_FILE_OTHER, "bevel95.old.dat", "Bevel95.OLD.0123456789ABCDEF.DAT"] {
+            assert!(is_old_file_name(name), "{name}");
+        }
+        for name in ["bevel95.dat", "bevel95.old.", "bevel95.exe", "bevel95.old.dat.123.tmp", "settings.txt"] {
+            assert!(!is_old_file_name(name), "{name}");
+        }
     }
 
     /// The messages say what is wrong and what to do.

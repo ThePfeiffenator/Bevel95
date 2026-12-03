@@ -659,117 +659,150 @@ impl Staged {
     }
 }
 
-/// Puts the written art file `art` in place, tried again for a moment while a program starting
-/// just then reads the old one (readers share the file for deleting, so this is rare).
-fn commit_art(art: &Staged) -> std::io::Result<()> {
+/// Renames `from` to `to` (replacing it), tried again for a moment while a program starting just
+/// then opens the file (programs open it shared for renaming, so this is rare).
+fn rename_tried(from: &Path, to: &Path) -> std::io::Result<()> {
     let mut result = Err(std::io::Error::other("not tried"));
     for _ in 0..10 {
-        result = fs::rename(&art.temp, &art.target);
+        result = fs::rename(from, to);
         if result.is_ok() {
             return result;
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
-    art.discard();
     result
 }
 
+/// Puts the written art file `art` in place (`rename_tried`); on a failure the written copy goes.
+fn commit_art(art: &Staged) -> std::io::Result<()> {
+    let result = rename_tried(&art.temp, &art.target);
+    if result.is_err() {
+        art.discard();
+    }
+    result
+}
+
+/// The new art file `art` put in place in `dir` (decisions.md, "The shared art file"): the one
+/// there renamed aside first (`OldArt::move_aside`: programs may have it mapped, so it is never
+/// copied over), then the new one renamed in. Err: it could not be put in place; the art file as
+/// it was is where it was, and the written copy is gone.
+fn place_art(dir: &Path, art: &Staged) -> std::io::Result<OldArt> {
+    let old = match OldArt::move_aside(dir) {
+        Ok(old) => old,
+        Err(e) => {
+            art.discard();
+            return Err(e);
+        }
+    };
+    if let Err(e) = commit_art(art) {
+        put_back_art(dir, &old);
+        return Err(e);
+    }
+    Ok(old)
+}
+
 /// After a failed install or update whose art file was already put in place: the art file as it
-/// was before (`old`), or none when there was none, so the old bar still fits its pictures. True
-/// when it was put back (or taken away); when not, the old bar still finds its pictures in
-/// `bevel95.old.dat`, which `OldArt::keep` wrote before the new art file was put in place.
-fn put_back_art(dir: &Path, old: Option<&[u8]>) -> bool {
+/// was renamed back over the new one (which a program started in between may have mapped), or the
+/// new one taken away when there was none, so the old bar still fits its pictures. True when that
+/// worked; when not, the old bar still finds its pictures under their old name (`OldArt`).
+fn put_back_art(dir: &Path, old: &OldArt) -> bool {
     let target = dir.join(package::ART);
-    match old {
-        Some(bytes) => match stage(bytes, &target) {
-            Ok(Some(temp)) => {
-                let put = Staged { name: ART_NAME, shown: package::ART.to_string(), temp, target };
-                match commit_art(&put) {
-                    Ok(()) => true,
-                    Err(e) => {
-                        log(&format!("setup: the earlier {} could not be put back ({e})", package::ART));
-                        false
-                    }
-                }
-            }
-            Ok(None) => true,
-            Err(e) => {
-                log(&format!("setup: the earlier {} could not be put back ({e})", package::ART));
-                false
-            }
-        },
-        None => match fs::remove_file(&target) {
-            Ok(()) => true,
-            Err(e) => {
-                log(&format!("setup: the new {} could not be taken away ({e})", package::ART));
-                false
-            }
-        },
+    let result = match &old.aside {
+        // A disk that cannot rename over a mapped file: the new one deleted first, then renamed.
+        Some(aside) => rename_tried(aside, &target).or_else(|_| fs::remove_file(&target).and_then(|()| rename_tried(aside, &target))),
+        None => fs::remove_file(&target),
+    };
+    match result {
+        Ok(()) => true,
+        Err(e) => {
+            log(&format!("setup: the earlier {} could not be put back ({e})", package::ART));
+            false
+        }
     }
 }
 
-/// The art file an Install, Update or Portable replaces, kept as `bevel95.old.dat` for a program
-/// left as it was because it was open (the review of 2026-12-03, finding 1: once closed, it met the
-/// new art file and refused to start until Setup ran again). Every program whose `bevel95.dat` does
-/// not fit tries this one before it says so (`bevel_winkit::art_file::load_at_start`).
+/// The art file an Install, Update or Portable replaces: renamed aside, never copied (programs map
+/// it, and a mapped file cannot be overwritten, only renamed), to the old name with its own
+/// fingerprint (`bevel_core::art_file::old_file_name`). A program left as it was because it was
+/// open (the review of 2026-12-03, finding 1) still starts once closed: every program whose
+/// `bevel95.dat` does not fit tries the old file with its own fingerprint before it says so
+/// (`bevel_winkit::art_file::load_at_start`). One name per fingerprint, so a file kept for an even
+/// older program left open is never replaced by another version's.
+#[derive(Default)]
 struct OldArt {
-    /// The art file in place before (None: there was none).
-    before: Option<Vec<u8>>,
-    /// Whether a `bevel95.old.dat` was there before this run.
-    had_old: bool,
+    /// Where the art file in place before went (None: there was none).
+    aside: Option<PathBuf>,
 }
 
 impl OldArt {
-    /// What `dir` holds before anything is put in place.
-    fn read(dir: &Path) -> OldArt {
-        OldArt { before: fs::read(dir.join(package::ART)).ok(), had_old: fs::symlink_metadata(dir.join(bevel_core::art_file::OLD_FILE_NAME)).is_ok() }
-    }
-
-    /// Just before the new art file is put in place: the one it replaces is written as
-    /// `bevel95.old.dat` (written beside it and put in place, replacing an earlier one), so that
-    /// a program left open, and the bar if it cannot be replaced, still start once closed. A
-    /// failure is logged and changes nothing else.
-    fn keep(&self, dir: &Path) {
-        let Some(bytes) = &self.before else { return };
-        let target = dir.join(bevel_core::art_file::OLD_FILE_NAME);
-        match stage(bytes, &target) {
-            Ok(Some(temp)) => {
-                let staged = Staged { name: ART_NAME, shown: bevel_core::art_file::OLD_FILE_NAME.to_string(), temp, target };
-                if let Err(e) = commit_art(&staged) {
-                    log(&format!("setup: the replaced {} could not be kept as {} ({e})", package::ART, bevel_core::art_file::OLD_FILE_NAME));
-                }
+    /// Renames `dir`'s art file aside. Err: it could not be (held by a program that does not share
+    /// it for renaming); nothing was changed.
+    fn move_aside(dir: &Path) -> std::io::Result<OldArt> {
+        use bevel_core::art_file::{self as art, format};
+        let dat = dir.join(package::ART);
+        match fs::symlink_metadata(&dat) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(OldArt::default()),
+            Err(e) => return Err(e),
+            Ok(m) if !m.is_file() || m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 => {
+                return Err(std::io::Error::other("the intended file is redirected or is a directory"));
             }
-            Ok(None) => {}
-            Err(e) => log(&format!("setup: the replaced {} could not be kept as {} ({e})", package::ART, bevel_core::art_file::OLD_FILE_NAME)),
+            Ok(_) => {}
         }
-    }
-
-    /// The art file was put back after a failure (`put_back`: whether that worked): the kept copy
-    /// is taken away again when it was not there before and is not needed.
-    fn after_put_back(&self, dir: &Path, put_back: bool) {
-        if put_back && !self.had_old {
-            drop_old_art(dir, "the art file it was kept for is back in place");
+        let mut head = Vec::with_capacity(format::HEADER);
+        if let Ok(file) = fs::File::open(&dat) {
+            let _ = std::io::Read::read_to_end(&mut std::io::Read::take(file, format::HEADER as u64), &mut head);
+        }
+        let name = format::fingerprint_in(&head).map_or_else(|| art::OLD_FILE_OTHER.to_string(), art::old_file_name);
+        let target = dir.join(&name);
+        match rename_tried(&dat, &target) {
+            Ok(()) => Ok(OldArt { aside: Some(target) }),
+            // The same name kept already (the same pictures) and mapped on a disk that cannot
+            // rename over a mapped file: a name of this run's own, read by no program.
+            Err(e) if fs::symlink_metadata(&target).is_ok() => {
+                let own = dir.join(format!("{}{}.dat", art::OLD_FILE_START, std::process::id()));
+                rename_tried(&dat, &own).map(|()| OldArt { aside: Some(own) }).map_err(|_| e)
+            }
+            Err(e) => Err(e),
         }
     }
 }
 
-/// At the end of an Install, Update or Portable: when no program was left as it was (`left`),
-/// `bevel95.old.dat` is taken away; else it stays for those programs.
+/// At the end of an Install, Update or Portable: when no program was left as it was (`left`), every
+/// old art file is taken away (`old_art_files`); else they stay for those programs.
 fn settle_old_art(dir: &Path, left: &[&str]) {
     if left.is_empty() {
         drop_old_art(dir, "no program was left as it was");
-    } else if dir.join(bevel_core::art_file::OLD_FILE_NAME).is_file() {
-        log(&format!("setup: {} kept for the {} program(s) left as they were", bevel_core::art_file::OLD_FILE_NAME, left.len()));
+    } else {
+        let kept = old_art_files(dir).len();
+        if kept > 0 {
+            log(&format!("setup: {kept} old art file(s) kept for the {} program(s) left as they were", left.len()));
+        }
     }
 }
 
-/// Takes `bevel95.old.dat` away, if there is one (never a folder; a link itself, not its target).
+/// Every art file an update kept in `dir` (`bevel_core::art_file::is_old_file_name`; never a
+/// folder; a link itself, not its target).
+fn old_art_files(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
+    let mut found: Vec<PathBuf> = entries
+        .flatten()
+        .filter(|e| e.file_name().to_str().is_some_and(bevel_core::art_file::is_old_file_name))
+        .map(|e| e.path())
+        .filter(|p| fs::symlink_metadata(p).is_ok_and(|m| !m.is_dir()))
+        .collect();
+    found.sort();
+    found
+}
+
+/// Takes every old art file away (`old_art_files`). One a program still maps is taken away too on
+/// this PC's disks (Windows removes its name at once and its bytes once the program ends); where
+/// Windows refuses, it stays for the next time.
 fn drop_old_art(dir: &Path, why: &str) {
-    let old = dir.join(bevel_core::art_file::OLD_FILE_NAME);
-    if fs::symlink_metadata(&old).is_ok_and(|m| !m.is_dir()) {
+    for old in old_art_files(dir) {
+        let name = old.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         match fs::remove_file(&old) {
-            Ok(()) => log(&format!("setup: {} taken away ({why})", bevel_core::art_file::OLD_FILE_NAME)),
-            Err(e) => log(&format!("setup: {} could not be taken away ({e})", bevel_core::art_file::OLD_FILE_NAME)),
+            Ok(()) => log(&format!("setup: the old art file {name} taken away ({why})")),
+            Err(e) => log(&format!("setup: the old art file {name} could not be taken away ({e})")),
         }
     }
 }
@@ -901,15 +934,16 @@ fn install(exe: &Path, bundle: &Bundle, dir: &Path, answers: &Answers) -> bool {
     let (bar, rest): (Vec<&Staged>, Vec<&Staged>) = staged.iter().partition(|s| s.shown == package::BAR);
     let (art, programs): (Vec<&Staged>, Vec<&Staged>) = rest.into_iter().partition(|s| s.shown == package::ART);
     // The art file first, then the bar (the bar never stands beside pictures that do not fit it:
-    // decisions.md, "The shared art file"); the one replaced kept as bevel95.old.dat first.
-    let old_art = OldArt::read(dir);
+    // decisions.md, "The shared art file"); the one replaced renamed aside first (`place_art`).
+    let mut old_art = OldArt::default();
     if let Some(art) = art.first() {
-        old_art.keep(dir);
-        if let Err(e) = commit_art(art) {
-            bar.iter().chain(&programs).for_each(|s| s.discard());
-            old_art.after_put_back(dir, true);
-            log(&format!("setup: could not copy to {} ({e}); nothing was changed", path_kind(&dir.join(package::ART))));
-            return failed(&e);
+        match place_art(dir, art) {
+            Ok(old) => old_art = old,
+            Err(e) => {
+                bar.iter().chain(&programs).for_each(|s| s.discard());
+                log(&format!("setup: could not copy to {} ({e}); nothing was changed", path_kind(&dir.join(package::ART))));
+                return failed(&e);
+            }
         }
     }
     if let Some(bar) = bar.first()
@@ -917,8 +951,7 @@ fn install(exe: &Path, bundle: &Bundle, dir: &Path, answers: &Answers) -> bool {
     {
         programs.iter().for_each(|s| s.discard());
         if !art.is_empty() {
-            let back = put_back_art(dir, old_art.before.as_deref());
-            old_art.after_put_back(dir, back);
+            put_back_art(dir, &old_art);
         }
         log(&format!("setup: could not copy to {} ({e}); nothing was changed", path_kind(&installed)));
         return failed(&e);
@@ -1076,25 +1109,26 @@ fn portable_here(exe: &Path, bundle: &Bundle, shortcuts: bool) -> bool {
 }
 
 /// Portable's files put in place in `folder` in Install's and Update's order (the review of
-/// 2026-12-03, finding 3): the art file first (the one it replaces kept as bevel95.old.dat), the
+/// 2026-12-03, finding 3): the art file first (the one it replaces renamed aside, `place_art`), the
 /// bar right after, the companions last. When the art file cannot be put in place nothing else
 /// is; when the bar cannot be replaced (the portable bar runs from there), the art file as it was
 /// comes back and the companions are left as they were: the old bar still fits its pictures (and
-/// finds them in bevel95.old.dat should the put-back fail). An error: what to tell the person.
+/// finds them under their old name should the put-back fail). An error: what to tell the person.
 fn place_portable(staged: Vec<Staged>, folder: &Path) -> Result<Placed, String> {
     let (bar, rest): (Vec<Staged>, Vec<Staged>) = staged.into_iter().partition(|s| s.shown == package::BAR);
     let (art, programs): (Vec<Staged>, Vec<Staged>) = rest.into_iter().partition(|s| s.shown == package::ART);
-    let old_art = OldArt::read(folder);
+    let mut old_art = OldArt::default();
     if let Some(a) = art.first() {
-        old_art.keep(folder);
-        if let Err(e) = commit_art(a) {
-            bar.iter().chain(&programs).for_each(Staged::discard);
-            old_art.after_put_back(folder, true);
-            log(&format!("setup: portable: could not put {ART_NAME} ({}) in place ({e}); nothing else was put in place", package::ART));
-            return Err(format!(
-                "{NAME} could not put its pictures file {} in this folder\n({e}).\n\nThe programs in this folder were left as they were.",
-                package::ART
-            ));
+        match place_art(folder, a) {
+            Ok(old) => old_art = old,
+            Err(e) => {
+                bar.iter().chain(&programs).for_each(Staged::discard);
+                log(&format!("setup: portable: could not put {ART_NAME} ({}) in place ({e}); nothing else was put in place", package::ART));
+                return Err(format!(
+                    "{NAME} could not put its pictures file {} in this folder\n({e}).\n\nThe programs in this folder were left as they were.",
+                    package::ART
+                ));
+            }
         }
     }
     if let Some(b) = bar.first()
@@ -1102,8 +1136,7 @@ fn place_portable(staged: Vec<Staged>, folder: &Path) -> Result<Placed, String> 
     {
         programs.iter().for_each(Staged::discard);
         if !art.is_empty() {
-            let back = put_back_art(folder, old_art.before.as_deref());
-            old_art.after_put_back(folder, back);
+            put_back_art(folder, &old_art);
         }
         log(&format!("setup: portable: could not replace {} ({e}); the earlier {} was put back, nothing else changed", package::BAR, package::ART));
         return Err(format!(
@@ -1156,22 +1189,23 @@ fn update(bundle: &Bundle, dir: &Path) -> bool {
     }
     // The art file first, the bar right after, the companions last (decisions.md, "The shared art
     // file"): no bar runs now (it was closed and waited for), and a program that starts in the
-    // milliseconds between finds a file that does not fit it and says so; a running game read its
-    // pictures when it started and never reads the file again. If the bar cannot be replaced, the
-    // old art file is put back, so the old bar still fits its pictures. The one replaced is kept
-    // as bevel95.old.dat first, for a companion left open (`OldArt`).
-    let old_art = OldArt::read(dir);
+    // milliseconds between finds a file that does not fit it and says so (or its own under the old
+    // name); a running game mapped its file when it started and keeps reading its own old bytes.
+    // If the bar cannot be replaced, the old art file is put back, so the old bar still fits its
+    // pictures. The one replaced is renamed aside first, for a companion left open (`place_art`).
+    let mut old_art = OldArt::default();
     if let Some(a) = art.first() {
-        old_art.keep(dir);
-        if let Err(e) = commit_art(a) {
-            bar.iter().chain(&programs).for_each(Staged::discard);
-            old_art.after_put_back(dir, true);
-            log(&format!("setup: could not replace {} ({e}); nothing was changed", path_kind(&dir.join(package::ART))));
-            if was_running {
-                start(&installed, dir);
+        match place_art(dir, a) {
+            Ok(old) => old_art = old,
+            Err(e) => {
+                bar.iter().chain(&programs).for_each(Staged::discard);
+                log(&format!("setup: could not replace {} ({e}); nothing was changed", path_kind(&dir.join(package::ART))));
+                if was_running {
+                    start(&installed, dir);
+                }
+                message(&format!("{NAME} could not replace\n{}\n({e}).\n\nNothing was changed.", dir.join(package::ART).display()), MB_OK | MB_ICONWARNING);
+                return false;
             }
-            message(&format!("{NAME} could not replace\n{}\n({e}).\n\nNothing was changed.", dir.join(package::ART).display()), MB_OK | MB_ICONWARNING);
-            return false;
         }
     }
     if let Some(bar) = bar.first() {
@@ -1187,8 +1221,7 @@ fn update(bundle: &Bundle, dir: &Path) -> bool {
             bar.discard();
             programs.iter().for_each(Staged::discard);
             if !art.is_empty() {
-                let back = put_back_art(dir, old_art.before.as_deref());
-                old_art.after_put_back(dir, back);
+                put_back_art(dir, &old_art);
             }
             log(&format!("setup: could not replace {} ({e}); nothing was changed", path_kind(&installed)));
             if was_running {
@@ -1508,10 +1541,13 @@ fn remove(dir: &Path, here_installed: bool) {
     for (file, _handle) in files {
         remove_file(&file, &mut errors);
     }
-    // The shared art file (no program keeps it open: each read it whole at its start).
+    // The shared art file (no program of this copy runs now: `removable_programs` refused else; a
+    // mapped one would be taken away too, its bytes going once that program ends).
     remove_file(&dir.join(package::ART), &mut errors);
-    // And the one an update kept for a program left open then (`bevel_core::art_file::OLD_FILE_NAME`).
-    remove_file(&dir.join(bevel_core::art_file::OLD_FILE_NAME), &mut errors);
+    // And every one an update kept for a program left open then (`old_art_files`).
+    for old in old_art_files(dir) {
+        remove_file(&old, &mut errors);
+    }
     if plain_dir(&dir.join("programs")) {
         let _ = fs::remove_dir(dir.join("programs"));
     }
@@ -2561,9 +2597,21 @@ mod tests {
         &ART
     }
 
-    /// Install and Update put the art file in place before the bar; when the bar then cannot be
-    /// replaced, the art file as it was comes back (or the new one goes, when there was none), so
-    /// the old bar keeps pictures that fit it. The installed size counts it.
+    /// An art file of another version (a whole one, with its own fingerprint in its header).
+    fn version_art(n: u32) -> Vec<u8> {
+        let pictures = format!("version {n}'s pictures").into_bytes();
+        bevel_core::art_file::format::file(&format!("0.1.{n} test 0"), 1, &bevel_core::art_file::format::contents(&[&pictures]))
+    }
+
+    /// Where an update keeps the art file `bytes` (by the fingerprint in its header).
+    fn kept_as(dir: &Path, bytes: &[u8]) -> PathBuf {
+        dir.join(bevel_core::art_file::old_file_name(bevel_core::art_file::format::fingerprint_in(bytes).unwrap()))
+    }
+
+    /// Install and Update put the art file in place before the bar, renaming the one there aside
+    /// (never copying over it); when the bar then cannot be replaced, the art file as it was comes
+    /// back (or the new one goes, when there was none), so the old bar keeps pictures that fit it.
+    /// The installed size counts it.
     #[test]
     fn the_art_file_goes_before_the_bar_and_comes_back_on_a_failure() {
         let base = std::env::current_exe().unwrap().with_file_name(format!("bevel95-art-file-setup-test-{}", std::process::id()));
@@ -2571,22 +2619,36 @@ mod tests {
         fs::create_dir_all(to.join("programs")).unwrap();
         let bundle = Bundle { bar: b"MZ bar".to_vec(), programs: Vec::new(), art: Some(test_art().to_vec()), packed: true };
         // Over an older art file.
-        fs::write(to.join("bevel95.dat"), b"the old version's pictures").unwrap();
+        let older = version_art(9);
+        fs::write(to.join("bevel95.dat"), &older).unwrap();
         let staged = stage_all(&bundle, &to, true).unwrap();
         let art = staged.iter().find(|s| s.shown == package::ART).unwrap();
         assert!(art.temp.to_string_lossy().ends_with(&format!("bevel95.dat.{}.tmp", std::process::id())), "its own temporary name beside the bar's");
-        commit_art(art).unwrap();
+        let old = place_art(&to, art).unwrap();
         assert_eq!(fs::read(to.join("bevel95.dat")).unwrap(), test_art());
-        put_back_art(&to, Some(b"the old version's pictures"));
-        assert_eq!(fs::read(to.join("bevel95.dat")).unwrap(), b"the old version's pictures", "the old one is back");
+        assert_eq!(old.aside.as_deref(), Some(kept_as(&to, &older).as_path()));
+        assert_eq!(fs::read(kept_as(&to, &older)).unwrap(), older, "renamed aside under its own fingerprint");
+        assert!(put_back_art(&to, &old));
+        assert_eq!(fs::read(to.join("bevel95.dat")).unwrap(), older, "the old one is back");
+        assert!(old_art_files(&to).is_empty(), "nothing kept: it is back in its place");
         staged.iter().for_each(Staged::discard);
         // Where there was none, the new one goes again.
         fs::remove_file(to.join("bevel95.dat")).unwrap();
         let staged = stage_all(&bundle, &to, false).unwrap();
-        commit_art(staged.iter().find(|s| s.shown == package::ART).unwrap()).unwrap();
-        put_back_art(&to, None);
+        let old = place_art(&to, staged.iter().find(|s| s.shown == package::ART).unwrap()).unwrap();
+        assert!(old.aside.is_none());
+        assert!(put_back_art(&to, &old));
         assert!(!to.join("bevel95.dat").exists());
         staged.iter().for_each(Staged::discard);
+        // A file that is not an art file of this layout is renamed aside too, under a name no
+        // program reads, and comes back the same way.
+        fs::write(to.join("bevel95.dat"), b"not an art file").unwrap();
+        let staged = stage_all(&bundle, &to, false).unwrap();
+        let old = place_art(&to, staged.iter().find(|s| s.shown == package::ART).unwrap()).unwrap();
+        assert_eq!(old.aside.as_deref(), Some(to.join(bevel_core::art_file::OLD_FILE_OTHER).as_path()));
+        assert!(put_back_art(&to, &old));
+        assert_eq!(fs::read(to.join("bevel95.dat")).unwrap(), b"not an art file");
+        fs::remove_file(to.join("bevel95.dat")).unwrap();
         let leftovers: Vec<_> = fs::read_dir(&to).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".tmp")).collect();
         assert!(leftovers.is_empty(), "{leftovers:?}");
         // Windows' list of installed apps counts it.
@@ -2597,7 +2659,7 @@ mod tests {
     }
 
     /// Portable puts its files in place in Install's order (finding 3 of the review of 2026-12-03),
-    /// and an open program left as it was keeps the replaced art file as bevel95.old.dat (finding
+    /// and an open program left as it was keeps the replaced art file under its old name (finding
     /// 1), which the next run that leaves nothing behind takes away. A bar that cannot be replaced
     /// brings the old art file back and leaves the companions; an art file that cannot be put in
     /// place is said as what it is, and nothing else is put in place.
@@ -2607,7 +2669,7 @@ mod tests {
         let base = std::env::current_exe().unwrap().with_file_name(format!("bevel95-portable-art-test-{}", std::process::id()));
         let folder = base.join("portable");
         fs::create_dir_all(folder.join("programs")).unwrap();
-        let (dat, old) = (folder.join("bevel95.dat"), folder.join("bevel95.old.dat"));
+        let dat = folder.join("bevel95.dat");
         let bundle = |n: u32, art: &[u8]| Bundle {
             bar: format!("MZ bar {n}").into_bytes(),
             programs: start_menu::companions().map(|(name, file)| Program { name, file, bytes: format!("MZ {file} {n}").into_bytes(), date: std::time::SystemTime::UNIX_EPOCH }).collect(),
@@ -2616,9 +2678,11 @@ mod tests {
         };
         let companion = |file: &str| fs::read(folder.join("programs").join(file)).unwrap();
         // Version 1 in place, with another version's art file.
-        let first = bundle(1, b"version 1's pictures");
+        let v1 = version_art(1);
+        let old = kept_as(&folder, &v1);
+        let first = bundle(1, &v1);
         place_portable(stage_all(&first, &folder, true).unwrap(), &folder).unwrap();
-        assert_eq!(fs::read(&dat).unwrap(), b"version 1's pictures");
+        assert_eq!(fs::read(&dat).unwrap(), v1);
         assert!(!old.exists(), "nothing was left behind, so no old art file");
 
         // Version 2 while Solitaire is open: everything else goes in, the old art file is kept.
@@ -2629,7 +2693,7 @@ mod tests {
         assert!(placed.lines[0].contains("bevel95.dat"), "{:?}", placed.lines);
         assert!(!placed.left.contains(&ART_NAME), "the art file is never among the programs left open");
         assert_eq!(fs::read(&dat).unwrap(), test_art());
-        assert_eq!(fs::read(&old).unwrap(), b"version 1's pictures", "kept for the open Solitaire");
+        assert_eq!(fs::read(&old).unwrap(), v1, "kept for the open Solitaire, renamed aside under its fingerprint");
         assert_eq!(fs::read(folder.join("bevel95.exe")).unwrap(), b"MZ bar 2");
         assert_eq!(companion("solitaire.exe"), b"MZ solitaire.exe 1");
         assert_eq!(companion("calculator.exe"), b"MZ calculator.exe 2");
@@ -2642,13 +2706,13 @@ mod tests {
 
         // Version 3 while the portable bar runs (its file cannot be replaced): the art file as it
         // was comes back, and no companion changes.
-        let third = bundle(3, b"version 3's pictures");
+        let third = bundle(3, &version_art(3));
         let running = fs::OpenOptions::new().read(true).share_mode(1).open(folder.join("bevel95.exe")).unwrap();
         let said = place_portable(stage_all(&third, &folder, true).unwrap(), &folder).err().unwrap();
         assert!(said.contains("could not replace bevel95.exe") && said.contains("left as they were"), "{said}");
         drop(running);
         assert_eq!(fs::read(&dat).unwrap(), test_art(), "the old bar's art file is back");
-        assert!(!old.exists(), "put back, so the kept copy is not needed");
+        assert!(old_art_files(&folder).is_empty(), "put back, so nothing is kept");
         assert_eq!(fs::read(folder.join("bevel95.exe")).unwrap(), b"MZ bar 2");
         assert_eq!(companion("calculator.exe"), b"MZ calculator.exe 2");
 
@@ -2660,10 +2724,74 @@ mod tests {
         assert_eq!(fs::read(&dat).unwrap(), test_art());
         assert_eq!(fs::read(folder.join("bevel95.exe")).unwrap(), b"MZ bar 2");
         assert_eq!(companion("calculator.exe"), b"MZ calculator.exe 2");
-        assert!(!old.exists());
+        assert!(old_art_files(&folder).is_empty());
         let leftovers: Vec<_> = fs::read_dir(&folder).unwrap().chain(fs::read_dir(folder.join("programs")).unwrap()).flatten()
             .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp")).collect();
         assert!(leftovers.is_empty(), "{leftovers:?}");
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// Updates while programs have the art file mapped (decisions.md, "The shared art file", the
+    /// mapped file of 2026-12-03): the new file goes in while the old one stays mapped, and the
+    /// running program keeps reading its old bytes; a roll-back works with mappings of both open;
+    /// a file kept for an even older program left open is never replaced by another version's; a
+    /// program left open finds its own file again by its fingerprint; and once nothing is left
+    /// open the kept files go, mapped or not.
+    #[test]
+    fn updates_with_the_art_file_mapped() {
+        use bevel_winkit::art_file::Mapped;
+        use std::os::windows::fs::OpenOptionsExt;
+        let base = std::env::current_exe().unwrap().with_file_name(format!("bevel95-mapped-art-test-{}", std::process::id()));
+        let folder = base.join("portable");
+        fs::create_dir_all(folder.join("programs")).unwrap();
+        let dat = folder.join("bevel95.dat");
+        let bundle = |n: u32, art: &[u8]| Bundle {
+            bar: format!("MZ bar {n}").into_bytes(),
+            programs: start_menu::companions().map(|(name, file)| Program { name, file, bytes: format!("MZ {file} {n}").into_bytes(), date: std::time::SystemTime::UNIX_EPOCH }).collect(),
+            art: Some(art.to_vec()),
+            packed: true,
+        };
+        let (v1, v2, v3) = (version_art(1), test_art().to_vec(), version_art(3));
+        place_portable(stage_all(&bundle(1, &v1), &folder, true).unwrap(), &folder).unwrap();
+        // Version 1's Solitaire runs: its program file open, the art file mapped.
+        let solitaire = || fs::OpenOptions::new().read(true).share_mode(1).open(folder.join("programs/solitaire.exe")).unwrap();
+        let open = solitaire();
+        let first = Mapped::open(&dat).unwrap();
+        // Version 2 goes in under it.
+        let placed = place_portable(stage_all(&bundle(2, &v2), &folder, true).unwrap(), &folder).unwrap();
+        assert_eq!(placed.left, ["Solitaire"]);
+        assert_eq!(fs::read(&dat).unwrap(), v2);
+        assert!(first.bytes() == v1.as_slice(), "the running Solitaire keeps its own bytes");
+        assert_eq!(fs::read(kept_as(&folder, &v1)).unwrap(), v1);
+        // Version 2's bar maps the new file; version 3 cannot replace the bar: rolled back with
+        // both mapped.
+        let second = Mapped::open(&dat).unwrap();
+        let running = fs::OpenOptions::new().read(true).share_mode(1).open(folder.join("bevel95.exe")).unwrap();
+        assert!(place_portable(stage_all(&bundle(3, &v3), &folder, true).unwrap(), &folder).is_err());
+        drop(running);
+        assert_eq!(fs::read(&dat).unwrap(), v2, "version 2's art file is back");
+        assert!(first.bytes() == v1.as_slice() && second.bytes() == v2.as_slice());
+        assert_eq!(old_art_files(&folder), [kept_as(&folder, &v1)], "version 1's kept file is still there, for the open Solitaire");
+        // Version 3 goes in; Solitaire (version 1) still open: version 2's file is kept beside
+        // version 1's, which is not touched.
+        let placed = place_portable(stage_all(&bundle(3, &v3), &folder, true).unwrap(), &folder).unwrap();
+        assert_eq!(placed.left, ["Solitaire"]);
+        assert_eq!(fs::read(&dat).unwrap(), v3);
+        let mut kept = vec![kept_as(&folder, &v1), kept_as(&folder, &v2)];
+        kept.sort();
+        assert_eq!(old_art_files(&folder), kept);
+        assert_eq!(fs::read(kept_as(&folder, &v1)).unwrap(), v1);
+        assert!(first.bytes() == v1.as_slice() && second.bytes() == v2.as_slice());
+        // A program of version 2 (this test's own fingerprint) started now finds its own file.
+        assert_eq!(bevel_winkit::art_file::load_either(&dat), Ok(()));
+        // Solitaire closed; the same version again: nothing is left, so the kept files go, though
+        // both are still mapped (by the two programs still running).
+        drop(open);
+        let placed = place_portable(stage_all(&bundle(3, &v3), &folder, true).unwrap(), &folder).unwrap();
+        assert!(placed.left.is_empty());
+        assert!(old_art_files(&folder).is_empty());
+        assert!(first.bytes() == v1.as_slice() && second.bytes() == v2.as_slice(), "the running programs still read their bytes");
+        drop((first, second));
         fs::remove_dir_all(&base).unwrap();
     }
 

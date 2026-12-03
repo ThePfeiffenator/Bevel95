@@ -51,6 +51,15 @@ pub fn wrong_length(head: &[u8], file_len: u64) -> Problem {
     }
 }
 
+/// The contents' fingerprint an art file's first bytes `head` say it has, when they are the header
+/// of this layout (nothing else is checked: it names the file an update keeps, `old_file_name`).
+pub fn fingerprint_in(head: &[u8]) -> Option<u64> {
+    if head.len() < 40 || head[..MAGIC.len()] != MAGIC || head[16..20] != FORMAT.to_le_bytes() {
+        return None;
+    }
+    Some(u64::from_le_bytes(head[32..40].try_into().expect("8 bytes")))
+}
+
 /// What is wrong with an art file (or with the way to it).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Problem {
