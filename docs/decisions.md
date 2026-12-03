@@ -6258,6 +6258,24 @@ false alarms worse, GitHub issue 14); no new crate.
     the installed programs equal to the build by hash, the bar started again by Explorer. Proof:
     `cargo test --workspace` 1,268 passed, 0 failed, 135 ignored; Clippy clean (Rust 1.99.1); no
     golden picture changed; `tools\proofs.ps1` 46 of 46.
+    Setup in its test mode on a scratch place (`private/probes/artmap/setup/live.ps1`, which lists
+    each scratch program's mapped files by `VirtualQueryEx` and `K32GetMappedFileNameW`), with two
+    rehearsal one files of bfd2497 (A) and b0a710e (B): the same pictures, so the same fingerprint,
+    but different stamps, so different bytes. B installed; its Calculator started: private bytes
+    2.4 MB, `bevel95.dat` mapped. A's one file over it ("Replace ... with this older copy") with
+    Calculator open: Calculator named as left open (its program file in use), the art file renamed
+    aside and A's put in place; Calculator then mapped `bevel95.old.e0a691e6fe492f85.dat` (the name
+    follows the rename) and kept drawing (photographed alone), `bevel95.dat` was A's. Calculator
+    closed, A's one file again ("Repair"): Calculator updated, the old file taken away. Remove with
+    Calculator open refused as before ("Setup cannot remove this program ... calculator.exe ...");
+    with nothing open it left no folder. install.ps1's .NET steps tried on a scratch file held
+    mapped: a copy over it refused (1224); `[IO.File]::Move` aside, the new one moved in, the view
+    reading the old bytes; the roll-back (delete the new, move the old back) and deleting a mapped
+    file both worked. Not tried live: two different fingerprints (a variant build: the unit test
+    `install::tests::updates_with_the_art_file_mapped` covers it, with views of two versions open,
+    a roll-back, an even older kept file left untouched and a program finding its own old file);
+    install.ps1 itself with one of the owner's programs open (the next install on the owner's PC is
+    the first where the owner's programs map the file); a FAT32 or exFAT disk.
 
 ## Every picture from the owner's own Windows (2026-11-18, groundwork for sharing)
 The owner: "why are we taking "the 16x16 Start flag come from RetroBar" if that's actually a windows
