@@ -2185,3 +2185,20 @@ base units, page origin 14, 58.
 | Color button | 306, 362, 75 x 21 | swatch 004E98 framed black (enabled, XP's) |
 | Customize Desktop... | 24, 383, 135 x 23 | |
 | OK, Cancel, Apply | 158, 239, 320 at y 422, 75 x 23 | as the classic sheet's, 7 rows lower |
+
+## XP's Desktop Items, General tab (measured 2026-12-02, `private/probes/xp-display/notes.md`)
+
+XP's window coordinates (377 x 455, the classic picture 7 rows lower). Template shell32 29953, Tahoma 8 at 6 x 13
+base units, page origin 14, 58; where the capture differs from the formula the capture is taken.
+
+| part | XP window px | notes |
+|---|---|---|
+| "General" tab | 9..61 | the only tab (XP's Web tab not shown) |
+| tab pane | 9..365 x 56..413 | as Display Properties' |
+| "Desktop icons" group | lines at y 72 and 132 (XP), 155 (Bevel95's, 23 taller) | x 24..352, D0D0BF; caption 0046D5 |
+| tick boxes (13 x 13) | x 33 and 193; y 87, 109 (XP), 131 (Bevel95's Recycle Bin row) | the words 17 right of the box, one row lower |
+| icon list | 24..352 x 160..250 | border 7F9DB9; cells 75 apart, the picture at 47 + 75k, y 165; words from y 202 |
+| list's scroll bar | 26..350 x 232..248 | one white pixel in from the list's inside; arrows 17; thumb 43..295 (253 of 291) |
+| Change Icon..., Restore Default | 168 and 264, y 256, 90 x 24 | grayed in Bevel95 |
+| "Desktop cleanup" group | lines at y 301 and 393 | its sentence ink from 318, its box at 340, Clean Desktop Now 224, 361, 120 x 25 |
+| OK, Cancel | 212 and 293 at y 422, 75 x 23 | no Apply |

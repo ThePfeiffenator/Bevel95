@@ -177,10 +177,16 @@ pub fn own_icon_list(era: Era, xp: bool) -> Vec<System> {
 
 /// Where a person puts Bevel95's own icons back, in the words of Delete's question: Display
 /// Properties' Effects page in the 98 and 2000 looks (their Windows' own place for the desktop's
-/// icons), Bevel95 Settings' Desktop Icons window in 95's (which had no Effects page) and under
-/// the XP style (XP's own Customize Desktop is not built yet).
+/// icons), Bevel95 Settings' Desktop Icons window in 95's (which had no Effects page), and XP's own
+/// Desktop Items window under the XP style (Display Properties > Desktop > Customize Desktop...).
 pub fn put_back_place(era: Era, xp: bool) -> &'static str {
-    if !xp && era != Era::Win95 { "Display Properties > Effects" } else { "Bevel95 Settings > Desktop > Desktop Icons" }
+    if xp {
+        "Display Properties > Desktop > Customize Desktop"
+    } else if era != Era::Win95 {
+        "Display Properties > Effects"
+    } else {
+        "Bevel95 Settings > Desktop > Desktop Icons"
+    }
 }
 
 /// The default set: which of Bevel95's own icons a desktop leaves off until the person chooses
@@ -609,6 +615,7 @@ impl ViewMode {
 
 mod tiles;
 pub use tiles::{Group, TILE_H, TILE_W};
+pub(crate) use tiles::tinted;
 mod views;
 pub use views::{Columns, DIVIDER_LEFT, DIVIDER_RIGHT, HEADER_H, HeaderPart, ROW_H, SMALL_PICTURE, date_text, header_hit, kb_text, local_filetime, paint_header};
 
@@ -880,6 +887,11 @@ impl Desktop {
         let files = self.files();
         let items = self.with_own(files);
         self.replace_items(items);
+        // An icon that came back to the first free place keeps it (XP's Desktop Items: one put back
+        // after another goes under it, nothing moving).
+        if self.places.is_some() {
+            self.store_cells();
+        }
         self.changed = true;
     }
 
@@ -3996,14 +4008,47 @@ mod tests {
         assert!(!has(desktop_item_entries(&[ItemKind::File, ItemKind::System(System::MyComputer)])), "two kinds of Delete");
         assert_eq!(desktop_item_entries(&[ItemKind::File]), item_entries(&[ItemKind::File]));
         // The question says where they come back: Display Properties' Effects page in 98 and 2000,
-        // Bevel95 Settings' Desktop Icons window in 95 and under XP.
+        // Bevel95 Settings' Desktop Icons window in 95, XP's Customize Desktop under XP.
         let q = crate::delete_confirm::Question::TakeOff("My Computer".into(), put_back_place(Era::Win98, false));
         assert!(q.text().contains("Nothing is deleted") && q.text().ends_with("put it back in Display Properties > Effects."), "{}", q.text());
         assert_eq!(put_back_place(Era::Win2000, false), "Display Properties > Effects");
         assert_eq!(put_back_place(Era::Win95, false), "Bevel95 Settings > Desktop > Desktop Icons");
-        assert_eq!(put_back_place(Era::Win2000, true), "Bevel95 Settings > Desktop > Desktop Icons");
+        assert_eq!(put_back_place(Era::Win2000, true), "Display Properties > Desktop > Customize Desktop");
+        assert_eq!(put_back_place(Era::Win95, true), "Display Properties > Desktop > Customize Desktop");
+        let q = crate::delete_confirm::Question::TakeOff("My Computer".into(), put_back_place(Era::Win2000, true));
+        assert!(q.text().ends_with("put it back in Display Properties > Desktop > Customize Desktop."), "{}", q.text());
         let q = crate::delete_confirm::Question::TakeOffSeveral(2, put_back_place(Era::Win95, false));
         assert!(q.text().contains("these 2 icons") && q.text().contains("Desktop Icons"));
+    }
+
+    /// XP's Desktop Items: an icon put back takes the place it kept; without one (or with another
+    /// icon there) the first free place from the top of the left column, as XP's own measured rule
+    /// (`winxp-truecolor-display-icons-network-only`, `-network-then-documents`).
+    #[test]
+    fn an_xp_icon_put_back_keeps_its_place_or_takes_the_first_free_one() {
+        let area = Rect::new(0, 0, 800, 570);
+        let at = |d: &Desktop, s: System| d.items.iter().position(|i| i.id == s.id()).map(|i| d.cells[i]);
+        let mut d = Desktop::new_xp(area);
+        let first = at(&d, System::MyDocuments).unwrap();
+        let third = at(&d, System::MyNetworkPlaces).unwrap();
+        // Kept place: taken off and put back, it comes back where it stood.
+        d.take_off(&[System::MyNetworkPlaces]);
+        d.put_back(&[System::MyNetworkPlaces]);
+        assert_eq!(at(&d, System::MyNetworkPlaces), Some(third));
+        // No kept place (here taken away, as when another icon lay there): all three off, then My
+        // Network Places alone goes to the top place, My Documents under it.
+        d.take_off(&[System::MyDocuments, System::MyComputer, System::MyNetworkPlaces]);
+        if let Some(p) = d.places.as_mut() {
+            for s in [System::MyDocuments, System::MyComputer, System::MyNetworkPlaces] {
+                p.remove(s.id());
+            }
+        }
+        d.put_back(&[System::MyNetworkPlaces]);
+        assert_eq!(at(&d, System::MyNetworkPlaces), Some(first));
+        d.put_back(&[System::MyDocuments]);
+        let second = (first.0, first.1 + XP_CELL);
+        assert_eq!(at(&d, System::MyDocuments), Some(second));
+        assert!(d.places_text().contains("xp hidden = ::my-computer\n"), "{}", d.places_text());
     }
 
     /// The default set (`default_hidden`): today every look shows everything, so a desktop.txt

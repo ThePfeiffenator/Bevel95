@@ -43,9 +43,10 @@ here is promised, and an issue is the place to say what matters to you.
 - XP's desktop (since 0.1.9): Bliss as XP showed it (a larger Bliss for larger screens), My
   Documents, My Computer, My Network Places and the Recycle Bin with XP's own pictures and
   shadowed labels; its icons open XP's folder windows. XP's own Display Properties (its Desktop
-  tab: (None), Bliss or your own picture, stretched, centred or tiled). Still to come: XP's
-  "Desktop Items" window behind Customize Desktop..., more XP wallpapers, XP's other Display
-  Properties tabs, XP's shortcut arrow and menus.
+  tab: (None), Bliss or your own picture, stretched, centred or tiled), and its "Desktop Items"
+  window behind Customize Desktop... (the desktop's icons switched off and on, with a Recycle Bin
+  box of Bevel95's). Still to come: more XP wallpapers, XP's other Display Properties tabs, XP's
+  shortcut arrow and menus.
 - XP folder windows (in progress since 2026-11-30): XP's blue frame around every Bevel95 window
   under the XP style, XP's menus, the folder window's toolbar and Address bar, XP's icons, Luna
   scroll bars and Details header, and Bevel95's tabs drawn as XP's tab control are in; My Computer and
@@ -59,7 +60,7 @@ here is promised, and an issue is the place to say what matters to you.
   option buttons, group boxes, edit and list boxes, drop-down buttons and property sheet tabs and
   pages are drawn as XP's Luna theme drew them, on XP's dialog colours, with the hot state under the
   pointer; Calculator shows XP's keys, number box and icon, Solitaire XP's twelve card backs. Still
-  to come: XP's Display Properties and Desktop Items, XP's message box layout and icons, Luna scroll
+  to come: XP's message box layout and icons, Luna scroll
   bars inside dialogs, the Help viewer's XP dress, larger masters for the controls above size 1.
 - XP: All Programs in XP's own white list (today the 2000 look's cascade), grouped buttons with
   their count (today the 2000 look's scroll arrows on a full bar), the arrow hiding notification

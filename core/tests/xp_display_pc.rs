@@ -138,3 +138,66 @@ fn xp_display_properties_match_the_owners_xp() {
 
 /// The Desktop tab's chrome pixels that differ today (see the test).
 const ALLOWED_DESKTOP: usize = 35_039;
+
+/// Pixels of `ours` and `theirs` that differ inside any of `rects` (and not inside `outside`).
+fn differing(ours: &Framebuffer, theirs: &Framebuffer, rects: &[Rect], outside: &[Rect]) -> usize {
+    let mut n = 0;
+    for y in 0..ours.height {
+        for x in 0..ours.width {
+            if rects.iter().any(|r| r.contains(x, y)) && !outside.iter().any(|r| r.contains(x, y)) && ours.get(x, y) & 0xFF_FFFF != theirs.get(x, y) & 0xFF_FFFF {
+                n += 1;
+            }
+        }
+    }
+    n
+}
+
+/// Desktop Items (XP's General tab), against `desktop-items-general-ticked` (its three boxes ticked).
+/// Counted apart, each on its own line: what Bevel95 adds (the Internet Explorer and Recycle Bin
+/// boxes, the group's 23 taller rows), what it grays (Change Icon..., Restore Default, the cleanup
+/// group's sentence, box and button), the Web tab XP has, the corners; the words (every label's
+/// letters: XP's own Tahoma draws some letters a pixel apart from the stored one) are counted inside
+/// the chrome and again on their own line.
+#[test]
+#[ignore = "needs the owner's XP captures in private/probes/xp-display"]
+fn xp_desktop_items_match_the_owners_xp() {
+    use bevel_core::desktop_icons::System;
+    use bevel_core::display::items::DesktopItems;
+    let theirs = read_png(&private().join("probes").join("xp-display").join("whole").join("desktop-items-general-ticked.png"));
+    let regular = bevel_core::text::stored("Tahoma", 11, false).unwrap();
+    let bold = bevel_core::text::stored("Tahoma", 11, true).unwrap();
+    let icons = [System::MyDocuments, System::MyComputer, System::MyNetworkPlaces, System::InternetExplorer, System::RecycleBin];
+    let mut w = DesktopItems::new(icons.iter().map(|&s| (s, true)).collect(), Vec::new(), &Fonts { regular: &regular, bold: &bold });
+    let ours = xp(&mut w);
+    let added = [Rect::new(194, 108, 157, 16), Rect::new(22, 128, 334, 31)];
+    let grayed = [Rect::new(168, 256, 90, 24), Rect::new(264, 256, 90, 24), Rect::new(33, 315, 300, 15), Rect::new(33, 339, 291, 16), Rect::new(224, 361, 120, 25)];
+    let web_tab = [Rect::new(61, 34, 60, 23)];
+    let corners = [Rect::new(0, 0, 6, 6), Rect::new(371, 0, 6, 6)];
+    // Every label's letters (in XP's window): the tab, the groups' captions, the three boxes' words,
+    // the icons' names, OK and Cancel.
+    let words = [
+        Rect::new(15, 39, 42, 13),
+        Rect::new(31, 66, 74, 13),
+        Rect::new(50, 87, 75, 13),
+        Rect::new(50, 110, 75, 13),
+        Rect::new(211, 87, 95, 13),
+        Rect::new(25, 205, 327, 27),
+        Rect::new(225, 432, 50, 13),
+        Rect::new(306, 432, 50, 13),
+    ];
+    let apart: Vec<Rect> = added.iter().chain(&grayed).chain(&web_tab).chain(&corners).copied().collect();
+    let (chrome, away) = compare("desktop-items", &ours, &theirs, &apart);
+    println!(
+        "desktop-items: apart: added {} (boxes and the taller group), grayed {}, Web tab {}, corners {}; of the chrome, inside the words {}",
+        differing(&ours, &theirs, &added, &[]),
+        differing(&ours, &theirs, &grayed, &added),
+        differing(&ours, &theirs, &web_tab, &[]),
+        differing(&ours, &theirs, &corners, &[]),
+        differing(&ours, &theirs, &words, &apart),
+    );
+    let _ = away;
+    assert!(chrome <= ALLOWED_ITEMS, "{chrome} chrome pixels differ, more than {ALLOWED_ITEMS}");
+}
+
+/// Desktop Items' chrome pixels that differ today (see the test).
+const ALLOWED_ITEMS: usize = 34_351;

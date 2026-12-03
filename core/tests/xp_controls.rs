@@ -183,8 +183,36 @@ fn goldens() -> Vec<(String, Framebuffer)> {
         let mut w = bevel_core::display::form::DisplayWindow::new(props, &Fonts { regular: &regular, bold: &bold });
         v.push((name.into(), xp(&mut w, None)));
     }
+    // With Bevel95's XP desktop there: Customize Desktop... is live.
+    {
+        use bevel_core::desktop_icons::System;
+        let (regular, bold) = fonts();
+        let f = Fonts { regular: &regular, bold: &bold };
+        let mut props = bevel_core::display::form::DisplayProperties::new_xp(bevel_core::display::xp_default());
+        props.set_xp_icons(XP_ICONS.iter().map(|&s| (s, true, true)).collect());
+        let mut w = bevel_core::display::form::DisplayWindow::new(props, &f);
+        v.push(("winxp-display-desktop-customize".into(), xp(&mut w, None)));
+        // Desktop Items: every box ticked; some unticked; Internet Explorer's program missing (its
+        // box grayed).
+        let all: Vec<(System, bool)> = XP_ICONS.iter().map(|&s| (s, true)).collect();
+        let some: Vec<(System, bool)> = XP_ICONS.iter().map(|&s| (s, matches!(s, System::MyComputer | System::RecycleBin))).collect();
+        for (name, icons, missing) in [
+            ("winxp-display-items", all.clone(), vec![]),
+            ("winxp-display-items-some", some, vec![]),
+            ("winxp-display-items-grayed", all, vec![System::InternetExplorer]),
+        ] {
+            let mut items = bevel_core::display::items::DesktopItems::new(icons, missing, &f);
+            v.push((name.into(), xp(&mut items, None)));
+        }
+    }
     v
 }
+
+/// The XP desktop's own icons, in Desktop Items' order of the template.
+const XP_ICONS: [bevel_core::desktop_icons::System; 5] = {
+    use bevel_core::desktop_icons::System;
+    [System::MyDocuments, System::MyComputer, System::MyNetworkPlaces, System::InternetExplorer, System::RecycleBin]
+};
 
 fn golden_path(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests").join("golden").join(format!("{name}.png"))

@@ -608,11 +608,12 @@ impl Properties {
     }
 
     /// The Desktop page has its "Desktop Icons..." button (GitHub issue 18) in the 95 look (which
-    /// had no Effects page) and under the XP style (XP's own Customize Desktop is not built yet);
-    /// in the 98 and 2000 looks the icons are taken off and put back in Display Properties > Effects,
-    /// their Windows' own place (the owner, 2026-12-02), and the page is as it was before the button.
+    /// had no Effects page); in the 98 and 2000 looks the icons are taken off and put back in Display
+    /// Properties > Effects, their Windows' own place (the owner, 2026-12-02), and under the XP style
+    /// in XP's own Display Properties > Desktop > Customize Desktop... (Desktop Items): there the
+    /// page is as it was before the button.
     pub fn has_desktop_icons_button(&self) -> bool {
-        self.era == Era::Win95 || self.xp()
+        self.era == Era::Win95 && !self.xp()
     }
 
     /// The choices of drop-down list `list` as it offers them now.
@@ -3460,8 +3461,8 @@ mod tests {
         );
         assert_eq!(p.access_key('s'), Some(Part::Check(Check::Desktop)));
         // Desktop Icons... (GitHub issue 18): not in the 98 and 2000 looks (Display Properties >
-        // Effects is the place there); in 95's look and under XP below the groups, grayed while
-        // the desktop is off.
+        // Effects is the place there), nor under the XP style (XP's Customize Desktop is), in any
+        // look beneath it; in 95's look below the groups, grayed while the desktop is off.
         let font = one_glyph_font();
         let fonts = Fonts { regular: &font, bold: &font };
         assert_eq!(p.access_key('i'), None);
@@ -3469,8 +3470,14 @@ mod tests {
         let mut p98 = Properties::new(Sheet::Bevel95, Era::Win98, values());
         p98.show_page(3);
         assert!(!p98.tab_stops().contains(&Part::DesktopIcons) && layout(&p98, &fonts).rect(Part::DesktopIcons).is_none());
-        for q in [Properties::new(Sheet::Bevel95, Era::Win95, values()), Properties::new(Sheet::Bevel95, Era::Win2000, Values { bar_style: BarStyle::Xp, ..values() })] {
-            let mut q = q;
+        for era in [Era::Win95, Era::Win2000] {
+            let mut xp = Properties::new(Sheet::Bevel95, era, Values { bar_style: BarStyle::Xp, ..values() });
+            xp.show_page(3);
+            assert!(!xp.has_desktop_icons_button() && !xp.tab_stops().contains(&Part::DesktopIcons), "{era:?} under XP");
+            assert!(layout(&xp, &fonts).rect(Part::DesktopIcons).is_none() && xp.access_key('i').is_none());
+        }
+        {
+            let mut q = Properties::new(Sheet::Bevel95, Era::Win95, values());
             q.show_page(3);
             assert_eq!(q.current_page(), Page::Desktop);
             assert!(q.tab_stops().contains(&Part::DesktopIcons));

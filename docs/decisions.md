@@ -11645,7 +11645,8 @@ the captures `private/reference/refs/vm/winxp-truecolor-display-*.png`, each win
   reuse (their desktop colour is the look's), and Bevel95 keeps XP's desktop colour. Its grayed look (Luna's
   disabled button, the swatch framed A1A192, the arrow A1A192) is Bevel95's: XP's capture shows it usable
   (PROVISIONAL; counted apart).
-- **Customize Desktop...**: grayed in step 1 (Desktop Items is step 2).
+- **Customize Desktop...**: grayed in step 1; since step 2 it opens Desktop Items while Bevel95's XP desktop is
+  there (it holds the icons), grayed otherwise.
 - **Remembered** in background.txt as two lines of their own, `xp wallpaper = (None) | Bliss | <full path>` and
   `xp display = center | tile | stretch` (`display::parse_xp`, `with_xp_choice`), written only by XP's OK and Apply,
   every other line kept as it was; an older Bevel95 reads only its looks' keys and skips them. Without them, or
@@ -11671,3 +11672,70 @@ the captures `private/reference/refs/vm/winxp-truecolor-display-*.png`, each win
   `display::tests::xps_choice_has_its_own_lines`, `xp_desktop::ground_tests::the_ground_follows_xps_choice`.
 - **Not tried live**: the owner's desktop and Display Properties are not opened by a builder; the window, Apply and
   the desktop's ground are proved by tests only (private/checklists.md, "XP's Display Properties").
+
+### Step 2: Desktop Items (Customize Desktop...)
+
+- **The window**: XP's "Desktop Items" (`core::display::items::DesktopItems`, the host `ItemsHost` in
+  `platform/win/src/display_window.rs`), 377 x 455 as measured (the classic 377 x 448 picture under XP's 7 taller
+  rows), a dialog of Display Properties placed 29 right and 74 down of it as XP placed it; Display Properties waits
+  while it is open. Laid out from shell32.dll's dialog 29953 at Tahoma 8's 6 x 13 base units from the page's origin
+  (14, 58 in XP's window), checked against `desktop-items-general-ticked` and corrected where the capture differs
+  from the formula: the second row of boxes 1 higher (box at 102, not 103), the second column 1 left (193), the
+  cleanup box 1 higher, the cleanup sentence on the template's own top, the cleanup group's bottom line on the
+  control's last row (the icons group's one row below it, as notes.md found).
+- **One tab, General**: XP's Web tab is Active Desktop's (web pages on the desktop) and is not shown (only tabs that
+  work show, the owner's rule of 2026-11-21).
+- **The boxes**: XP's three, My Documents, My Computer and My Network Places, exactly where XP has them; **Internet
+  Explorer** in the template's own place for it (180, 50: XP's template holds the box, XP SP3 hid it at run time;
+  Bevel95 shows it, because Bevel95's XP desktop can show its Internet Explorer); and a **Recycle Bin** box, which XP
+  never had (XP always showed its Recycle Bin): **ours**, a third row at the template's (19, 73), the "Desktop icons"
+  group 23 rows taller into the empty band above the icon list (4 rows of the band are left between the group and
+  the list; nothing else moves). Access keys: XP's D, M, N, I, and R for the Recycle Bin (free on the page). Each box
+  is grayed (A1A192, Luna's disabled box) for an icon whose program file is missing (`xp_missing`: Internet
+  Explorer without `explorer-web.exe`). The boxes are two-state (XP's were three-state for its per-Start-menu hiding,
+  which Bevel95 does not have). Tab order: XP's four in the template's order, then the Recycle Bin, the list, OK,
+  Cancel; the keyboard starts in the first box.
+- **The icon list**: XP's own, with XP's pictures (`xp_icons`, 32) and names in XP's order: My Computer, My
+  Documents, My Network Places, Recycle Bin (full), Recycle Bin (empty) (shell32 strings 30388, 30389); cells 75
+  apart, the picture 21 into its cell and 3 below the list's top, the words wrapped to 71 and centred; the horizontal
+  Luna scroll bar one white pixel in from the list's inside (as the capture), its thumb 253 of a 291-pixel track
+  (376 pixels of icons in a list 327 wide). A click selects an icon (the words in 316AC5, the picture tinted as XP's
+  Icons view); Left, Right, Home, End and a first letter move the selection. An arrow of the bar moves 16 pixels
+  (PROVISIONAL, not measured); a selected icon while the list does not have the keyboard is drawn in the face colour
+  (PROVISIONAL: not captured). **Change Icon...** and **Restore Default** are drawn grayed (changing pictures is
+  not offered, as in the classic Effects page's decision).
+- **Desktop cleanup**: the group drawn as XP drew it, its sentence, its box (ticked, as XP's default) and Clean
+  Desktop Now all grayed (no cleanup wizard in Bevel95).
+- **What OK, Apply and Cancel do (as XP, measured)**: Desktop Items' OK hands its boxes to Display Properties
+  (`DisplayProperties::take_xp_items`), whose Apply lights; the desktop changes only with Display Properties' Apply
+  or OK (`apply_icons`, then `desktop::change_own_icons`, the classic Effects page's path). Cancel or the X at either
+  level leaves the desktop as it is. Opened again before Apply, Desktop Items shows the page's choice so far
+  (`DisplayProperties::xp_items`).
+- **Where an icon comes back**: to the place it kept (`Desktop::take_off` keeps every place); if another icon lies
+  there now, the first free place from the top of the left column, XP's measured rule (My Network Places alone to the
+  top, My Documents added after under it). `Desktop::put_back` now also keeps the place an icon came back to (so the
+  next one put back goes under it, nothing moving): in every look, it only pins where the icons already stand.
+- **The same state as before**: desktop.txt's `xp hidden =` line and `default_hidden` (`own_icons` read and
+  `change_own_icons` write as for the small Desktop Icons window); desktop.txt's form is unchanged.
+- **Bevel95 Settings under XP**: the Desktop page's "Desktop Icons..." button is gone under the XP style (whatever
+  look lies beneath it), so the small `own_icons` window is no longer reachable there; the 95 look keeps both
+  (`Properties::has_desktop_icons_button`). Delete's question on an own icon under XP ends "...put it back in
+  Display Properties > Desktop > Customize Desktop." (`desktop_icons::put_back_place`).
+- **Compared with the capture** (`core/tests/xp_display_pc.rs`, `xp_desktop_items_match_the_owners_xp`, ignored;
+  every box ticked against XP's three ticked): of the window's 171,535 pixels, 34,351 chrome pixels differ, 2,770 of
+  them by more than 2 levels; inside the words 3,905 (XP's own Tahoma, the step 1 finding); the rest the page's
+  gradient a level or two off (the shared `luna_controls::page`: XP draws its body's first two columns flat F4F3EE,
+  not changed here because it would change every XP sheet; PROVISIONAL). Counted apart: what Bevel95 adds (the two
+  boxes and the taller group: 9,429), what it grays (Change Icon..., Restore Default, the cleanup group's sentence,
+  box and button: 12,832), XP's Web tab (720), the corners (24).
+- **Golden pictures**: new `winxp-display-items` (every box ticked), `winxp-display-items-some` (some unticked),
+  `winxp-display-items-grayed` (Internet Explorer's box grayed), `winxp-display-desktop-customize` (Display
+  Properties with Customize Desktop... live); changed: `winxp-controls-settings-3` (Bevel95 Settings' Desktop page
+  under XP, the Desktop Icons... button gone). `winxp-display-desktop` and `-none` are unchanged (opened without the
+  desktop's icons, Customize Desktop... grayed). Every classic golden picture byte-identical.
+- **Tests**: `display::items::tests` (the boxes, the missing program, the access keys, the list and its bar, the
+  whole way through OK/Apply/Cancel at both levels, the Recycle Bin's row above the list),
+  `desktop_icons::tests::an_xp_icon_put_back_keeps_its_place_or_takes_the_first_free_one`, the Desktop page's button
+  in `properties` (gone under XP over the 95 and 2000 looks, there in 95), the question's words.
+- **Not tried live**: the owner's desktop and Display Properties are not opened by a builder; proved by tests only
+  (private/checklists.md, "XP's Desktop Items").

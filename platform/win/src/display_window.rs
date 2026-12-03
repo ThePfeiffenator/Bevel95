@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use bevel_core::display::form::{DisplayProperties, DisplayWindow, Part};
+use bevel_core::display::items::{self, DesktopItems};
 use bevel_core::display::pattern::{self, PatternWindow};
 use bevel_core::display::{self, Choice, PictureId};
 
@@ -399,6 +400,59 @@ impl Hosted for PatternHost {
     }
 }
 
+/// XP's Desktop Items (Customize Desktop... under the XP style), a dialog of Display Properties.
+pub struct ItemsHost {
+    form: DesktopItems,
+}
+
+impl Hosted for ItemsHost {
+    type F = DesktopItems;
+    fn form(&self) -> &DesktopItems {
+        &self.form
+    }
+    fn form_mut(&mut self) -> &mut DesktopItems {
+        &mut self.form
+    }
+    fn activate(part: items::Part) {
+        activate_items(part);
+    }
+}
+
+/// Opens Desktop Items over Display Properties on the page's choice so far; Display Properties
+/// waits until it closes. Where XP put it: 29 right and 74 down of its owner's corner.
+fn open_items() {
+    let Some(owner) = kit::hwnd::<DisplayHost>() else { return };
+    let Some(Some((icons, missing))) = kit::with::<DisplayHost, _>(|h| h.form.props.xp_items()) else { return };
+    let Some(form) = with_app(|app| DesktopItems::new(icons, missing, &app.fonts())) else { return };
+    let place = |_w: i32, _h: i32| {
+        let mut r = windows_sys::Win32::Foundation::RECT::default();
+        // SAFETY: our own window; a plain query into a local.
+        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect(owner, &mut r) };
+        let s = with_app(|app| app.scale).unwrap_or(bevel_core::scale::Scale::ONE);
+        (r.left + s.len(29), r.top + s.len(74))
+    };
+    if kit::open_dialog(owner, ItemsHost { form }, place).is_some() {
+        log("opened Desktop Items");
+    }
+}
+
+/// Desktop Items' OK hands its boxes to Display Properties (whose Apply lights; the desktop changes
+/// with Display Properties' Apply or OK, as XP's); Cancel and the X throw them away.
+fn activate_items(part: items::Part) {
+    match part {
+        items::Part::Ok => {
+            let chosen = kit::with::<ItemsHost, _>(|h| h.form.chosen());
+            kit::close::<ItemsHost>();
+            if let Some(chosen) = chosen {
+                kit::update::<DisplayHost>(|h| h.form.props.take_xp_items(&chosen));
+            }
+        }
+        items::Part::Cancel | items::Part::TitleClose => kit::close::<ItemsHost>(),
+        items::Part::TitleHelp => crate::window_list::launch("https://support.microsoft.com/windows"),
+        _ => {}
+    }
+}
+
 /// Properties on the desktop's menu (or Alt+Enter on it): Display Properties, or Windows' own
 /// display settings when Bevel95 Settings says so (`windows_display_settings`).
 pub fn open_from_desktop() {
@@ -413,7 +467,7 @@ pub fn open_from_desktop() {
 
 /// Opens Display Properties on the look's choice in effect (or brings it forward).
 pub fn open() {
-    if let Some(hwnd) = kit::hwnd::<PatternHost>().or_else(kit::hwnd::<DisplayHost>) {
+    if let Some(hwnd) = kit::hwnd::<PatternHost>().or_else(kit::hwnd::<ItemsHost>).or_else(kit::hwnd::<DisplayHost>) {
         take_focus(hwnd);
         return;
     }
@@ -466,6 +520,7 @@ pub fn close() {
         *p = None;
     }
     kit::close::<PatternHost>();
+    kit::close::<ItemsHost>();
     kit::close::<DisplayHost>();
     // Its monitor's picture is let go (unless the desktop draws it; a large one the desktop draws
     // is let go too, the desktop having made its own picture from it).
@@ -476,7 +531,7 @@ pub fn close() {
 /// The bar's look, colors or size changed: the windows close (they show the old look's lists;
 /// what was applied stays applied).
 pub fn look_changed() {
-    if kit::hwnd::<DisplayHost>().is_some() || kit::hwnd::<PatternHost>().is_some() {
+    if kit::hwnd::<DisplayHost>().is_some() || kit::hwnd::<PatternHost>().is_some() || kit::hwnd::<ItemsHost>().is_some() {
         close();
     }
     // A live test's choice goes with the look it was made in (it never comes back with it).
@@ -532,6 +587,7 @@ fn activate(part: Part) {
         Part::Cancel | Part::TitleClose => close(),
         Part::TitleHelp => crate::window_list::launch("https://support.microsoft.com/windows"),
         Part::PatternButton => open_pattern(),
+        Part::CustomizeDesktop => open_items(),
         Part::Browse => browse(),
         _ => {}
     }

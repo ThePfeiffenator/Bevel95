@@ -9,13 +9,12 @@
 //! Explorer up to SP1: the XP survey, `private/probes/xp-desktop/notes.md`), never one for the
 //! Recycle Bin; Windows 98's and 2000's Display Properties > Effects listed the desktop's icons to
 //! change their pictures, not to hide them; Windows 95 had neither. This window is Bevel95's own,
-//! drawn with the look's parts (frame, group box, check boxes, push buttons), in every look and
-//! under the XP style (XP's frame comes from the window host); XP's own Customize Desktop window
-//! is a later job with XP's Display Properties.
+//! drawn with the look's parts (frame, group box, check boxes, push buttons).
 //!
-//! Since the same day the window is reached only in the 95 look and under the XP style: in the 98
-//! and 2000 looks Display Properties > Effects is the place (`display::effects`), and Bevel95
-//! Settings' Desktop page has no button there (`Properties::has_desktop_icons_button`).
+//! Since the same day the window is reached only in the 95 look: in the 98 and 2000 looks Display
+//! Properties > Effects is the place (`display::effects`), under the XP style XP's own Desktop Items
+//! (`display::items`, Display Properties > Desktop > Customize Desktop...), and Bevel95 Settings'
+//! Desktop page has no button there (`Properties::has_desktop_icons_button`).
 
 use crate::desktop_icons::System;
 use crate::dialog::{self, TitleButtons};

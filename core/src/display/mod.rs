@@ -16,6 +16,7 @@
 
 pub mod effects;
 pub mod form;
+pub mod items;
 pub mod pattern;
 
 use crate::art::{self, Look};

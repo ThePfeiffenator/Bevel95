@@ -422,6 +422,10 @@ pub struct DisplayProperties {
 
 const NONE: &str = "(None)";
 
+/// What Desktop Items opens on: each icon with whether it shows once applied, and the icons whose
+/// program file is missing.
+pub type XpItems = (Vec<(System, bool)>, Vec<System>);
+
 impl DisplayProperties {
     /// The window as it opens, showing what is in effect for `era`.
     pub fn new(era: Era, applied: Choice) -> DisplayProperties {
@@ -496,6 +500,13 @@ impl DisplayProperties {
     pub fn set_xp_icons(&mut self, icons: Vec<(System, bool, bool)>) {
         self.xp_missing = icons.iter().filter(|i| !i.2).map(|i| i.0).collect();
         self.effects = Some(Effects::new(self.era, icons.into_iter().map(|(s, shown, _)| (s, shown)).collect()));
+    }
+
+    /// What Desktop Items opens on: the page's choice so far (each icon with whether it shows once
+    /// applied) and the icons whose program file is missing. `None` without Bevel95's XP desktop.
+    pub fn xp_items(&self) -> Option<XpItems> {
+        let e = self.effects.as_ref().filter(|_| self.xp)?;
+        Some((e.icons.iter().copied().zip(e.shown.iter().copied()).collect(), self.xp_missing.clone()))
     }
 
     /// Desktop Items' OK: its boxes as the page's choice (nothing changes on the desktop before
@@ -767,8 +778,8 @@ impl DisplayProperties {
             Part::ShowAll => self.effects.as_ref().is_some_and(Effects::any_hidden),
             // XP's Color: Bevel95 keeps XP's desktop colour (grayed, showing it).
             Part::ColorButton => false,
-            // Desktop Items is not built yet (the next step): grayed until it is.
-            Part::CustomizeDesktop => false,
+            // Desktop Items: while Bevel95's XP desktop is there (it holds the icons).
+            Part::CustomizeDesktop => self.xp && self.effects.is_some(),
             _ => true,
         }
     }
