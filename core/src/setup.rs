@@ -4,7 +4,8 @@
 //! set to (Shut Down's option buttons, Taskbar Properties' check boxes and group boxes, push
 //! buttons), on the control kit. No classic Windows had it, so its layout is PROVISIONAL.
 //!
-//! Two pages. The first asks what to do with this copy. Installing goes on to a second page
+//! Two pages. The first asks what to do with this copy (on a first run: install it; a portable
+//! copy is the portable zip since 2026-12-03). Installing goes on to a second page
 //! with the things Bevel95 takes over, each with the owner's default (2026-11-17): the look,
 //! the classic desktop, what the Windows key opens and Start with Windows. The window is drawn
 //! in the look chosen there, as soon as it is chosen.
@@ -45,10 +46,9 @@ pub enum Age {
 /// What OK does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SetupChoice {
-    /// Copy to %LOCALAPPDATA%\Bevel95, shortcuts on the desktop, start it from there.
+    /// Copy to %LOCALAPPDATA%\Bevel95, shortcuts on the desktop, start it from there. (A portable
+    /// copy is the portable zip, unzipped: Setup no longer makes one, the owner, 2026-12-03.)
     Install,
-    /// Keep the settings and the log next to the program, wherever it is.
-    Portable,
     /// Put this copy in the installed one's place.
     Update,
     /// Run this copy as it is.
@@ -89,8 +89,6 @@ pub enum Part {
     StartWithWindows,
     /// "Check for a new version" (brief 125).
     UpdateCheck,
-    /// The first page's "Put shortcuts on the desktop" under Keep it portable (brief 128).
-    PortableShortcuts,
     Back,
     /// OK, Next > or Install (Close on the closing page).
     Ok,
@@ -114,9 +112,6 @@ pub struct Answers {
     pub start_with_windows: bool,
     /// "Check for a new version" (`update_check` in settings.txt; brief 125).
     pub update_check: bool,
-    /// Keep it portable: the copy's two desktop shortcuts are made (brief 128; ticked). Not a
-    /// line of settings.txt: the portable copy records what it made in its own folder.
-    pub portable_shortcuts: bool,
 }
 
 impl Default for Answers {
@@ -129,7 +124,6 @@ impl Default for Answers {
             windows_key: defaults.windows_key,
             start_with_windows: false,
             update_check: defaults.update_check,
-            portable_shortcuts: true,
         }
     }
 }
@@ -175,26 +169,20 @@ pub fn already_running(version: &str) -> String {
     format!("{} {version} is already installed and running.", crate::product_name!())
 }
 
-/// What Portable says, and does nothing else, in a folder that already holds another program's
-/// settings.txt (the safety review of 2026-11-18, A3). PROVISIONAL wording.
-pub const FOREIGN_SETTINGS: &str = concat!(
-    "This folder already holds another program's settings.txt, so ",
+/// What the one file says, and does nothing else, when it is started in a folder that holds a
+/// portable copy (Bevel95's own settings.txt), which earlier versions' Setup made (the owner,
+/// 2026-12-03: Setup no longer makes portable copies; the portable zip does). PROVISIONAL wording.
+pub const PORTABLE_COPY_HERE: &str = concat!(
+    "This folder holds a portable copy of ",
     crate::product_name!(),
-    " cannot keep its own settings here.\n\nPut ",
+    ". This file does not change it.\n\nTo update a portable copy, exit ",
     crate::product_name!(),
-    " into a folder of its own and start it there, or choose Install. Nothing was changed."
+    ", then unzip the new portable zip (from the same download page) over this folder. When Windows asks, keep your \
+     own settings.txt, so your settings stay.\n\nTo install ",
+    crate::product_name!(),
+    " on this computer instead, start this file from another folder, such as your Downloads folder.\n\nNothing was changed."
 );
-/// What Portable says, and does nothing else, in a folder whose settings.txt another program holds
-/// open, so that it cannot be read to tell whose it is (the third safety review of 2026-11-18,
-/// A1). PROVISIONAL wording.
-pub const SETTINGS_IN_USE: &str = concat!(
-    "This folder holds a settings.txt that another program has open just now, so ",
-    crate::product_name!(),
-    " cannot tell whether it is its own.\n\nClose that program and start ",
-    crate::product_name!(),
-    " again, put it into a folder of its own, or choose Install. Nothing was changed."
-);
-/// What Portable says, and does nothing else, in a folder whose settings.txt cannot be read for a
+/// What every companion says, and does nothing else, beside a settings.txt that cannot be read for a
 /// lasting reason (access denied, a damaged file), so that it cannot tell whose it is (the fifth
 /// safety review of 2026-11-18, B2: it asked the person to close a program that did not exist).
 /// PROVISIONAL wording.
@@ -221,8 +209,6 @@ const START_LABEL: &str = concat!("&Start ", crate::product_name!(), " when Wind
 const DESKTOP_LABEL: &str = "Show the classic &desktop";
 /// The check for a new version (brief 125), ticked.
 const UPDATE_LABEL: &str = "Check for a &new version";
-/// Under Keep it portable (brief 128), ticked; usable only while that choice is chosen.
-const PORTABLE_SHORTCUTS_LABEL: &str = "Put shortcuts on the &desktop";
 const QUESTIONS: &str = concat!(
     "Choose how ",
     crate::product_name!(),
@@ -304,10 +290,7 @@ impl Setup {
     /// The choices offered, in order, with their labels.
     pub fn choices(&self) -> Vec<(SetupChoice, &'static str)> {
         match self.kind {
-            SetupKind::FirstRun => vec![
-                (SetupChoice::Install, "&Install it on this computer, with shortcuts on the desktop"),
-                (SetupChoice::Portable, "Keep it &portable: settings and log next to this file"),
-            ],
+            SetupKind::FirstRun => vec![(SetupChoice::Install, "&Install it on this computer, with shortcuts on the desktop")],
             SetupKind::OtherCopy { age, can_run } => {
                 let update = match age {
                     Age::Newer => concat!("&Update the installed ", crate::product_name!(), " with this newer copy"),
@@ -335,7 +318,12 @@ impl Setup {
             (Page::Questions, _) => QUESTIONS,
             (Page::Done(Finished::Installed), _) => concat!(crate::product_name!(), " is installed and was started."),
             (Page::Done(Finished::Updated), _) => concat!(crate::product_name!(), " was updated and started."),
-            (_, SetupKind::FirstRun) => concat!(crate::product_name!(), " is not set up on this computer yet. How do you want to use it?"),
+            // (A portable copy is the portable zip, from the same download page: the owner,
+            // 2026-12-03.)
+            (_, SetupKind::FirstRun) => concat!(
+                crate::product_name!(),
+                " is not set up on this computer yet. For a portable copy, download the portable zip instead."
+            ),
             (_, SetupKind::OtherCopy { .. }) => {
                 concat!(crate::product_name!(), " is already installed on this computer. What do you want to do with this copy?")
             }
@@ -387,17 +375,11 @@ impl Setup {
 
     pub fn enabled(&self, part: Part) -> bool {
         match part {
-            Part::PortableShortcuts => self.chosen() == SetupChoice::Portable,
             // Windows 7 shows no desktop of Bevel95's (`BarCommand::shows_nothing_under`): the
             // box is grayed with its tick kept, written as it stands (XP has its own desktop).
             Part::Desktop => self.answers.style != BarStyle::Seven,
             _ => true,
         }
-    }
-
-    /// Whether the first page offers Keep it portable (and with it the shortcuts' box).
-    fn offers_portable(&self) -> bool {
-        self.choices().iter().any(|&(c, _)| c == SetupChoice::Portable)
     }
 }
 
@@ -453,11 +435,6 @@ pub fn layout(s: &Setup, font: &Font) -> SetupLayout {
         Page::Choose => {
             for (i, (_, label)) in s.choices().iter().enumerate() {
                 parts.push((Part::Option(i), option_rect(font, OPTION_X, y, label)));
-                y += ROW;
-            }
-            // Brief 128: under Keep it portable, set in to its label, its own box.
-            if s.offers_portable() {
-                parts.push((Part::PortableShortcuts, check_rect(font, OPTION_X + 17, y, PORTABLE_SHORTCUTS_LABEL)));
                 y += ROW;
             }
         }
@@ -581,10 +558,6 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, s: &Setup, l: &
                 paint_check(fb, theme, font, r, START_LABEL, s.answers.start_with_windows, held(part), focused, keys);
             }
             Part::UpdateCheck => paint_check(fb, theme, font, r, UPDATE_LABEL, s.answers.update_check, held(part), focused, keys),
-            Part::PortableShortcuts => {
-                let enabled = s.enabled(part);
-                paint_check_in(fb, theme, font, r, PORTABLE_SHORTCUTS_LABEL, s.answers.portable_shortcuts, held(part), focused, keys, enabled);
-            }
             Part::Back | Part::Ok | Part::Cancel | Part::TitleClose | Part::Support => {}
         }
     }
@@ -647,9 +620,6 @@ impl SetupWindow {
             Part::Desktop if self.setup.enabled(part) => self.setup.answers.desktop = !self.setup.answers.desktop,
             Part::StartWithWindows => self.setup.answers.start_with_windows = !self.setup.answers.start_with_windows,
             Part::UpdateCheck => self.setup.answers.update_check = !self.setup.answers.update_check,
-            Part::PortableShortcuts if self.setup.enabled(part) => {
-                self.setup.answers.portable_shortcuts = !self.setup.answers.portable_shortcuts;
-            }
             _ => {}
         }
     }
@@ -693,10 +663,7 @@ impl kit::Form for SetupWindow {
     }
     fn tab_stops(&self) -> Vec<Part> {
         match self.setup.page {
-            Page::Choose => [Part::Option(self.setup.choice), Part::PortableShortcuts, Part::Ok, Part::Cancel]
-                .into_iter()
-                .filter(|&p| p != Part::PortableShortcuts || self.setup.enabled(p))
-                .collect(),
+            Page::Choose => vec![Part::Option(self.setup.choice), Part::Ok, Part::Cancel],
             Page::Questions => [
                 Part::Look(self.setup.look_index()),
                 Part::Desktop,
@@ -752,9 +719,6 @@ impl kit::Form for SetupWindow {
             Page::Choose => {
                 if let Some(i) = self.setup.choices().iter().position(|(_, label)| has_key(label, ch)) {
                     self.choose(i);
-                } else if self.setup.offers_portable() && self.setup.enabled(Part::PortableShortcuts) && has_key(PORTABLE_SHORTCUTS_LABEL, ch) {
-                    self.setup.focus = Part::PortableShortcuts;
-                    self.toggle(Part::PortableShortcuts);
                 } else if has_key(self.setup.ok_label(), ch) {
                     return vec![Effect::Activate(Part::Ok)];
                 }
@@ -793,7 +757,7 @@ impl kit::Form for SetupWindow {
     }
     fn space(&mut self) -> Vec<Effect<Part>> {
         match self.setup.focus {
-            f @ (Part::Desktop | Part::StartWithWindows | Part::UpdateCheck | Part::PortableShortcuts) => self.toggle(f),
+            f @ (Part::Desktop | Part::StartWithWindows | Part::UpdateCheck) => self.toggle(f),
             f @ (Part::Ok | Part::Cancel | Part::Back | Part::Support) => return vec![Effect::Activate(f)],
             _ => {}
         }
@@ -813,14 +777,9 @@ impl kit::Form for SetupWindow {
                 self.choose_key(i);
                 Press::Done
             }
-            // Grayed out (the portable box while Install is chosen, the desktop under 7): a press
-            // does nothing.
-            Some(p @ (Part::PortableShortcuts | Part::Desktop)) if !self.setup.enabled(p) => Press::Nothing,
+            // Grayed out (the desktop under 7): a press does nothing.
+            Some(Part::Desktop) if !self.setup.enabled(Part::Desktop) => Press::Nothing,
             Some(p @ (Part::Desktop | Part::StartWithWindows | Part::UpdateCheck | Part::Back | Part::Ok | Part::Cancel | Part::Support)) => {
-                self.setup.focus = p;
-                Press::Hold(p)
-            }
-            Some(p @ Part::PortableShortcuts) => {
                 self.setup.focus = p;
                 Press::Hold(p)
             }
@@ -830,7 +789,7 @@ impl kit::Form for SetupWindow {
     }
     fn release(&mut self, part: Part) -> Vec<Effect<Part>> {
         match part {
-            Part::Desktop | Part::StartWithWindows | Part::UpdateCheck | Part::PortableShortcuts => {
+            Part::Desktop | Part::StartWithWindows | Part::UpdateCheck => {
                 self.toggle(part);
                 Vec::new()
             }
@@ -891,57 +850,33 @@ mod tests {
         }
     }
 
+    /// The owner, 2026-12-03: the Portable choice left Setup (the portable zip covers it). A first
+    /// run offers Install alone, says where a portable copy comes from, and goes on to the
+    /// questions; no letter chooses anything else.
     #[test]
-    fn first_run_offers_install_or_portable() {
+    fn first_run_offers_install_alone() {
         let mut w = SetupWindow::new(Setup::new(SetupKind::FirstRun), &font());
         let mut c = Controller::default();
-        assert_eq!(w.setup.chosen(), SetupChoice::Install);
+        let chosen: Vec<SetupChoice> = w.setup.choices().iter().map(|&(c, _)| c).collect();
+        assert_eq!(chosen, [SetupChoice::Install]);
+        assert!(w.layout.rect(Part::Option(1)).is_none());
+        assert!(w.layout.lines.join(" ").contains("For a portable copy, download the portable zip instead."), "{:?}", w.layout.lines);
         assert_eq!(w.setup.ok_label(), "&Next >", "installing goes on to the questions");
         assert!(w.layout.rect(Part::StartWithWindows).is_none() && w.layout.rect(Part::Back).is_none());
+        assert_eq!(w.tab_stops(), [Part::Option(0), Part::Ok, Part::Cancel]);
         c.key(&mut w, Key::Tab, Mods::default());
         assert_eq!(w.setup.focus, Part::Ok);
-        // portable: OK finishes at once
+        // The old access keys of the portable choice and its box do nothing now.
+        c.key(&mut w, Key::Down, Mods::default());
         w.access('p');
-        assert_eq!(w.setup.chosen(), SetupChoice::Portable);
-        assert_eq!(w.setup.ok_label(), "OK");
-        assert!(!w.setup.leads_on());
-        assert_eq!(c.key(&mut w, Key::Enter, Mods::default()), vec![Effect::Activate(Part::Ok)]);
+        w.access('d');
+        assert_eq!(w.setup.chosen(), SetupChoice::Install);
         assert_eq!(c.key(&mut w, Key::Escape, Mods::default()), vec![Effect::Activate(Part::Cancel)]);
-        assert!(w.setup.ok());
-    }
-
-    /// Brief 128: under Keep it portable, "Put shortcuts on the desktop", ticked; grayed out (no
-    /// press, no key, no Tab stop) while Install is chosen; a whole click or Alt+D flips it once
-    /// Portable is chosen; it goes into the answers. Another copy's page has no such box.
-    #[test]
-    fn keep_it_portable_offers_the_desktop_shortcuts() {
-        let mut w = SetupWindow::new(Setup::new(SetupKind::FirstRun), &font());
-        let mut c = Controller::default();
-        let r = w.layout.rect(Part::PortableShortcuts).expect("on the first page");
-        let portable = w.layout.rect(Part::Option(1)).unwrap();
-        assert_eq!((r.x, r.y), (portable.x + 17, portable.y + ROW), "set in under Keep it portable");
-        assert!(w.setup.answers.portable_shortcuts, "ticked");
-        // Install chosen: grayed out.
-        assert!(!w.setup.enabled(Part::PortableShortcuts));
-        assert!(!w.tab_stops().contains(&Part::PortableShortcuts));
-        let mut effects = c.mouse_down(&mut w, r.x + 3, r.y + 3);
-        effects.extend(c.mouse_up(&mut w, r.x + 3, r.y + 3));
-        assert!(effects.is_empty() && w.setup.answers.portable_shortcuts, "a click changes nothing");
-        c.access(&mut w, 'd');
-        assert!(w.setup.answers.portable_shortcuts, "nor its key");
-        // Portable chosen: usable.
-        w.access('p');
-        assert!(w.setup.enabled(Part::PortableShortcuts));
-        assert_eq!(w.tab_stops(), [Part::Option(1), Part::PortableShortcuts, Part::Ok, Part::Cancel]);
-        c.mouse_down(&mut w, r.x + 3, r.y + 3);
-        c.mouse_up(&mut w, r.x + 3, r.y + 3);
-        assert!(!w.setup.answers.portable_shortcuts, "a whole click unticks it");
-        c.access(&mut w, 'd');
-        assert!(w.setup.answers.portable_shortcuts, "Alt+D ticks it again");
-        assert_eq!(w.setup.chosen(), SetupChoice::Portable, "the choice stays");
-        // The page is one row taller than before; another copy's has no box.
-        let other = SetupWindow::new(Setup::new(SetupKind::OtherCopy { age: Age::Newer, can_run: true }), &font());
-        assert!(other.layout.rect(Part::PortableShortcuts).is_none());
+        // Every line fits the window.
+        for line in &w.layout.lines {
+            assert!(TEXT_X + font().measure(line) <= WIDTH - TEXT_X, "{line}");
+        }
+        assert!(PORTABLE_COPY_HERE.contains("unzip the new portable zip") && PORTABLE_COPY_HERE.ends_with("Nothing was changed."));
     }
 
     #[test]
@@ -960,8 +895,7 @@ mod tests {
                 desktop: true,
                 windows_key: WindowsKey::Find,
                 start_with_windows: false,
-                update_check: true,
-                portable_shortcuts: true
+                update_check: true
             }
         );
         assert_eq!(w.setup.focus, Part::Look(0));
@@ -1018,7 +952,6 @@ mod tests {
             windows_key: WindowsKey::Start,
             start_with_windows: true,
             update_check: false,
-            portable_shortcuts: false,
         };
         let text = answers.settings(config::DEFAULT_FILE);
         let (settings, warnings) = config::parse(&text);

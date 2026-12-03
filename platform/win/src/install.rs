@@ -4,8 +4,9 @@
 //! - on a PC where nothing is set up: install it (copy to %LOCALAPPDATA%\Bevel95 with its
 //!   programs in programs\, the two desktop shortcuts that tools\install.ps1 makes on the
 //!   owner's PC, the entry in Windows' list of installed apps; the second page asks the look,
-//!   the classic desktop, the Windows key and Start with Windows) or keep it portable
-//!   (settings.txt and the log next to the file, `log::data_dir`);
+//!   the classic desktop, the Windows key and Start with Windows). A portable copy is the portable
+//!   zip, unzipped (since 2026-12-03 Setup no longer makes one); the one file started in a portable
+//!   copy's folder changes nothing there and says how a portable copy is updated;
 //! - where Bevel95 is installed: update the installed copy with this one, just run this one (a
 //!   copy as built only: the one file's programs are only inside it), or remove Bevel95 (also
 //!   from the installed copy itself: `bevel95 --setup`, and from Windows' list of installed
@@ -181,9 +182,18 @@ pub fn setup(forced: bool) -> bool {
     if here_installed && !forced {
         return true;
     }
+    // The one file in a folder that holds a portable copy (earlier versions' Setup made such
+    // folders; the owner, 2026-12-03: Setup no longer does): it changes nothing there and says how a
+    // portable copy is updated. Only the one file that IS that copy's bar (renamed bevel95.exe by an
+    // earlier Setup's Portable, with its programs beside it) still runs as that copy.
+    if portable && is_one_file(&exe) && !one_file_is_the_portable_bar(&exe) {
+        log("setup: the one file was started in a folder that holds a portable copy; said how to update it, nothing was changed");
+        message(bevel_core::setup::PORTABLE_COPY_HERE, MB_OK | MB_ICONINFORMATION);
+        return false;
+    }
     // A portable copy, or a PC set up before this window existed, runs without Setup, but never
     // the one file without its programs beside it (an outside review of 2026-11-18: it ran as a
-    // bar without them): Setup shows for it instead, which can unpack them.
+    // bar without them): Setup shows for it instead.
     let without_setup = runs_without_setup(&exe);
     if portable && !forced && without_setup {
         return true;
@@ -270,7 +280,7 @@ pub fn setup(forced: bool) -> bool {
             }
         }
     };
-    // (A first run logs only once it has a place: nothing is left behind by Cancel or Portable.)
+    // (A first run logs only once it has a place: nothing is left behind by Cancel.)
     let Some((choice, answers)) = answer else {
         if kind != SetupKind::FirstRun {
             log("setup: cancelled");
@@ -282,7 +292,6 @@ pub fn setup(forced: bool) -> bool {
     }
     match choice {
         SetupChoice::Install => install(&exe, &bundle, &dir, &answers),
-        SetupChoice::Portable => portable_here(&exe, &bundle, answers.portable_shortcuts),
         SetupChoice::Update => update(&bundle, &dir),
         // Offered only to a copy as built (`other_copy`); the one file never runs as a bar here.
         SetupChoice::RunThisCopy => !bundle.packed,
@@ -298,6 +307,13 @@ pub fn setup(forced: bool) -> bool {
 /// would be a bar without its programs. A copy as built keeps today's way.
 fn runs_without_setup(exe: &Path) -> bool {
     !is_one_file(exe) || programs_beside(exe)
+}
+
+/// Whether the one file `exe`, started in a portable copy's folder, is that copy's own bar: named
+/// bevel95.exe (as an earlier Setup's Portable left it when the one file was so named), with all
+/// its programs beside it. Any other one file there changes nothing (`PORTABLE_COPY_HERE`).
+fn one_file_is_the_portable_bar(exe: &Path) -> bool {
+    exe.file_name().is_some_and(|n| n.eq_ignore_ascii_case(package::BAR)) && programs_beside(exe)
 }
 
 /// Whether the file `exe` is the released one file (a package's trailer at its end; only the
@@ -512,8 +528,7 @@ fn log_place() -> String {
 
 /// Setup's own window could not be shown: the reason is in the log, always (where the window
 /// failed). Setup asks through Windows' own message windows instead (a first run: "Install?" with
-/// the second page's defaults; only after its No, "a portable copy here instead?"; another copy
-/// over an installed one: "Update?"). Every question is Yes or No with No as the default, and a No
+/// the second page's defaults; another copy over an installed one: "Update?"). Every question is Yes or No with No as the default, and a No
 /// or a closed box does nothing. `None`: nothing was chosen (or could be offered); else the choice
 /// with the defaults.
 fn ask_plainly(kind: SetupKind, ask: impl Fn(&str, MESSAGEBOX_STYLE) -> i32) -> Option<(SetupChoice, Answers)> {
@@ -528,14 +543,8 @@ fn ask_plainly(kind: SetupKind, ask: impl Fn(&str, MESSAGEBOX_STYLE) -> i32) -> 
                 &format!("{NAME} Setup's own window could not be shown (the reason is in the log:\n{place}).\n\nInstall {NAME} for you on this PC?\n\nYes: install it into your user folder and start it (the classic desktop on, the Windows key opens Quick Search, not started with Windows: Bevel95 Settings changes these later).\nNo: nothing is installed."),
                 MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2,
             );
-            if install == IDYES {
-                return Some((SetupChoice::Install, Answers::default()));
-            }
-            let portable = ask(
-                &format!("Nothing was installed.\n\nUnpack a portable copy of {NAME} into this file's folder instead?\n\nYes: unpack it there and start it (its settings and log stay in that folder).\nNo: nothing is done."),
-                MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2,
-            );
-            (portable == IDYES).then(|| (SetupChoice::Portable, Answers { portable_shortcuts: false, ..Answers::default() }))
+            // (A portable copy is the portable zip since 2026-12-03: nothing else is offered.)
+            (install == IDYES).then(|| (SetupChoice::Install, Answers::default()))
         }
         SetupKind::OtherCopy { age: Age::Newer, .. } => (ask(
             &format!("{NAME} Setup's own window could not be shown (the reason is in the log:\n{place}).\n\nUpdate the installed {NAME} with this copy?\n\nYes: update it and start it (its settings are kept).\nNo: nothing is changed."),
@@ -931,31 +940,19 @@ fn install(exe: &Path, bundle: &Bundle, dir: &Path, answers: &Answers) -> bool {
             return failed(&e);
         }
     };
-    let (bar, rest): (Vec<&Staged>, Vec<&Staged>) = staged.iter().partition(|s| s.shown == package::BAR);
-    let (art, programs): (Vec<&Staged>, Vec<&Staged>) = rest.into_iter().partition(|s| s.shown == package::ART);
     // The art file first, then the bar (the bar never stands beside pictures that do not fit it:
-    // decisions.md, "The shared art file"); the one replaced renamed aside first (`place_art`).
-    let mut old_art = OldArt::default();
-    if let Some(art) = art.first() {
-        match place_art(dir, art) {
-            Ok(old) => old_art = old,
-            Err(e) => {
-                bar.iter().chain(&programs).for_each(|s| s.discard());
-                log(&format!("setup: could not copy to {} ({e}); nothing was changed", path_kind(&dir.join(package::ART))));
-                return failed(&e);
-            }
+    // decisions.md, "The shared art file"), the companions last (`place_in_order`).
+    let placed = match place_in_order(staged, dir, 1) {
+        Ok(placed) => placed,
+        Err(NotPlaced::Art(e)) => {
+            log(&format!("setup: could not copy to {} ({e}); nothing was changed", path_kind(&dir.join(package::ART))));
+            return failed(&e);
         }
-    }
-    if let Some(bar) = bar.first()
-        && let Err(e) = bar.commit()
-    {
-        programs.iter().for_each(|s| s.discard());
-        if !art.is_empty() {
-            put_back_art(dir, &old_art);
+        Err(NotPlaced::Bar(e)) => {
+            log(&format!("setup: could not copy to {} ({e}); nothing was changed", path_kind(&installed)));
+            return failed(&e);
         }
-        log(&format!("setup: could not copy to {} ({e}); nothing was changed", path_kind(&installed)));
-        return failed(&e);
-    }
+    };
     let settings = dir.join("settings.txt");
     // In the installed folder settings.txt is Bevel95's own and is written (its mark put back if
     // it was removed); one that cannot be read, or is read-only, is kept, and then Setup says the
@@ -984,13 +981,7 @@ fn install(exe: &Path, bundle: &Bundle, dir: &Path, answers: &Answers) -> bool {
             MB_OK | MB_ICONWARNING,
         );
     }
-    if !art.is_empty() {
-        log(&format!("setup: installed {ART_NAME} ({})", package::ART));
-    }
-    let programs: Vec<Staged> = staged.into_iter().filter(|s| s.shown != package::BAR && s.shown != package::ART).collect();
-    let placed = place_programs(&programs, dir);
     placed.lines.iter().for_each(|line| log(line));
-    settle_old_art(dir, &placed.left);
     make_shortcuts(&installed, dir);
     if answers.start_with_windows {
         autostart::set_on_for(&installed);
@@ -1004,151 +995,62 @@ fn install(exe: &Path, bundle: &Bundle, dir: &Path, answers: &Answers) -> bool {
     not_started_here(bundle, &format!("{NAME} was installed in\n{}\nbut could not be started.\n\nStart it with the {NAME} shortcut on your desktop.", dir.display()))
 }
 
-/// What `folder` holds under the name settings.txt that keeps it from being a portable copy's
-/// folder: Setup's message for it, or None when there is none or it is Bevel95's own. Anything of
-/// that name that is not provably Bevel95's: another program's (`FOREIGN_SETTINGS`), one held
-/// open so that it cannot be read just now (`SETTINGS_IN_USE`, the third safety review of
-/// 2026-11-18, A1), or one that cannot be read for a lasting reason (`SETTINGS_UNREADABLE`, the
-/// fifth review, B2).
-fn foreign_settings(folder: &Path) -> Option<&'static str> {
-    use bevel_winkit::log::Owner;
-    let settings = folder.join("settings.txt");
-    if fs::symlink_metadata(&settings).is_err() {
-        return None;
-    }
-    match bevel_winkit::log::settings_owner(&settings) {
-        Owner::Ours => None,
-        Owner::NotKnown => Some(bevel_core::setup::SETTINGS_IN_USE),
-        Owner::Unreadable => Some(bevel_core::setup::SETTINGS_UNREADABLE),
-        Owner::Foreign | Owner::Missing => Some(bevel_core::setup::FOREIGN_SETTINGS),
-    }
+/// Why the written files could not be put in place (`place_in_order`): the copy is as it was.
+#[derive(Debug)]
+enum NotPlaced {
+    /// The art file could not be put in place: nothing else was.
+    Art(std::io::Error),
+    /// The bar could not be replaced (it runs): the art file as it was came back, and no companion
+    /// changed.
+    Bar(std::io::Error),
 }
 
-/// Whether `folder` holds a settings.txt (or anything of that name) that is not Bevel95's own.
-#[cfg(test)]
-fn holds_foreign_settings(folder: &Path) -> bool {
-    foreign_settings(folder).is_some()
-}
-
-/// Portable: settings.txt next to this file. From the one file, its programs are unpacked beside
-/// it (programs\, and the bar as bevel95.exe, which the companions look for) and that bar starts.
-/// `shortcuts` (brief 128): the copy's two desktop shortcuts are made too, pointing at that bar
-/// (`portable_links`); without it nothing leaves the folder.
-fn portable_here(exe: &Path, bundle: &Bundle, shortcuts: bool) -> bool {
-    let Some(folder) = exe.parent() else { return false };
-    let settings = folder.join("settings.txt");
-    // Another program's settings.txt, or one that cannot be read to tell: nothing is written (a
-    // first run logs nothing either).
-    if let Some(said) = foreign_settings(folder) {
-        message(said, MB_OK | MB_ICONWARNING);
-        return false;
-    }
-    let cannot = concat!(bevel_core::product_name!(), " cannot write its settings and programs next to this file (is the folder read-only?).\n\nNothing was changed.");
-    let bar = folder.join(package::BAR);
-    let staged = if bundle.packed {
-        match stage_all(bundle, folder, !same_file(exe, &bar)) {
-            Ok(staged) => staged,
-            Err(_) => {
-                message(cannot, MB_OK | MB_ICONWARNING);
-                return false;
-            }
-        }
-    } else {
-        Vec::new()
-    };
-    if !settings.is_file() && state_file::change_settings(&settings, str::to_string).is_err() {
-        staged.iter().for_each(Staged::discard);
-        message(cannot, MB_OK | MB_ICONWARNING);
-        return false;
-    }
-    // This run is told what Setup just made of its folder (it decided "installed" at its start,
-    // when no settings.txt was there), so its log and the bar it runs keep their data here.
-    bevel_winkit::log::became_portable(folder);
-    log("setup: portable (settings and log next to the program)");
-    let placed = match place_portable(staged, folder) {
-        Ok(placed) => placed,
-        Err(said) => {
-            message(&said, MB_OK | MB_ICONWARNING);
-            return false;
-        }
-    };
-    placed.lines.iter().for_each(|line| log(line));
-    tell_left("set up", &placed.left);
-    // The desktop shortcuts, if asked: to the bar this folder runs (the unpacked bevel95.exe, or a
-    // copy as built itself).
-    if shortcuts {
-        let target = if bundle.packed { bar.clone() } else { exe.to_path_buf() };
-        match desktop_dir() {
-            Some(desktop) => {
-                audio::init();
-                let made = crate::portable_links::make(folder, &desktop, &target);
-                if let Some(text) = crate::portable_links::said(&made) {
-                    message(&text, MB_OK | MB_ICONINFORMATION);
-                }
-            }
-            None => log("setup: portable, but the desktop's folder is not known; no shortcut was made"),
-        }
-    }
-    if bundle.packed && !same_file(exe, &bar) {
-        // The unpacked bar is the portable copy from now on, and is told so. The one file itself
-        // never runs as the bar (an outside review of 2026-11-18).
-        if start_with(&bar, folder, &[bevel_winkit::log::PORTABLE_FLAG]) {
-            return false;
-        }
-        return not_started_here(bundle, &format!("{NAME} was set up in this folder but could not be started.\n\nStart {} in this folder.", package::BAR));
-    }
-    // The one file named bevel95.exe is the portable bar itself, but only with all its programs
-    // beside it now (one that could not be put in place and was not there before would be
-    // missing).
-    if bundle.packed && !programs_beside(exe) {
-        log("setup: portable, but not every program could be put beside it; it does not run");
-        message(&format!("{NAME} could not put all its programs in this folder.\n\nClose any of them that is open and run this file again."), MB_OK | MB_ICONWARNING);
-        return false;
-    }
-    true
-}
-
-/// Portable's files put in place in `folder` in Install's and Update's order (the review of
-/// 2026-12-03, finding 3): the art file first (the one it replaces renamed aside, `place_art`), the
-/// bar right after, the companions last. When the art file cannot be put in place nothing else
-/// is; when the bar cannot be replaced (the portable bar runs from there), the art file as it was
-/// comes back and the companions are left as they were: the old bar still fits its pictures (and
-/// finds them under their old name should the put-back fail). An error: what to tell the person.
-fn place_portable(staged: Vec<Staged>, folder: &Path) -> Result<Placed, String> {
+/// The written files put in place in `dir` in the order Install and Update keep (decisions.md,
+/// "The shared art file"; the review of 2026-12-03, finding 3): the art file first (the one it
+/// replaces renamed aside, `place_art`), the bar right after (tried `tries` times, 300 ms apart: an
+/// old bar may still be ending), the companions last; then the old art files are settled
+/// (`settle_old_art`). When the art file cannot be put in place nothing else is; when the bar
+/// cannot be replaced, the art file as it was comes back and the companions are left as they
+/// were: the old bar still fits its pictures (and finds them under their old name should the
+/// put-back fail). A companion that runs is left as it was (`Placed::left`).
+fn place_in_order(staged: Vec<Staged>, dir: &Path, tries: usize) -> Result<Placed, NotPlaced> {
     let (bar, rest): (Vec<Staged>, Vec<Staged>) = staged.into_iter().partition(|s| s.shown == package::BAR);
     let (art, programs): (Vec<Staged>, Vec<Staged>) = rest.into_iter().partition(|s| s.shown == package::ART);
     let mut old_art = OldArt::default();
     if let Some(a) = art.first() {
-        match place_art(folder, a) {
+        match place_art(dir, a) {
             Ok(old) => old_art = old,
             Err(e) => {
                 bar.iter().chain(&programs).for_each(Staged::discard);
-                log(&format!("setup: portable: could not put {ART_NAME} ({}) in place ({e}); nothing else was put in place", package::ART));
-                return Err(format!(
-                    "{NAME} could not put its pictures file {} in this folder\n({e}).\n\nThe programs in this folder were left as they were.",
-                    package::ART
-                ));
+                return Err(NotPlaced::Art(e));
             }
         }
     }
-    if let Some(b) = bar.first()
-        && let Err(e) = b.commit()
-    {
-        programs.iter().for_each(Staged::discard);
-        if !art.is_empty() {
-            put_back_art(folder, &old_art);
+    if let Some(b) = bar.first() {
+        let mut result = Err(std::io::Error::other("not tried"));
+        for i in 0..tries.max(1) {
+            if i > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(300)); // the old one may still be ending
+            }
+            result = fs::rename(&b.temp, &b.target);
+            if result.is_ok() {
+                break;
+            }
         }
-        log(&format!("setup: portable: could not replace {} ({e}); the earlier {} was put back, nothing else changed", package::BAR, package::ART));
-        return Err(format!(
-            "{NAME} could not replace {} in this folder\n({e}). It is probably running.\n\nClose the {NAME} that runs from this folder and run this file again. The programs in this folder were left as they were.",
-            package::BAR
-        ));
+        if let Err(e) = result {
+            b.discard();
+            programs.iter().for_each(Staged::discard);
+            if !art.is_empty() {
+                put_back_art(dir, &old_art);
+            }
+            return Err(NotPlaced::Bar(e));
+        }
     }
-    let mut placed = place_programs(&programs, folder);
+    let mut placed = place_programs(&programs, dir);
     if !art.is_empty() {
         placed.lines.insert(0, format!("setup: installed {ART_NAME} ({})", package::ART));
     }
-    settle_old_art(folder, &placed.left);
+    settle_old_art(dir, &placed.left);
     Ok(placed)
 }
 
@@ -1165,8 +1067,6 @@ fn update(bundle: &Bundle, dir: &Path) -> bool {
             return false;
         }
     };
-    let (bar, rest): (Vec<Staged>, Vec<Staged>) = staged.into_iter().partition(|s| s.shown == package::BAR);
-    let (art, programs): (Vec<Staged>, Vec<Staged>) = rest.into_iter().partition(|s| s.shown == package::ART);
     let was_running = close_running_bar(&installed);
     // An old bar whose windows are gone but which is still finishing a copy or move of the
     // owner's files (decisions.md, "File jobs outlive their window") cannot be replaced, and is
@@ -1174,7 +1074,7 @@ fn update(bundle: &Bundle, dir: &Path) -> bool {
     // that was running (the old version) is started again meanwhile.
     let still = wait_for_copies(&installed, std::process::id(), FINISH_WAIT);
     if !still.is_empty() {
-        bar.iter().chain(&art).chain(&programs).for_each(Staged::discard);
+        staged.iter().for_each(Staged::discard);
         let said = still_running_message(&still, true);
         log(&format!(
             "setup: {} copy(ies) of bevel95.exe still run ({}); nothing was changed",
@@ -1192,51 +1092,23 @@ fn update(bundle: &Bundle, dir: &Path) -> bool {
     // milliseconds between finds a file that does not fit it and says so (or its own under the old
     // name); a running game mapped its file when it started and keeps reading its own old bytes.
     // If the bar cannot be replaced, the old art file is put back, so the old bar still fits its
-    // pictures. The one replaced is renamed aside first, for a companion left open (`place_art`).
-    let mut old_art = OldArt::default();
-    if let Some(a) = art.first() {
-        match place_art(dir, a) {
-            Ok(old) => old_art = old,
-            Err(e) => {
-                bar.iter().chain(&programs).for_each(Staged::discard);
-                log(&format!("setup: could not replace {} ({e}); nothing was changed", path_kind(&dir.join(package::ART))));
-                if was_running {
-                    start(&installed, dir);
-                }
-                message(&format!("{NAME} could not replace\n{}\n({e}).\n\nNothing was changed.", dir.join(package::ART).display()), MB_OK | MB_ICONWARNING);
-                return false;
-            }
-        }
-    }
-    if let Some(bar) = bar.first() {
-        let mut copied = Err(std::io::Error::other("not tried"));
-        for _ in 0..10 {
-            copied = fs::rename(&bar.temp, &bar.target);
-            if copied.is_ok() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(300)); // the old one may still be ending
-        }
-        if let Err(e) = copied {
-            bar.discard();
-            programs.iter().for_each(Staged::discard);
-            if !art.is_empty() {
-                put_back_art(dir, &old_art);
-            }
-            log(&format!("setup: could not replace {} ({e}); nothing was changed", path_kind(&installed)));
+    // pictures. The one replaced is renamed aside first, for a companion left open (`place_in_order`).
+    let placed = match place_in_order(staged, dir, 10) {
+        Ok(placed) => placed,
+        Err(not) => {
+            let (what, e) = match &not {
+                NotPlaced::Art(e) => (dir.join(package::ART), e),
+                NotPlaced::Bar(e) => (installed.clone(), e),
+            };
+            log(&format!("setup: could not replace {} ({e}); nothing was changed", path_kind(&what)));
             if was_running {
                 start(&installed, dir);
             }
-            message(&format!("{NAME} could not replace\n{}\n({e}).\n\nNothing was changed.", installed.display()), MB_OK | MB_ICONWARNING);
+            message(&format!("{NAME} could not replace\n{}\n({e}).\n\nNothing was changed.", what.display()), MB_OK | MB_ICONWARNING);
             return false;
         }
-    }
-    if !art.is_empty() {
-        log(&format!("setup: installed {ART_NAME} ({})", package::ART));
-    }
-    let placed = place_programs(&programs, dir);
+    };
     placed.lines.iter().for_each(|line| log(line));
-    settle_old_art(dir, &placed.left);
     make_shortcuts(&installed, dir);
     write_entry(dir);
     log(&format!(
@@ -2000,9 +1872,9 @@ mod tests {
     use super::*;
 
     /// Issue 6 and the review before 0.1.5 (B1): when Setup's own window cannot be shown, a first
-    /// run is asked "Install?" (Yes installs with the defaults); only after its No, "a portable
-    /// copy here instead?" (Yes unpacks one); every other answer, and a closed box (IDCANCEL, or 0
-    /// when the box itself fails), does nothing. Every question is Yes/No with No the default
+    /// run is asked "Install?" (Yes installs with the defaults; since 2026-12-03 nothing else is
+    /// offered after its No); every other answer, and a closed box (IDCANCEL, or 0 when the box
+    /// itself fails), does nothing. Every question is Yes/No with No the default
     /// button. An update is offered for a newer copy only; a look that could not be made offers
     /// nothing (the bar could not draw either) but says where the log is.
     #[test]
@@ -2025,11 +1897,10 @@ mod tests {
         };
         let first = SetupKind::FirstRun;
         assert_eq!(run(first, &[IDYES]), (Some(SetupChoice::Install), 1), "Yes to Install: installed, nothing more asked");
-        assert_eq!(run(first, &[IDNO, IDYES]), (Some(SetupChoice::Portable), 2), "No, then Yes to the portable copy");
-        assert_eq!(run(first, &[IDNO, IDNO]), (None, 2), "No and No: nothing");
-        assert_eq!(run(first, &[IDCANCEL, IDCANCEL]), (None, 2), "both boxes closed: nothing");
-        assert_eq!(run(first, &[0, 0]), (None, 2), "the boxes failed: nothing");
-        assert_eq!(run(first, &[IDNO, IDCANCEL]), (None, 2));
+        // Since 2026-12-03 no portable copy is offered after the No (the portable zip is one).
+        assert_eq!(run(first, &[IDNO, IDYES]), (None, 1), "No: nothing, and nothing more asked");
+        assert_eq!(run(first, &[IDCANCEL]), (None, 1), "the box closed: nothing");
+        assert_eq!(run(first, &[0]), (None, 1), "the box failed: nothing");
         let newer = SetupKind::OtherCopy { age: Age::Newer, can_run: false };
         assert_eq!(run(newer, &[IDYES]), (Some(SetupChoice::Update), 1));
         assert_eq!(run(newer, &[IDNO]), (None, 1));
@@ -2046,7 +1917,7 @@ mod tests {
                 assert!(text.contains("Yes:") && text.contains("No: nothing"), "{text}");
             }
         };
-        run(first, &[IDNO, IDNO]);
+        run(first, &[IDNO]);
         check();
         run(newer, &[IDNO]);
         check();
@@ -2071,76 +1942,31 @@ mod tests {
         assert_eq!(SAID.with(|s| s.borrow().last().cloned()), Some("said".to_string()));
     }
 
-    /// A downloaded copy beside another program's settings.txt is not portable, and Setup's
-    /// Portable there refuses and writes nothing (it took the folder as Bevel95's: the safety
-    /// review of 2026-11-18, A3).
+    /// The owner, 2026-12-03: Setup no longer makes portable copies. The one file in a portable
+    /// copy's folder runs only when it IS that copy's bar (named bevel95.exe by an earlier Setup's
+    /// Portable, with all its programs beside it); any other one file there changes nothing and
+    /// says how a portable copy is updated (`PORTABLE_COPY_HERE`).
     #[test]
-    fn portable_refuses_another_programs_settings() {
-        let root = std::env::temp_dir().join(format!("bevel95-foreign-settings-{}", std::process::id()));
+    fn the_one_file_in_a_portable_folder_runs_only_as_that_copys_bar() {
+        let root = std::env::temp_dir().join(format!("bevel95-portable-one-file-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
-        let exe = root.join("Bevel95-0.1.0.exe");
-        fs::write(&exe, b"MZ the one file").unwrap();
-        let theirs: Vec<u8> = [0xFEFFu16].into_iter().chain("[Options]\r\nscale=2\r\n".encode_utf16()).flat_map(u16::to_le_bytes).collect();
-        let settings = root.join("settings.txt");
-        let list = |dir: &Path| {
-            let mut names: Vec<_> = fs::read_dir(dir).unwrap().flatten().map(|e| e.file_name()).collect();
-            names.sort();
-            names
-        };
-        let program = |file: &'static str| Program { name: file, file, bytes: b"MZ".to_vec(), date: std::time::SystemTime::now() };
-        let bundle = Bundle { bar: b"MZ bar".to_vec(), programs: start_menu::companions().map(|(_, f)| program(f)).collect(), art: None, packed: true };
-        for text in [theirs.as_slice(), b"[General]\nscale = 2\n", b""] {
-            fs::write(&settings, text).unwrap();
-            assert!(!bevel_winkit::log::is_portable_folder(&exe), "not portable: Setup shows");
-            assert!(holds_foreign_settings(&root));
-            let before = list(&root);
-            SAID.with(|s| s.borrow_mut().clear());
-            assert!(!portable_here(&exe, &bundle, false), "refused");
-            assert_eq!(SAID.with(|s| s.borrow().clone()), [bevel_core::setup::FOREIGN_SETTINGS]);
-            assert_eq!(fs::read(&settings).unwrap(), text, "their file is unchanged");
-            assert_eq!(list(&root), before, "nothing was written");
+        let programs: Vec<(&str, &[u8])> = start_menu::companions().map(|(_, f)| (f, b"MZ".as_slice())).collect();
+        let packed = package::pack(b"MZ bar", &programs);
+        let downloaded = root.join("Bevel95-0.1.10.exe");
+        let renamed = root.join("bevel95.exe");
+        fs::write(&downloaded, &packed).unwrap();
+        fs::write(&renamed, &packed).unwrap();
+        // Without its programs beside it, neither runs as the copy's bar.
+        assert!(!one_file_is_the_portable_bar(&downloaded) && !one_file_is_the_portable_bar(&renamed));
+        fs::create_dir_all(root.join("programs")).unwrap();
+        for (file, bytes) in &programs {
+            fs::write(root.join("programs").join(file), bytes).unwrap();
         }
-        // Bevel95's own settings.txt: portable, as before.
-        fs::write(&settings, bevel_core::config::DEFAULT_FILE).unwrap();
-        assert!(bevel_winkit::log::is_portable_folder(&exe) && !holds_foreign_settings(&root));
-        // Bevel95's own, but held open by another program so that it cannot be read: not known,
-        // so not portable (a start by the person then ends before Setup: `log::decide_at_start`),
-        // and a Portable chosen while it became held refuses with its own message (the third
-        // safety review of 2026-11-18, A1: such a folder was taken as a portable copy's).
-        {
-            use std::os::windows::fs::OpenOptionsExt;
-            let held = fs::OpenOptions::new().read(true).share_mode(0).open(&settings).unwrap();
-            assert!(!bevel_winkit::log::is_portable_folder(&exe), "not known: not portable");
-            let before = list(&root);
-            SAID.with(|s| s.borrow_mut().clear());
-            assert!(!portable_here(&exe, &bundle, false), "refused");
-            assert_eq!(SAID.with(|s| s.borrow().clone()), [bevel_core::setup::SETTINGS_IN_USE]);
-            assert_eq!(list(&root), before, "nothing was written");
-            drop(held);
-        }
-        // One that cannot be read for a lasting reason (access denied): not portable, so Setup
-        // shows as on a first run, and Portable refuses saying the file cannot be read, not
-        // asking to close a program (the fifth safety review of 2026-11-18, B2).
-        {
-            let icacls = |args: &[&str]| {
-                let ok = bevel_winkit::quiet::command(bevel_winkit::shell::system_program("icacls.exe")).arg(&settings).args(args).stdout(std::process::Stdio::null()).status();
-                assert!(ok.is_ok_and(|s| s.success()), "icacls {args:?}");
-            };
-            icacls(&["/deny", "*S-1-1-0:(R)"]);
-            let portable = bevel_winkit::log::is_portable_folder(&exe);
-            let before = list(&root);
-            SAID.with(|s| s.borrow_mut().clear());
-            let refused = !portable_here(&exe, &bundle, false);
-            let after = list(&root);
-            icacls(&["/remove:d", "*S-1-1-0"]);
-            assert!(!portable, "cannot be read: not portable");
-            assert!(refused, "refused");
-            assert_eq!(SAID.with(|s| s.borrow().clone()), [bevel_core::setup::SETTINGS_UNREADABLE]);
-            assert_eq!(after, before, "nothing was written");
-        }
-        assert_eq!(fs::read(&settings).unwrap(), bevel_core::config::DEFAULT_FILE.as_bytes());
-        fs::remove_dir_all(root).unwrap();
+        assert!(one_file_is_the_portable_bar(&renamed), "the one file renamed bevel95.exe with its programs: that copy's bar");
+        assert!(!one_file_is_the_portable_bar(&downloaded), "a downloaded one file beside a portable copy: it changes nothing");
+        assert!(bevel_core::setup::PORTABLE_COPY_HERE.contains("unzip the new portable zip"));
+        fs::remove_dir_all(&root).unwrap();
     }
 
     /// An outside review of 2026-11-18: the one file never runs as a bar without its programs.
@@ -2658,16 +2484,16 @@ mod tests {
         fs::remove_dir_all(&base).unwrap();
     }
 
-    /// Portable puts its files in place in Install's order (finding 3 of the review of 2026-12-03),
-    /// and an open program left as it was keeps the replaced art file under its old name (finding
-    /// 1), which the next run that leaves nothing behind takes away. A bar that cannot be replaced
-    /// brings the old art file back and leaves the companions; an art file that cannot be put in
-    /// place is said as what it is, and nothing else is put in place.
+    /// Install and Update put their files in place in one order (`place_in_order`; finding 3 of
+    /// the review of 2026-12-03), and an open program left as it was keeps the replaced art file
+    /// under its old name (finding 1), which the next run that leaves nothing behind takes away. A
+    /// bar that cannot be replaced brings the old art file back and leaves the companions; an art
+    /// file that cannot be put in place is told as what it is, and nothing else is put in place.
     #[test]
-    fn portable_keeps_the_order_and_an_open_program_keeps_its_art_file() {
+    fn the_order_is_kept_and_an_open_program_keeps_its_art_file() {
         use std::os::windows::fs::OpenOptionsExt;
-        let base = std::env::current_exe().unwrap().with_file_name(format!("bevel95-portable-art-test-{}", std::process::id()));
-        let folder = base.join("portable");
+        let base = std::env::current_exe().unwrap().with_file_name(format!("bevel95-place-art-test-{}", std::process::id()));
+        let folder = base.join("installed");
         fs::create_dir_all(folder.join("programs")).unwrap();
         let dat = folder.join("bevel95.dat");
         let bundle = |n: u32, art: &[u8]| Bundle {
@@ -2681,14 +2507,14 @@ mod tests {
         let v1 = version_art(1);
         let old = kept_as(&folder, &v1);
         let first = bundle(1, &v1);
-        place_portable(stage_all(&first, &folder, true).unwrap(), &folder).unwrap();
+        place_in_order(stage_all(&first, &folder, true).unwrap(), &folder, 1).unwrap();
         assert_eq!(fs::read(&dat).unwrap(), v1);
         assert!(!old.exists(), "nothing was left behind, so no old art file");
 
         // Version 2 while Solitaire is open: everything else goes in, the old art file is kept.
         let second = bundle(2, test_art());
         let open = fs::OpenOptions::new().read(true).share_mode(1).open(folder.join("programs/solitaire.exe")).unwrap();
-        let placed = place_portable(stage_all(&second, &folder, true).unwrap(), &folder).unwrap();
+        let placed = place_in_order(stage_all(&second, &folder, true).unwrap(), &folder, 1).unwrap();
         assert_eq!(placed.left, ["Solitaire"]);
         assert!(placed.lines[0].contains("bevel95.dat"), "{:?}", placed.lines);
         assert!(!placed.left.contains(&ART_NAME), "the art file is never among the programs left open");
@@ -2699,28 +2525,28 @@ mod tests {
         assert_eq!(companion("calculator.exe"), b"MZ calculator.exe 2");
         drop(open);
         // Again once Solitaire is closed: it is updated, and the old art file goes.
-        let placed = place_portable(stage_all(&second, &folder, true).unwrap(), &folder).unwrap();
+        let placed = place_in_order(stage_all(&second, &folder, true).unwrap(), &folder, 1).unwrap();
         assert!(placed.left.is_empty());
         assert_eq!(companion("solitaire.exe"), b"MZ solitaire.exe 2");
         assert!(!old.exists(), "no program was left behind: taken away");
 
-        // Version 3 while the portable bar runs (its file cannot be replaced): the art file as it
-        // was comes back, and no companion changes.
+        // Version 3 while the bar runs (its file cannot be replaced): the art file as it was comes
+        // back, and no companion changes.
         let third = bundle(3, &version_art(3));
         let running = fs::OpenOptions::new().read(true).share_mode(1).open(folder.join("bevel95.exe")).unwrap();
-        let said = place_portable(stage_all(&third, &folder, true).unwrap(), &folder).err().unwrap();
-        assert!(said.contains("could not replace bevel95.exe") && said.contains("left as they were"), "{said}");
+        let not = place_in_order(stage_all(&third, &folder, true).unwrap(), &folder, 1).err().unwrap();
+        assert!(matches!(not, NotPlaced::Bar(_)), "{not:?}");
         drop(running);
         assert_eq!(fs::read(&dat).unwrap(), test_art(), "the old bar's art file is back");
         assert!(old_art_files(&folder).is_empty(), "put back, so nothing is kept");
         assert_eq!(fs::read(folder.join("bevel95.exe")).unwrap(), b"MZ bar 2");
         assert_eq!(companion("calculator.exe"), b"MZ calculator.exe 2");
 
-        // The art file held so that it cannot be replaced: said as what it is, nothing else goes in.
+        // The art file held so that it cannot be replaced: told as what it is, nothing else goes in.
         let held = fs::OpenOptions::new().read(true).share_mode(1).open(&dat).unwrap();
-        let said = place_portable(stage_all(&third, &folder, true).unwrap(), &folder).err().unwrap();
+        let not = place_in_order(stage_all(&third, &folder, true).unwrap(), &folder, 1).err().unwrap();
         drop(held);
-        assert!(said.contains("pictures file bevel95.dat") && !said.contains("open"), "{said}");
+        assert!(matches!(not, NotPlaced::Art(_)), "{not:?}");
         assert_eq!(fs::read(&dat).unwrap(), test_art());
         assert_eq!(fs::read(folder.join("bevel95.exe")).unwrap(), b"MZ bar 2");
         assert_eq!(companion("calculator.exe"), b"MZ calculator.exe 2");
@@ -2752,13 +2578,13 @@ mod tests {
             packed: true,
         };
         let (v1, v2, v3) = (version_art(1), test_art().to_vec(), version_art(3));
-        place_portable(stage_all(&bundle(1, &v1), &folder, true).unwrap(), &folder).unwrap();
+        place_in_order(stage_all(&bundle(1, &v1), &folder, true).unwrap(), &folder, 1).unwrap();
         // Version 1's Solitaire runs: its program file open, the art file mapped.
         let solitaire = || fs::OpenOptions::new().read(true).share_mode(1).open(folder.join("programs/solitaire.exe")).unwrap();
         let open = solitaire();
         let first = Mapped::open(&dat).unwrap();
         // Version 2 goes in under it.
-        let placed = place_portable(stage_all(&bundle(2, &v2), &folder, true).unwrap(), &folder).unwrap();
+        let placed = place_in_order(stage_all(&bundle(2, &v2), &folder, true).unwrap(), &folder, 1).unwrap();
         assert_eq!(placed.left, ["Solitaire"]);
         assert_eq!(fs::read(&dat).unwrap(), v2);
         assert!(first.bytes() == v1.as_slice(), "the running Solitaire keeps its own bytes");
@@ -2767,14 +2593,14 @@ mod tests {
         // both mapped.
         let second = Mapped::open(&dat).unwrap();
         let running = fs::OpenOptions::new().read(true).share_mode(1).open(folder.join("bevel95.exe")).unwrap();
-        assert!(place_portable(stage_all(&bundle(3, &v3), &folder, true).unwrap(), &folder).is_err());
+        assert!(place_in_order(stage_all(&bundle(3, &v3), &folder, true).unwrap(), &folder, 1).is_err());
         drop(running);
         assert_eq!(fs::read(&dat).unwrap(), v2, "version 2's art file is back");
         assert!(first.bytes() == v1.as_slice() && second.bytes() == v2.as_slice());
         assert_eq!(old_art_files(&folder), [kept_as(&folder, &v1)], "version 1's kept file is still there, for the open Solitaire");
         // Version 3 goes in; Solitaire (version 1) still open: version 2's file is kept beside
         // version 1's, which is not touched.
-        let placed = place_portable(stage_all(&bundle(3, &v3), &folder, true).unwrap(), &folder).unwrap();
+        let placed = place_in_order(stage_all(&bundle(3, &v3), &folder, true).unwrap(), &folder, 1).unwrap();
         assert_eq!(placed.left, ["Solitaire"]);
         assert_eq!(fs::read(&dat).unwrap(), v3);
         let mut kept = vec![kept_as(&folder, &v1), kept_as(&folder, &v2)];
@@ -2787,7 +2613,7 @@ mod tests {
         // Solitaire closed; the same version again: nothing is left, so the kept files go, though
         // both are still mapped (by the two programs still running).
         drop(open);
-        let placed = place_portable(stage_all(&bundle(3, &v3), &folder, true).unwrap(), &folder).unwrap();
+        let placed = place_in_order(stage_all(&bundle(3, &v3), &folder, true).unwrap(), &folder, 1).unwrap();
         assert!(placed.left.is_empty());
         assert!(old_art_files(&folder).is_empty());
         assert!(first.bytes() == v1.as_slice() && second.bytes() == v2.as_slice(), "the running programs still read their bytes");

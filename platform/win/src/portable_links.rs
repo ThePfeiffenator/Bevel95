@@ -2,9 +2,9 @@
 //! not have desktop shortcuts? That seems lame. Can we not fix that?").
 //!
 //! The same two shortcuts as an installed copy's ("Bevel95", "Restore Windows taskbar"), pointing
-//! at the portable folder's bevel95.exe, made only when the person asks: Setup's "Keep it
-//! portable" with its box ticked, or Bevel95 Settings > General > Desktop shortcuts. A copy
-//! started from the zip makes nothing by itself.
+//! at the portable folder's bevel95.exe, made only when the person asks: Bevel95 Settings >
+//! General > Desktop shortcuts (until 2026-12-03 also Setup's "Keep it portable", which is gone:
+//! a portable copy is the zip). A copy started from the zip makes nothing by itself.
 //!
 //! A portable copy only ever touches shortcuts it made itself: each one it made is recorded in its
 //! own folder (`RECORD`, written whole through `state_file`), and a shortcut is changed or deleted

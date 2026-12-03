@@ -56,8 +56,9 @@ pub enum Owner {
     /// It is there but another program holds it just now (a sharing or lock violation): not known.
     NotKnown,
     /// It is there but cannot be read for a lasting reason (access denied, a damaged file, a disk
-    /// error): not Bevel95's, as far as can be told, so the same as `Foreign` for the folder; only
-    /// Setup's Portable says it apart, to name the cause (the fifth safety review of 2026-11-18, B2).
+    /// error): not Bevel95's, as far as can be told, so the same as `Foreign` for the folder; a
+    /// companion started by the person says it apart, to name the cause (the fifth and sixth safety
+    /// reviews of 2026-11-18, B2 and C2).
     Unreadable,
 }
 
@@ -273,17 +274,6 @@ pub fn home() -> Home {
 /// Whether this run's data folder is not known (then nothing is written: `log`, `state_file`).
 pub fn not_known() -> bool {
     home() == Home::NotKnown
-}
-
-/// Setup's Portable has just written Bevel95's own settings.txt into `dir`, the copy's folder:
-/// this run, decided "installed" at its start because no settings.txt was there, is told so (by
-/// Bevel95's own deed, not by reading). Only an installed answer is changed.
-pub fn became_portable(dir: &Path) {
-    if let Ok(mut h) = HOME.write()
-        && matches!(*h, None | Some(Home::Installed))
-    {
-        *h = Some(Home::Portable(dir.to_path_buf()));
-    }
 }
 
 fn same_folder(a: &Path, b: &Path) -> bool {

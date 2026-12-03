@@ -1226,7 +1226,8 @@ it, but write nothing).
   nor portable (a settings.txt next to it). First run: Install (copy, default settings, the
   missing desktop shortcuts, optionally Start with Windows for the installed path:
   `autostart::set_on_for`) or Portable (settings.txt next to the file; `log::data_dir` then uses
-  that folder for everything). Installed elsewhere: Update (newer/older by file date; closes a
+  that folder for everything; the Portable choice is gone since 2026-12-03: "The Portable choice
+  left Setup", below). Installed elsewhere: Update (newer/older by file date; closes a
   running bar with `--restore`, replaces the file with retries, starts it), Just run this copy
   (since 2026-11-17 only a copy as built, see "Two gaps" below), or Remove. Remove checks that the companion programs can be removed, closes the installed
   bar, clears Start with Windows, then removes the installed programs, state and matching
@@ -1767,6 +1768,50 @@ it, but write nothing).
     two shortcuts to the copy, the record), a second copy beside them (the "(portable)" names and the
     message), unticked (nothing made, no record). Not tried live: the Settings box and a moved
     folder's start (a portable bar cannot run beside the owner's bar).
+- **The Portable choice left Setup** (2026-12-03, the owner's decision B of that day: "The portable
+  zip covers it"). Setup's first page on a first run offers Install alone, under the words "Bevel95
+  is not set up on this computer yet. For a portable copy, download the portable zip instead."
+  (PROVISIONAL), and the one file no longer unpacks itself beside itself. Every path that touched it,
+  and what became of it:
+  - **The choice and its box**: `SetupChoice::Portable`, `Part::PortableShortcuts`,
+    `Answers::portable_shortcuts` and the "Put shortcuts on the desktop" label are gone, with
+    `install::portable_here`, its messages `setup::FOREIGN_SETTINGS` and `SETTINGS_IN_USE`, its check
+    `foreign_settings`, and `log::became_portable` (only Setup's Portable told its own run so).
+    `setup::SETTINGS_UNREADABLE` stays: a companion started beside an unreadable settings.txt shows it.
+  - **Portable's placing** (`place_portable`: art file, bar, companions, the roll-back) became
+    `install::place_in_order`, which Install and Update now both use (they had the same steps
+    written out twice); its tests (`the_order_is_kept_and_an_open_program_keeps_its_art_file`,
+    `updates_with_the_art_file_mapped`) run unchanged on it.
+  - **Setup's plain questions** (its window could not be shown): a first run is asked "Install?"
+    only; after its No nothing more is asked (the second question offered a portable copy).
+  - **The one file in a folder that holds a portable copy** (Bevel95's own settings.txt beside it,
+    as earlier Setups' Portable left such folders): it changes nothing and says, in Windows' own
+    box, how a portable copy is updated (`setup::PORTABLE_COPY_HERE`, PROVISIONAL: exit Bevel95,
+    unzip the new portable zip over the folder, keep your own settings.txt when Windows asks; to
+    install instead, start the file from another folder; "Nothing was changed."). Before, such a one
+    file with the programs beside it ran as a bar from where it was (a bar of its version beside
+    companions of the folder's), and without them Setup offered to unpack it there. The exception
+    that keeps such a folder working: the one file that IS the copy's bar (renamed `bevel95.exe` by an
+    earlier Setup's Portable, with all its programs beside it, `one_file_is_the_portable_bar`) runs
+    as that copy, as before, and still repairs its art file from itself (`own_art`).
+  - **A portable copy's own `--setup`** (the zip's bevel95.exe): as before it shows Setup; on a PC
+    without an installed copy that now offers Install alone (it installs that copy's programs), over
+    an installed copy Update, Just run this copy and Remove, as before. Nothing of it starts by
+    itself: `--setup` is typed or put in a shortcut by hand.
+  - **A portable copy's desktop shortcuts** (brief 128): unchanged for a copy from the zip, which
+    gets and removes them in Bevel95 Settings > General > Desktop shortcuts (`portable_links::make`,
+    `remove`, `follow_at_start`, `desktop-shortcuts.txt`). What is lost: only Setup's ticked box,
+    which made them at the moment of unpacking.
+  - **Unchanged**: `log::decide_at_start`, the mark, `--portable-copy` and `flag_for`, the portable
+    copy running without Setup (`runs_without_setup`), `own_art`, Remove's list of data files.
+  - Golden pictures changed by necessity: the first page, `<look>-setup-first-run` and its `-16-` and
+    `-256-` twins (9); no other. Tests: `setup::tests::first_run_offers_install_alone`,
+    `install::tests::the_one_file_in_a_portable_folder_runs_only_as_that_copys_bar`,
+    `a_setup_that_cannot_be_shown_asks_plainly` (one question now).
+  - A note for the owner: the portable zip holds a settings.txt with the defaults, so unzipping it
+    over a portable copy replaces that copy's settings unless the person keeps their own when Windows
+    asks (the README and the message say so). Leaving settings.txt out of the zip would need another
+    way to mark a fresh zip copy as portable; not changed here.
 
 ## Programs: the shared Windows side and program windows (2026-11-09, the owner: "do minesweeper")
 
@@ -6124,7 +6169,9 @@ false alarms worse, GitHub issue 14); no new crate.
   beside a new art file, and a failed art file was named as an open program): the art file first,
   then the bar; when the bar cannot be replaced (the portable bar runs from that folder) the old
   art file comes back, no companion changes, and Setup says to close that bar; a failed art file is
-  said as what it is. **A program left open** (the review of 2026-12-03, finding 1: a companion left
+  said as what it is. (Since 2026-12-03 Setup has no Portable choice; its placing is
+  `place_in_order`, which Install and Update use: "Bevel95 Setup", "The Portable choice left
+  Setup".) **A program left open** (the review of 2026-12-03, finding 1: a companion left
   old because it was running met the new file at its next start and refused for good): Install,
   Update and Portable keep the art file they replace, renamed aside (since the mapped file: never
   copied) to `bevel95.old.<its fingerprint, 16 hex digits>.dat` (`place_art`, `OldArt::move_aside`,

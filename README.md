@@ -89,7 +89,7 @@ Everything is under **Bevel95** in the taskbar's right-click menu.
 - **Classic desktop, tabs, grouping, what the Win key opens, starting with Windows**: also in Bevel95 > Settings.
 - **Switching off for a moment**: **Ctrl+Win+T**. While your normal taskbar shows, a small silver **B** near the clock (perhaps behind the little arrow) says Bevel95 still runs. Click it to switch back.
 - **Exiting**: Bevel95 > Exit, or the **Restore Windows taskbar** shortcut on your desktop.
-- **Updating**: Bevel95 checks for a new version by itself. When there is one, the taskbar's right-click menu shows **Updated version available!** at the top. Download the new installer and run it: it updates your copy and keeps your settings. The check can be switched off in Bevel95 > Settings > General.
+- **Updating**: Bevel95 checks for a new version by itself. When there is one, the taskbar's right-click menu shows **Updated version available!** at the top. Download the new installer and run it: it updates your copy and keeps your settings (a portable copy is updated with the new portable zip instead, see below). The check can be switched off in Bevel95 > Settings > General.
 - **Monitor Lines**: Bevel95 > Monitor Lines, at sizes 2x and up.
 
 ### Files and logging
@@ -108,12 +108,11 @@ A portable copy is removed by exiting it and deleting its folder.
 
 **What you need**: Windows 11, 64-bit. Windows 10 is reported to work but is not tested by us.
 
-**The installer** is one file, `Bevel95-<version>.exe`, that holds all of Bevel95's programs. Double-click it and it asks how you want to use Bevel95:
+**The installer** is one file, `Bevel95-<version>.exe`, that holds all of Bevel95's programs. Double-click it to install Bevel95:
 
 - **Install it on this computer**: it asks for the theme, whether to show the classic desktop, what the Win key opens, whether Bevel95 starts with Windows and whether to check for new versions. It then copies the programs to `%LOCALAPPDATA%\Bevel95`, puts two shortcuts on your desktop (**Bevel95** and **Restore Windows taskbar**) and adds Bevel95 to Windows' list of installed apps.
-- **Keep it portable**: it unpacks next to the file and runs from there, such as on a USB stick. Put the file into a folder of its own first.
 
-**The portable zip**, `Bevel95-<version>-portable.zip`, is the same portable copy already unpacked. Unzip it into a folder of its own and start `bevel95.exe`.
+**The portable zip**, `Bevel95-<version>-portable.zip`, is Bevel95 as a portable copy that runs from its own folder and keeps its settings and log there, such as on a USB stick. Unzip it into a folder of its own and start `bevel95.exe`. To update it, exit Bevel95 and unzip the new portable zip over the same folder; when Windows asks, keep your own settings.txt.
 
 **Checking the download**: each release lists the SHA-256 fingerprint of its files. To compare, run `Get-FileHash Bevel95-<version>.exe` in PowerShell.
 

@@ -5,8 +5,8 @@
 //!   cargo run --release -p bevel-core --example pack -- --check <file.exe>
 //!   cargo run --release -p bevel-core --example pack -- --settings <settings.txt>
 //!
-//! `--settings` writes the settings.txt Setup's Portable choice writes into a new portable folder
-//! (Bevel95's defaults, with its mark: `config::DEFAULT_FILE`), for the release's portable zip.
+//! `--settings` writes a new portable copy's settings.txt (Bevel95's defaults, with its mark:
+//! `config::DEFAULT_FILE`), for the release's portable zip.
 
 use std::path::Path;
 use std::process::ExitCode;

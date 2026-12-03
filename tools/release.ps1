@@ -92,10 +92,10 @@ Write-Host "Made $($item.FullName)"
 Write-Host ("  {0:N0} bytes ({1:N1} MB)" -f $item.Length, ($item.Length / 1MB))
 Write-Host "  SHA-256 $hash"
 
-# The portable zip beside it (the owner, 2026-11-23: "Yes, add the zip"): unzipped, exactly the
-# folder Setup's Portable choice makes (docs/decisions.md, "Bevel95 Setup"): bevel95.exe (the bar as
-# a plain program), programs\ with the nine companions, and settings.txt with Bevel95's mark
-# (Bevel95's defaults, as Setup writes it: `pack --settings`). Made with .NET's own zip classes, the
+# The portable zip beside it (the owner, 2026-11-23: "Yes, add the zip"; since 2026-12-03 the only
+# way to a portable copy, Setup no longer makes one; docs/decisions.md, "Bevel95 Setup"): bevel95.exe
+# (the bar as a plain program), programs\ with the nine companions, and settings.txt with Bevel95's
+# mark (Bevel95's defaults: `pack --settings`). Made with .NET's own zip classes, the
 # entries in a fixed order and dated with the commit's time, so the same commit gives the same zip.
 # It is written under a temporary name and gets its real name only once its own checks below
 # passed; a zip that fails them, and the temporary settings file, are removed whatever happens

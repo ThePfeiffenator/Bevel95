@@ -2208,7 +2208,7 @@ fn scenes() -> Vec<Scene> {
             "The menu of Bevel95's own icon in Windows' notification area (there only while switched to Windows' taskbar), alone; wording provisional",
             own_icon_menu_image(theme, era, &fonts),
         );
-        add("setup-first-run", "Bevel95 Setup on a PC without Bevel95 (the one file started): install or keep it portable", setup_scene(theme, era, &fonts, "first-run"));
+        add("setup-first-run", "Bevel95 Setup on a PC without Bevel95 (the one file started): install it (a portable copy is the portable zip since 2026-12-03)", setup_scene(theme, era, &fonts, "first-run"));
         add("setup-questions", "Bevel95 Setup's second page when installing: the look (the window is drawn in the one chosen), the classic desktop, the Windows key, Start with Windows; the owner's defaults ticked", setup_scene(theme, era, &fonts, "questions"));
         add("setup-update", "Bevel95 Setup over an installed Bevel95 (drawn in its look): update, just run this copy, or remove", setup_scene(theme, era, &fonts, "update"));
         add("setup-update-one-file", "Bevel95 Setup over an installed Bevel95, started from the one file: update or remove (its programs are only inside the file, so it cannot just run)", setup_scene(theme, era, &fonts, "update-one-file"));
