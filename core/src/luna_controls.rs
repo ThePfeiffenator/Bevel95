@@ -277,6 +277,41 @@ pub fn page(fb: &mut Framebuffer, r: Rect) {
     lay(fb, &TAB_BODY, 0, r.inset(2, BODY_TOP, 4, 4));
 }
 
+/// Which of XP's message box icons.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MessageIcon {
+    Error,
+    Warning,
+    Question,
+    Information,
+}
+
+const MSG_ERROR: &[u8] = crate::art::exactly::<{ 32 * 32 * 4 }>("xp/msgbox-error", crate::art::Look::WinXp);
+const MSG_WARNING: &[u8] = crate::art::exactly::<{ 32 * 32 * 4 }>("xp/msgbox-warning", crate::art::Look::WinXp);
+const MSG_QUESTION: &[u8] = crate::art::exactly::<{ 32 * 32 * 4 }>("xp/msgbox-question", crate::art::Look::WinXp);
+const MSG_INFORMATION: &[u8] = crate::art::exactly::<{ 32 * 32 * 4 }>("xp/msgbox-information", crate::art::Look::WinXp);
+
+/// XP's own 32-pixel message box icon `which` (user32.dll's, with its soft edges).
+pub fn message_icon(which: MessageIcon) -> Icon {
+    let bytes = match which {
+        MessageIcon::Error => MSG_ERROR,
+        MessageIcon::Warning => MSG_WARNING,
+        MessageIcon::Question => MSG_QUESTION,
+        MessageIcon::Information => MSG_INFORMATION,
+    };
+    crate::luna::icon_of(bytes, 32)
+}
+
+/// The warning picture of a question or message box at (x, y): the look's own in the classic looks
+/// (and their 16 and 256 colours), XP's own under the XP style.
+pub fn draw_warning(fb: &mut Framebuffer, theme: &crate::theme::Theme, x: i32, y: i32) {
+    if theme.colors.luna {
+        fb.draw_icon(&message_icon(MessageIcon::Warning), x, y);
+    } else {
+        crate::colors16::draw_picture(fb, theme, &crate::icons::WARNING.icon(), x, y);
+    }
+}
+
 /// XP's own picture for a classic program picture (`icon`: Calculator's, Minesweeper's or
 /// Solitaire's in any classic look, 16 or 32), the same size: the caption, the taskbar and Alt+Tab
 /// under the XP style show XP's calc.exe, winmine.exe and sol.exe icons. `None`: not one of them.

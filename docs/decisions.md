@@ -11521,6 +11521,22 @@ redraw its own programs: it took Windows 2000's and let Luna paint the frame, th
   is 17 wide and 1 in (seen in `display-properties-desktop`; changing it would move what the mouse hits in every
   classic list too). Golden picture new: `winxp-display-desktop-scrolled`; no other golden picture changed (none
   shows a dialog list long enough under XP). Test: `scroll::tests::a_dialog_lists_bar_is_xps_under_the_xp_style`.
+- **XP's message box icons (2026-12-02, the next round)**: XP's four 32-pixel icons from the owner's XP user32.dll
+  (103 error, 101 warning, 102 question, 104 information; art `xp/msgbox-*`, cut by
+  `private/probes/xp-programs/msgbox-icons-to-art.ps1`; `luna_controls::message_icon`) are in, and under the XP style
+  every question and message box that showed the look's warning picture shows XP's (`luna_controls::draw_warning`):
+  Paint's and Notepad's "Save changes?" and their messages (`paint_app::question`, also Remove's and other
+  questions built on it), the rename warning, the Confirm windows' warning (`delete_confirm`, the questions without
+  a file picture: taking an own icon off, Internet Explorer's close question, ...), Solitaire's Deal Again, the Help
+  viewer's question. The Confirm windows' file and folder pictures stay the look's (XP's own delete confirmation
+  pictures were not surveyed). **The layout**: XP's message box (`ctl-msgbox-error`) has the icon at client (11, 11)
+  as the 2000 layout, the OK 75 x 23 at client y 60 for two lines (the same rule), and its words 3 pixels further right
+  and 1 lower (the ink from client 62, 17): `SaveQuestion` draws them so under the XP style. Compared with the capture
+  (`xp_controls_match_the_owners_xp`, `ctl-msgbox-error`, the same words): the box is 460 x 133 against XP's 485 x 126,
+  because the stored Tahoma measures XP's first line wider than XP's own Tahoma did (391 there, over the 400-pixel
+  wrapping width here), so the words take three lines (the Tahoma letters: step 3's subject); the wrapping width and
+  the right margin stay the 2000 rule (PROVISIONAL: one XP sample). Golden picture changed: `winxp-controls-question`.
+  No Windows message box is affected (still Windows' own).
 - **PROVISIONAL and not done in this step**: tooltips stay the classic InfoBk ones (XP's were not themed either); XP's message box layout
   and its four 32-pixel icons (cut in the survey: not yet used; Bevel95's question boxes keep the 2000 layout with the
   Luna skin); scroll bars inside dialogs stay classic (`luna_scroll` is the folder window's); the slider and progress

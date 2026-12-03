@@ -172,10 +172,13 @@ impl Form for SaveQuestion {
             enabled: true,
         };
         window::paint_frame(fb, theme, fonts, &Frame { era: self.era, title: self.title, active: self.active, icon: None, buttons: &[close] });
-        crate::colors16::draw_picture(fb, theme, &crate::icons::WARNING.icon(), ICON_AT.0, ICON_AT.1);
+        crate::luna_controls::draw_warning(fb, theme, ICON_AT.0, ICON_AT.1);
         let font = fonts.regular;
+        // XP's message box puts its words 3 further right and 1 lower beside the same icon place
+        // (`ctl-msgbox-error`: the ink from client 62, 17).
+        let (dx, dy) = if theme.colors.luna { (3, 1) } else { (0, 0) };
         for (n, line) in self.lines.iter().enumerate() {
-            font.draw(fb, TEXT_X, self.text_y + 13 * n as i32, line, theme.colors.text);
+            font.draw(fb, TEXT_X + dx, self.text_y + dy + 13 * n as i32, line, theme.colors.text);
         }
         let buttons: &[(Part, &str)] = if self.ok_only { &[(Part::Yes, "OK")] } else { &[(Part::Yes, "&Yes"), (Part::No, "&No"), (Part::Cancel, "Cancel")] };
         for &(part, label) in buttons {

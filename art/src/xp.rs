@@ -166,6 +166,13 @@ pub(crate) const ENTRIES: &[Entry] = &[
     xp("xp/display-jpeg", include_bytes!("../assets/xp/display-jpeg.rgba")),
     xp("xp/display-bitmap", include_bytes!("../assets/xp/display-bitmap.rgba")),
     xp("xp/display-bitmap-sel", include_bytes!("../assets/xp/display-bitmap-sel.rgba")),
+    // XP's message box icons, 32x32 RGBA (user32.dll 103, 101, 102, 104 of the owner's XP;
+    // private/probes/xp-programs/msgbox-icons-to-art.ps1): every question and message Bevel95 shows
+    // under the XP style (`core::luna_controls::message_icon`).
+    xp("xp/msgbox-error", include_bytes!("../assets/xp/msgbox-error.rgba")),
+    xp("xp/msgbox-warning", include_bytes!("../assets/xp/msgbox-warning.rgba")),
+    xp("xp/msgbox-question", include_bytes!("../assets/xp/msgbox-question.rgba")),
+    xp("xp/msgbox-information", include_bytes!("../assets/xp/msgbox-information.rgba")),
     // The XP folder window's task pane (`core::folder::xp_tasks`; not luna's: XP SP3 draws it with
     // shellstyle.dll). 186x21: bitmap 112, a box's header (white to C6D3F7, the rounded top corners
     // see-through). 21x92: bitmaps 100 to 103, the round button, 4 states of 23 (collapse, its hot,

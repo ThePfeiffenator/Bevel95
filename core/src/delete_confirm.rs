@@ -234,11 +234,11 @@ impl Form for ConfirmWindow {
             fonts,
             &Frame { era: self.era, title: self.title(), active: self.active, icon: None, buttons: &[close] },
         );
-        let icon = match self.question.picture() {
-            Some(k) => picture(self.era, k),
-            None => crate::icons::WARNING.icon(),
-        };
-        crate::colors16::draw_picture(fb, theme, &icon, ICON_AT.0, ICON_AT.1);
+        match self.question.picture() {
+            Some(k) => crate::colors16::draw_picture(fb, theme, &picture(self.era, k), ICON_AT.0, ICON_AT.1),
+            // XP's own warning under the XP style (luna_controls::draw_warning).
+            None => crate::luna_controls::draw_warning(fb, theme, ICON_AT.0, ICON_AT.1),
+        }
         let font = fonts.regular;
         for (n, line) in dialog::wrap(font, &self.question.text(), l.text_right - l.text.0).iter().enumerate() {
             font.draw(fb, l.text.0, l.text.1 + 13 * n as i32, line, theme.colors.text);

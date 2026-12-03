@@ -312,4 +312,12 @@ fn xp_controls_match_the_owners_xp() {
     report("mine-best-times", &best_times(), 29, &[], &[]);
     report("sol-options", &solitaire(false), 29, &[], &[]);
     report("sol-deck", &solitaire(true), 29, &[], &[]);
+    // XP's message box (`ctl-msgbox-error`: Run's "cannot find", 485 x 126) against Bevel95's message box
+    // with the same words: the icon (XP's error there, Bevel95's warning here) counted apart.
+    // (broken where XP broke it: the wrapping width is not what is compared here)
+    let text = "Windows cannot find 'nosuchprogram'. Make sure you typed the name correctly, and\nthen try again. To search for a file, click the Start button, and then click Search.";
+    let mut m = bevel_core::paint_app::question::SaveQuestion::message(Era::Win2000, text, "nosuchprogram");
+    let ours = xp(&mut m, None);
+    let icon = [Rect::new(14, 40, 32, 32)];
+    report("ctl-msgbox-error", &ours, 29, &[("icon", icon[0]), ("text", Rect::new(60, 40, 420, 30)), ("OK", Rect::new(200, 85, 85, 30))], &[]);
 }

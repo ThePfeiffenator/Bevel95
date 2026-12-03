@@ -137,7 +137,7 @@ impl Form for RenameWarning {
             fonts,
             &Frame { era: self.era, title: TITLE, active: self.active, icon: None, buttons: &[close] },
         );
-        crate::colors16::draw_picture(fb, theme, &crate::icons::WARNING.icon(), ICON_AT.0, ICON_AT.1);
+        crate::luna_controls::draw_warning(fb, theme, ICON_AT.0, ICON_AT.1);
         for (n, line) in LINES.iter().enumerate() {
             fonts.regular.draw(fb, self.text_x(), TEXT_Y + 13 * n as i32, line, theme.colors.text);
         }

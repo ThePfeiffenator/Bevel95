@@ -429,7 +429,7 @@ impl Form for CommandDialog {
                 font.draw(fb, x, 33 + line as i32 * font.height, &text, c.text);
             }
         } else {
-            crate::colors16::draw_picture(fb, theme, &crate::icons::WARNING.icon(), 14, 33);
+            crate::luna_controls::draw_warning(fb, theme, 14, 33);
             font.draw(fb, if modern { 65 } else { 62 }, 42, "Finished searching the document.", c.text);
         }
         for &part in self.parts() {

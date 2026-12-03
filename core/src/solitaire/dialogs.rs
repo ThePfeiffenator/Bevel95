@@ -94,7 +94,11 @@ impl Form for Sheet {
                 },
             ),
             Contents::DealAgain => {
-                fb.draw_icon(&crate::icons::WARNING.icon(), 14, 33);
+                if theme.colors.luna {
+                    fb.draw_icon(&crate::luna_controls::message_icon(crate::luna_controls::MessageIcon::Warning), 14, 33);
+                } else {
+                    fb.draw_icon(&crate::icons::WARNING.icon(), 14, 33);
+                }
                 fonts.regular.draw(
                     fb,
                     if self.era == Era::Win2000 { 65 } else { 62 },
