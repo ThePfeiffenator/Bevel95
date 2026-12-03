@@ -71,6 +71,13 @@ impl Hosted for Calc {
     fn timers() -> &'static [(usize, u32)] {
         &[(FLASH, 50)]
     }
+    /// The 50 ms tick runs only while a button flashes or the Statistics Box has to follow the
+    /// numbers (the audit of 2026-12-02, finding 8: it ran twenty times a second all the time).
+    fn timer_needed(&self, id: usize) -> bool {
+        id != FLASH
+            || self.form.flashing().is_some()
+            || kit::with::<StatsBox, _>(|b| b.form.lines() != self.form.engine.stats_lines().as_slice()) == Some(true)
+    }
     fn timer(&mut self, id: usize) -> bool {
         if id != FLASH {
             return false;

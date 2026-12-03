@@ -91,6 +91,12 @@ impl Hosted for Game {
         &[(CLOCK, 250)]
     }
 
+    /// The clock's tick (and the animated backs it moves) runs only while a timed game is on and
+    /// the window is not minimized: the same condition `timer` acted on, so nothing a person sees
+    /// changes (the audit of 2026-12-02, finding 8: it ran four times a second all the time).
+    fn timer_needed(&self, id: usize) -> bool {
+        id != CLOCK || (!self.minimized && self.form.game.started() && self.form.game.rules().timed && !self.form.game.won())
+    }
     fn timer(&mut self, id: usize) -> bool {
         if id != CLOCK || self.minimized {
             return false;

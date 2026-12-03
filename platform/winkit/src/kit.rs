@@ -90,6 +90,11 @@ pub trait Hosted: Sized + 'static {
     fn timers() -> &'static [(usize, u32)] {
         &[]
     }
+    /// Whether timer `id` needs to run now: asked after every message the window handled; a timer
+    /// not needed rests until it is again (`rest_timers`). Default: always.
+    fn timer_needed(&self, _id: usize) -> bool {
+        true
+    }
     /// One of its timers ran out. True if what it shows changed.
     fn timer(&mut self, _id: usize) -> bool {
         false
@@ -1174,6 +1179,7 @@ pub fn close<H: Hosted>() {
         for &(id, _) in H::timers() {
             KillTimer(slot.hwnd, id);
         }
+        RESTING.with(|r| r.borrow_mut().retain(|&(h, _)| h != slot.hwnd as usize));
         if !owner.is_null() {
             EnableWindow(owner, 1);
         }
@@ -1604,6 +1610,7 @@ fn message<H: Hosted>(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> O
     }
     let (answer, later) = lift::<H, _>(|host| host.message(msg, wparam, lparam))?;
     carry_out::<H>(hwnd, later);
+    rest_timers::<H>(hwnd);
     if matches!(msg, WM_EXITSIZEMOVE | WM_DISPLAYCHANGE)
         || (msg == WM_SETTINGCHANGE && wparam as u32 == SPI_SETWORKAREA)
         || (msg == WM_SIZE && wparam as u32 == SIZE_RESTORED)
@@ -1611,6 +1618,43 @@ fn message<H: Hosted>(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> O
         H::placement_changed(hwnd);
     }
     answer
+}
+
+thread_local! {
+    /// The windows' own timers that rest now (window, timer id): stopped because their window does
+    /// not need them (`Hosted::timer_needed`).
+    static RESTING: RefCell<Vec<(usize, usize)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// After every message a window of kind `H` handled: each of its own timers runs only while the
+/// window needs it (the audit of 2026-12-02, finding 8: Calculator's, Minesweeper's and
+/// Solitaire's ran all the time, whatever happened). Anything that makes a timer needed comes
+/// through a message to the window (a click, a key, a command), so it starts again at once.
+fn rest_timers<H: Hosted>(hwnd: HWND) {
+    if H::timers().is_empty() {
+        return;
+    }
+    let Some(needed) = lift::<H, Vec<(usize, u32, bool)>>(|host| H::timers().iter().map(|&(id, ms)| (id, ms, host.hosted.timer_needed(id))).collect())
+    else {
+        return;
+    };
+    for (id, ms, need) in needed {
+        let key = (hwnd as usize, id);
+        let running = !RESTING.with(|r| r.borrow().contains(&key));
+        match bevel_core::idle_tick::change(running, need) {
+            Some(true) => {
+                // SAFETY: our own window's timer.
+                unsafe { SetTimer(hwnd, id, ms, None) };
+                RESTING.with(|r| r.borrow_mut().retain(|k| *k != key));
+            }
+            Some(false) => {
+                // SAFETY: our own window's timer.
+                unsafe { KillTimer(hwnd, id) };
+                RESTING.with(|r| r.borrow_mut().push(key));
+            }
+            None => {}
+        }
+    }
 }
 
 /// The window procedure of every kit window.

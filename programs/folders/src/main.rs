@@ -164,8 +164,11 @@ const TREE_TIMER: usize = 2;
 /// How long the tree's selection rests before the icons follow it (keys only; Windows' Explorer
 /// waited too, `win95-down0`: the icons still showed C: right after Down).
 const SETTLE: Duration = Duration::from_millis(500);
-/// How often a folder is looked at again.
+/// How often a folder is looked at again (one Windows does not watch for us).
 const READ_EVERY: Duration = Duration::from_millis(1000);
+/// How often a folder Windows watches is looked at again all the same (a change on a network
+/// share that Windows does not report).
+const READ_BACKSTOP: Duration = Duration::from_secs(30);
 /// My Computer's id (as the desktop's).
 const MY_COMPUTER: &str = "::my-computer";
 
@@ -650,6 +653,7 @@ fn start_reader(id: usize, shows: Shows, era: Era, stop: Arc<AtomicBool>, hub: H
         let mut checked: std::collections::HashSet<(PathBuf, u64)> = std::collections::HashSet::new();
         let started = std::time::Instant::now();
         let mut first_screen_told = false;
+        let mut watch: Option<bevel_winkit::change_watch::ChangeWatch> = None;
         while !stop.load(Ordering::SeqCst) {
             let listed = match &shows {
                 Shows::MyComputer => None,
@@ -755,10 +759,22 @@ fn start_reader(id: usize, shows: Shows, era: Era, stop: Arc<AtomicBool>, hub: H
             // A big folder is looked at less often (3000 items read every second cost a tenth
             // of a processor): once a second up to 300 items, then a second more per 300.
             let items = last.as_ref().map_or(0, |(seen, ..)| seen.len());
-            let every = READ_EVERY * (1 + items as u32 / 300).min(10);
+            // A folder Windows watches is read again when Windows says it changed, else after
+            // `READ_BACKSTOP` (the audit of 2026-12-02, finding 8: every open folder window read
+            // its folder every second); My Computer, the Desktop and a folder Windows cannot watch
+            // as before.
+            if watch.is_none()
+                && let Shows::Folder(p) = &shows
+            {
+                watch = bevel_winkit::change_watch::ChangeWatch::new(p);
+            }
+            let every = if watch.is_some() { READ_BACKSTOP } else { READ_EVERY * (1 + items as u32 / 300).min(10) };
             let mut waited = Duration::ZERO;
             let mut since = std::time::Instant::now();
             while waited < every && !stop.load(Ordering::SeqCst) {
+                if watch.as_ref().is_some_and(bevel_winkit::change_watch::ChangeWatch::changed) {
+                    break;
+                }
                 if pending.is_empty() {
                     std::thread::sleep(Duration::from_millis(50));
                     waited += Duration::from_millis(50);

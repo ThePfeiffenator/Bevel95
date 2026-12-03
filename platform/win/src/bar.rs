@@ -92,6 +92,76 @@ const TICK: usize = 1;
 /// How often the bar checks the clock, the screen, fullscreen apps and the Windows
 /// taskbar (which can pop back up; RetroBar's library checks every 100 ms too).
 const TICK_MS: u32 = 100;
+
+/// The tick rests while the screen is off or the session is locked (the audit of 2026-12-02,
+/// finding 8: it ran ten times a second with nobody to see the bar). Windows says both by
+/// messages to the bar (a display-state power notification, a session notification); the rule
+/// itself is `bevel_core::idle_tick::runs`. Back on, the tick runs at once (the clock, the screen
+/// and Windows' taskbar are looked at within 100 ms, as after any pause).
+mod idle {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::System::Power::{POWERBROADCAST_SETTING, RegisterPowerSettingNotification};
+    use windows_sys::Win32::System::RemoteDesktop::{NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        DEVICE_NOTIFY_WINDOW_HANDLE, KillTimer, PBT_POWERSETTINGCHANGE, SetTimer, WM_POWERBROADCAST, WM_WTSSESSION_CHANGE,
+        WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
+    };
+
+    use crate::log::log;
+
+    /// GUID_CONSOLE_DISPLAY_STATE (Windows' SDK; its windows-sys feature is not otherwise needed).
+    const DISPLAY_STATE: windows_sys::core::GUID = windows_sys::core::GUID::from_u128(0x6fe69556_704a_47a0_8f24_c28d936fda47);
+    static SCREEN_OFF: AtomicBool = AtomicBool::new(false);
+    static LOCKED: AtomicBool = AtomicBool::new(false);
+
+    /// Asks Windows to tell the bar when the screen goes off or on and the session is locked.
+    pub fn watch(bar: HWND) {
+        // SAFETY: our own window; the registrations end with it (the process).
+        unsafe {
+            if RegisterPowerSettingNotification(bar, &DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE) == 0 {
+                crate::log::log_win32("RegisterPowerSettingNotification (the tick runs while the screen is off)");
+            }
+            if WTSRegisterSessionNotification(bar, NOTIFY_FOR_THIS_SESSION) == 0 {
+                crate::log::log_win32("WTSRegisterSessionNotification (the tick runs while the session is locked)");
+            }
+        }
+    }
+
+    /// One of the two messages: true when it was about the screen or the lock (then handled).
+    pub fn heard(bar: HWND, msg: u32, wparam: usize, lparam: isize) -> bool {
+        match msg {
+            WM_POWERBROADCAST if wparam as u32 == PBT_POWERSETTINGCHANGE && lparam != 0 => {
+                // SAFETY: Windows' POWERBROADCAST_SETTING for this message; its first data byte
+                // is the display state (0 off, 1 on, 2 dimmed).
+                let (guid, state) = unsafe {
+                    let s = &*(lparam as *const POWERBROADCAST_SETTING);
+                    (s.PowerSetting, s.Data[0])
+                };
+                if (guid.data1, guid.data2, guid.data3, guid.data4) != (DISPLAY_STATE.data1, DISPLAY_STATE.data2, DISPLAY_STATE.data3, DISPLAY_STATE.data4) {
+                    return false;
+                }
+                SCREEN_OFF.store(state == 0, Ordering::SeqCst);
+            }
+            WM_WTSSESSION_CHANGE if matches!(wparam as u32, WTS_SESSION_LOCK | WTS_SESSION_UNLOCK) => {
+                LOCKED.store(wparam as u32 == WTS_SESSION_LOCK, Ordering::SeqCst);
+            }
+            _ => return false,
+        }
+        let runs = bevel_core::idle_tick::runs(SCREEN_OFF.load(Ordering::SeqCst), LOCKED.load(Ordering::SeqCst));
+        // SAFETY: our own window and timer.
+        unsafe {
+            if runs {
+                SetTimer(bar, super::TICK, super::TICK_MS, None);
+            } else {
+                KillTimer(bar, super::TICK);
+            }
+        }
+        log(if runs { "the bar's tick runs again (the screen is on and the session unlocked)" } else { "the bar's tick rests (the screen is off or the session locked)" });
+        true
+    }
+}
 const HOTKEY_TOGGLE: i32 = 1;
 /// The classic desktop on and off (`bar_menu::DESKTOP_KEY`).
 const HOTKEY_DESKTOP: i32 = 2;
@@ -1007,6 +1077,7 @@ pub fn run() -> u32 {
     if unsafe { SetTimer(bar, TICK, TICK_MS, None) } == 0 {
         log_win32("SetTimer");
     }
+    idle::watch(bar);
     // Windows' list of apps is read right away, on a thread of its own, so the Start menu and
     // the icons read ahead (3 s from now) have its Store-style apps.
     apps::refresh();
@@ -4731,6 +4802,12 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
             reposition(bar);
         }
         WM_DISPLAYCHANGE | WM_DPICHANGED if ours() => reposition(bar),
+        // The screen went off or on, the session was locked or unlocked: the tick rests meanwhile.
+        windows_sys::Win32::UI::WindowsAndMessaging::WM_POWERBROADCAST | windows_sys::Win32::UI::WindowsAndMessaging::WM_WTSSESSION_CHANGE
+            if idle::heard(bar, msg, wparam, lparam) =>
+        {
+            return 1;
+        }
         // Signing out or shutting down: put the Windows taskbar setting back while Explorer
         // is surely still running. The 100 ms tick leaves it alone from here on, or it would
         // hide it again (and switch its auto-hide back on) before the session ends.

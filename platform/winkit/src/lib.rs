@@ -38,6 +38,7 @@ pub mod file_window;
 pub mod font;
 pub mod help;
 pub mod icon;
+pub mod change_watch;
 pub mod jobs;
 pub mod kit;
 pub mod log;

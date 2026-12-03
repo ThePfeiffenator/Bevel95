@@ -87,6 +87,7 @@ fn run() {
     let mut last: Option<(Vec<Seen>, bool)> = None;
     // Pictures and names already read, by place and time of the last change.
     let mut known: HashMap<(PathBuf, u64), Item> = HashMap::new();
+    let mut watches = watch_folders();
     while !STOP.load(Ordering::SeqCst) {
         // A Desktop folder that cannot be read now (OneDrive busy?) is not an empty desktop:
         // the icons would lose their places. Read again a moment later.
@@ -124,12 +125,37 @@ fn run() {
             crate::desktop::items_ready();
             last = Some((seen, full));
         }
+        // Read again when Windows says one of the two desktop folders changed, else after a
+        // while (the Recycle Bin's full or empty picture follows a delete made elsewhere within
+        // `BACKSTOP`); without Windows' word (a folder it cannot watch), every second as before
+        // (the audit of 2026-12-02, finding 8).
+        if watches.len() != WATCHED {
+            watches = watch_folders();
+        }
+        let every = if watches.len() == WATCHED { BACKSTOP } else { EVERY };
         let wait = Instant::now();
-        while wait.elapsed() < EVERY && !STOP.load(Ordering::SeqCst) && !AGAIN.load(Ordering::SeqCst) {
+        while wait.elapsed() < every && !STOP.load(Ordering::SeqCst) && !AGAIN.load(Ordering::SeqCst) {
+            if watches.iter().any(bevel_winkit::change_watch::ChangeWatch::changed) {
+                break;
+            }
             std::thread::sleep(Duration::from_millis(50));
         }
     }
     RUNNING.store(false, Ordering::SeqCst);
+}
+
+/// How long the desktop waits between readings while Windows watches both its folders.
+const BACKSTOP: Duration = Duration::from_secs(5);
+/// The folders watched: the owner's Desktop and the Public Desktop.
+const WATCHED: usize = 2;
+
+/// Windows' watches on the two desktop folders (fewer when one cannot be watched).
+fn watch_folders() -> Vec<bevel_winkit::change_watch::ChangeWatch> {
+    [desktop_folder(), crate::start_menu::known_folder(&windows_sys::Win32::UI::Shell::FOLDERID_PublicDesktop)]
+        .into_iter()
+        .flatten()
+        .filter_map(|f| bevel_winkit::change_watch::ChangeWatch::new(&f))
+        .collect()
 }
 
 /// Everything in the two desktop folders that Windows' two switches show (`shell::list_folder`,

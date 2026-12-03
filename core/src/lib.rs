@@ -40,6 +40,7 @@ pub mod html_help;
 pub mod icon_pack;
 pub mod icon_pack_table;
 pub mod icon_style;
+pub mod idle_tick;
 pub mod icons;
 pub mod kit;
 pub mod layout;

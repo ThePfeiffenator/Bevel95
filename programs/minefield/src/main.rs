@@ -117,6 +117,12 @@ impl Hosted for Game {
     fn timers() -> &'static [(usize, u32)] {
         &[(CLOCK, 100)]
     }
+    /// The clock's tick runs only while a game is played (the audit of 2026-12-02, finding 8: it
+    /// ran ten times a second all the time). The seconds come from `clock`, so a tick that starts
+    /// later shows the same time.
+    fn timer_needed(&self, id: usize) -> bool {
+        id != CLOCK || self.form.game.state() == State::Playing
+    }
     fn timer(&mut self, id: usize) -> bool {
         let changed = id == CLOCK
             && self.form.game.state() == State::Playing
