@@ -748,7 +748,7 @@ impl OldArt {
     /// is taken away again when it was not there before and is not needed.
     fn after_put_back(&self, dir: &Path, put_back: bool) {
         if put_back && !self.had_old {
-            drop_old_art(dir);
+            drop_old_art(dir, "the art file it was kept for is back in place");
         }
     }
 }
@@ -757,18 +757,18 @@ impl OldArt {
 /// `bevel95.old.dat` is taken away; else it stays for those programs.
 fn settle_old_art(dir: &Path, left: &[&str]) {
     if left.is_empty() {
-        drop_old_art(dir);
+        drop_old_art(dir, "no program was left as it was");
     } else if dir.join(bevel_core::art_file::OLD_FILE_NAME).is_file() {
         log(&format!("setup: {} kept for the {} program(s) left as they were", bevel_core::art_file::OLD_FILE_NAME, left.len()));
     }
 }
 
 /// Takes `bevel95.old.dat` away, if there is one (never a folder; a link itself, not its target).
-fn drop_old_art(dir: &Path) {
+fn drop_old_art(dir: &Path, why: &str) {
     let old = dir.join(bevel_core::art_file::OLD_FILE_NAME);
     if fs::symlink_metadata(&old).is_ok_and(|m| !m.is_dir()) {
         match fs::remove_file(&old) {
-            Ok(()) => log(&format!("setup: {} taken away (no program was left as it was)", bevel_core::art_file::OLD_FILE_NAME)),
+            Ok(()) => log(&format!("setup: {} taken away ({why})", bevel_core::art_file::OLD_FILE_NAME)),
             Err(e) => log(&format!("setup: {} could not be taken away ({e})", bevel_core::art_file::OLD_FILE_NAME)),
         }
     }

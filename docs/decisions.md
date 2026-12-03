@@ -6165,6 +6165,27 @@ false alarms worse, GitHub issue 14); no new crate.
   compare-refs` 924 cases with no differing pixel (as before), one skipped for a missing capture
   as before. Not tried: `--restore` without the file on the owner's PC (it would close the owner's
   bar; the code and `only_the_bar_needs_the_art_file` show it never asks for the file).
+- **The review's repairs, tried** (2026-12-03, Setup's test mode on scratch places, the owner's bar
+  running, so every scratch bar Setup started ended at once): a variant build whose art file differs
+  (one sheet taken out of the table for that build only, in its own build folder; the table put back
+  at once) installed as "version 1"; its Calculator opened and kept open; this build's one file over
+  it chose Update: Calculator named as left open with the new words, `bevel95.old.dat` = version 1's
+  art file; Calculator closed and started again: it opened (with `bevel95.old.dat` moved aside, the
+  same Calculator showed the message, as it did before the repair); this one file run again with
+  Calculator closed offered "Repair the installed Bevel95 from this copy" (equal stamps), updated
+  Calculator and took `bevel95.old.dat` away; Remove with a `bevel95.old.dat` there left no folder.
+  The one file renamed bevel95.exe in an empty folder, made portable by its own Setup; then with its
+  bevel95.dat missing, damaged, and another version's, `--list-status` and a plain start ran without a
+  message (the log says which file was used; the missing and damaged ones written back, equal to the
+  one file's, the other version's left as it was). A portable copy of version 1 with its bevel95.exe
+  held open (a running portable bar's file cannot be replaced either), this one file's Setup
+  (`--setup`, Portable): "could not replace bevel95.exe ... It is probably running", bevel95.dat back
+  to version 1's, no companion changed, no `bevel95.old.dat`; released and run again: all in place.
+  The maker given version 1's bar refused ("expects another art file ... nothing was written") and
+  `pack` refused version 1's art file with this bar. `tools\install.ps1` twice on the owner's PC:
+  the art file installed after the bar had ended, the installed programs equal to the build by
+  hash, the bar started again by Explorer. Not tried: install.ps1 with the web browser open (the
+  owner's own windows), and a power cut at sign-in (the bar's words are proven by a test).
 
 ## Every picture from the owner's own Windows (2026-11-18, groundwork for sharing)
 The owner: "why are we taking "the 16x16 Start flag come from RetroBar" if that's actually a windows
