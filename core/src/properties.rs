@@ -832,6 +832,18 @@ impl Properties {
             Part::TabsCloseList => self.values.folder_tabs != crate::folder::tabs::Place::Off,
             // Under Windows XP everything is True Color (the review of brief 112, finding 4).
             Part::Colors(_) => self.values.bar_style == crate::theme::BarStyle::Classic,
+            // What does nothing under the XP or 7 style is greyed there, as Colors is (the product
+            // audit of 2026-12-02, finding 6): Quick Launch is hidden under both; under 7 every
+            // program's windows are grouped, the battery's percentage is not drawn and there is no
+            // desktop of Bevel95's; under XP the desktop's Properties always opens Windows' own
+            // settings; the classic programs only and small Start menu icons are the classic Start
+            // menus' (XP's and 7's ignore them). (2000's Favorites and Log Off rows are a list's
+            // rows, left as they are.)
+            Part::Check(Check::QuickLaunch) => !self.xp() && !self.seven(),
+            Part::Check(Check::Group | Check::BatteryPercent | Check::Desktop) => !self.seven(),
+            Part::Check(Check::WindowsDisplay) => !self.xp() && !self.seven(),
+            Part::Check(Check::SmallIcons) => !self.xp() && !self.seven(),
+            Part::Shown(Shown::Classic) => !self.xp() && !self.seven(),
             _ => true,
         }
     }

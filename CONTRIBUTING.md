@@ -31,7 +31,9 @@ of installed apps. There is no code signing.
 
 ## Each look stays pure
 
-Windows 95, 98 and 2000 each keep their own pictures and behaviour. Never mix one Windows'
+Bevel95 has five looks: Windows 95, 98 and 2000, and the Windows XP and Windows 7 styles of the
+taskbar and Start menu (XP also has its desktop and folder windows). Each keeps its own pictures
+and behaviour. Never mix one Windows'
 pictures or behaviour into another's look. Where a Windows had nothing for a thing, use what that
 Windows did have (its own controls, its own icons), not something borrowed from another.
 
@@ -47,7 +49,8 @@ for 95 and 98, Tahoma 8pt for 2000). No program asks Windows for a font to draw 
   `<name>.diff.png` beside it. Regenerate them (`cargo regen-golden`) only for an intended change
   of the look, and say why in the pull request.
 - **Font fixtures** (`core/tests/fixtures/*.font`) hold the Windows fonts as text, so the core's
-  tests need no Windows; a Windows-only test checks them against GDI.
+  tests need no Windows; Windows-only tests check them against the fonts GDI draws on the
+  maintainers' PC (ignored elsewhere: another PC's fonts may differ).
 - **The comparison against real Windows** (`cargo compare-refs`) draws the same states as
   captures of real Windows 95, 98 and 2000 and compares them pixel for pixel. Most of those
   captures come from the maintainers' own virtual PCs and are **not public**, so a contributor
@@ -62,7 +65,7 @@ for 95 and 98, Tahoma 8pt for 2000). No program asks Windows for a font to draw 
 
 ```
 cargo test --workspace
-cargo clippy --workspace --all-targets
+cargo clippy --workspace --all-targets -- -D warnings
 ```
 
 Both must be clean. To use your build every day, `powershell -NoProfile -ExecutionPolicy Bypass

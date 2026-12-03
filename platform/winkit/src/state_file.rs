@@ -399,7 +399,7 @@ pub fn clear_leftovers(dir: &Path, age: std::time::Duration) -> usize {
 /// are ever cleared (the third safety review of 2026-11-18, C3: any `<anything>.txt.<n>.<n>.tmp`
 /// went, which in a portable copy's folder could be a file of the person's). Setup's Remove list
 /// (`install::DATA_FILES`) holds each of them (a test checks it).
-pub const OWN_FILES: [&str; 22] = [
+pub const OWN_FILES: [&str; 24] = [
     "settings.txt",
     "desktop.txt",
     "background.txt",
@@ -424,6 +424,10 @@ pub const OWN_FILES: [&str; 22] = [
     "run-history.txt",
     "windows-taskbar-state.txt",
     "windows-taskbar-used.txt",
+    // XP's and 7's most-used programs, and the mark of a style that failed (the product audit of
+    // 2026-12-02: a cut-short save of either left its temporary file, and with it the folder).
+    "often.txt",
+    "style-failed.txt",
 ];
 
 /// The folder in the data folder where Windows' web engine keeps what the web browser

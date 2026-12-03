@@ -1,6 +1,6 @@
 # What is not built yet
 
-Bevel95 works as a daily taskbar, but much of the three Windows is still missing. This is the
+Bevel95 works as a daily taskbar, but much of the five looks is still missing. This is the
 short list, grouped; the reasons behind what exists are in [decisions.md](decisions.md). Nothing
 here is promised, and an issue is the place to say what matters to you.
 
@@ -38,13 +38,13 @@ here is promised, and an issue is the place to say what matters to you.
   open Windows' own windows.
 
 ## Windows XP and 7
-- Both are offered from 0.1.8 as first versions: their taskbar and Start menu only, the rest
-  shown in the Windows 2000 look, without the classic desktop and Bevel95's own programs.
-- XP's desktop, a first version (after 0.1.8): Bliss stretched as XP did, My Documents, My
-  Computer, My Network Places, Internet Explorer and the Recycle Bin with XP's own pictures and
-  shadowed labels. Still to come: a Bliss drawn for larger screens, more XP wallpapers and XP's
-  own Display Properties, XP's own shortcut arrow and menus, and XP folder windows for the icons
-  to open.
+- Both are offered since 0.1.8. The 7 style is its taskbar and Start menu; its other windows are
+  the Windows 2000 look's, and it has no desktop of Bevel95's.
+- XP's desktop (since 0.1.9): Bliss as XP showed it (a larger Bliss for larger screens), My
+  Documents, My Computer, My Network Places and the Recycle Bin with XP's own pictures and
+  shadowed labels; its icons open XP's folder windows. Still to come: more XP wallpapers, XP's own
+  Display Properties (today Properties opens Windows' own settings), XP's shortcut arrow and
+  menus, and the Internet Explorer icon.
 - XP folder windows (in progress since 2026-11-30): XP's blue frame around every Bevel95 window
   under the XP style, XP's menus, the folder window's toolbar and Address bar, XP's icons, Luna
   scroll bars and Details header, and Bevel95's tabs drawn as XP's tab control are in; My Computer and
@@ -67,7 +67,10 @@ here is promised, and an issue is the place to say what matters to you.
   (the task button, Log Off and Turn Off).
 - 7: All Programs and typing in the search box in place (today the 2000 look's cascade and Quick
   Search), the jump lists and window pictures, 7's own speaker, network and battery pictures.
-- Under both: Quick Launch (XP), Bevel95's own programs; under 7 the desktop.
+- Under both: Quick Launch (XP); Paint, Notepad, Outlook Express and Internet Explorer (under XP
+  only Calculator, Minesweeper and Solitaire are listed so far; under 7 none); under 7 the
+  desktop. Paint, Notepad, Outlook Express and Internet Explorer show Windows 98's versions in
+  the 95 and 2000 looks too.
 
 ## Programs
 - Paint (Windows 98's) is being built in steps (decisions.md, "Paint"): the window, the first drawing

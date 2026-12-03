@@ -210,6 +210,8 @@ pub fn in_front() -> bool {
 pub fn open() {
     // Under XP's style the folder windows' rows show XP's own pictures.
     bevel_core::quick::set_xp(start_menu::own_programs_hidden());
+    // Rows that do nothing under the bar's style are not listed (the product audit of 2026-12-02).
+    bevel_core::quick::set_style(crate::bar::with_app(|app| app.bar_style).unwrap_or_default());
     if let Some(hwnd) = kit::hwnd::<FindHost>() {
         take_focus(hwnd);
         return;

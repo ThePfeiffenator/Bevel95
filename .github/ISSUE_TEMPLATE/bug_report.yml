@@ -27,13 +27,15 @@ body:
         - Windows 95
         - Windows 98
         - Windows 2000
+        - Windows XP (style)
+        - Windows 7 (style)
     validations:
       required: true
   - type: input
     id: size
     attributes:
       label: Size, colors and screens
-      description: "Bevel95's size (Auto, 1, 2, 3), True Color or 16 Colors, your screen scale (100%, 150%...) and how many screens"
+      description: "Bevel95's size (Auto, a whole size such as 1, 2 or 3, or a quarter size such as 1.25 or 1.5), its colors (True Color, 256 Colors or 16 Colors), your screen scale (100%, 150%...) and how many screens"
   - type: textarea
     id: did
     attributes:
@@ -57,6 +59,6 @@ body:
   - type: textarea
     id: log
     attributes:
-      label: The log's last lines
-      description: "Open %LOCALAPPDATA%\\Bevel95\\bevel95.log (a portable copy keeps it next to its bevel95.exe) and paste its last 30 lines."
+      label: The log
+      description: "Open %LOCALAPPDATA%\\Bevel95\\bevel95.log (a portable copy keeps it next to its bevel95.exe). Paste the first 15 or so lines of the last start (they name the Bevel95 version, your Windows build, processor and screens) and the last 30 lines."
       render: text

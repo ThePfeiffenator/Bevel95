@@ -1,16 +1,29 @@
 # Files Bevel95 uses
 
 All in `%LOCALAPPDATA%\Bevel95` (a portable copy keeps them next to its `bevel95.exe`). Setup's
-Remove deletes every one of them (and asks first about `Web data`); files you put there yourself
-stay, and so does the folder then.
+Remove (installed copy only; a portable copy is never touched by it) deletes every one of them,
+and asks first about two folders, each kept unless you answer Yes: `Web data` (the web browser's
+data: sites you are signed in to) and `Mail` (Outlook Express's play mailbox). It also takes away
+the two desktop shortcuts it made ("Bevel95" and "Restore Windows taskbar"), the Start with
+Windows entry and its line in Windows' list of installed apps. Before anything is deleted, Remove
+puts Windows' own taskbar setting back from `windows-taskbar-state.txt`; if it cannot, it says how
+to do that by hand and keeps that file (and the folder). Files you put there yourself stay, and
+so does the folder then.
 
 - `bevel95.exe` and the `programs` folder: the programs.
 - `settings.txt`: the look, the size and every other setting (Bevel95 Settings and Taskbar
   Properties change it; it explains each line). Edit it in Notepad if you like and save it as UTF-8. A
   file Bevel95 cannot read (UTF-16, say) is left exactly as it is: Bevel95 runs on its defaults
-  until it can read it again, and saves no setting into it. One line is yours only, written by
+  until it can read it again, and saves no setting into it. Two lines are yours only, written by
   no window: `icon_style = modern` shows today's programs' icons as Windows draws them instead of
-  in the old style (the default, `classic`); it takes effect at the next start.
+  in the old style (the default, `classic`; the 95, 98 and 2000 looks at True Color only); it
+  takes effect at the next start. `xp_folders = windows` makes the XP style open Windows' own
+  Explorer instead of Bevel95's XP folder windows (`own`, the default). The other keys, each
+  explained in the file itself: `era` (the look) and `bar_style` (`classic`, `xp` or `7`),
+  `scale`, `scale_xp` and `scale_7` (each style keeps its own size), `xp_drawn` and
+  `seven_thick_lines` (how XP and 7 are drawn above size 1), `folder_tabs` and
+  `folder_tabs_close` (Bevel95's tabs in folder windows), `windows_display_settings` (the
+  desktop's Properties opens Windows' own settings).
 - `programs.txt` and `programs.old.txt`: the programs you ticked for the Start menu, and a
   safety copy of that list.
 - `desktop.txt` and `folders.txt`: where the classic desktop's icons lie (the Windows XP

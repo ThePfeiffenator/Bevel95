@@ -164,7 +164,7 @@ pub fn listed(programs: Vec<Program>, everything: bool) -> Vec<Program> {
 /// program's row starts the very same window).
 pub fn with_commands(mut programs: Vec<Program>) -> Vec<Program> {
     let own: Vec<String> = programs.iter().filter(|p| p.own && p.command.is_none()).map(|p| p.name.to_lowercase()).collect();
-    programs.extend(quick::commands().iter().filter(|c| !own.contains(&c.name.to_lowercase())).map(Program::of_command));
+    programs.extend(quick::commands_under(quick::style()).iter().filter(|c| !own.contains(&c.name.to_lowercase())).map(Program::of_command));
     programs
 }
 

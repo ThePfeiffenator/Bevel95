@@ -249,6 +249,44 @@ pub fn commands() -> Vec<Command> {
     out
 }
 
+/// The commands that do something under the bar's `style` (the product audit of 2026-12-02,
+/// finding 7: Quick Search listed rows that only the log refused, while the Bevel95 menu greys
+/// them): the colors only under the classic style, and no command of the bar's that does nothing
+/// there (`BarCommand::shows_nothing_under`).
+pub fn commands_under(style: BarStyle) -> Vec<Command> {
+    commands()
+        .into_iter()
+        .filter(|c| match c.action {
+            Action::Colors(_) => style == BarStyle::Classic,
+            Action::Bar(b) => b.shows_nothing_under(style).is_none(),
+            _ => true,
+        })
+        .collect()
+}
+
+/// The bar's style while Quick Search is open (the bar sets it before Quick Search opens: 0 the
+/// classic style, 1 XP, 2 Windows 7).
+static STYLE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Sets the bar's style for the list of commands (`style`).
+pub fn set_style(style: BarStyle) {
+    let n = match style {
+        BarStyle::Classic => 0,
+        BarStyle::Xp => 1,
+        BarStyle::Seven => 2,
+    };
+    STYLE.store(n, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The bar's style last set (`set_style`; the classic one until then).
+pub fn style() -> BarStyle {
+    match STYLE.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => BarStyle::Xp,
+        2 => BarStyle::Seven,
+        _ => BarStyle::Classic,
+    }
+}
+
 static XP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Whether the bar shows XP's style (the bar sets it before Quick Search opens): the folder
@@ -300,6 +338,23 @@ pub fn picture_in(era: Era, xp: bool, action: Action) -> Option<Icon> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Quick Search lists only what does something under the bar's style (the product audit of
+    /// 2026-12-02, finding 7): every command under the classic style; no colors under XP and 7, and
+    /// under 7 not the desktop's two rows either, as the Bevel95 menu greys them.
+    #[test]
+    fn rows_that_do_nothing_under_a_style_are_not_listed() {
+        assert_eq!(commands_under(BarStyle::Classic).len(), commands().len());
+        for style in [BarStyle::Xp, BarStyle::Seven] {
+            let under = commands_under(style);
+            assert!(!under.iter().any(|c| matches!(c.action, Action::Colors(_))), "{style:?}");
+            assert!(under.iter().all(|c| !matches!(c.action, Action::Bar(b) if b.shows_nothing_under(style).is_some())));
+        }
+        let seven = commands_under(BarStyle::Seven);
+        assert!(!seven.iter().any(|c| c.action == Action::Bar(BarCommand::DesktopOn) || c.action == Action::Bar(BarCommand::DesktopOff)));
+        assert!(commands_under(BarStyle::Xp).iter().any(|c| c.action == Action::Bar(BarCommand::DesktopOn)), "XP has its desktop");
+        assert_eq!(style(), BarStyle::Classic, "the classic style until the bar says otherwise");
+    }
 
     /// The folder windows' three rows are found by the words a person types (the owner, 2026-11-30,
     /// under XP's style) and show XP's own pictures under XP's style.

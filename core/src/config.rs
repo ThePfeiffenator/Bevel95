@@ -308,11 +308,20 @@ pub const MENU_SCALES: [Scale; 13] = {
 /// What a new settings file contains.
 pub const DEFAULT_FILE: &str = "\
 # Bevel95 settings. Lines starting with # are ignored.
-# Properties and Bevel95 Settings (right-click the bar) change all of these.
-# Changes made here take effect when Bevel95 restarts (right-click the bar, Restart).
+# Properties and Bevel95 Settings (right-click the bar) change these (except the lines written
+# by hand, named below). Changes made here take effect when Bevel95 restarts (right-click the bar,
+# Restart).
 
 # Look: win95, win98 or win2000
 era = win95
+
+# The style of the taskbar and Start menu: bar_style = classic (the look above), xp (Windows XP's)
+# or 7 (Windows 7's; its other windows in the Windows 2000 look). Written when you choose XP or 7.
+# Each style keeps its own size: scale (the classic looks), scale_xp and scale_7.
+# Under XP: xp_drawn = upscaled (above size 1 drawn from Bevel95's larger pictures, the default)
+# or exact (the 1x pictures enlarged); xp_folders = own (Bevel95's XP folder windows, the default)
+# or windows (Windows' own Explorer; by hand only). Under 7: seven_thick_lines = yes draws the thin
+# lines thicker at larger sizes (Bevel95's own choice; no, the default, as Windows 7 did).
 
 # Colors: true (True Color), 256 (256 Colors: each look as its Windows looked on a 256-color
 # screen) or 16 (16 Colors: as on a 16-color screen, a PC without its display driver).
@@ -351,8 +360,13 @@ clock_zone = pc
 clock_dst = yes
 
 # Bevel95's own desktop: a plain desktop in the look's color, over Windows' own (yes or no).
-# Your own desktop icons stay underneath, untouched.
+# Your own desktop icons stay underneath, untouched. With windows_display_settings = yes the
+# desktop's Properties opens Windows' own display settings instead of Display Properties.
 desktop = yes
+
+# Tabs in folder windows (Bevel95's own): folder_tabs = over_files (the default), under_address,
+# under_menu, above_menu or off; folder_tabs_close = tab (an X on each tab, the default) or end
+# (one X at the row's end). Bevel95 Settings, Folders page, writes them.
 
 # What the Programs menu shows (Bevel95 Settings, Programs page): everything (every program
 # found on this PC), classic (only the classic programs that come with Bevel95) or ticked
@@ -462,7 +476,7 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
             },
             "bar_style" => match crate::theme::BarStyle::from_setting(&value) {
                 Some(style) => config.bar_style = style,
-                None => warn("bar_style must be classic or xp"),
+                None => warn("bar_style must be classic, xp or 7"),
             },
             "folder_tabs_close" => match crate::folder::tabs::CloseAt::from_word(&value) {
                 Some(at) => config.folder_tabs_close = at,
@@ -526,7 +540,8 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
                 "windows" => config.xp_folders_own = false,
                 _ => warn("xp_folders must be own or windows"),
             },
-            // Not among the flags `flag_settings` writes: nobody writes this line.
+            // Not among the flags `flag_settings` writes: Bevel95 Settings' Theme page writes this line
+            // by itself, only when it is changed.
             "xp_drawn" => match value.as_str() {
                 "upscaled" => config.xp_upscaled = true,
                 "exact" => config.xp_upscaled = false,

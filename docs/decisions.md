@@ -385,6 +385,36 @@ it, but write nothing).
   - Tests: `winkit::panic::tests::a_give_back_waits_at_most_its_limit`,
     `winkit::worker::tests::a_worker_answers_or_ends_quietly`; the existing
     `platform/winkit/tests/panic_rule.rs` still passes. The owner's bar was never made to panic.
+- **No timer runs while nothing happens** (finding 8, confirmed for each). What each was for and
+  what it does now; nothing a person sees changes unless said:
+  - The bar's 100 ms tick (clock, screens, fullscreen programs, Windows' taskbar coming back):
+    rests while the screen is off or the session is locked (`bar::idle`: a display-state power
+    notification and a session notification, windows-sys feature `Win32_System_RemoteDesktop`
+    added for WTSRegisterSessionNotification; the rule `core::idle_tick::runs`); back on, it runs
+    at once. A taskbar Windows showed meanwhile is hidden within 100 ms of the screen coming on.
+  - The kit's window timers rest when their window says it does not need them
+    (`Hosted::timer_needed`, asked after every message the window handled, `kit::rest_timers`,
+    `core::idle_tick::change`): Calculator's 50 ms (a button's flash, the Statistics Box
+    following the numbers) only while a button flashes or the box has to follow; Minesweeper's
+    100 ms clock only while a game is played (the seconds come from the game's own clock, so the
+    time shown is the same); Solitaire's 250 ms clock and animated backs only while a timed game
+    runs and the window is not minimized (the very condition its tick acted on). Paint's and
+    Notepad's timers already ran only while needed.
+  - The folder windows' reader: a folder Windows can watch is read again when Windows says it
+    changed (`winkit::change_watch`, FindFirstChangeNotification), else every 30 s as a backstop;
+    My Computer, the Desktop as a folder and a folder Windows cannot watch keep their reading
+    every second (more for big folders). The classic desktop's reader: when the Desktop or the
+    Public Desktop changed, else every 5 s (the Recycle Bin's full or empty picture follows a
+    delete made outside the desktop within 5 s instead of 1 s); every second when a folder cannot
+    be watched.
+  - **Left, with the reason**: Internet Explorer's 47 ms timer also takes in the web engine's
+    events (`take_events`: the engine's callbacks queue them, the tick passes them on), so it
+    cannot rest until those callbacks wake the window themselves; folders.exe's 100 ms timer on
+    its hidden window does five kinds of work (the tree's requests, a selection's settling, slow
+    renames, the window in front, tab tips), each would need its own wake. Both are listed in
+    private/todo.md.
+  - Tests: `core::idle_tick::tests` (the rules), `winkit::change_watch::tests::a_folder_says_when_it_changed`.
+    Not measured: the idle processor time in numbers.
 
 ## Milestone 2 decisions
 - Grouping logic lives in `core::tasks` (`TaskList`): button order is the order
@@ -7184,6 +7214,48 @@ sharable").
   needs or reads the private captures or files or compares with this PC's fonts (never one that
   writes, a probe, a measurement, `cargo compare-refs` or `cargo selftest`) and prints one line
   per test with the counts it printed. It is the check before a release (CLAUDE.local.md).
+
+### Repairs after the product audit of 2026-12-02 (`private/review/audit-product-20261202.md`)
+- **The bug-report form** (finding 2): the Look list offers Windows XP (style) and Windows 7
+  (style); Size and colors names whole and quarter sizes and 256 Colors; the log asked for is the
+  first lines of the last start (the version, Windows' build, processor and screens) as well as
+  the last 30 lines.
+- **What Bevel95 is, said the same everywhere** (finding 3): About Bevel95's line is now "Windows
+  95, 98, 2000, XP and 7 for today's Windows" (the twelve `*-about*.png` golden pictures of 95,
+  98 and 2000 at True Color, 256 and 16 colors and `winxp-controls-about.png` were redrawn, and
+  docs/preview.html with them; nothing else); CONTRIBUTING.md and CLAUDE.md name the five looks
+  and Clippy's `-D warnings` as GitHub runs it; the About comment that said Bevel95 asks the
+  internet nothing was put right.
+- **Bevel95 Settings greys what does nothing under the XP or 7 style** (finding 6, each confirmed
+  in the code), as Colors already was (`Properties::enabled`): Show Quick Launch and Open Windows'
+  own display settings under both (Quick Launch is hidden under both; XP's desktop Properties
+  always opens Windows' own settings; 7 has no desktop of Bevel95's); under 7 also Group similar
+  taskbar buttons (always grouped), the battery's percentage (not drawn) and Show the classic
+  desktop; the Programs page's "classic programs only" and Taskbar Properties' small Start menu
+  icons under both (XP's and 7's Start menus ignore them). Windows 2000's Favorites and Log Off
+  rows (rows of its settings list) were left. Golden pictures redrawn for it:
+  `winxp-controls-settings-2.png`, `-3.png` and `-4.png`.
+- **Quick Search lists only what does something under the bar's style** (finding 7):
+  `quick::commands_under(style)` (the colors only under the classic style, no bar command that
+  `shows_nothing_under` the style: under 7 neither desktop row), the style set by the bar when
+  Quick Search opens (`quick::set_style`). Test: `quick::tests::rows_that_do_nothing_under_a_style_are_not_listed`.
+- **Files and settings explained** (findings 9 and 1e): docs/files.md says what Remove asks
+  about (`Web data`, `Mail`), what else it takes away, that it never touches a portable copy, and
+  that it puts Windows' taskbar setting back first; it and settings.txt's own text (`DEFAULT_FILE`,
+  comments only) now cover `bar_style`, `scale_xp`, `scale_7`, `xp_drawn`, `xp_folders`,
+  `seven_thick_lines`, `folder_tabs`, `folder_tabs_close` and `windows_display_settings`
+  (`icon_style` was there); the file no longer says every line is changed by a window, and the
+  warning for `bar_style` names 7. `often.txt` and `style-failed.txt` joined
+  `state_file::OWN_FILES`, so a cut-short save's temporary file of either is cleared by Remove.
+- docs/roadmap.md brought in line with what has shipped (XP's desktop and folder windows, the
+  larger Bliss, the three classic programs under XP; Paint, Notepad, Outlook Express and Internet
+  Explorer still 98's in the 95 and 2000 looks).
+- **Log Off under the 7 style** (finding 1a, checked): Start's "Shut down" arrow opens the Shut
+  Down window, which under 7 is the Windows 2000 look's, and its list begins with "Log off"
+  (`dialog::shut_down_choices`): reachable; nothing changed. Quick Search's "Shut Down..." leads
+  there too.
+- Left for the owner (private/todo.md): the README's sentences, Start > Help opening Bevel95's
+  own Help, docs/preview.html in the repository.
 
 ## A menu longer than the screen (2026-11-24, brief 91; a user: "I noticed some glitches with the start menu when there's too much to fit the screen"; the owner: "Start menu is worth fixing")
 - **Each look as its own Windows did**, as the Reference PCs showed it (`private/probes/start-long/survey.md`, part 1; the numbers in theme-spec.md, "A menu longer than the screen"). Until now every look went on in further columns of the menu's widest width, which could run off a small screen (and the look's screen is small at Size 2 or 3).

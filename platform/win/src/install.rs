@@ -1078,7 +1078,8 @@ fn removable_programs(dir: &Path) -> std::io::Result<Vec<(PathBuf, fs::File)>> {
 }
 
 /// Remove the installed programs, state, matching shortcuts and the installed-apps entry.
-/// Directory removal is always nonrecursive, so any files the owner has added stay in place.
+/// Directory removal is nonrecursive, so any files the owner has added stay in place; the two
+/// exceptions are `Web data` and `Mail`, removed whole only after the person answered Yes.
 fn remove(dir: &Path, here_installed: bool) {
     use std::os::windows::ffi::OsStringExt;
     let question = format!(

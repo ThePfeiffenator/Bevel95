@@ -33,7 +33,7 @@ pub const NAME: &str = product_name!();
 /// The version of the whole project: the workspace's.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// What it is, in one line (PROVISIONAL wording).
-pub const WHAT: &str = "A Windows 95, 98 and 2000 look for today's Windows";
+pub const WHAT: &str = "Windows 95, 98, 2000, XP and 7 for today's Windows";
 /// The notice (PROVISIONAL wording, until the owner has read it).
 pub const NOTICE: &str = "Not affiliated with Microsoft. Windows is a trademark of Microsoft Corporation; \
                           the pictures of its user interface belong to Microsoft.";
@@ -53,9 +53,9 @@ pub const SUPPORT_LINE: &str = concat!(product_name!(), " is free and stays free
 
 /// The page of the latest release (brief 100): the About window's "Check for updates" button and
 /// Quick Search's entry ask Windows to open it in the person's own browser, so that the person can
-/// compare its version with the window's. Nothing in Bevel95 asks the internet anything itself: no
-/// request, no download, no file, no timer, nothing at startup (the main session's decision,
-/// 2026-11-24). One fixed address, never built from anything read.
+/// compare its version with the window's. The button itself asks the internet nothing (the bar's
+/// own check for a new version, since 0.1.8, is one request of its own: `update_check.rs`). One
+/// fixed address, never built from anything read.
 pub const UPDATES_URL: &str = "https://github.com/madkmedia/Bevel95/releases/latest";
 /// The About window's button that opens `UPDATES_URL`.
 pub const UPDATES_LABEL: &str = "Check for &updates";

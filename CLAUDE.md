@@ -1,7 +1,8 @@
 # Bevel95: notes for AI coding helpers
 
-Bevel95 is a Windows 95 / 98 / 2000 style taskbar, Start menu, desktop and classic programs for
-Windows 11: a standalone program that paints every pixel itself. No theme, no Explorer patch, no
+Bevel95 is a Windows 95 / 98 / 2000 style taskbar, Start menu, desktop and classic programs, with
+Windows XP and Windows 7 styles of the taskbar and Start menu, for today's Windows: a standalone
+program that paints every pixel itself. No theme, no Explorer patch, no
 injection. A working, stable taskbar matters more than completeness. Read
 [CONTRIBUTING.md](CONTRIBUTING.md) first; the reasons behind every part are in
 [docs/decisions.md](docs/decisions.md) (read the section for the area you change), measured
@@ -35,7 +36,7 @@ pixels and their sources in [docs/theme-spec.md](docs/theme-spec.md), what is no
   `--restore`.
 
 ## How to work
-- After a change: `cargo test --workspace` and `cargo clippy --workspace --all-targets`, both
+- After a change: `cargo test --workspace` and `cargo clippy --workspace --all-targets -- -D warnings`, both
   clean. Golden pictures are regenerated (`cargo regen-golden`) only for an intended change of
   the look. `cargo compare-refs` needs reference captures that are not public
   (`BEVEL95_PRIVATE`, `BEVEL95_REFS`).
