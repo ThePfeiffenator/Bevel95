@@ -1552,6 +1552,27 @@ fn setup_scene(theme: &Theme, era: Era, fonts: &Fonts, which: &str) -> Framebuff
     fb
 }
 
+/// Setup's window about the copy's open programs (2026-12-03): the question before an Update with
+/// two programs open, the wait for one, and the question whether to end the one that did not close.
+fn setup_close_scene(theme: &Theme, era: Era, fonts: &Fonts, which: &str) -> Framebuffer {
+    use bevel_core::kit::Form;
+    use bevel_core::setup_close::{Closing, ClosingWindow, Job, Step};
+    let names = |list: &[&str]| list.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+    let mut closing = Closing::new(Job::Update, names(&["Notepad", "Paint"]), era);
+    match which {
+        "ask" => {}
+        "waiting" => closing.show(Step::Waiting, names(&["Notepad"])),
+        "end" => closing.show(Step::EndNow, names(&["Notepad"])),
+        _ => unreachable!("{which}"),
+    }
+    let mut w = ClosingWindow::new(closing, fonts.regular);
+    w.layout(fonts);
+    let (width, height) = w.size();
+    let mut fb = Framebuffer::new(width, height, 0);
+    w.paint(&mut fb, theme, fonts);
+    fb
+}
+
 /// Deterministic play, loss, win and dialog scenes using the same forms as the game window.
 fn calculator_scene(theme: &Theme, era: Era, fonts: &Fonts, which: &str) -> Framebuffer {
     use bevel_core::calculator::dialogs::About;
@@ -2216,6 +2237,9 @@ fn scenes() -> Vec<Scene> {
         add("context-menu-newer", "The taskbar's right-click menu while a newer version is known: \"Updated version available!\" first, in bold, then a line (brief 125)", context_menu_scene_with(theme, era, &fonts, true));
         add("setup-installed", "Bevel95 Setup's closing page after a finished Install: what was done, the support line, Support Bevel95... and Close (brief 125, wording for the owner)", setup_scene(theme, era, &fonts, "installed"));
         add("setup-updated", "Bevel95 Setup's closing page after a finished Update (brief 125)", setup_scene(theme, era, &fonts, "updated"));
+        add("setup-close-programs", "Bevel95 Setup before an Update with two of the copy's programs open: which, that Setup closes them, save first; OK or Cancel (2026-12-03, wording provisional)", setup_close_scene(theme, era, &fonts, "ask"));
+        add("setup-closing-programs", "Bevel95 Setup waiting for the programs it asked to close; a program's own save question is answered there; Stop Waiting (2026-12-03, wording provisional)", setup_close_scene(theme, era, &fonts, "waiting"));
+        add("setup-end-programs", "Bevel95 Setup's second question for a program that did not close: end it now, unsaved work lost; No is the default (2026-12-03, wording provisional)", setup_close_scene(theme, era, &fonts, "end"));
         add(
             "theme-menu",
             "Right-click menu, Bevel95, with the Theme submenu open; the look in use has a bullet (bullet shape provisional)",
@@ -2611,6 +2635,7 @@ fn reduced_color_scenes(depth: Depth) -> Vec<Scene> {
         add("setup-questions", "16 Colors: Bevel95 Setup's questions", setup_scene(theme, era, &fonts, "questions"));
         add("setup-update", "16 Colors: Bevel95 Setup over an installed Bevel95", setup_scene(theme, era, &fonts, "update"));
         add("setup-update-one-file", "16 Colors: Bevel95 Setup over an installed Bevel95, from the one file", setup_scene(theme, era, &fonts, "update-one-file"));
+        add("setup-close-programs", "16 Colors: Bevel95 Setup asking to close the copy's open programs", setup_close_scene(theme, era, &fonts, "ask"));
         add("shut-down", "16 Colors: Shut Down Windows", dialog_scene(theme, &fonts, DialogKind::ShutDown, era));
         let msans = load_font(&WIN95, false);
         add("tray-tooltip", "16 Colors: the notification area with a tooltip (95 and 98: white dotted with yellow)", tray_scene(theme, era, &fonts, &msans, false));

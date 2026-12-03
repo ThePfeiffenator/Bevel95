@@ -64,6 +64,7 @@ pub mod reread;
 pub mod scale;
 mod scroll;
 pub mod setup;
+pub mod setup_close;
 pub mod seven;
 pub mod start_failure;
 pub mod seven_bar;

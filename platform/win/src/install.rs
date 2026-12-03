@@ -465,6 +465,19 @@ fn setup_look(era: Era, depth: Depth, scale: bevel_core::scale::Scale) -> bevel_
     }
 }
 
+/// Before Update or Remove (`job`) of the installed copy in `dir`: its open programs closed, after
+/// asking, in its look (`setup_close::close_programs`). False: the person chose Cancel.
+fn close_open_programs(dir: &Path, job: bevel_core::setup_close::Job) -> bool {
+    let settings = bevel_core::config::parse(&state_file::read(&dir.join("settings.txt")).text().unwrap_or_default()).0;
+    SETUP_STYLE.with(|s| s.set(settings.bar_style));
+    // Under XP's style Setup's windows wear the 2000 look inside XP's frame (`setup_look`).
+    let era = if settings.bar_style == bevel_core::theme::BarStyle::Xp { Era::Win2000 } else { settings.era };
+    crate::setup_close::close_programs(dir, job, era, || {
+        let (_, dpi) = bevel_winkit::look::main_screen();
+        setup_look(era, settings.colors, bevel_core::scale::Scale::whole(scale_for_dpi(dpi)))
+    })
+}
+
 /// Shows Bevel95 Setup and waits for it. `Err`: it could not be shown; `Ok(None)`: cancelled.
 fn ask(kind: SetupKind, era: Era, depth: Depth) -> Result<Option<(SetupChoice, Answers)>, Unshown> {
     bevel_winkit::look::dpi_aware();
@@ -1059,6 +1072,12 @@ fn place_in_order(staged: Vec<Staged>, dir: &Path, tries: usize) -> Result<Place
 /// running keeps its old version, and Setup says so.
 fn update(bundle: &Bundle, dir: &Path) -> bool {
     let installed = dir.join(package::BAR);
+    // The copy's open programs (Paint, Notepad, ...) first: asked about, closed as their own close
+    // boxes would, and ended only after a second question (`setup_close`). Cancel changes nothing;
+    // one still open afterwards keeps its old version, as before.
+    if !close_open_programs(dir, bevel_core::setup_close::Job::Update) {
+        return false;
+    }
     let staged = match stage_all(bundle, dir, true) {
         Ok(staged) => staged,
         Err(e) => {
@@ -1314,6 +1333,12 @@ fn remove(dir: &Path, here_installed: bool) {
     }
     if !plain_dir(dir) {
         message(concat!("The installed folder is missing or redirected. Setup could not remove ", bevel_core::product_name!(), "."), MB_OK | MB_ICONWARNING);
+        return;
+    }
+    // The copy's open programs: asked about, closed politely, ended only after a second question
+    // (`setup_close`). Cancel: nothing is removed. One still open afterwards stops Remove below, as
+    // before.
+    if !close_open_programs(dir, bevel_core::setup_close::Job::Remove) {
         return;
     }
     // An open web browser (its program and the web engine's helper programs hold its file and its

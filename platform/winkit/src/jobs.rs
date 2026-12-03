@@ -21,15 +21,26 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 static RUNNING: AtomicUsize = AtomicUsize::new(0);
 
+/// The mark "finishing file jobs" (`finishing_name`) this program holds while any of its jobs runs
+/// (its handle as a number; 0: none), so that Setup never ends a program in the middle of a copy
+/// (decisions.md, "Setup closes the open programs", 2026-12-03). Changed with the count, under it.
+static MARK: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
+
 /// One running job: counted while this lives (made before its thread starts, dropped when the
 /// thread's work is done or unwinds).
 pub(crate) struct Running(&'static AtomicUsize);
 
 impl Running {
+    /// A job of this program starts: counted, and the program's mark is up while any runs.
     pub(crate) fn start() -> Running {
-        Running::on(&RUNNING)
+        let mut mark = MARK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if RUNNING.fetch_add(1, Ordering::SeqCst) == 0 && *mark == 0 {
+            *mark = put_up_mark() as usize;
+        }
+        Running(&RUNNING)
     }
 
+    #[cfg(test)]
     fn on(counter: &'static AtomicUsize) -> Running {
         counter.fetch_add(1, Ordering::SeqCst);
         Running(counter)
@@ -38,8 +49,29 @@ impl Running {
 
 impl Drop for Running {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::SeqCst);
+        if !std::ptr::eq(self.0, &RUNNING) {
+            self.0.fetch_sub(1, Ordering::SeqCst);
+            return;
+        }
+        let mut mark = MARK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if RUNNING.fetch_sub(1, Ordering::SeqCst) == 1 && *mark != 0 {
+            // SAFETY: the handle `put_up_mark` opened, closed once (the number is cleared with it).
+            unsafe { CloseHandle(*mark as windows_sys::Win32::Foundation::HANDLE) };
+            *mark = 0;
+        }
     }
+}
+
+/// Opens this program's mark "finishing file jobs" (`finishing_name`) and returns its handle (null
+/// when Windows refused, which is logged).
+fn put_up_mark() -> windows_sys::Win32::Foundation::HANDLE {
+    let name: Vec<u16> = finishing_name(std::process::id()).encode_utf16().chain([0]).collect();
+    // SAFETY: a null-terminated name; the caller keeps the handle and closes it.
+    let h = unsafe { CreateEventW(null(), 1, 1, name.as_ptr()) };
+    if h.is_null() {
+        crate::log::log_win32("CreateEventW(the mark of a program running a file job)");
+    }
+    h
 }
 
 /// How many file jobs run in this program now.
@@ -52,9 +84,11 @@ pub fn busy() -> bool {
     running() > 0
 }
 
-/// The name of the mark a program without windows holds while it finishes its file jobs: Setup
-/// and `tools\install.ps1` read it, so they say "still finishing a copy or move" only when that
-/// is true (the second safety review of 2026-11-18, B1).
+/// The name of the mark a program holds while a file job of its runs (since 2026-12-03, windows or
+/// not: `Running`), and the bar from the moment it gave up its place until it ends
+/// (`mark_finishing`): Setup and `tools\install.ps1` read it, so they say "still finishing a copy
+/// or move" only when that is true (the second safety review of 2026-11-18, B1), and Setup never
+/// ends such a program by force.
 pub fn finishing_name(pid: u32) -> String {
     format!("Local\\Bevel95.FinishingFileJobs.{pid}")
 }
@@ -134,6 +168,18 @@ mod tests {
         go.send(()).unwrap();
         t.join().unwrap();
         assert_eq!(COUNT.load(Ordering::SeqCst), 0);
+    }
+
+    /// While a file job runs, the program holds the mark "finishing file jobs" (Setup reads it and
+    /// never ends such a program: decisions.md, "Setup closes the open programs").
+    #[test]
+    fn a_running_job_puts_up_the_mark() {
+        let me = std::process::id();
+        let job = Running::start();
+        assert!(is_finishing(me), "the mark is up while a job runs");
+        drop(job);
+        // (Other tests of this program run jobs, and `mark_finishing` holds it for good, so that it
+        // is down again afterwards is not asked here.)
     }
 
     /// The mark "finishing file jobs" is seen for the program that put it up, and only for it.

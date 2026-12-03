@@ -1,0 +1,478 @@
+//! Setup's Update and Remove close the copy's open programs first, after asking (decisions.md,
+//! "Bevel95 Setup", "Setup closes the open programs"; the window is `bevel_core::setup_close`).
+//!
+//! - **Which programs**: only this copy's, told by the full path of each process's program file
+//!   (`dir\programs\<file>` of the copy being updated or removed), never by a name alone: another
+//!   copy's programs (a portable one, a developer's build) are never touched. Setup's own process
+//!   and the bar (`bevel95.exe`, closed by Update and Remove as before) are not among them. Each
+//!   process is held open from the moment it is found, so its number cannot pass to another program
+//!   meanwhile.
+//! - **Asked first**: nothing happens without OK; Cancel leaves everything as it is.
+//! - **Closed politely**: each visible, usable, unowned window of Bevel95's own window class gets
+//!   WM_CLOSE, as its close box would send (a minimized one is restored first, so a question it asks
+//!   is seen). A program with unsaved work (Paint, Notepad) asks the person itself; Setup waits for
+//!   as long as any of these programs shows a question (one of its windows is disabled under a
+//!   question, or a Windows message window of its own is up) or runs a file job (the mark
+//!   `jobs::finishing_name`). No other window is closed: never Windows' progress window of a copy
+//!   (that would cancel the copy), never a hidden window, never a window of another process (the web
+//!   engine's helper programs end by themselves once the browser's windows are gone).
+//! - **Ended by force only after a second question**: what still runs when the wait is over is named
+//!   in "did not close. End it now?" (No is the default); only a Yes ends it (`TerminateProcess`),
+//!   and never a program that runs a file job (it holds the mark), checked again just before. This
+//!   is the only place in Setup where one of the person's programs can be ended by force.
+//! - What is still open afterwards is left as it was: Update leaves it its old version and its old
+//!   art file (as before), Remove refuses as before.
+
+use std::cell::Cell;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use bevel_core::setup_close::{Closing, ClosingWindow, Job, Part, Step};
+use bevel_core::theme::Era;
+use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM, WAIT_TIMEOUT};
+
+use crate::kit::{self, Hosted};
+use crate::log::log;
+
+/// How long Setup waits for the programs to close after asking them, at least.
+const WAIT: Duration = Duration::from_secs(15);
+/// While a program asks the person something, or runs a file job, the wait is held this long past
+/// the last time that was seen.
+const GRACE: Duration = Duration::from_secs(5);
+
+/// One of the copy's programs running now, held open.
+pub(crate) struct Open {
+    /// Its plain name (Paint, Notepad, ...).
+    pub name: &'static str,
+    pub pid: u32,
+    process: HANDLE,
+    /// Opened with the right to end it (a program running as another user, or elevated, is not).
+    can_end: bool,
+}
+
+impl Open {
+    /// Whether it still runs.
+    pub fn running(&self) -> bool {
+        // SAFETY: a process handle this value holds.
+        unsafe { windows_sys::Win32::System::Threading::WaitForSingleObject(self.process, 0) == WAIT_TIMEOUT }
+    }
+
+    /// Waits at most `limit` for it to end; true when it has.
+    fn wait(&self, limit: Duration) -> bool {
+        // SAFETY: a process handle this value holds.
+        unsafe { windows_sys::Win32::System::Threading::WaitForSingleObject(self.process, limit.as_millis() as u32) != WAIT_TIMEOUT }
+    }
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        // SAFETY: the handle this value opened, closed once.
+        unsafe { CloseHandle(self.process) };
+    }
+}
+
+/// The program file of the copy's companion `file` in `dir`.
+fn program_in(dir: &Path, file: &str) -> PathBuf {
+    dir.join("programs").join(file)
+}
+
+/// The copy's programs (`dir\programs\<file>`, by each process's full program path) running now,
+/// in the companions' order. Setup's own process is left out.
+pub(crate) fn open_programs(dir: &Path) -> Vec<Open> {
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+    };
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+        QueryFullProcessImageNameW,
+    };
+    let companions: Vec<(&'static str, &'static str)> = crate::start_menu::companions().collect();
+    let me = std::process::id();
+    let mut found = Vec::new();
+    // SAFETY: a process snapshot walked with a correctly sized entry and closed after use; each
+    // process handle is asked for its file with a sized buffer, and kept (in `Open`) or closed.
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == INVALID_HANDLE_VALUE {
+            crate::log::log_win32("setup: CreateToolhelp32Snapshot (the open programs)");
+            return Vec::new();
+        }
+        let mut entry = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut more = Process32FirstW(snapshot, &mut entry) != 0;
+        while more {
+            let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
+            let exe = String::from_utf16_lossy(&entry.szExeFile[..len]).to_lowercase();
+            let pid = entry.th32ProcessID;
+            if let Some(&(name, file)) = companions.iter().find(|(_, file)| *file == exe)
+                && pid != me
+            {
+                let mut can_end = true;
+                let mut process = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE, 0, pid);
+                if process.is_null() {
+                    can_end = false;
+                    process = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+                }
+                if !process.is_null() {
+                    // Asked on the open handle: the program file of this very process.
+                    let mut buf = vec![0u16; 1024];
+                    let mut size = buf.len() as u32;
+                    let ours = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut size) != 0
+                        && crate::install::same_file(Path::new(&String::from_utf16_lossy(&buf[..size as usize])), &program_in(dir, file));
+                    if ours {
+                        found.push(Open { name, pid, process, can_end });
+                    } else {
+                        CloseHandle(process);
+                    }
+                }
+            }
+            more = Process32NextW(snapshot, &mut entry) != 0;
+        }
+        CloseHandle(snapshot);
+    }
+    let order = |o: &Open| companions.iter().position(|(n, _)| *n == o.name).unwrap_or(usize::MAX);
+    found.sort_by_key(order);
+    found
+}
+
+/// The plain names of `programs`, each once, in order.
+fn names_of<'a>(programs: impl IntoIterator<Item = &'a Open>) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for p in programs {
+        if !names.iter().any(|n| n == p.name) {
+            names.push(p.name.to_string());
+        }
+    }
+    names
+}
+
+/// Setup's test mode only (`BEVEL95_SETUP_TEST`): `BEVEL95_SETUP_TEST_KEEP_OPEN=<file>` (such as
+/// `calculator.exe`) makes Setup leave that program's windows unasked, so it stands for a program
+/// that does not close (the second question can be tried without hanging a real program).
+fn kept_open_in_test() -> Option<String> {
+    crate::autostart::test_key()?;
+    std::env::var("BEVEL95_SETUP_TEST_KEEP_OPEN").ok().map(|f| f.to_lowercase())
+}
+
+/// What each visible top-level window of process `pid` is: (window, Bevel95's own class, usable,
+/// owned, minimized, a Windows message window).
+struct Seen {
+    hwnd: HWND,
+    ours: bool,
+    enabled: bool,
+    owned: bool,
+    iconic: bool,
+    message_box: bool,
+}
+
+/// The visible top-level windows of process `pid`.
+fn windows_of(pid: u32) -> Vec<Seen> {
+    use windows_sys::Win32::Foundation::TRUE;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GW_OWNER, GetClassNameW, GetWindow, GetWindowThreadProcessId, IsIconic, IsWindowVisible};
+    struct Ask {
+        pid: u32,
+        seen: Vec<Seen>,
+    }
+    unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> windows_sys::core::BOOL {
+        // SAFETY: `lparam` is the `Ask` below, alive for the whole enumeration; plain queries.
+        unsafe {
+            let ask = &mut *(lparam as *mut Ask);
+            let mut pid = 0;
+            GetWindowThreadProcessId(hwnd, &mut pid);
+            if pid == ask.pid && IsWindowVisible(hwnd) != 0 {
+                let mut class = [0u16; 64];
+                let n = GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32).max(0) as usize;
+                let class = String::from_utf16_lossy(&class[..n]);
+                ask.seen.push(Seen {
+                    hwnd,
+                    ours: class == crate::kit::KIT_CLASS,
+                    enabled: IsWindowEnabled(hwnd) != 0,
+                    owned: !GetWindow(hwnd, GW_OWNER).is_null(),
+                    iconic: IsIconic(hwnd) != 0,
+                    message_box: class == "#32770",
+                });
+            }
+            TRUE
+        }
+    }
+    let mut ask = Ask { pid, seen: Vec::new() };
+    // SAFETY: the callback gets a pointer to `ask`, which outlives the call.
+    unsafe { EnumWindows(Some(each), &mut ask as *mut Ask as LPARAM) };
+    ask.seen
+}
+
+/// Whether process `pid` asks the person something now: one of its windows is disabled (under a
+/// question it shows, as a program's save question disables its window), or a Windows message
+/// window of its own is up.
+fn asks_the_person(pid: u32) -> bool {
+    windows_of(pid).iter().any(|w| !w.enabled || w.message_box)
+}
+
+/// Asks process `pid` to close, as its close boxes would: WM_CLOSE to each visible, usable,
+/// unowned window of Bevel95's own class not asked before (`asked`). A minimized one is restored
+/// first, so the question it may ask is seen, and the program may come to the front with it.
+fn ask_to_close(pid: u32, asked: &mut HashSet<usize>) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, PostMessageW, SW_RESTORE, ShowWindow, WM_CLOSE};
+    for w in windows_of(pid) {
+        if !w.ours || !w.enabled || w.owned || asked.contains(&(w.hwnd as usize)) {
+            continue;
+        }
+        asked.insert(w.hwnd as usize);
+        // SAFETY: a window of another process: restoring it and posting it WM_CLOSE are what its
+        // own title bar would do; a window gone meanwhile makes the calls fail harmlessly.
+        unsafe {
+            if w.iconic {
+                ShowWindow(w.hwnd, SW_RESTORE);
+            }
+            AllowSetForegroundWindow(pid);
+            if PostMessageW(w.hwnd, WM_CLOSE, 0, 0) == 0 {
+                crate::log::log_win32("setup: PostMessageW(WM_CLOSE) to an open program");
+            }
+        }
+    }
+}
+
+thread_local! {
+    /// The button the person pressed in the window, until it is taken.
+    static ANSWER: Cell<Option<Part>> = const { Cell::new(None) };
+}
+
+/// The window asking about the open programs.
+struct CloseHost {
+    form: ClosingWindow,
+}
+
+impl Hosted for CloseHost {
+    type F = ClosingWindow;
+    fn form(&self) -> &ClosingWindow {
+        &self.form
+    }
+    fn form_mut(&mut self) -> &mut ClosingWindow {
+        &mut self.form
+    }
+    fn activate(part: Part) {
+        ANSWER.with(|a| a.set(Some(if part == Part::TitleClose { Part::Stay } else { part })));
+    }
+    /// Alt+F4: as Cancel, Stop Waiting or No (the window stays until Setup closes it).
+    fn request_close() {
+        ANSWER.with(|a| a.set(Some(Part::Stay)));
+    }
+}
+
+/// Handles this thread's messages for at most `ms` milliseconds.
+fn pump(ms: u32) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{DispatchMessageW, MSG, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, QS_ALLINPUT, TranslateMessage};
+    let mut msg = MSG::default();
+    // SAFETY: a plain wait and the standard handling of this thread's messages.
+    unsafe {
+        MsgWaitForMultipleObjects(0, std::ptr::null(), 0, ms, QS_ALLINPUT);
+        while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+}
+
+/// Waits for the person's answer in the window (its going counts as Cancel / No).
+fn answer() -> Part {
+    loop {
+        if let Some(a) = ANSWER.with(Cell::take) {
+            return a;
+        }
+        if kit::hwnd::<CloseHost>().is_none() {
+            return Part::Stay;
+        }
+        pump(100);
+    }
+}
+
+/// Shows `step` with `names` in the window.
+fn show(step: Step, names: Vec<String>) {
+    kit::update::<CloseHost>(|h| h.form.closing.show(step, names));
+}
+
+/// Before Update or Remove (`job`) of the copy in `dir`: when any of its programs is open, asks
+/// in the copy's look (`era`, `look`) whether to close them, closes them politely and waits, and
+/// asks again before ending what did not close. True: Setup goes on (whatever is still open then
+/// is left as it is); false: the person chose Cancel, nothing was changed.
+pub(crate) fn close_programs(dir: &Path, job: Job, era: Era, look: impl FnOnce() -> bevel_winkit::kit::Look) -> bool {
+    let open = open_programs(dir);
+    if open.is_empty() {
+        return true;
+    }
+    let names = names_of(&open);
+    log(&format!("setup: {} of the copy's programs are open: {}", open.len(), names.join(", ")));
+    if cfg!(test) {
+        // The tests show no window (their scratch copies run none of these programs).
+        return true;
+    }
+    bevel_winkit::look::dpi_aware();
+    let (screen, _) = bevel_winkit::look::main_screen();
+    let look = look();
+    let form = ClosingWindow::new(Closing::new(job, names, era), &look.regular);
+    ANSWER.with(|a| a.set(None));
+    // A program's kind of window, not one above all others: a program's own question must be able
+    // to come in front of it while Setup waits.
+    let opened = kit::open_as(kit::Kind::Program { small: None, big: None }, CloseHost { form }, look, |w, h| {
+        (screen.left + (screen.right - screen.left - w) / 2, screen.top + (screen.bottom - screen.top - h) / 2)
+    });
+    if opened.is_none() {
+        // (CreateWindowExW's error is in the log.) Nothing is closed: Setup goes on as before this
+        // window existed, the open programs left as they are.
+        log("setup: the question about the open programs could not be shown; they are left as they are");
+        return true;
+    }
+    if answer() != Part::Go {
+        kit::close::<CloseHost>();
+        log("setup: cancelled at the question about the open programs; nothing was changed");
+        return false;
+    }
+    show(Step::Waiting, names_of(&open));
+    let still = wait_for_close(&open);
+    let (finishing, endable): (Vec<&Open>, Vec<&Open>) = still.iter().map(|&i| &open[i]).partition(|p| bevel_winkit::jobs::is_finishing(p.pid));
+    for p in &finishing {
+        log(&format!("setup: {} is finishing a copy or move of files; it is never ended, and left as it is", own(p)));
+    }
+    if !endable.is_empty() {
+        show(Step::EndNow, names_of(endable.iter().copied()));
+        if answer() == Part::Go {
+            for p in &endable {
+                end(p);
+            }
+        } else {
+            log(&format!("setup: {} did not close and were left open, as the person answered", names_of(endable.iter().copied()).join(", ")));
+        }
+    }
+    kit::close::<CloseHost>();
+    true
+}
+
+/// Asks the programs to close and waits (decisions.md: at least `WAIT`, held while a program asks
+/// the person something or runs a file job, until the person stops waiting). Returns those still
+/// running (their places in `open`).
+fn wait_for_close(open: &[Open]) -> Vec<usize> {
+    let kept_open = kept_open_in_test();
+    if let Some(seam) = &kept_open {
+        log(&format!("setup: test mode: {seam} is left unasked (it stands for a program that does not close)"));
+    }
+    let files: Vec<(&'static str, &'static str)> = crate::start_menu::companions().collect();
+    let file_of = |p: &Open| files.iter().find(|(n, _)| *n == p.name).map_or("", |(_, f)| *f);
+    let mut asked = HashSet::new();
+    let started = Instant::now();
+    let mut until = started + WAIT;
+    let mut shown = names_of(open);
+    loop {
+        let running: Vec<usize> = (0..open.len()).filter(|&i| open[i].running()).collect();
+        if running.is_empty() {
+            log(&format!("setup: the open programs closed after {} ms", started.elapsed().as_millis()));
+            return running;
+        }
+        for &i in &running {
+            if kept_open.as_deref() != Some(file_of(&open[i])) {
+                ask_to_close(open[i].pid, &mut asked);
+            }
+        }
+        if running.iter().any(|&i| asks_the_person(open[i].pid) || bevel_winkit::jobs::is_finishing(open[i].pid)) {
+            until = until.max(Instant::now() + GRACE);
+        }
+        let names = names_of(running.iter().map(|&i| &open[i]));
+        if names != shown {
+            shown = names.clone();
+            show(Step::Waiting, names);
+        }
+        if ANSWER.with(Cell::take) == Some(Part::Stay) || kit::hwnd::<CloseHost>().is_none() {
+            log(&format!("setup: the person stopped waiting after {} ms; {} still open", started.elapsed().as_millis(), shown.join(", ")));
+            return running;
+        }
+        if Instant::now() >= until {
+            log(&format!("setup: waited {} ms; {} did not close", started.elapsed().as_millis(), shown.join(", ")));
+            return running;
+        }
+        pump(200);
+    }
+}
+
+/// The program's plain name for the log: one of Bevel95's own (`start_menu::companions`), never
+/// anything of the person's.
+fn own(p: &Open) -> &'static str {
+    p.name
+}
+
+/// Ends `p` by force, after the person's Yes: never one that runs a file job (asked again just
+/// now), never one that has ended meanwhile. Waits for it to be gone.
+fn end(p: &Open) {
+    if !p.running() {
+        return;
+    }
+    if bevel_winkit::jobs::is_finishing(p.pid) {
+        log(&format!("setup: {} began finishing a copy or move of files; it is not ended", own(p)));
+        return;
+    }
+    if !p.can_end {
+        log(&format!("setup: {} could not be ended (Windows did not give the right to end it); it is left open", own(p)));
+        return;
+    }
+    // SAFETY: the process handle `p` holds, opened with the right to end it.
+    let ok = unsafe { windows_sys::Win32::System::Threading::TerminateProcess(p.process, 1) } != 0;
+    if !ok {
+        crate::log::log_win32("setup: TerminateProcess (an open program, after the person's Yes)");
+        return;
+    }
+    let gone = p.wait(Duration::from_secs(5));
+    log(&format!("setup: {} was ended, as the person answered{}", own(p), if gone { "" } else { " (it had not gone after 5 s)" }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The copy's programs are found by their full program path: a stand-in "calculator.exe" (a copy
+    /// of Windows' own where.exe, which waits for nothing: ping) running from the copy's programs
+    /// folder is found, held, and ended; one of the same name in another folder (another copy) is
+    /// never found.
+    #[test]
+    fn only_this_copys_programs_are_found_and_ended() {
+        let base = std::env::temp_dir().join(format!("bevel95-setup-close-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (copy, other) = (base.join("copy"), base.join("other"));
+        for dir in [&copy, &other] {
+            std::fs::create_dir_all(dir.join("programs")).unwrap();
+            // A program that runs for a while and shows no window: Windows' own ping, renamed.
+            std::fs::copy(bevel_winkit::shell::system_program("PING.EXE"), dir.join("programs").join("calculator.exe")).unwrap();
+        }
+        let start = |dir: &Path| {
+            bevel_winkit::quiet::command(dir.join("programs").join("calculator.exe"))
+                .args(["-n", "30", "127.0.0.1"])
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .unwrap()
+        };
+        assert!(open_programs(&copy).is_empty(), "nothing runs yet");
+        let mut theirs = start(&other);
+        let mut ours = start(&copy);
+        std::thread::sleep(Duration::from_millis(300));
+        let found = open_programs(&copy);
+        assert_eq!(found.len(), 1, "only the copy's own, not the one of the same name elsewhere");
+        assert_eq!((found[0].name, found[0].pid), ("Calculator", ours.id()));
+        assert!(found[0].running() && found[0].can_end);
+        assert_eq!(names_of(&found), ["Calculator"]);
+        assert!(!asks_the_person(found[0].pid), "no window, no question");
+        end(&found[0]);
+        assert!(!found[0].running(), "ended");
+        assert!(ours.wait().is_ok());
+        assert!(theirs.try_wait().unwrap().is_none(), "the other copy's program still runs");
+        let _ = theirs.kill();
+        let _ = theirs.wait();
+        drop(found);
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// The test seam leaves a program unasked only in Setup's test mode.
+    #[test]
+    fn the_keep_open_seam_needs_the_test_mode() {
+        if crate::autostart::test_key().is_none() {
+            assert_eq!(kept_open_in_test(), None);
+        }
+    }
+}
