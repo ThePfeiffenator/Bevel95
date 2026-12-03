@@ -88,6 +88,10 @@ fn run() {
     // Pictures and names already read, by place and time of the last change.
     let mut known: HashMap<(PathBuf, u64), Item> = HashMap::new();
     let mut watches = watch_folders();
+    let mut watch_failed = false;
+    let mut pace = bevel_core::reread::Pace::default();
+    let started = Instant::now();
+    let ms = || started.elapsed().as_millis() as u64;
     while !STOP.load(Ordering::SeqCst) {
         // A Desktop folder that cannot be read now (OneDrive busy?) is not an empty desktop:
         // the icons would lose their places. Read again a moment later.
@@ -129,13 +133,30 @@ fn run() {
         // while (the Recycle Bin's full or empty picture follows a delete made elsewhere within
         // `BACKSTOP`); without Windows' word (a folder it cannot watch), every second as before
         // (the audit of 2026-12-02, finding 8).
-        if watches.len() != WATCHED {
+        // At most one reading a second however many changes come (`bevel_core::reread`: a
+        // download written to the Desktop sends a storm of them); a watch that fails is dropped
+        // for good and the folders are read by time (the review of 2026-12-03, B2).
+        pace.read_at(ms());
+        if watches.len() != WATCHED && !watch_failed {
             watches = watch_folders();
         }
-        let every = if watches.len() == WATCHED { BACKSTOP } else { EVERY };
-        let wait = Instant::now();
-        while wait.elapsed() < every && !STOP.load(Ordering::SeqCst) && !AGAIN.load(Ordering::SeqCst) {
-            if watches.iter().any(bevel_winkit::change_watch::ChangeWatch::changed) {
+        loop {
+            if STOP.load(Ordering::SeqCst) || AGAIN.load(Ordering::SeqCst) {
+                break;
+            }
+            for w in &mut watches {
+                match w.look() {
+                    bevel_winkit::change_watch::Change::Changed => pace.changed_at(ms()),
+                    bevel_winkit::change_watch::Change::Failed => watch_failed = true,
+                    bevel_winkit::change_watch::Change::Nothing => {}
+                }
+            }
+            if watch_failed && !watches.is_empty() {
+                log("desktop: Windows stopped watching a desktop folder; it is read by time");
+                watches.clear();
+            }
+            let every = if watches.len() == WATCHED { BACKSTOP } else { EVERY };
+            if pace.due(ms(), every.as_millis() as u64) {
                 break;
             }
             std::thread::sleep(Duration::from_millis(50));

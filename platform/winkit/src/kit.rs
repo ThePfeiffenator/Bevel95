@@ -194,6 +194,8 @@ struct Host<H: Hosted> {
     /// else, no timer).
     hot_at: Option<(i32, i32)>,
     hot_part: Option<PartOf<H>>,
+    /// The hot area inside that part (`Form::hot_area`), for a part with several.
+    hot_area: Option<bevel_core::fb::Rect>,
     /// Partial repaints (Paint's canvas, 2026-12-01): the window's 1x picture as last painted,
     /// kept only for a form that has named the parts it changed (`Form::take_dirty`), and those
     /// parts waiting to be painted. Every other window paints whole as before.
@@ -558,8 +560,10 @@ impl<H: Hosted> Host<H> {
                 if self.look.theme.colors.luna {
                     self.hot_at = Some((x, y));
                     let part = form.hit(x, y);
-                    hot_changed = part != self.hot_part;
+                    let area = form.hot_area(x, y);
+                    hot_changed = part != self.hot_part || area != self.hot_area;
                     self.hot_part = part;
+                    self.hot_area = area;
                 }
                 let changed = self.ctl.mouse_move(form, x, y) || hot_changed;
                 let pending = form.pending();
@@ -574,6 +578,7 @@ impl<H: Hosted> Host<H> {
             WM_MOUSELEAVE => {
                 self.leave_armed = false;
                 self.hot_at = None;
+                self.hot_area = None;
                 let was_hot = self.hot_part.take().is_some();
                 (Some(0), Vec::new(), form.pointer_left() || was_hot)
             }
@@ -1128,6 +1133,7 @@ pub fn open_another<H: Hosted>(
         luna_rec: RefCell::new(luna),
         hot_at: None,
         hot_part: None,
+        hot_area: None,
         kept: RefCell::new(None),
         parts: RefCell::new(Vec::new()),
         uses_parts: Cell::new(false),

@@ -20,8 +20,12 @@ $root = (Resolve-Path (Split-Path -Parent $PSScriptRoot)).Path
 $cargo = Join-Path $env:USERPROFILE ".cargo\bin\cargo.exe"
 Set-Location -LiteralPath $root
 
-$include = '(?i)needs the|reads the owner''s private|reads the private|reads private/|installed on this PC'
-$exclude = '(?i)writes|rewrites|probe|timed|a measurement|measures|compare-refs|regen|taskbar|contacts github|internet'
+# (the review of 2026-12-03, C4: "needs ... private/" was missed, and "probe" inside a path such as
+# private/probes/... left real proofs out; a probe is a test whose reason STARTS with "a probe":
+# it asserts nothing, so it is run and reported apart, never counted as a proof.)
+$include = '(?i)needs the|needs .*private|reads the owner''s private|reads the private|reads private/|in the owner''s private|installed on this PC'
+$exclude = '(?i)writes|rewrites|^a probe|timed|a measurement|measures|compare-refs|regen|taskbar|contacts github|internet'
+$probe = '(?i)^a probe'
 $pattern = '#\[ignore\s*=\s*"((?:[^"\\]|\\.)*)"\]\s*(?:#\[[^\]]*\]\s*)*(?:pub\s+)?fn\s+(\w+)'
 
 # The cargo target a source file's tests are in.
@@ -42,14 +46,16 @@ foreach ($file in Get-ChildItem -Path core, platform, programs -Recurse -Filter 
     $text = [IO.File]::ReadAllText($file.FullName)
     foreach ($m in [regex]::Matches($text, $pattern)) {
         $reason = $m.Groups[1].Value
-        if ($reason -notmatch $include -or $reason -match $exclude) { continue }
+        $isProbe = $reason -match $probe -and $reason -match $include -and $reason -notmatch '(?i)writes|rewrites'
+        if (-not $isProbe -and ($reason -notmatch $include -or $reason -match $exclude)) { continue }
         $target = Get-Target $rel
         if (-not $target) { continue }
-        $chosen += [pscustomobject]@{ Target = $target; Name = $m.Groups[2].Value; File = $rel }
+        $chosen += [pscustomobject]@{ Target = $target; Name = $m.Groups[2].Value; File = $rel; Probe = $isProbe }
     }
 }
 
 $lines = @()
+$probeLines = @()
 $failed = 0
 $started = Get-Date
 foreach ($group in $chosen | Group-Object Target) {
@@ -63,13 +69,21 @@ foreach ($group in $chosen | Group-Object Target) {
         $ok = $LASTEXITCODE -eq 0
         $counts = @($output | Where-Object { $_ -match '(?i)differ|pixels|mismatch|of \d[\d,]* ' -and $_ -notmatch '^test |panicked at' } | ForEach-Object { $_.Trim() } | Select-Object -Last 3)
         $said = if ($counts.Count) { $counts -join ' | ' } else { '(no counts printed)' }
+        if ($t.Probe) {
+            # Reported apart: it prints, it proves nothing.
+            $line = "PROBE {0}  {1}::{2}  {3}" -f $(if ($ok) { 'ran' } else { 'broke' }), ($t.File -replace '\\', '/'), $full, $said
+            $probeLines += $line
+            Write-Host $line
+            continue
+        }
         if (-not $ok) { $failed++; $why = @($output | Where-Object { $_ -match 'panicked at|assert' } | Select-Object -First 2) -join ' | '; $said = "$said | $why" }
         $line = "{0}  {1}::{2}  {3}" -f $(if ($ok) { 'PASS' } else { 'FAIL' }), ($t.File -replace '\\', '/'), $full, $said
         $lines += $line
         Write-Host $line
     }
 }
-$summary = "{0} proofs: {1} passed, {2} failed, in {3:N0} s" -f $lines.Count, ($lines.Count - $failed), $failed, ((Get-Date) - $started).TotalSeconds
+$summary = "{0} proofs: {1} passed, {2} failed, in {3:N0} s; {4} probes run apart (not proofs)" -f $lines.Count, ($lines.Count - $failed), $failed, ((Get-Date) - $started).TotalSeconds, $probeLines.Count
+$lines += $probeLines
 $lines += $summary
 Write-Host $summary
 if ($Out) { [IO.File]::WriteAllText($Out, ($lines -join "`r`n") + "`r`n") }

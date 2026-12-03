@@ -341,23 +341,24 @@ fn the_dialogs_match_98s() {
     let (r, b) = fonts();
     let fonts = Fonts { regular: &r, bold: &b };
     let mut total = 0;
-    for (name, mut d) in [
-        ("dlg-flip-rotate", PaintDialog::flip_rotate(Era::Win98)),
-        ("dlg-custom-zoom", PaintDialog::custom_zoom(Era::Win98, 1)),
-        ("attributes-default", PaintDialog::attributes(Era::Win98, (400, 300))),
+    // Each dialog's allowance: the pixels that differed when this test was made to assert (the
+    // review of 2026-12-03, C4: it printed and asserted nothing). The title bars' gradient steps
+    // one level off, and Attributes is not found where it lies in its capture (compared at 0,0):
+    // known, PROVISIONAL; the test fails when a count grows.
+    for (name, mut d, allowed) in [
+        ("dlg-flip-rotate", PaintDialog::flip_rotate(Era::Win98), 7394),
+        ("dlg-custom-zoom", PaintDialog::custom_zoom(Era::Win98, 1), 7450),
+        ("attributes-default", PaintDialog::attributes(Era::Win98, (400, 300)), 36040),
     ] {
         d.layout(&fonts);
         let (w, h) = d.size();
         let mut fb = Framebuffer::new(w, h, 0);
         d.paint(&mut fb, &WIN98, &fonts);
         let theirs = capture(name);
-        let Some(at) = find_window(&fb, &theirs) else {
-            println!("{name}: the window was not found in the capture");
-            total += 1;
-            continue;
-        };
+        let at = find_window(&fb, &theirs).expect("the window is found in its capture");
         let (n, first) = diff(&fb, at, &theirs, Rect::new(at.0, at.1, w, h));
         println!("{name}: {w} x {h} at {at:?}, {n} pixels differ, first {first:?}");
+        assert!(n <= allowed, "{name}: {n} pixels differ, more than the {allowed} allowed");
         total += n;
     }
     println!("dialogs: {total} pixels differ in all");

@@ -3342,7 +3342,9 @@ const PREVIEW_TEMPLATE: &str = r##"<!doctype html>
 /// the page holds no picture data of its own (it is what `cargo regen-golden` writes now).
 #[test]
 fn the_preview_links_every_golden_picture() {
-    let page = std::fs::read_to_string(preview_path()).expect("docs/preview.html");
+    // Line endings do not count: a checkout that turned LF into CRLF is still the same page
+    // (.gitattributes keeps it LF; the review of 2026-12-03, C5).
+    let page = std::fs::read_to_string(preview_path()).expect("docs/preview.html").replace("\r\n", "\n");
     assert!(!page.contains("data:image"), "no embedded pictures");
     let docs = preview_path().parent().unwrap().to_path_buf();
     let sources = preview_sources(&page);

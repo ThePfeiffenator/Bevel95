@@ -291,6 +291,13 @@ pub trait Form {
 
     // Its parts.
     fn hit(&self, x: i32, y: i32) -> Option<Self::Part>;
+    /// Under the XP style, the area inside one part that shows hot under the pointer at (x, y),
+    /// for a part that draws several hot areas (a strip of tabs drawn as one part): the host paints
+    /// again when it changes as when the part changes (the review of 2026-12-03, C8). None: the
+    /// part is one area.
+    fn hot_area(&self, _x: i32, _y: i32) -> Option<Rect> {
+        None
+    }
     fn rect(&self, part: Self::Part) -> Option<Rect>;
     fn enabled(&self, part: Self::Part) -> bool;
     fn focus(&self) -> Self::Part;

@@ -493,11 +493,15 @@ pub(crate) trait Taskbar {
 struct Windows;
 
 impl Taskbar for Windows {
+    /// Windows' own taskbar: a "Shell_TrayWnd" of Windows' explorer.exe, never another taskbar
+    /// program's window of that class (the review of 2026-12-03, C3).
     fn present(&self) -> bool {
-        !main_tray().is_null()
+        !explorer_tray().is_null()
     }
+    /// Bevel95's stand-in, or another program's "Shell_TrayWnd", is the first one Windows finds:
+    /// SHAppBarMessage then talks to it, not to Explorer.
     fn stand_in_in_the_way(&self) -> bool {
-        stand_in_first()
+        stand_in_first() || main_tray() != explorer_tray()
     }
     fn state(&self) -> u32 {
         state(main_tray())
@@ -566,10 +570,10 @@ fn restore_with(taskbar: &dyn Taskbar, places: &[Place], writes: bool) -> Restor
         log("restore: the Windows taskbar window was not found; setting not restored yet");
         return Restored::Kept { why: Kept::NoTaskbar, autohide: original.is_some_and(|o| o & ABS_AUTOHIDE != 0) };
     }
-    let before = taskbar.state();
     // The original, or when it cannot be understood auto-hide off (Windows' default; the other
-    // bits as they are).
-    let wanted = original.unwrap_or(before & !ABS_AUTOHIDE);
+    // bits as they are). The taskbar is asked for its bits only then: at the session's end every
+    // call through the stand-in may take two seconds (the review of 2026-12-03, C2).
+    let wanted = original.unwrap_or_else(|| taskbar.state() & !ABS_AUTOHIDE);
     let autohide = wanted & ABS_AUTOHIDE != 0;
     if taskbar.stand_in_in_the_way() {
         taskbar.set_state(wanted);
@@ -619,6 +623,14 @@ fn restore_with(taskbar: &dyn Taskbar, places: &[Place], writes: bool) -> Restor
 /// read back; only then may the record be deleted. In Setup's test mode (`BEVEL95_SETUP_TEST`: a
 /// scratch folder) Windows' taskbar is never touched: a stand-in taskbar that takes every change
 /// answers instead.
+/// Whether another copy's bar runs now (its stand-in notification area is the first one Windows
+/// finds): Remove then removes nothing and asks the person to close it first, so that the installed
+/// copy's record is never kept while that bar keeps auto-hide on, to be trusted later as the
+/// person's setting (the review of 2026-12-03, C1). Never in Setup's test mode.
+pub fn other_bar_running() -> bool {
+    std::env::var_os("BEVEL95_SETUP_TEST").is_none() && stand_in_first()
+}
+
 pub fn restore_before_remove(dir: &Path) -> Restored {
     let _held = hold(RECORD_LOCK, RECORD_WAIT);
     let places = [Place { path: dir.join(STATE_FILE), own: true }];

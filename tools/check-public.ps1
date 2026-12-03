@@ -18,6 +18,8 @@
 #      note about an AI helper (Co-Authored-By, "Generated with").
 #   4. Every line those commits add, file by file, against the same list (a private word committed
 #      and then removed in a later commit would still go public in the history).
+#   5. Every file name those commits add or change, and the bytes of every binary file they add or
+#      change, as committed (git shows no lines of a binary file). Tag messages are not scanned.
 # Exit code 0 when all is clean, 1 when anything was found.
 param(
     [string]$Name = 'madkmedia',
@@ -96,6 +98,7 @@ if ($LASTEXITCODE -ne 0) {
         else { Write-Host "  NOT THE PUBLIC IDENTITY: one author or committer (not shown here: see git log)" -ForegroundColor Red; $failed++ }
     }
     $added = 0
+    $binaries = 0
     foreach ($hash in @(git -C $root rev-list @range)) {
         $message = (git -C $root log -1 --format=%B $hash) -join "`n"
         $failed += Scan $message "the message of $($hash.Substring(0, 7))"
@@ -106,10 +109,18 @@ if ($LASTEXITCODE -ne 0) {
         # word committed and removed again in a later commit is gone from the working files, but
         # it would go public in the history. Per file, so the picture data keeps its exemption;
         # binary files (git shows no lines of them) are covered by the working files' scan.
+        # A file's header is taken only between its "diff --git" line and its first "@@" (the
+        # review of 2026-12-03, C6: an added line that starts with "++" looked like a header).
         $file = ''
+        $inHeader = $false
         $lines = @{}
         foreach ($line in @(git -C $root -c core.quotepath=off show --format= --unified=0 --no-color --no-ext-diff --no-renames $hash)) {
-            if ($line.StartsWith('+++ ')) { $file = $line.Substring(4) -replace '^b/', ''; continue }
+            if ($line.StartsWith('diff --git ')) { $inHeader = $true; $file = ''; continue }
+            if ($inHeader) {
+                if ($line.StartsWith('+++ ')) { $file = $line.Substring(4) -replace '^b/', '' }
+                elseif ($line.StartsWith('@@')) { $inHeader = $false }
+                continue
+            }
             if ($line.StartsWith('+') -and $file) {
                 if (-not $lines.ContainsKey($file)) { $lines[$file] = New-Object Text.StringBuilder }
                 [void]$lines[$file].AppendLine($line.Substring(1))
@@ -119,8 +130,28 @@ if ($LASTEXITCODE -ne 0) {
             $failed += Scan $lines[$f].ToString() "the lines $($hash.Substring(0, 7)) adds to $f" ($f -match $pictureData)
             $added++
         }
+        # 5. Every file NAME the commit adds or changes (also one renamed or removed later), and
+        # the bytes of every binary file it adds or changes, as committed (the review of
+        # 2026-12-03, C6: git shows no lines of a binary file, and a name taken away later was
+        # never seen by section 2).
+        foreach ($row in @(git -C $root -c core.quotepath=off diff-tree --no-commit-id -r --numstat --diff-filter=AMR --no-renames $hash)) {
+            $parts = $row -split "`t", 3
+            if ($parts.Count -lt 3) { continue }
+            $f = $parts[2]
+            $failed += Scan $f "a file name $($hash.Substring(0, 7)) adds ($f)"
+            if ($parts[0] -eq '-' -and $parts[1] -eq '-') {
+                $tmp = [IO.Path]::GetTempFileName()
+                try {
+                    $p = Start-Process -FilePath git -ArgumentList @('-C', "`"$root`"", 'cat-file', 'blob', "${hash}:`"$f`"") -NoNewWindow -Wait -PassThru -RedirectStandardOutput $tmp
+                    if ($p.ExitCode -eq 0) {
+                        $failed += Scan $latin.GetString([IO.File]::ReadAllBytes($tmp)) "the binary file $f as $($hash.Substring(0, 7)) has it" ($f -match $pictureData)
+                        $binaries++
+                    }
+                } finally { Remove-Item -LiteralPath $tmp -ErrorAction SilentlyContinue }
+            }
+        }
     }
-    Write-Host "Scanned the added lines of every unpushed commit ($added file change(s))."
+    Write-Host "Scanned the added lines, the file names and the binary files ($binaries) of every unpushed commit ($added file change(s)). Tag messages are not scanned (no tag is pushed without the owner's word)."
 }
 
 if ($failed) {

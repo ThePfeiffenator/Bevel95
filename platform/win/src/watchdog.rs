@@ -177,7 +177,7 @@ pub fn run(bar_pid: u32, bar_hwnd: usize) -> u32 {
     // Windows' taskbar, and restores once it is back (the audit of 2026-12-02, finding 10: one
     // try only, and Explorer came back auto-hidden). Not for a Restart: its new bar takes the
     // record over as it is.
-    if matches!(restored, explorer::Restored::Kept { why: explorer::Kept::NoTaskbar, .. }) && !seen.restart() {
+    if matches!(restored, explorer::Restored::Kept { why: explorer::Kept::NoTaskbar | explorer::Kept::NotTaken, .. }) && !seen.restart() {
         let place = wide(crate::bar::PLACE_NAME);
         let outcome = wait_for_explorer(
             EXPLORER_WAIT,
@@ -247,7 +247,9 @@ fn wait_for_explorer(
         }
         if taskbar_there() {
             match restore() {
-                explorer::Restored::Kept { why: explorer::Kept::NoTaskbar, .. } => {}
+                // A half-started Explorer has its window before it takes the setting: looked at
+                // again until it takes or the time is up (the review of 2026-12-03, A1).
+                explorer::Restored::Kept { why: explorer::Kept::NoTaskbar | explorer::Kept::NotTaken, .. } => {}
                 explorer::Restored::Kept { why, .. } => {
                     return format!("it came back after about {} ms, but its setting was not put back ({why:?}); the record stays", look as u64 * EXPLORER_LOOK.as_millis() as u64);
                 }
@@ -343,6 +345,30 @@ mod tests {
             pauses.set(pauses.get() + 1)
         });
         assert_eq!(pauses.get(), 240, "two minutes of looks every half second");
+        assert!(said.contains("did not come back within 120 s"), "{said}");
+        // A half-started Explorer: there, but the first restores read back "not taken"; looked at
+        // again until it takes (the review of 2026-12-03, A1).
+        let tries = Cell::new(0);
+        let said = wait_for_explorer(
+            std::time::Duration::from_secs(120),
+            || false,
+            || true,
+            || {
+                tries.set(tries.get() + 1);
+                if tries.get() < 4 { explorer::Restored::Kept { why: explorer::Kept::NotTaken, autohide: false } } else { explorer::Restored::PutBack }
+            },
+            || {},
+        );
+        assert_eq!(tries.get(), 4);
+        assert!(said.contains("came back after about 1500 ms and was restored"), "{said}");
+        // Never taking: the record stays after the two minutes.
+        let said = wait_for_explorer(
+            std::time::Duration::from_secs(120),
+            || false,
+            || true,
+            || explorer::Restored::Kept { why: explorer::Kept::NotTaken, autohide: false },
+            || {},
+        );
         assert!(said.contains("did not come back within 120 s"), "{said}");
     }
 

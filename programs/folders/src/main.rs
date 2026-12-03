@@ -166,6 +166,8 @@ const TREE_TIMER: usize = 2;
 const SETTLE: Duration = Duration::from_millis(500);
 /// How often a folder is looked at again (one Windows does not watch for us).
 const READ_EVERY: Duration = Duration::from_millis(1000);
+/// The same while its window is on the screen but not in front (the review of 2026-12-03, B1).
+const READ_BEHIND: Duration = Duration::from_secs(5);
 /// How often a folder Windows watches is looked at again all the same (a change on a network
 /// share that Windows does not report).
 const READ_BACKSTOP: Duration = Duration::from_secs(30);
@@ -640,6 +642,8 @@ fn xp_computer_folders() -> Vec<Item> {
 /// delivers after this one started is dropped (`Generations`).
 fn start_reader(id: usize, shows: Shows, era: Era, stop: Arc<AtomicBool>, hub: HWND, by: StartedBy) {
     let hub = hub as usize;
+    // The folder window itself (asked on its own thread): whether it can be seen paces the reader.
+    let window = window_of(id).map_or(0, |h| h as usize);
     let generation = GENERATIONS.lock().map(|mut g| g.get_or_insert_with(Generations::default).start(id)).unwrap_or(0);
     let spawned = bevel_winkit::worker::spawn("folder reader", move || {
         bevel_winkit::com::init();
@@ -654,6 +658,9 @@ fn start_reader(id: usize, shows: Shows, era: Era, stop: Arc<AtomicBool>, hub: H
         let started = std::time::Instant::now();
         let mut first_screen_told = false;
         let mut watch: Option<bevel_winkit::change_watch::ChangeWatch> = None;
+        let mut watch_failed = false;
+        let mut pace = bevel_core::reread::Pace::default();
+        let ms = || started.elapsed().as_millis() as u64;
         while !stop.load(Ordering::SeqCst) {
             let listed = match &shows {
                 Shows::MyComputer => None,
@@ -759,25 +766,47 @@ fn start_reader(id: usize, shows: Shows, era: Era, stop: Arc<AtomicBool>, hub: H
             // A big folder is looked at less often (3000 items read every second cost a tenth
             // of a processor): once a second up to 300 items, then a second more per 300.
             let items = last.as_ref().map_or(0, |(seen, ..)| seen.len());
-            // A folder Windows watches is read again when Windows says it changed, else after
-            // `READ_BACKSTOP` (the audit of 2026-12-02, finding 8: every open folder window read
-            // its folder every second); My Computer, the Desktop and a folder Windows cannot watch
-            // as before.
-            if watch.is_none()
-                && let Shows::Folder(p) = &shows
-            {
-                watch = bevel_winkit::change_watch::ChangeWatch::new(p);
-            }
-            let every = if watch.is_some() { READ_BACKSTOP } else { READ_EVERY * (1 + items as u32 / 300).min(10) };
-            let mut waited = Duration::ZERO;
-            let mut since = std::time::Instant::now();
-            while waited < every && !stop.load(Ordering::SeqCst) {
-                if watch.as_ref().is_some_and(bevel_winkit::change_watch::ChangeWatch::changed) {
+            pace.read_at(ms());
+            // A folder Windows watches (a fixed drive's, while its window can be seen) is read
+            // again when Windows says it changed, at most once a second (`bevel_core::reread`),
+            // else after `READ_BACKSTOP` (the audit of 2026-12-02, finding 8). Every other place
+            // (My Computer, the Desktop, a removable, optical or network drive, a watch that
+            // failed) by time: once a second while its window is in front, slower when it is not,
+            // slower still while it is minimized (the review of 2026-12-03, B1 and B2).
+            while !stop.load(Ordering::SeqCst) {
+                let sight = sight(window);
+                if sight == Sight::Away {
+                    // Minimized or hidden: nothing of the folder is held open.
+                    watch = None;
+                } else if watch.is_none()
+                    && !watch_failed
+                    && let Shows::Folder(p) = &shows
+                {
+                    watch = bevel_winkit::change_watch::ChangeWatch::new(p);
+                }
+                if let Some(w) = watch.as_mut() {
+                    match w.look() {
+                        bevel_winkit::change_watch::Change::Changed => pace.changed_at(ms()),
+                        bevel_winkit::change_watch::Change::Failed => {
+                            log("folders: Windows stopped watching a folder; it is read by time");
+                            watch = None;
+                            watch_failed = true;
+                        }
+                        bevel_winkit::change_watch::Change::Nothing => {}
+                    }
+                }
+                let factor = (1 + items as u32 / 300).min(10);
+                let timed = match (watch.is_some(), sight) {
+                    (true, _) => READ_BACKSTOP,
+                    (false, Sight::Front) => READ_EVERY * factor,
+                    (false, Sight::Shown) => READ_BEHIND * factor,
+                    (false, Sight::Away) => READ_BACKSTOP,
+                };
+                if pace.due(ms(), timed.as_millis() as u64) {
                     break;
                 }
                 if pending.is_empty() {
                     std::thread::sleep(Duration::from_millis(50));
-                    waited += Duration::from_millis(50);
                     continue;
                 }
                 // The files' own pictures, those on the screen first (`WANTED`), a few at a time.
@@ -826,9 +855,6 @@ fn start_reader(id: usize, shows: Shows, era: Era, stop: Arc<AtomicBool>, hub: H
                 if pending.is_empty() {
                     log(&format!("folders: every picture read {} ms after the start ({} kept)", started.elapsed().as_millis(), shell::store_size()));
                 }
-                let now = std::time::Instant::now();
-                waited += now - since;
-                since = now;
             }
         }
     });
@@ -955,6 +981,37 @@ fn free_space(dir: &Path) -> Option<u64> {
     let mut free = 0u64;
     // SAFETY: a null-terminated path and a valid out-pointer.
     (unsafe { GetDiskFreeSpaceExW(w.as_ptr(), &mut free, null_mut(), null_mut()) } != 0).then_some(free)
+}
+
+/// How much of a folder window can be seen, for its reader's pace.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Sight {
+    /// In front (or not known: read as before).
+    Front,
+    /// On the screen behind another window.
+    Shown,
+    /// Minimized or hidden.
+    Away,
+}
+
+/// How much of window `window` can be seen (asked from the reader's thread: these calls send no
+/// message to the window).
+fn sight(window: usize) -> Sight {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsWindowVisible};
+    if window == 0 {
+        return Sight::Front;
+    }
+    let h = window as HWND;
+    // SAFETY: plain queries; a stale handle answers "not visible".
+    unsafe {
+        if IsWindowVisible(h) == 0 || IsIconic(h) != 0 {
+            Sight::Away
+        } else if GetForegroundWindow() == h {
+            Sight::Front
+        } else {
+            Sight::Shown
+        }
+    }
 }
 
 /// The window of folder window `id`.

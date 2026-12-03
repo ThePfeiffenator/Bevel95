@@ -1148,6 +1148,13 @@ fn remove(dir: &Path, here_installed: bool) {
         return;
     }
     log(&format!("setup: Remove waited {waited} ms for the bar and its watchdog to end"));
+    // Another copy's bar (a portable one) still holds the taskbar: nothing is removed until it is
+    // closed (the review of 2026-12-03, C1).
+    if crate::explorer::other_bar_running() {
+        log("setup: Remove found another copy's bar running; nothing was removed");
+        message(OTHER_BAR_REMOVE, MB_OK | MB_ICONINFORMATION);
+        return;
+    }
     // Windows' taskbar setting is put back from the record FIRST, also when no bar ran (a power
     // cut, a bar and watchdog both killed), and the record goes only once that took (the audit of
     // 2026-12-02, finding 1: it was deleted unread, and the taskbar stayed auto-hidden for good).
@@ -1300,6 +1307,14 @@ const BROWSER_OPEN_REMOVE: &str = concat!(
     bevel_core::product_name!(),
     "'s web browser) is open. It and Windows' web engine use its files while it is open.\n\nNothing was removed. \
      Close every Internet Explorer window and run Remove again."
+);
+
+/// Remove's words while another copy of Bevel95 (a portable one) runs its taskbar (PROVISIONAL:
+/// Bevel95's own; the review of 2026-12-03, C1).
+const OTHER_BAR_REMOVE: &str = concat!(
+    "Another copy of ",
+    bevel_core::product_name!(),
+    " is running its taskbar.\n\nNothing was removed. Close that copy and run Remove again."
 );
 
 /// Remove's question about the web engine's data, in plain words: what the folder holds.

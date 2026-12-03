@@ -363,7 +363,15 @@ fn end_if_stuck(bar: usize) {
         std::thread::sleep(STUCK_LIMIT);
         // SAFETY: IsWindow takes any handle; ending this very process.
         unsafe {
+            let mut said = false;
             while IsWindow(bar as HWND) != 0 {
+                // A copy or move still runs: it is never cut off, and the stuck thread cannot give
+                // Windows' taskbar back (its stand-in answers nothing). The log says how to get it
+                // back now (the review of 2026-12-03, B4).
+                if bevel_winkit::jobs::running() != 0 && !said {
+                    said = true;
+                    log::log("the bar is stuck after a panic on a worker thread while a copy or move of files runs: it ends when the job is done; the desktop shortcut \"Restore Windows taskbar\" gives Windows' taskbar back now, ending the bar and the job with it");
+                }
                 if bevel_winkit::jobs::running() == 0 {
                     log::log("the bar's thread did not close its window within 10 s of a panic on a worker thread: the bar ends now, and its watchdog gives the screen back");
                     windows_sys::Win32::System::Threading::TerminateProcess(windows_sys::Win32::System::Threading::GetCurrentProcess(), 0);

@@ -16,5 +16,7 @@ README.md text eol=crlf
 art/assets/** binary
 # font fixtures are ASCII art; keep LF so they diff cleanly
 *.font text eol=lf
+# compared with what `cargo regen-golden` writes (core/tests/golden.rs): keep LF
+docs/preview.html text eol=lf
 # the 16-color table is read by position (core::colors16): keep LF
 core/assets/vga-9x.txt text eol=lf

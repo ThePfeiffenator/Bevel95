@@ -47,6 +47,12 @@ $dist = Join-Path $root ("private\dist\" + $(if ($Rehearsal) { "$build-rehearsal
 $out = Join-Path $dist "Bevel95-$version.exe"
 if (Test-Path -LiteralPath $out) { throw "$out exists already; move it away first (nothing was changed)." }
 
+# No other cargo or compiler may run meanwhile: another checkout or a test run building into the
+# same build folder could replace the programs between this build and the packing (the review of
+# 2026-12-03, C7). Their fingerprints are also taken right after the build and compared after the
+# packing.
+$others = @(Get-Process -Name cargo, rustc -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $PID })
+if ($others.Count -gt 0) { throw "Refused: $($others.Count) other cargo or rustc process(es) run now and may build into the same folder; wait until they end (nothing was changed)." }
 & $cargo build --workspace --release --manifest-path $manifest
 if ($LASTEXITCODE -ne 0) { throw "The build failed; no release was made." }
 # What was built is still that commit, and nothing changed meanwhile.
@@ -62,10 +68,16 @@ foreach ($file in $files) { if (!(Test-Path -LiteralPath $file -PathType Leaf)) 
 # packing checks again (core/examples/pack.rs).
 . (Join-Path $PSScriptRoot "no-test-build.ps1")
 Assert-NoTestBuild $files "packed"
+$built = @($files | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash })
 
 New-Item -ItemType Directory -Force $dist | Out-Null
 & $cargo run --quiet --release --manifest-path $manifest -p bevel-core --example pack -- $out @files
 if ($LASTEXITCODE -ne 0) { throw "The one file could not be made." }
+$packed = @($files | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash })
+if (($built -join '|') -ne ($packed -join '|')) {
+    Remove-Item -LiteralPath $out -ErrorAction SilentlyContinue
+    throw "Refused: a program in the build folder changed between the build and the packing (another build?); the one file was taken away. Run the release again."
+}
 
 $item = Get-Item -LiteralPath $out
 $hash = (Get-FileHash -LiteralPath $out -Algorithm SHA256).Hash.ToLowerInvariant()

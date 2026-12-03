@@ -59,6 +59,7 @@ pub mod quick;
 pub mod quick_launch;
 pub mod remove;
 pub mod rename_warning;
+pub mod reread;
 pub mod scale;
 mod scroll;
 pub mod setup;

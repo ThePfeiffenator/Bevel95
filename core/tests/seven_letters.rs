@@ -69,7 +69,7 @@ fn rgb(p: u32) -> [i32; 3] {
 /// The pairs (white on black's value, black on white's 255 − value) at one size: how many values
 /// there are, and whether each value has one partner (then both come from one coverage level).
 #[test]
-#[ignore = "reads the owner's private Windows 7 captures"]
+#[ignore = "a probe: prints what it finds in the owner's private Windows 7 captures; asserts nothing"]
 fn probe_levels() {
     let px: i32 = std::env::var("PX").ok().and_then(|s| s.parse().ok()).unwrap_or(12);
     let list = chars();
@@ -391,7 +391,7 @@ fn blend_witnesses(px: i32) -> std::collections::BTreeMap<(i32, i32, i32), std::
 }
 
 #[test]
-#[ignore = "reads the owner's private Windows 7 captures"]
+#[ignore = "a probe: prints what it finds in the owner's private Windows 7 captures; asserts nothing"]
 fn probe_blend() {
     let px: i32 = std::env::var("PX").ok().and_then(|s| s.parse().ok()).unwrap_or(12);
     let w = blend_witnesses(px);
@@ -531,7 +531,7 @@ fn probe_blend() {
 /// Coverage from black on white and from white on black, compared: per size the count of pixels
 /// whose channels differ and the largest difference.
 #[test]
-#[ignore = "reads the owner's private Windows 7 captures"]
+#[ignore = "a probe: prints what it finds in the owner's private Windows 7 captures; asserts nothing"]
 fn probe_coverage_agrees() {
     let list = chars();
     for px in [12, 15, 18, 21, 24] {

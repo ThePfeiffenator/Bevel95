@@ -11518,3 +11518,77 @@ redraw its own programs: it took Windows 2000's and let Luna paint the frame, th
   them like any program (it never filtered them). Paint, Notepad, Outlook Express and Internet Explorer stay out under
   XP until their XP versions (private/todo.md); under 7's style everything but Windows Explorer stays out. Test:
   `programs::tests::xp_lists_the_three_classic_programs_in_xps_places` (the Programs menu's table and `find::find`).
+
+## Repairs after the review of the hardening round, 2026-12-03
+
+A fresh reader reviewed the repair round 8928c16..3c2ee36 read-only (`private/review/hardening-review-20261202.md`). Two
+things were worse than before the round (B1 + B2 from 66c1419, C5 from ebd4652); the rest were gaps. Each finding was
+checked in the code before it was repaired.
+
+- **B1, a folder window held its folder open** (confirmed: `FindFirstChangeNotificationW` kept a handle for the
+  reader's whole life). `winkit::change_watch` now watches only a folder on a fixed, built-in drive: `GetDriveTypeW`
+  = DRIVE_FIXED and the disk not on a bus a person unplugs (USB, FireWire, SD, MMC, or "removable media": asked of
+  the volume with IOCTL_STORAGE_QUERY_PROPERTY, opened without access and closed at once; a volume that does not
+  answer is not watched). An external USB disk says "fixed" to `GetDriveTypeW`, hence the second question. The
+  folder is opened by Bevel95 itself, `CreateFileW(FILE_LIST_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE |
+  FILE_SHARE_DELETE, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED)` as Windows documents for a folder, and
+  changes are asked for with `ReadDirectoryChangesW` (overlapped, never waiting; a request still out is cancelled
+  and waited for before its buffer goes). With these flags the watched folder itself can be renamed, moved and
+  deleted from outside (scratch test `a_watched_folder_can_be_renamed_and_deleted`). Windows refuses renaming a
+  folder ABOVE an open one whatever the flags: known and left; the reader drops its watch the moment its window
+  goes to another folder or closes (its stop flag, within 50 ms) and while the window is minimized or hidden
+  (`folders` `sight`). Removable, optical and network drives are not watched: they are read by time, once a
+  second while the window is in front (`READ_EVERY`, times the big-folder factor), every 5 s while it is on the
+  screen behind another window (`READ_BEHIND`), every 30 s while minimized. WM_DEVICECHANGE's query-remove is not
+  handled: nothing that can be ejected is held open any more, so it is not needed.
+- **B2, re-reads with no pause** (confirmed: `changed()` returned true at once and the result of
+  `FindNextChangeNotification` was ignored). `bevel_core::reread::Pace`, shared by the folder windows' readers and
+  the desktop's: a change makes a reading come sooner, never more often than once a second; a storm of changes is
+  gathered into one reading after 200 ms of quiet or one second after the first change, whichever comes first;
+  without changes the timed reading holds (`reread::tests`: a change every 10 ms for 10 s gives 9 or 10 readings,
+  never two closer than a second). A watch that fails says so (`Change::Failed`): it is dropped for good and the
+  reader goes on by time; every loop sleeps 50 ms between looks, so nothing can spin.
+- **C5, the preview test and line endings** (confirmed: `assert_eq!` on the page as read). `.gitattributes` keeps
+  every text file LF in every working copy since step 0 of the same day, and names `docs/preview.html text eol=lf`;
+  the test also compares with CRLF turned into LF. A stray untracked golden picture in a contributor's checkout
+  still fails it (left: the test means "every picture there is").
+- **A1, the watchdog's wait for Explorer** (confirmed). A restore that reads back "not taken" (a half-started
+  Explorer) keeps the wait going as "no taskbar" does, until it takes or the two minutes end; the wait also begins
+  when the very first restore says "not taken". The record stays until it took. Test:
+  `watchdog::tests::the_watchdog_waits_for_explorer_to_come_back` (three "not taken", then put back; never taking:
+  the record stays after the limit).
+- **B3, the tick and the display** (confirmed): the bar registers GUID_SESSION_DISPLAY_STATUS (this session's
+  display, Windows 8 and later) instead of GUID_CONSOLE_DISPLAY_STATE, so a Remote Desktop session whose PC
+  screen is off keeps its tick. Not tried over Remote Desktop.
+- **B4, a worker's panic during a file job** (confirmed, left as it is but for one log line): the stuck thread owns
+  the stand-in notification area, so nothing else in the process can give Windows' taskbar back while the job
+  runs, and the job is never cut off. The log now says once that the bar is stuck until the job ends and that the
+  desktop shortcut "Restore Windows taskbar" gives the taskbar back now, ending the bar and the job with it. What
+  the person sees: a bar that does not answer until the copy or move ends; then the watchdog gives everything back.
+- **C1, Remove while a portable copy's bar runs** (confirmed): Remove now removes nothing and says "Another copy of
+  Bevel95 is running its taskbar. Nothing was removed. Close that copy and run Remove again." (PROVISIONAL words)
+  when another copy's stand-in is the first notification area (`explorer::other_bar_running`; never in Setup's test
+  mode), so the installed copy's record is never kept to be trusted later.
+- **C2, the sign-out answer** (confirmed): the taskbar's bits are read only when the record cannot be understood,
+  so at a session's end the restore makes one call through the stand-in, not two (at most about 2 s plus the
+  lock's 1 s).
+- **C3, another program's taskbar** (confirmed): `Windows::present` asks for Explorer's own "Shell_TrayWnd"
+  (`explorer_tray`: the process is Windows' explorer.exe by its whole path), and another program's window of that
+  class found first counts as in the way, like Bevel95's stand-in (the record stays, never removed on a word that
+  went elsewhere).
+- **C4, proofs.ps1** (confirmed): "needs ... private" and "in the owner's private" are included, so
+  `a_saved_picture_is_byte_for_byte_98s_file` runs; a probe is a test whose reason STARTS with "a probe", so
+  `bliss_decodes_to_the_installed_bitmap` (whose reason names private/probes/...) runs; Paint's
+  `the_dialogs_match_98s` asserts each dialog's count against today's (Flip and Rotate 7,394, Custom Zoom 7,450,
+  Attributes 36,040: the title bars' gradient one level off and Attributes compared where it is not; PROVISIONAL,
+  it fails when a count grows); Windows 7's three letter probes are marked "a probe: ..." and run and reported apart,
+  never counted. Proofs still build with --release (debug assertions and overflow checks off; known).
+- **C6, check-public** (confirmed): a file header is taken only after its `diff --git` line; every file name an
+  unpushed commit adds or changes is scanned, and the bytes of every binary file it adds or changes as committed
+  (`git cat-file`); tag messages are not scanned (said in its output).
+- **C7, release.ps1** (confirmed): it refuses while another cargo or rustc process runs, and compares the programs'
+  fingerprints taken right after the build with those after the packing (the one file is taken away if they
+  differ).
+- **C8, XP's hover** (confirmed in mechanism; no form today draws several hot areas in one part): `Form::hot_area`
+  (default none) lets such a part name its hot area, and the host paints again when it changes as when the part
+  changes. Paint's partial repaints under XP are unchanged.

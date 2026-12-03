@@ -111,8 +111,11 @@ mod idle {
 
     use crate::log::log;
 
-    /// GUID_CONSOLE_DISPLAY_STATE (Windows' SDK; its windows-sys feature is not otherwise needed).
-    const DISPLAY_STATE: windows_sys::core::GUID = windows_sys::core::GUID::from_u128(0x6fe69556_704a_47a0_8f24_c28d936fda47);
+    /// GUID_SESSION_DISPLAY_STATUS (Windows' SDK, Windows 8 and later; its windows-sys feature is
+    /// not otherwise needed): THIS session's display, 0 off, 1 on, 2 dimmed. Not the console's
+    /// (GUID_CONSOLE_DISPLAY_STATE): over Remote Desktop the PC's own screen may be off while the
+    /// person works (the review of 2026-12-03, B3).
+    const DISPLAY_STATE: windows_sys::core::GUID = windows_sys::core::GUID::from_u128(0x2b84c20e_ad23_4ddf_93db_05ffbd7efca5);
     static SCREEN_OFF: AtomicBool = AtomicBool::new(false);
     static LOCKED: AtomicBool = AtomicBool::new(false);
 
