@@ -2168,3 +2168,20 @@ All x and y from the window's top left corner.
   TabBackground stretched over the page: FCFCFE at the top to F4F3EE at the bottom.
 - Calculator under XP: the number box at client (8, 2), 239x23 (Scientific 458x23), its text 2 px left and 1 row up of
   2000's; option buttons 1 px left of 2000's circle; labels 2 px left.
+
+## XP's Display Properties, Desktop tab (measured 2026-12-02, `private/probes/xp-display/notes.md`)
+
+XP's window coordinates (404 x 455, the classic picture 7 rows lower). Template shell32 29952, Tahoma 8 at 6 x 13
+base units, page origin 14, 58.
+
+| part | XP window px | notes |
+|---|---|---|
+| tab pane (TabPane) | 9..392 x 56..413 | 919B9C; white inner line; body rows 1:1 from the top (FCFCFE ... F4F3EE) |
+| monitor control | 108, 69, 188 x 174 | its screen 125, 91, 152 x 112; cut from the capture (`xp/display-monitor`) |
+| "Background:" label | ink from 25, 247 | one row under the template's top |
+| Background list | 24, 264, 272 x 114 | border 7F9DB9; rows 17; picture 4 in (29); name box 21 in (46), 316AC5 selected |
+| Browse... | 306, 264, 75 x 23 | outline 003C74 one pixel in |
+| Position field | 306, 315, 75 x 21 | border 7F9DB9; drop button 364..378 x 317..333 (15 x 17) |
+| Color button | 306, 362, 75 x 21 | swatch 004E98 framed black (enabled, XP's) |
+| Customize Desktop... | 24, 383, 135 x 23 | |
+| OK, Cancel, Apply | 158, 239, 320 at y 422, 75 x 23 | as the classic sheet's, 7 rows lower |

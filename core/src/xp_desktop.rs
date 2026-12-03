@@ -220,6 +220,69 @@ pub fn ground(w: i32, h: i32, screens: &[Rect], upscaled: bool) -> Framebuffer {
     fb
 }
 
+/// The XP desktop's ground for what XP's Display Properties chose (`choice`: (None), Bliss or the
+/// person's own picture, `read` once it has been read; Stretch, Center or Tile): the desktop colour
+/// alone for (None) and while a picture is not there yet; Bliss stretched as `ground` does; any
+/// other picture stretched by XP's own rule (`stretch`) over each screen, centred on each screen at
+/// its own pixels (cut equally when larger), or tiled from the main screen's top-left corner over
+/// every screen. Bliss centred or tiled is XP's 800x600 picture. At the screen's own pixels, as XP
+/// drew them.
+pub fn ground_for(w: i32, h: i32, screens: &[Rect], upscaled: bool, choice: &crate::display::Choice, read: Option<&Picture>) -> Framebuffer {
+    let bliss = choice.wallpaper.as_deref() == Some(crate::display::BLISS);
+    if bliss && choice.show == crate::display::Show::Stretch {
+        return ground(w, h, screens, upscaled);
+    }
+    let mut fb = Framebuffer::new(w.max(0), h.max(0), DESKTOP);
+    let kept;
+    let src: &Picture = if bliss {
+        let Some(b) = wallpaper_source(w, h) else { return fb };
+        kept = b;
+        &kept
+    } else {
+        match choice.own().and(read) {
+            Some(p) => p,
+            None => return fb,
+        }
+    };
+    if src.width <= 0 || src.height <= 0 {
+        return fb;
+    }
+    let whole = [Rect::new(0, 0, w.max(0), h.max(0))];
+    let screens = if screens.is_empty() { &whole[..] } else { screens };
+    let lay = |fb: &mut Framebuffer, x: i32, y: i32, clip: Rect| {
+        let (x0, y0) = (x.max(clip.x).max(0), y.max(clip.y).max(0));
+        let (x1, y1) = ((x + src.width).min(clip.right()).min(fb.width), (y + src.height).min(clip.bottom()).min(fb.height));
+        for yy in y0..y1 {
+            for xx in x0..x1 {
+                fb.set(xx, yy, 0xFF00_0000 | src.get(xx - x, yy - y));
+            }
+        }
+    };
+    match choice.show {
+        crate::display::Show::Stretch => {
+            for s in screens {
+                fb.blit(&stretch(src, s.w, s.h), s.x, s.y);
+            }
+        }
+        crate::display::Show::Center => {
+            for s in screens {
+                lay(&mut fb, s.x + (s.w - src.width) / 2, s.y + (s.h - src.height) / 2, *s);
+            }
+        }
+        crate::display::Show::Tile => {
+            let main = screens[0];
+            let first = |m: i32, step: i32| m - (m.max(0) + step - 1) / step * step;
+            let all = Rect::new(0, 0, fb.width, fb.height);
+            for y in (first(main.y, src.height)..fb.height).step_by(src.height as usize) {
+                for x in (first(main.x, src.width)..fb.width).step_by(src.width as usize) {
+                    lay(&mut fb, x, y, all);
+                }
+            }
+        }
+    }
+    fb
+}
+
 /// XP's own pictures of the desktop's icons, 32x32 and 48x48 (`art`, `xp4/icon/...`).
 const MY_DOCUMENTS: [&[u8]; 2] = [crate::art::bytes("xp4/icon/my-documents-32", Look::WinXp), crate::art::bytes("xp4/icon/my-documents-48", Look::WinXp)];
 const MY_COMPUTER: [&[u8]; 2] = [crate::art::bytes("xp4/icon/my-computer-32", Look::WinXp), crate::art::bytes("xp4/icon/my-computer-48", Look::WinXp)];
@@ -849,5 +912,38 @@ mod tests {
         }
         println!("Bliss: {differ} of 480000 pixels differ (at most {worst}); fnv {:016X}", fnv(&ours));
         assert_eq!(differ, 0, "at most {worst} levels");
+    }
+}
+
+#[cfg(test)]
+mod ground_tests {
+    use super::*;
+    use crate::display::{Choice, Show};
+
+    /// XP's Display Properties' choice on the XP desktop: (None) is XP's colour; Bliss centred and
+    /// tiled at its own 800x600 pixels; a person's own picture only once read.
+    #[test]
+    fn the_ground_follows_xps_choice() {
+        let (w, h) = (1000, 700);
+        let none = Choice { wallpaper: None, show: Show::Stretch, pattern: None };
+        assert!(ground_for(w, h, &[], false, &none, None).pixels.iter().all(|&p| p == DESKTOP));
+        let bliss = wallpaper_source(800, 600).unwrap();
+        let center = Choice { wallpaper: Some(crate::display::BLISS.into()), show: Show::Center, pattern: None };
+        let fb = ground_for(w, h, &[], false, &center, None);
+        assert_eq!(fb.get(0, 0), DESKTOP);
+        assert_eq!(fb.get(100, 50) & 0xFF_FFFF, bliss.get(0, 0) & 0xFF_FFFF);
+        let tile = Choice { show: Show::Tile, ..center.clone() };
+        let fb = ground_for(w, h, &[], false, &tile, None);
+        assert_eq!(fb.get(800, 0) & 0xFF_FFFF, bliss.get(0, 0) & 0xFF_FFFF);
+        assert_eq!(fb.get(999, 650) & 0xFF_FFFF, bliss.get(199, 50) & 0xFF_FFFF);
+        // Stretched: exactly the first version's ground.
+        let stretch = Choice { show: Show::Stretch, ..center };
+        assert_eq!(ground_for(64, 48, &[], false, &stretch, None).pixels, ground(64, 48, &[], false).pixels);
+        // The person's own picture, not read yet: XP's colour; read: drawn.
+        let own = Choice { wallpaper: Some("C:\\a.png".into()), show: Show::Center, pattern: None };
+        assert!(ground_for(20, 10, &[], false, &own, None).pixels.iter().all(|&p| p == DESKTOP));
+        let pic = Picture { width: 2, height: 2, pixels: vec![0xFF11_2233; 4] };
+        let fb = ground_for(20, 10, &[], false, &own, Some(&pic));
+        assert_eq!((fb.get(9, 4), fb.get(0, 0)), (0xFF11_2233, DESKTOP));
     }
 }

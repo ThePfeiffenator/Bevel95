@@ -155,6 +155,17 @@ pub(crate) const ENTRIES: &[Entry] = &[
     xp("xp/status-back", include_bytes!("../assets/xp/status-back.rgba")),
     xp("xp/status-pane", include_bytes!("../assets/xp/status-pane.rgba")),
     xp("xp/status-corner", include_bytes!("../assets/xp/status-corner.rgba")),
+    // XP's Display Properties, Desktop tab (`core::display::form`, XP's own page; 2026-12-02): cut from
+    // the owner's XP capture `winxp-truecolor-display-desktop` (the window alone, private/probes/
+    // xp-display/cut-art.ps1). The monitor control 188x174 as XP drew it on the page (its screen
+    // 152x112 at 17,22 see-through: Bevel95 draws the preview there; XP's shell32 holds no such
+    // picture, the theme draws it); the Background list's 16x16 pictures: (None), a JPEG file, a
+    // bitmap, a bitmap selected.
+    xp("xp/display-monitor", include_bytes!("../assets/xp/display-monitor.rgba")),
+    xp("xp/display-none", include_bytes!("../assets/xp/display-none.rgba")),
+    xp("xp/display-jpeg", include_bytes!("../assets/xp/display-jpeg.rgba")),
+    xp("xp/display-bitmap", include_bytes!("../assets/xp/display-bitmap.rgba")),
+    xp("xp/display-bitmap-sel", include_bytes!("../assets/xp/display-bitmap-sel.rgba")),
     // The XP folder window's task pane (`core::folder::xp_tasks`; not luna's: XP SP3 draws it with
     // shellstyle.dll). 186x21: bitmap 112, a box's header (white to C6D3F7, the rounded top corners
     // see-through). 21x92: bitmaps 100 to 103, the round button, 4 states of 23 (collapse, its hot,

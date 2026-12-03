@@ -3361,6 +3361,15 @@ fn the_preview_links_every_golden_picture() {
     assert_eq!(page, preview_html(&scenes, &other_golden_names(&scenes)), "the page is stale; `cargo regen-golden` rewrites it");
 }
 
+/// Rewrites docs/preview.html alone (no golden picture is touched): for a job that added golden
+/// pictures of its own through its own writer.
+#[test]
+#[ignore = "rewrites docs/preview.html only; run it on request"]
+fn write_the_preview_page_only() {
+    let scenes = scenes();
+    std::fs::write(preview_path(), preview_html(&scenes, &other_golden_names(&scenes))).unwrap();
+}
+
 /// A 16-color screen shows nothing but the 16 colors: every pixel of every 16-color scene is one.
 #[test]
 fn sixteen_color_scenes_use_only_the_16() {

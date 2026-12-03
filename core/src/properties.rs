@@ -835,13 +835,14 @@ impl Properties {
             // What does nothing under the XP or 7 style is greyed there, as Colors is (the product
             // audit of 2026-12-02, finding 6): Quick Launch is hidden under both; under 7 every
             // program's windows are grouped, the battery's percentage is not drawn and there is no
-            // desktop of Bevel95's; under XP the desktop's Properties always opens Windows' own
-            // settings; the classic programs only and small Start menu icons are the classic Start
+            // desktop of Bevel95's; the classic programs only and small Start menu icons are the classic Start
             // menus' (XP's and 7's ignore them). (2000's Favorites and Log Off rows are a list's
             // rows, left as they are.)
             Part::Check(Check::QuickLaunch) => !self.xp() && !self.seven(),
             Part::Check(Check::Group | Check::BatteryPercent | Check::Desktop) => !self.seven(),
-            Part::Check(Check::WindowsDisplay) => !self.xp() && !self.seven(),
+            // (Under XP the desktop's Properties opens XP's Display Properties since 2026-12-02, or
+            // Windows' own settings with this box ticked: live there too.)
+            Part::Check(Check::WindowsDisplay) => !self.seven(),
             Part::Check(Check::SmallIcons) => !self.xp() && !self.seven(),
             Part::Shown(Shown::Classic) => !self.xp() && !self.seven(),
             _ => true,

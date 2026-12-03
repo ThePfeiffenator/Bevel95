@@ -1366,8 +1366,9 @@ pub fn sync_desktop() {
             scale: app.scale,
             xp: app.bar_style == theme::BarStyle::Xp,
             xp_upscaled: app.xp_upscaled,
-            // The XP desktop draws Bliss itself (`xp_desktop`): no classic wallpaper is read.
-            background: if app.bar_style == theme::BarStyle::Xp { bevel_core::display::Choice::plain() } else { crate::display_window::choice(app.era) },
+            // The XP desktop: XP's Display Properties' choice ((None), Bliss or the person's own
+            // picture; `xp_desktop::ground_for`).
+            background: if app.bar_style == theme::BarStyle::Xp { crate::display_window::xp_choice() } else { crate::display_window::choice(app.era) },
             picture: None,
         })
     }) else {
@@ -1376,7 +1377,8 @@ pub fn sync_desktop() {
     // A picture to read (a JPEG, the person's own) is asked for on its own thread; the desktop
     // shows its color or pattern until it has come (`display_window::pictures_came`).
     let look = look.map(|mut l| {
-        l.picture = crate::display_window::picture_for(l.era, &l.background);
+        let era = if l.xp { theme::Era::Win2000 } else { l.era };
+        l.picture = crate::display_window::picture_for(era, &l.background);
         l
     });
     match look {

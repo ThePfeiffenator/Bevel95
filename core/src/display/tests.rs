@@ -642,3 +642,25 @@ fn a_path_ending_in_another_alphabets_space_comes_back_whole() {
         assert_eq!(parse(&spaced)[1].wallpaper.as_deref(), Some(path), "{spaced:?}");
     }
 }
+/// The XP style's choice is kept in its own two lines of background.txt: without them XP's own
+/// Bliss stretched; the classic looks' lines are left as they are and never read as XP's, and an
+/// older Bevel95 (which reads only its looks' keys) sees nothing of XP's.
+#[test]
+fn xps_choice_has_its_own_lines() {
+    assert_eq!(parse_xp(""), xp_default());
+    assert_eq!(xp_default().wallpaper.as_deref(), Some(BLISS));
+    assert_eq!(xp_default().show, Show::Stretch);
+    let classic = "# mine\nwin98 wallpaper = Forest\nwin98 display = tile\nwin98 pattern = (None)\n";
+    let none = Choice { wallpaper: None, show: Show::Center, pattern: None };
+    let text = with_xp_choice(classic, &none);
+    assert_eq!(text, format!("{classic}xp wallpaper = (None)\nxp display = center\n"));
+    assert_eq!(parse_xp(&text), none);
+    assert_eq!(parse(&text), parse(classic), "the classic looks read the same");
+    let own = Choice { wallpaper: Some("D:\\Фото #1=2.jpg".into()), show: Show::Tile, pattern: None };
+    let again = with_xp_choice(&text, &own);
+    assert_eq!(again.matches("xp wallpaper").count(), 1, "one line per key");
+    assert_eq!(parse_xp(&again), own);
+    // Nonsense means XP's own default; the file is not changed by reading.
+    assert_eq!(parse_xp("xp wallpaper = Forest\n"), xp_default());
+    assert_eq!(parse_xp("xp display = sideways\n"), xp_default());
+}

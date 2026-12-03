@@ -850,5 +850,78 @@ pub fn with_choice(text: &str, era: Era, choice: &Choice) -> String {
     lines.join("\n") + "\n"
 }
 
+/// XP's own wallpaper, the only one of XP's that Bevel95 has (its Background list: (None), Bliss,
+/// and the person's own picture).
+pub const BLISS: &str = "Bliss";
+
+/// The XP style's choice as XP first showed it: Bliss, stretched.
+pub fn xp_default() -> Choice {
+    Choice { wallpaper: Some(BLISS.to_string()), show: Show::Stretch, pattern: None }
+}
+
+/// The keys of the XP style's two lines in background.txt (kept apart from the classic looks'; an
+/// older Bevel95 skips them, as lines of a look it does not know).
+const XP_KEYS: [&str; 2] = ["xp wallpaper", "xp display"];
+
+/// The XP style's choice in background.txt's text: (None), Bliss or a picture file's full path,
+/// and Stretch, Center or Tile. Without its lines (or with a value it does not know) XP's own
+/// default, Bliss stretched (`xp_default`). The file is never changed by reading it.
+pub fn parse_xp(text: &str) -> Choice {
+    let mut choice = xp_default();
+    for line in text.lines() {
+        let line = plain_trim(line);
+        if line.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else { continue };
+        let (key, value) = (plain_trim(key), plain_trim(value));
+        if key.eq_ignore_ascii_case(XP_KEYS[0]) {
+            if value == NONE {
+                choice.wallpaper = None;
+            } else if is_own(value) {
+                choice.wallpaper = Some(value.to_string());
+            } else if value.eq_ignore_ascii_case(BLISS) {
+                choice.wallpaper = Some(BLISS.to_string());
+            } else {
+                return xp_default();
+            }
+        } else if key.eq_ignore_ascii_case(XP_KEYS[1]) {
+            let Some(show) = Show::from_word(value) else { return xp_default() };
+            choice.show = show;
+        }
+    }
+    choice
+}
+
+/// `text` with the XP style's two lines set to `choice` (added if missing; exactly one line per
+/// key, as `with_choice`); every other line, the classic looks' included, kept as it was.
+pub fn with_xp_choice(text: &str, choice: &Choice) -> String {
+    let values = [choice.wallpaper.clone().unwrap_or_else(|| NONE.to_string()), choice.show.word().to_string()];
+    let mut done = [false; 2];
+    let base = if text.trim().is_empty() { HEADER } else { text };
+    let mut lines: Vec<String> = base
+        .lines()
+        .filter_map(|line| {
+            let key = line.split_once('=').map(|(k, _)| k.trim().to_string()).unwrap_or_default();
+            for (i, k) in XP_KEYS.into_iter().enumerate() {
+                if !line.trim_start().starts_with('#') && key.eq_ignore_ascii_case(k) {
+                    if done[i] {
+                        return None;
+                    }
+                    done[i] = true;
+                    return Some(format!("{k} = {}", values[i]));
+                }
+            }
+            Some(line.to_string())
+        })
+        .collect();
+    for (i, k) in XP_KEYS.into_iter().enumerate() {
+        if !done[i] {
+            lines.push(format!("{k} = {}", values[i]));
+        }
+    }
+    lines.join("\n") + "\n"
+}
+
 #[cfg(test)]
 mod tests;

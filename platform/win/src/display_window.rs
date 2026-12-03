@@ -30,6 +30,9 @@ const TEST_PICTURE: &str = "bevel95-test-picture.png";
 
 /// Each look's choice in effect (95, 98, 2000), as read from background.txt.
 static CHOICES: Mutex<Option<[Choice; 3]>> = Mutex::new(None);
+/// The XP style's choice in effect (background.txt's "xp" lines; XP's own Bliss stretched without
+/// them).
+static XP_CHOICE: Mutex<Option<Choice>> = Mutex::new(None);
 /// A live test's choice, shown on the desktop instead of the look's own and never saved
 /// (`test_message`): the person's own choice and files stay as they are.
 static TEST: Mutex<Option<(Era, Choice)>> = Mutex::new(None);
@@ -49,10 +52,15 @@ fn index(era: Era) -> usize {
 /// Reads background.txt (the bar's start). Missing: every look plain. Unreadable: logged by
 /// `load`, every look plain, the file kept as it is and not written over.
 pub fn load() {
-    let choices = match state_file::load(&file()).text() {
-        Some(text) => display::parse(&text),
+    let text = state_file::load(&file()).text();
+    let choices = match &text {
+        Some(text) => display::parse(text),
         None => Default::default(),
     };
+    let xp = text.as_deref().map_or_else(display::xp_default, display::parse_xp);
+    if let Ok(mut c) = XP_CHOICE.lock() {
+        *c = Some(xp);
+    }
     let chosen = choices.iter().filter(|c| **c != Choice::plain()).count();
     if chosen > 0 {
         log(&format!("background.txt: a wallpaper or pattern chosen for {chosen} of the looks"));
@@ -76,6 +84,35 @@ pub fn choice(era: Era) -> Choice {
 /// The look's choice in effect (without a live test's).
 fn saved(era: Era) -> Choice {
     CHOICES.lock().ok().and_then(|c| c.as_ref().map(|all| all[index(era)].clone())).unwrap_or_default()
+}
+
+/// What the XP desktop shows: the XP style's choice in effect.
+pub fn xp_choice() -> Choice {
+    XP_CHOICE.lock().ok().and_then(|c| c.clone()).unwrap_or_else(display::xp_default)
+}
+
+/// Whether the bar draws in the XP style (its Display Properties and desktop are XP's).
+fn xp_style() -> bool {
+    with_app(|app| app.bar_style == bevel_core::theme::BarStyle::Xp).unwrap_or(false)
+}
+
+/// OK and Apply under the XP style: `choice` is now XP's; saved (only the "xp" lines change) and
+/// shown on the XP desktop.
+fn put_in_effect_xp(choice: Choice) {
+    if let Ok(mut c) = XP_CHOICE.lock() {
+        *c = Some(choice.clone());
+    }
+    if let Some(id) = choice.to_read(Era::Win2000) {
+        pictures::again(&id, pictures::Anew::IfFailed);
+    }
+    let path = file();
+    if let Err(e) = state_file::change(&path, "", |text| display::with_xp_choice(text, &choice))
+        && !state_file::is_read_only(&e)
+    {
+        log(&format!("could not save the XP wallpaper to {}: {e}", path_kind(&path)));
+    }
+    log(&format!("display: XP wallpaper {}, {}", choice.wallpaper_said(), choice.show.word()));
+    bar::sync_desktop();
 }
 
 /// OK and Apply: `choice` is now `era`'s; saved (only that look's lines change) and shown.
@@ -113,6 +150,9 @@ fn put_in_effect(era: Era, choice: Choice) {
 fn desktop_id() -> Option<PictureId> {
     if !bar::classic_desktop_shows() {
         return None;
+    }
+    if xp_style() {
+        return xp_choice().to_read(Era::Win2000);
     }
     let era = with_app(|app| app.era)?;
     choice(era).to_read(era)
@@ -362,13 +402,7 @@ impl Hosted for PatternHost {
 /// Properties on the desktop's menu (or Alt+Enter on it): Display Properties, or Windows' own
 /// display settings when Bevel95 Settings says so (`windows_display_settings`).
 pub fn open_from_desktop() {
-    // The XP desktop draws Bliss itself; Display Properties with XP's own list ((None), Bliss) is
-    // not built yet, so Properties there opens Windows' display settings (PROVISIONAL).
-    if with_app(|app| app.bar_style == bevel_core::theme::BarStyle::Xp).unwrap_or(false) {
-        log("desktop: Properties on the XP desktop opens Windows' display settings");
-        crate::window_list::launch(bar::WINDOWS_DISPLAY_SETTINGS);
-        return;
-    }
+
     if with_app(|app| app.windows_display_settings).unwrap_or(false) {
         log("desktop: Properties opens Windows' display settings (Bevel95 Settings says so)");
         crate::window_list::launch(bar::WINDOWS_DISPLAY_SETTINGS);
@@ -384,10 +418,18 @@ pub fn open() {
         return;
     }
     let Some(era) = with_app(|app| app.era) else { return };
-    let mut props = DisplayProperties::new(era, saved(era));
+    let xp = xp_style();
+    // Under the XP style XP's own Display Properties: the Desktop tab (`DisplayProperties::new_xp`).
+    let applied = if xp { xp_choice() } else { saved(era) };
+    let mut props = if xp { DisplayProperties::new_xp(applied.clone()) } else { DisplayProperties::new(era, applied.clone()) };
+    let era = if xp { Era::Win2000 } else { era };
     // The Effects page (98, 2000: Bevel95's own desktop icons, GitHub issue 18), while Bevel95's
     // desktop is there; an icon whose program file is missing is not listed.
-    if let Some(now) = crate::desktop::own_icons() {
+    if xp {
+        if let Some(now) = crate::desktop::own_icons() {
+            props.set_xp_icons(now);
+        }
+    } else if let Some(now) = crate::desktop::own_icons() {
         props.set_icons(now.into_iter().filter(|&(_, _, available)| available).map(|(system, shown, _)| (system, shown)).collect());
     }
     let Some(form) = with_app(|app| DisplayWindow::new(props, &app.fonts())) else { return };
@@ -405,7 +447,7 @@ pub fn open() {
         log("opened Display Properties");
         // The look's own picture, for the monitor: read anew if it could not be read before (the
         // drive is there now) or was let go once the desktop had made its picture (a large one).
-        if let Some(id) = saved(era).to_read(era) {
+        if let Some(id) = applied.to_read(era) {
             pictures::again(&id, pictures::Anew::IfNotHeld);
         }
         ask(None);
@@ -459,12 +501,14 @@ fn apply() {
     let mut icons = (Vec::new(), Vec::new());
     kit::update::<DisplayHost>(|h| {
         if h.form.props.background_changed() {
-            applied = Some((h.form.props.era, h.form.props.apply()));
+            applied = Some((h.form.props.xp, h.form.props.era, h.form.props.apply()));
         }
         icons = h.form.props.apply_icons();
     });
-    if let Some((era, choice)) = applied {
-        put_in_effect(era, choice);
+    match applied {
+        Some((true, _, choice)) => put_in_effect_xp(choice),
+        Some((false, era, choice)) => put_in_effect(era, choice),
+        None => {}
     }
     let (back, off) = icons;
     if !back.is_empty() || !off.is_empty() {

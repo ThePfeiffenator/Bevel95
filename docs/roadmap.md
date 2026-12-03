@@ -42,9 +42,10 @@ here is promised, and an issue is the place to say what matters to you.
   the Windows 2000 look's, and it has no desktop of Bevel95's.
 - XP's desktop (since 0.1.9): Bliss as XP showed it (a larger Bliss for larger screens), My
   Documents, My Computer, My Network Places and the Recycle Bin with XP's own pictures and
-  shadowed labels; its icons open XP's folder windows. Still to come: more XP wallpapers, XP's own
-  Display Properties (today Properties opens Windows' own settings), XP's shortcut arrow and
-  menus, and the Internet Explorer icon.
+  shadowed labels; its icons open XP's folder windows. XP's own Display Properties (its Desktop
+  tab: (None), Bliss or your own picture, stretched, centred or tiled). Still to come: XP's
+  "Desktop Items" window behind Customize Desktop..., more XP wallpapers, XP's other Display
+  Properties tabs, XP's shortcut arrow and menus.
 - XP folder windows (in progress since 2026-11-30): XP's blue frame around every Bevel95 window
   under the XP style, XP's menus, the folder window's toolbar and Address bar, XP's icons, Luna
   scroll bars and Details header, and Bevel95's tabs drawn as XP's tab control are in; My Computer and

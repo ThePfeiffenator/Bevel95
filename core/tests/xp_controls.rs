@@ -173,6 +173,16 @@ fn goldens() -> Vec<(String, Framebuffer)> {
     for page in 0..6 {
         v.push((format!("winxp-controls-settings-{page}"), settings(page)));
     }
+    // XP's Display Properties, the Desktop tab: as it opens (Bliss stretched), and with (None).
+    for (name, choice) in [
+        ("winxp-display-desktop", bevel_core::display::xp_default()),
+        ("winxp-display-desktop-none", bevel_core::display::Choice { wallpaper: None, ..bevel_core::display::xp_default() }),
+    ] {
+        let (regular, bold) = fonts();
+        let props = bevel_core::display::form::DisplayProperties::new_xp(choice);
+        let mut w = bevel_core::display::form::DisplayWindow::new(props, &Fonts { regular: &regular, bold: &bold });
+        v.push((name.into(), xp(&mut w, None)));
+    }
     v
 }
 

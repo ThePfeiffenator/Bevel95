@@ -11592,3 +11592,82 @@ checked in the code before it was repaired.
 - **C8, XP's hover** (confirmed in mechanism; no form today draws several hot areas in one part): `Form::hot_area`
   (default none) lets such a part name its hot area, and the host paints again when it changes as when the part
   changes. Paint's partial repaints under XP are unchanged.
+
+
+## XP's Display Properties and Desktop Items (2026-12-02; the owner: "Ok let's do XP controls the window etc.")
+
+Measured on the owner's XP Reference PC (SP3, Luna blue, 800x600 True Color; `private/probes/xp-display/notes.md`,
+the captures `private/reference/refs/vm/winxp-truecolor-display-*.png`, each window cut alone in
+`private/probes/xp-display/whole/`), from XP's own dialog templates (shell32.dll 29952 "Desktop", 29953 "General";
+`dialogs.txt`).
+
+### Step 1: XP's Display Properties, its Desktop tab
+
+- **Where**: under the XP style the desktop's Properties (its menu, Alt+Enter) opens Bevel95's XP Display
+  Properties; with Bevel95 Settings > Desktop > "Open Windows' own display settings" ticked, Windows' own settings,
+  as in the classic looks (the box was grayed under XP since that day's audit because Properties always opened
+  Windows' settings there; it is live now). Under the 7 style nothing changed.
+- **One tab**: the originals' other tabs (Themes, Screen Saver, Appearance, Settings) are not built, and only tabs
+  that work show (the owner's rule of 2026-11-21 for the classic sheets): the sheet shows its single tab "Desktop"
+  at the first tab's place (where XP's Themes stood), selected, with XP's orange top; the strip has nothing beside
+  it. The window is XP's 404 x 455 (the classic 404 x 448 picture under XP's 7 taller rows), the page XP's
+  (TabPane), OK / Cancel / Apply where XP had them, Apply grayed until something changes.
+- **The code**: the classic sheet's own state (`core::display::form::DisplayProperties`) with `xp` set by
+  `new_xp`, its XP page in `display/form/xp.rs` (places from the template: page origin 14, 58 in XP's window,
+  Tahoma 8 at 6 x 13 base units, checked against the capture: the list 24, 264, 272 x 114; Browse... 306, 264;
+  the Position field 306, 315, 75 x 21 closed; Color 306, 362, 75 x 21; Customize Desktop... 24, 383, 135 x 23;
+  the labels one row lower than the template's tops, as XP drew them). Every classic path asks `xp` first, so
+  the 95, 98 and 2000 sheets run their old code (their golden pictures byte-identical).
+- **The monitor**: XP's monitor control as XP drew it, cut from the capture (`art` `xp/display-monitor`, 188 x 174,
+  its screen 152 x 112 at 17, 22 see-through): XP's shell32 holds no such picture (bitmaps 309 and themeui 126 are
+  the 2000-style monitor and the Themes sample), the theme draws it. The preview on its screen: the page's
+  choice made smaller by averaging (Stretch over the whole small screen; Center and Tile as the screen is,
+  800 x 600 to 152 x 112, as the classic monitor) over XP's desktop colour 004E98. XP drew it smooth; its exact
+  rule was not measured (PROVISIONAL; the preview is counted apart).
+- **The Background list**: "(None)", "Bliss", then the person's own picture once chosen (at the end, in the order
+  chosen, as Windows 98's list did; XP's capture shows none). XP's other wallpapers (Ascent, Autumn, Azul, ...) are
+  not in Bevel95 and are not listed. Rows of 17 pixels, each entry's 16-pixel picture 4 in and its name in a box 21
+  in (selection 316AC5 while the list has the keyboard, the face colour's box otherwise); the pictures cut from the
+  capture (`xp/display-none`, `-jpeg`, `-bitmap`, `-bitmap-sel`; a JPEG, PNG or GIF of the person's shows the JPEG
+  picture, a BMP the bitmap's; the JPEG picture has no selected form in the capture, so it stays plain when
+  selected, PROVISIONAL). No scroll bar is needed for three entries (a longer list would show the classic scroll
+  bar: step 3).
+- **Browse...**: the classic Background page's (the same code, thread, limits and refusals:
+  `display_window::browse`, `wallpaper_browse`), titled "Browse" as 2000's.
+- **Position**: Center, Tile, Stretch (XP's order as 2000's; the capture shows only the closed field), grayed
+  showing Center while (None) is chosen (Luna's grayed field EBEBE4, the words A1A192). All three are drawn on the
+  XP desktop (`xp_desktop::ground_for`): Stretch as before (XP's own rule, the larger master above 800 x 600 with
+  `xp_drawn = upscaled`); Center and Tile at the screen's own pixels (Bliss's 800 x 600; the person's picture at
+  its own size, cut equally when larger; tiles from the main screen's corner over every screen). The person's own
+  picture stretched by XP's stretch rule (`xp_desktop::stretch`). A partly see-through pixel of a PNG is drawn as
+  it is, without mixing (PROVISIONAL).
+- **Color**: XP's owner-drawn colour button, grayed showing 004E98: the classic sheets have no colour control to
+  reuse (their desktop colour is the look's), and Bevel95 keeps XP's desktop colour. Its grayed look (Luna's
+  disabled button, the swatch framed A1A192, the arrow A1A192) is Bevel95's: XP's capture shows it usable
+  (PROVISIONAL; counted apart).
+- **Customize Desktop...**: grayed in step 1 (Desktop Items is step 2).
+- **Remembered** in background.txt as two lines of their own, `xp wallpaper = (None) | Bliss | <full path>` and
+  `xp display = center | tile | stretch` (`display::parse_xp`, `with_xp_choice`), written only by XP's OK and Apply,
+  every other line kept as it was; an older Bevel95 reads only its looks' keys and skips them. Without them, or
+  with a value XP does not know, XP's own default: Bliss stretched (`display::xp_default`), so a person who never
+  opens the window sees what the XP desktop showed before.
+- **The page's body under the XP style** (found by this comparison, in the shared skin `luna_controls::page`, so
+  every XP property sheet changed: Bevel95 Settings' six pages' golden pictures `winxp-controls-settings-0..5`): the
+  body had covered the pane's right line (it now stops inside the pane's white line), and XP draws the body's rows
+  1:1 from the top instead of stretching them over the page (13,000 fewer differing pixels here; within a level or
+  two of the capture: PROVISIONAL, its exact placement not known). The classic looks are untouched.
+- **Compared with the capture** (`core/tests/xp_display_pc.rs`, ignored: it needs the captures; it asserts today's
+  count): of the window's 183,820 pixels, 35,039 chrome pixels differ, 1,266 of them by more than 2 levels; counted
+  apart: the tab row, the preview, the list's inside, the Color button, the grayed Customize Desktop... and the two
+  rounded corners (29,884). What differs: (1) **XP's own Tahoma** draws several letters one pixel apart from the
+  stored Tahoma (Windows 11's: "B" of "Background:" one column wider in XP's; every label, button caption and list
+  name is affected, about 1,200 pixels) — PROVISIONAL, a later job: XP's Tahoma letters stored from the XP PC;
+  (2) the page's gradient one or two levels off (about 33,000 pixels by 1 or 2 levels); (3) the title's smoothed
+  caption a level off here and there (the frame's, known).
+- **Golden pictures**: new `winxp-display-desktop`, `winxp-display-desktop-none`; changed (the page's body):
+  `winxp-controls-settings-0` to `-5` (page 5 also for "Open Windows' own display settings" no longer grayed).
+  docs/preview.html rewritten by the new page-only writer `write_the_preview_page_only`.
+- **Tests**: `display::form::tests::xps_display_properties_has_its_desktop_tab_and_list`,
+  `display::tests::xps_choice_has_its_own_lines`, `xp_desktop::ground_tests::the_ground_follows_xps_choice`.
+- **Not tried live**: the owner's desktop and Display Properties are not opened by a builder; the window, Apply and
+  the desktop's ground are proved by tests only (private/checklists.md, "XP's Display Properties").

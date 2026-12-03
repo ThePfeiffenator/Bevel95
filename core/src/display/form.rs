@@ -59,6 +59,8 @@ pub(crate) fn du(origin: (i32, i32), x: i32, y: i32, w: i32, h: i32) -> Rect {
 pub enum Page {
     Background,
     Effects,
+    /// XP's Desktop tab (the XP style's only page: `xp`).
+    Desktop,
 }
 
 impl Page {
@@ -66,9 +68,12 @@ impl Page {
         match self {
             Page::Background => "Background",
             Page::Effects => "Effects",
+            Page::Desktop => "Desktop",
         }
     }
 }
+
+mod xp;
 
 /// Which list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -115,6 +120,10 @@ pub enum Part {
     /// they had Default Icon).
     ToggleIcon,
     ShowAll,
+    /// XP's Desktop tab: the Color button (grayed: Bevel95 has no colour of its own to choose) and
+    /// Customize Desktop... (opens Desktop Items).
+    ColorButton,
+    CustomizeDesktop,
     Ok,
     Cancel,
     Apply,
@@ -124,7 +133,16 @@ impl Part {
     pub fn is_push_button(self) -> bool {
         matches!(
             self,
-            Part::Browse | Part::EditPattern | Part::PatternButton | Part::ToggleIcon | Part::ShowAll | Part::Ok | Part::Cancel | Part::Apply
+            Part::Browse
+                | Part::EditPattern
+                | Part::PatternButton
+                | Part::ToggleIcon
+                | Part::ShowAll
+                | Part::ColorButton
+                | Part::CustomizeDesktop
+                | Part::Ok
+                | Part::Cancel
+                | Part::Apply
         )
     }
 }
@@ -392,8 +410,14 @@ pub struct DisplayProperties {
     /// way of showing (not at every paint).
     bmp_layer: std::cell::RefCell<Option<((&'static str, Show), display::Picture)>>,
     pattern_names: Vec<String>,
-    /// The Effects page (98, 2000), while Bevel95's desktop is there (`set_icons`).
+    /// The Effects page (98, 2000), while Bevel95's desktop is there (`set_icons`); under the XP
+    /// style the state of Desktop Items' tick boxes (`set_xp_icons`; no Effects page).
     pub effects: Option<Effects>,
+    /// XP's Display Properties (the XP style): the Desktop tab alone (`xp.rs`), XP's own list
+    /// ((None), Bliss, the person's own picture), kept in background.txt's "xp" lines.
+    pub xp: bool,
+    /// Under XP: Bevel95's own icons whose program file is missing (Desktop Items grays their box).
+    pub xp_missing: Vec<System>,
 }
 
 const NONE: &str = "(None)";
@@ -440,10 +464,50 @@ impl DisplayProperties {
             bmp_layer: std::cell::RefCell::new(None),
             pattern_names,
             effects: None,
+            xp: false,
+            xp_missing: Vec::new(),
         };
         d.sync_lists();
         d.applied = d.shown.clone();
         d
+    }
+
+    /// XP's Display Properties as it opens, showing what is in effect under the XP style: the
+    /// Desktop tab alone (XP's other tabs are not built), its Background list (None), Bliss and the
+    /// person's own picture.
+    pub fn new_xp(applied: Choice) -> DisplayProperties {
+        let mut d = DisplayProperties::new(Era::Win2000, Choice::plain());
+        d.xp = true;
+        d.pages = vec![Page::Desktop];
+        d.patterns = None;
+        d.wallpapers = List { rect: xp::LIST, row_h: xp::ROW, rows: 0, sel: 0, top: 0 };
+        d.own = applied.own().map(str::to_string).into_iter().collect();
+        d.fill_wallpapers();
+        d.focus = Part::List(Which::Wallpaper);
+        d.shown = applied;
+        d.shown.pattern = None;
+        d.sync_lists();
+        d.applied = d.shown.clone();
+        d
+    }
+
+    /// Desktop Items' state under XP: Bevel95's own icons of the XP desktop `icons` (in its order),
+    /// each with whether it shows now and whether its program file is there.
+    pub fn set_xp_icons(&mut self, icons: Vec<(System, bool, bool)>) {
+        self.xp_missing = icons.iter().filter(|i| !i.2).map(|i| i.0).collect();
+        self.effects = Some(Effects::new(self.era, icons.into_iter().map(|(s, shown, _)| (s, shown)).collect()));
+    }
+
+    /// Desktop Items' OK: its boxes as the page's choice (nothing changes on the desktop before
+    /// Apply or OK here).
+    pub fn take_xp_items(&mut self, shown: &[(System, bool)]) {
+        if let Some(e) = self.effects.as_mut() {
+            for &(s, on) in shown {
+                if let Some(i) = e.icons.iter().position(|&x| x == s) {
+                    e.shown[i] = on;
+                }
+            }
+        }
     }
 
     /// Adds the Effects page (98 and 2000; 95 had none) for Bevel95's own desktop icons `icons`
@@ -526,6 +590,7 @@ impl DisplayProperties {
         }
         let w = match self.shown.own() {
             Some(path) => Some(path.to_string()),
+            None if self.xp => self.shown.wallpaper.clone().filter(|v| v == display::BLISS),
             None => self.shown.wallpaper_in(era).map(|w| w.name.to_string()),
         };
         self.wallpapers.sel = w.as_ref().and_then(|v| self.wallpaper_values.iter().position(|x| x.as_ref() == Some(v))).unwrap_or(0);
@@ -547,7 +612,7 @@ impl DisplayProperties {
     /// selected entry by its value.
     fn fill_wallpapers(&mut self) {
         let selected = self.wallpaper_values.get(self.wallpapers.sel).cloned().flatten();
-        let entries = wallpaper_entries(self.era, &self.own);
+        let entries = if self.xp { xp::entries(&self.own) } else { wallpaper_entries(self.era, &self.own) };
         self.wallpaper_names = entries.iter().map(|e| e.0.clone()).collect();
         self.wallpaper_values = entries.iter().map(|e| e.1.clone()).collect();
         self.wallpaper_kinds = entries.iter().map(|e| e.2).collect();
@@ -575,7 +640,10 @@ impl DisplayProperties {
     /// its small copies are made now, for every way of showing, and the picture is not kept.
     pub fn set_read(&mut self, id: display::PictureId, picture: Option<std::sync::Arc<display::Picture>>) {
         let era = self.era;
-        self.read = picture.map(|p| (id, Show::ALL.iter().map(|&show| display::monitor_layer(era, &p, show)).collect()));
+        let xp = self.xp;
+        self.read = picture.map(|p| {
+            (id, Show::ALL.iter().map(|&show| if xp { xp::monitor_layer(&p, show) } else { display::monitor_layer(era, &p, show) }).collect())
+        });
     }
 
     /// The picture whose small copies the monitor holds, by what it is.
@@ -594,6 +662,10 @@ impl DisplayProperties {
     /// it came, one of the look's own BMPs by its small copy made once per wallpaper and way of
     /// showing.
     fn paint_monitor(&self, fb: &mut Framebuffer, theme: &Theme, x: i32, y: i32) {
+        if self.xp {
+            self.paint_xp_monitor(fb, x, y);
+            return;
+        }
         if self.to_read().is_some() {
             display::paint_monitor_layer(fb, theme, x, y, &self.shown, self.read_now());
             return;
@@ -693,6 +765,10 @@ impl DisplayProperties {
             Part::ToggleIcon | Part::IconList => self.effects.as_ref().is_some_and(|e| !e.icons.is_empty()),
             // Show All: while an icon is taken off on the page.
             Part::ShowAll => self.effects.as_ref().is_some_and(Effects::any_hidden),
+            // XP's Color: Bevel95 keeps XP's desktop colour (grayed, showing it).
+            Part::ColorButton => false,
+            // Desktop Items is not built yet (the next step): grayed until it is.
+            Part::CustomizeDesktop => false,
             _ => true,
         }
     }
@@ -709,6 +785,13 @@ impl DisplayProperties {
 
     pub fn tab_stops(&self) -> Vec<Part> {
         let mut stops = vec![Part::Tab(self.page)];
+        if self.xp {
+            // XP's template order: the list, Browse..., Position, Color, Customize Desktop...
+            stops.extend([Part::List(Which::Wallpaper), Part::Browse, Part::ShowList, Part::ColorButton, Part::CustomizeDesktop]);
+            stops.extend([Part::Ok, Part::Cancel, Part::Apply]);
+            stops.retain(|&p| self.enabled(p));
+            return stops;
+        }
         if self.current_page() == Page::Effects {
             stops.extend([Part::IconList, Part::ToggleIcon, Part::ShowAll, Part::Ok, Part::Cancel, Part::Apply]);
             stops.retain(|&p| self.enabled(p));
@@ -735,6 +818,20 @@ impl DisplayProperties {
     /// The part an access key reaches (Alt+letter, or a letter outside the lists).
     pub fn access_key(&self, ch: char) -> Option<Part> {
         let ch = ch.to_ascii_lowercase();
+        if self.xp {
+            // "Bac&kground:", "&Browse...", "&Position:", "&Color:", "Customize &Desktop...",
+            // "&Apply" (the template's own letters).
+            let part = match ch {
+                'k' => Part::List(Which::Wallpaper),
+                'b' => Part::Browse,
+                'p' => Part::ShowList,
+                'c' => Part::ColorButton,
+                'd' => Part::CustomizeDesktop,
+                'a' => Part::Apply,
+                _ => return None,
+            };
+            return self.enabled(part).then_some(part);
+        }
         if self.current_page() == Page::Effects {
             // "&Desktop icons", "Hide I&con" / "Show I&con", "Sh&ow All", "&Apply" (the grayed
             // boxes' keys do nothing).
@@ -821,6 +918,9 @@ impl DisplayProperties {
 
     /// The Display list's field (closed).
     fn show_field(&self) -> Rect {
+        if self.xp {
+            return xp::POSITION;
+        }
         let o = ORIGIN;
         let r = if self.era == Era::Win2000 { du(o, 195, 174, 50, 40) } else { du(o, 187, 191, 50, 40) };
         Rect::new(r.x, r.y, r.w, 21)
@@ -853,6 +953,9 @@ impl DisplayProperties {
 
     /// Every part with its rectangle, the topmost first.
     pub fn parts(&self, fonts: &Fonts) -> Vec<(Part, Rect)> {
+        if self.xp {
+            return self.xp_parts(fonts);
+        }
         let o = ORIGIN;
         let font = dialog_font(self.era, fonts);
         let mut parts: Vec<(Part, Rect)> = Vec::new();
@@ -922,6 +1025,10 @@ impl DisplayProperties {
 
     /// Paints the whole window (404x448).
     pub fn paint(&self, fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts) {
+        if self.xp {
+            self.paint_xp(fb, theme, fonts);
+            return;
+        }
         let c = &theme.colors;
         let font = dialog_font(self.era, fonts);
         let keys = self.show_keys;
@@ -1638,6 +1745,48 @@ mod tests {
     fn centre(w: &DisplayWindow, part: Part) -> (i32, i32) {
         let r = w.rect(part).unwrap_or_else(|| panic!("{part:?} has a place"));
         (r.x + r.w / 2, r.y + r.h / 2)
+    }
+
+    fn xp_window(applied: Choice) -> DisplayWindow {
+        let (r, b) = fonts();
+        DisplayWindow::new(DisplayProperties::new_xp(applied), &Fonts { regular: &r, bold: &b })
+    }
+
+    /// XP's Display Properties: the Desktop tab alone, its list (None), Bliss and the person's own
+    /// picture, Position grayed with (None), Color grayed, and Apply putting the choice in effect.
+    #[test]
+    fn xps_display_properties_has_its_desktop_tab_and_list() {
+        let mut w = xp_window(display::xp_default());
+        assert_eq!(w.props.pages, [Page::Desktop]);
+        assert_eq!(w.props.wallpaper_names, ["(None)", "Bliss"]);
+        assert_eq!(w.props.selected(Which::Wallpaper), Some(1), "Bliss chosen");
+        assert!(!w.props.enabled(Part::Apply) && !w.props.enabled(Part::ColorButton));
+        assert!(w.props.enabled(Part::ShowList) && w.props.enabled(Part::Browse));
+        assert_eq!(w.props.access_key('k'), Some(Part::List(Which::Wallpaper)));
+        assert_eq!(w.props.access_key('p'), Some(Part::ShowList));
+        assert_eq!(w.props.access_key('c'), None, "Color is grayed");
+        // (None): Position grays, Apply lights; Apply puts it in effect.
+        assert!(w.props.choose(Part::Row(Which::Wallpaper, 0)));
+        assert_eq!(w.props.shown.wallpaper, None);
+        assert!(!w.props.enabled(Part::ShowList) && w.props.enabled(Part::Apply));
+        let applied = w.props.apply();
+        assert_eq!(applied.wallpaper, None);
+        assert!(!w.props.enabled(Part::Apply));
+        // Bliss tiled.
+        w.props.choose(Part::Row(Which::Wallpaper, 1));
+        assert!(w.props.choose(Part::ShowRow(1)));
+        assert_eq!((w.props.shown.wallpaper.as_deref(), w.props.shown.show), (Some("Bliss"), Show::Tile));
+        // The person's own picture comes in at the end, chosen.
+        w.props.add_own("C:\\Pictures\\Holiday.jpg");
+        assert_eq!(w.props.wallpaper_names, ["(None)", "Bliss", "Holiday"]);
+        assert_eq!(w.props.selected(Which::Wallpaper), Some(2));
+        relayout(&mut w);
+        for part in [Part::Tab(0), Part::List(Which::Wallpaper), Part::Browse, Part::ShowList, Part::ColorButton, Part::CustomizeDesktop, Part::Ok] {
+            assert!(w.rect(part).is_some(), "{part:?}");
+        }
+        // A picture the XP list does not know is (None).
+        let w = xp_window(Choice { wallpaper: Some("Forest".into()), ..display::xp_default() });
+        assert_eq!(w.props.selected(Which::Wallpaper), Some(0));
     }
 
     #[test]

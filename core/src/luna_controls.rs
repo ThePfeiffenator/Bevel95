@@ -91,11 +91,11 @@ pub const COMBO_BUTTON: Row =
     Row { name: "combo button", bytes: pic!("xp/luna-combo-button", 15, 64), width: 15, states: 4, margins: (3, 3, 3, 3), tile: false };
 pub const COMBO_GLYPH: Row =
     Row { name: "combo glyph", bytes: pic!("xp/luna-combo-glyph", 10, 28), width: 10, states: 4, margins: (0, 0, 0, 0), tile: false };
-/// TabPaneEdge: the page's frame, 2, 4, 2, 4, stretched; TabBackground: the page's body, stretched.
+/// TabPaneEdge: the page's frame, 2, 4, 2, 4, stretched; TabBackground: the page's body, 1:1 (`page`).
 pub const TAB_PANE: Row =
     Row { name: "tab pane", bytes: pic!("xp/luna-tab-pane", 48, 48), width: 48, states: 1, margins: (2, 4, 2, 4), tile: false };
 pub const TAB_BODY: Row =
-    Row { name: "tab body", bytes: pic!("xp/luna-tab-body", 10, 600), width: 10, states: 1, margins: (0, 0, 0, 0), tile: false };
+    Row { name: "tab body", bytes: pic!("xp/luna-tab-body", 10, 600), width: 10, states: 1, margins: (0, 0, 0, 0), tile: true };
 /// The spin buttons' halves (normal, hot, pressed, disabled; 4, 4, 4, 4) and their glyphs.
 pub const SPIN_UP: Row =
     Row { name: "spin up", bytes: pic!("xp/luna-spin-up", 15, 64), width: 15, states: 4, margins: (4, 4, 4, 4), tile: false };
@@ -262,14 +262,19 @@ pub fn tab(fb: &mut Framebuffer, r: Rect, front: bool) {
     lay(fb, &TAB_ITEM_ROW, state, Rect::new(r.x, r.y, r.w, r.h + 1));
 }
 
+/// Where the page's body starts below the page's top (its rows 1:1; PROVISIONAL: the closest of 0 to
+/// 5 to the capture).
+const BODY_TOP: i32 = 2;
+
 /// A property sheet's page over `r` (the classic page frame's rectangle): the pane's 919B9C edge and
-/// the body's light gradient stretched over its height (FCFCFE at the top to F4F3EE at the bottom:
-/// measured on XP's Display Properties, a 373-row page FAFAFA at a third).
+/// the body's light gradient, its rows 1:1 from the top (FCFCFE at the top to F4F3EE further down),
+/// inside the pane's white inner line on the right (the 2026-12-02 comparison with XP's Display
+/// Properties: the body had covered the pane's right line, and XP does not stretch it).
 pub fn page(fb: &mut Framebuffer, r: Rect) {
     lay(fb, &TAB_PANE, 0, r);
     // (the pane's 919B9C line is its outer column and row on the left and top, the third from the
     // edge on the right and bottom, with two rows of shadow outside; a white line inside it)
-    lay(fb, &TAB_BODY, 0, r.inset(2, 4, 2, 4));
+    lay(fb, &TAB_BODY, 0, r.inset(2, BODY_TOP, 4, 4));
 }
 
 /// XP's own picture for a classic program picture (`icon`: Calculator's, Minesweeper's or

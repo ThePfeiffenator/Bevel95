@@ -1290,7 +1290,13 @@ fn rebuild(hwnd: HWND, force: bool) {
             (true, ..) => {
                 let started = Instant::now();
                 let rects: Vec<Rect> = screen_rects.iter().map(|r| Rect::new(r.left, r.top, rect_w(r), rect_h(r))).collect();
-                let ground = bevel_core::xp_desktop::ground(rect_w(&screen), rect_h(&screen), &rects, look.xp_upscaled);
+                // XP's Display Properties' choice; a large picture let go after the last time is
+                // read again, and until it has come the desktop shows XP's colour.
+                if let Some(got) = look.picture.as_ref().filter(|g| g.picture.is_none()) {
+                    crate::pictures::needed_again(got.reading);
+                }
+                let read = look.picture.as_ref().and_then(|g| g.picture.as_deref());
+                let ground = bevel_core::xp_desktop::ground_for(rect_w(&screen), rect_h(&screen), &rects, look.xp_upscaled, &look.background, read);
                 log(&format!("desktop: Bliss stretched over {}x{} ({} screens) in {} ms", ground.width, ground.height, rects.len().max(1), started.elapsed().as_millis()));
                 Some(XpPixels { out: ground.clone(), ground })
             }
