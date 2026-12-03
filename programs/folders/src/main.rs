@@ -4334,7 +4334,7 @@ fn to_back(h: &mut FolderHost, mut form: FolderWindow) -> TabSlot {
     remember_view(h);
     // A tree selection resting for its icons to follow goes: it would fire at once in the tab
     // coming forward (the early review's D2). The tree's rows owed a reading again stay with the
-    // window, as the tree does (eread; the second review's N6: they went with the tab).
+    // window, as the tree does (`reread`; the second review's N6: they went with the tab).
     h.settle = None;
     // The tree's rows belong to the window: the tab behind keeps no copy (the second review's Q3).
     let mut behind = std::mem::replace(&mut h.form, form);
