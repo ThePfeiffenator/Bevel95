@@ -8,7 +8,8 @@
 # Which tests: every #[ignore = "..."] whose reason says it needs or reads the private captures or
 # files, or compares with this PC's fonts; never one that writes or rewrites anything, a probe, a
 # measurement, the long comparison (`cargo compare-refs`), `cargo selftest` (it hides the
-# taskbar) or one that goes on the internet. Each runs alone; one line per test: PASS or FAIL, its
+# taskbar) or one that goes on the internet. Built with --release (the pixel comparisons take
+# hours in a debug build: one of Windows 7's took over 40 minutes). Each runs alone; one line per test: PASS or FAIL, its
 # name, and the counts it printed (lines that say what differs). Exit code 1 when any failed.
 param([string]$Out)
 
@@ -54,11 +55,11 @@ $started = Get-Date
 foreach ($group in $chosen | Group-Object Target) {
     $targetArgs = $group.Name -split ' '
     # The ignored tests' whole names in this target (a test in a module is named by its path).
-    $listed = @(& $cargo test @targetArgs --quiet -- --ignored --list 2>$null | Where-Object { $_ -match ': test$' } | ForEach-Object { $_ -replace ': test$', '' })
+    $listed = @(& $cargo test --release @targetArgs --quiet -- --ignored --list 2>$null | Where-Object { $_ -match ': test$' } | ForEach-Object { $_ -replace ': test$', '' })
     foreach ($t in $group.Group) {
         $full = @($listed | Where-Object { $_ -eq $t.Name -or $_.EndsWith("::$($t.Name)") }) | Select-Object -First 1
         if (-not $full) { $lines += "MISSING  $($t.File) $($t.Name): not found in its target"; $failed++; continue }
-        $output = @(& $cargo test @targetArgs --quiet -- --ignored --exact $full --nocapture --test-threads=1 2>&1 | ForEach-Object { "$_" })
+        $output = @(& $cargo test --release @targetArgs --quiet -- --ignored --exact $full --nocapture --test-threads=1 2>&1 | ForEach-Object { "$_" })
         $ok = $LASTEXITCODE -eq 0
         $counts = @($output | Where-Object { $_ -match '(?i)differ|pixels|mismatch|of \d[\d,]* ' -and $_ -notmatch '^test |panicked at' } | ForEach-Object { $_.Trim() } | Select-Object -Last 3)
         $said = if ($counts.Count) { $counts -join ' | ' } else { '(no counts printed)' }
