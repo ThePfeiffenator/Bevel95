@@ -509,7 +509,7 @@ fn paint_option(fb: &mut Framebuffer, theme: &Theme, font: &Font, r: Rect, label
         b'l' => Some(c.light),
         _ => None,
     });
-    let (tx, ty) = (r.x + 17, r.y + 2);
+    let (tx, ty) = (dialog::luna_label_x(c, r.x, true, r.x + 17), r.y + 2);
     font.draw_label(fb, (tx, ty), label, i32::MAX, c.text, keys);
     if focused && keys {
         let w = font.measure_label(label);
@@ -528,12 +528,11 @@ fn paint_check(fb: &mut Framebuffer, theme: &Theme, font: &Font, r: Rect, label:
 fn paint_check_in(fb: &mut Framebuffer, theme: &Theme, font: &Font, r: Rect, label: &str, on: bool, pressed: bool, focused: bool, keys: bool, enabled: bool) {
     let c = &theme.colors;
     properties::check_box(fb, c, r.x, r.y, on, pressed, enabled);
-    let tx = r.x + 18;
+    let tx = dialog::luna_label_x(c, r.x, false, r.x + 18);
     if enabled {
         font.draw_label(fb, (tx, r.y), label, i32::MAX, c.text, keys);
     } else {
-        font.draw_label(fb, (tx + 1, r.y + 1), label, i32::MAX, c.etch, keys);
-        font.draw_label(fb, (tx, r.y), label, i32::MAX, c.shadow, keys);
+        dialog::grayed_label(fb, font, c, (tx, r.y), label, keys);
         return;
     }
     if focused && keys {

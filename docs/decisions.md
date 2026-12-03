@@ -11474,7 +11474,14 @@ redraw its own programs: it took Windows 2000's and let Luna paint the frame, th
   both Help viewers' tabs), and every option button through `dialog::luna_option` (one pixel left of the classic
   circle, measured on Calculator). A check box's or option button's label moves 2 pixels left (`dialog::label_dx`:
   XP's label is 17 from Luna's picture; measured on Calculator and Solitaire) in Bevel95 Settings, Solitaire and
-  Calculator; the other forms keep the classic place (PROVISIONAL, 2 pixels).
+  Calculator; the other forms keep the classic place (PROVISIONAL, 2 pixels). **Since the next round
+  (2026-12-02)** the other forms follow XP's rule too, the label 17 from Luna's picture (`dialog::luna_label_x`: a
+  check box's picture at the classic box, an option button's one left of the classic circle), so each moves by what
+  its own classic place differs (1 or 2 pixels left, Notepad's Match case 1 right): Date/Time's daylight box,
+  Setup's boxes and options, Shut Down's options, Folder Options' options, Notepad's Find, Paint's Image dialogs; a
+  grayed label is Luna's A1A192 without the etching there (`dialog::grayed_label`). The Help viewer's Find page
+  keeps MSHTML's own places (its XP dress is a later job). No golden picture shows these under XP; proved by
+  `dialog::tests::a_label_stands_17_from_lunas_picture_under_xp`, the classic pictures byte-identical.
 - **The pointer**: the window host (`winkit::kit`) tells the painters where the pointer is (`with_hot`) and paints
   again only when the part under it changes (`Form::hit` compared at each move; WM_MOUSELEAVE clears it): no timer,
   nothing while nothing moves. Only under the XP style.

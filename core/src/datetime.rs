@@ -838,12 +838,11 @@ fn paint_time_zone(fb: &mut Framebuffer, c: &Colors, font: &Font, d: &DateTime) 
         let (x, y) = timezone::DST_CHECK;
         let enabled = d.zone_dst_possible();
         crate::properties::check_box(fb, c, x, y, d.dst, d.pressed == Some(Part::Dst), enabled);
-        let (tx, keys) = (x + 18, d.show_keys);
+        let (tx, keys) = (dialog::luna_label_x(c, x, false, x + 18), d.show_keys);
         if enabled {
             font.draw_label(fb, (tx, y), timezone::DST_LABEL, i32::MAX, c.text, keys);
         } else {
-            font.draw_label(fb, (tx + 1, y + 1), timezone::DST_LABEL, i32::MAX, c.etch, keys);
-            font.draw_label(fb, (tx, y), timezone::DST_LABEL, i32::MAX, c.shadow, keys);
+            dialog::grayed_label(fb, font, c, (tx, y), timezone::DST_LABEL, keys);
         }
         if d.focus == Part::Dst && keys {
             let w = font.measure_label(timezone::DST_LABEL);

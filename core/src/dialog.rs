@@ -314,6 +314,25 @@ pub(crate) fn label_dx(c: &Colors) -> i32 {
     if c.luna { -2 } else { 0 }
 }
 
+/// Where a check box's or option button's label starts: `classic` in the classic looks; under the XP
+/// style 17 from Luna's picture (`luna_controls::LABEL_X`, measured on Calculator, Solitaire and XP's
+/// Desktop Items), whose left is `box_x` for a check box and one left of the classic circle for an
+/// option button (`luna_option`): pass the classic picture's left and whether it is an option.
+pub(crate) fn luna_label_x(c: &Colors, box_x: i32, option: bool, classic: i32) -> i32 {
+    if c.luna { box_x - i32::from(option) + crate::luna_controls::LABEL_X } else { classic }
+}
+
+/// A grayed label of a check box or option button: etched in the classic looks (`etch` under
+/// `shadow`), Luna's A1A192 under the XP style (XP's themed buttons draw no etching).
+pub(crate) fn grayed_label(fb: &mut Framebuffer, font: &Font, c: &Colors, (x, y): (i32, i32), label: &str, keys: bool) {
+    if c.luna {
+        font.draw_label(fb, (x, y), label, i32::MAX, crate::luna_controls::DISABLED_TEXT, keys);
+    } else {
+        font.draw_label(fb, (x + 1, y + 1), label, i32::MAX, c.etch, keys);
+        font.draw_label(fb, (x, y), label, i32::MAX, c.shadow, keys);
+    }
+}
+
 /// A raised 2px bevel (buttons): highlight/dark outside, light/shadow inside.
 pub(crate) fn raised(fb: &mut Framebuffer, r: Rect, c: &Colors) {
     fb.frame(r, c.highlight, c.dark_shadow);
@@ -589,7 +608,7 @@ pub fn paint_dialog(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, dialog: 
                     b'l' => Some(c.light),
                     _ => None,
                 });
-                let (tx, ty) = (r.x + 17, r.y + 2);
+                let (tx, ty) = (luna_label_x(c, r.x, true, r.x + 17), r.y + 2);
                 font.draw_label(fb, (tx, ty), label, i32::MAX, c.text, keys);
                 if dialog.focus == Part::Option(i) && dialog.show_keys {
                     let w = font.measure_label(label);
@@ -1301,6 +1320,27 @@ impl kit::Form for DialogWindow {
 mod tests {
     use super::*;
     use crate::kit::{Controller, Form};
+
+    /// Under the XP style every check box's and option button's label stands 17 from Luna's picture
+    /// (a check box's picture at the classic box, an option button's one left of the classic circle);
+    /// the classic looks keep each form's own place.
+    #[test]
+    fn a_label_stands_17_from_lunas_picture_under_xp() {
+        let xp = &crate::theme::WINXP_DIALOGS.colors;
+        let classic = &crate::theme::WIN2000.colors;
+        assert_eq!(luna_label_x(xp, 40, false, 58), 57);
+        assert_eq!(luna_label_x(xp, 40, true, 57), 56);
+        assert_eq!(luna_label_x(classic, 40, false, 58), 58);
+        assert_eq!(luna_label_x(classic, 40, true, 57), 57);
+        // A grayed label: A1A192 alone under XP, etched in the classic looks.
+        let font = crate::text::stored("Tahoma", 11, false).unwrap();
+        let mut fb = Framebuffer::new(60, 20, 0xFFEC_E9D8);
+        grayed_label(&mut fb, &font, xp, (2, 2), "Grayed", false);
+        assert!(fb.pixels.iter().all(|&p| p == 0xFFEC_E9D8 || p == crate::luna_controls::DISABLED_TEXT));
+        let mut fb = Framebuffer::new(60, 20, classic.face);
+        grayed_label(&mut fb, &font, classic, (2, 2), "Grayed", false);
+        assert!(fb.pixels.contains(&classic.etch) && fb.pixels.contains(&classic.shadow));
+    }
 
     #[test]
     fn run_types_tabs_and_pastes_through_the_controller() {

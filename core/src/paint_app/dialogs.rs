@@ -242,8 +242,7 @@ impl Form for PaintDialog {
             if enabled {
                 font.draw_label(fb, (x, y), text, i32::MAX, col.text, self.keys);
             } else {
-                font.draw_label(fb, (x + 1, y + 1), text, i32::MAX, col.etch, false);
-                font.draw_label(fb, (x, y), text, i32::MAX, col.shadow, false);
+                crate::dialog::grayed_label(fb, font, col, (x, y), text, false);
             }
         };
         for (i, ctl) in self.radios().iter().enumerate() {
@@ -270,10 +269,11 @@ impl Form for PaintDialog {
                 fb.fill(Rect::new(x + 4, y + 5, 4, 2), dot);
                 fb.fill(Rect::new(x + 5, y + 4, 2, 4), dot);
             }
-            label(fb, r.x + 17, r.y + (r.h - font.height) / 2, ctl.label, enabled);
+            let tx = crate::dialog::luna_label_x(col, r.x, true, r.x + 17);
+            label(fb, tx, r.y + (r.h - font.height) / 2, ctl.label, enabled);
             if self.focus == Part::Radio(i) && self.active {
                 let w = font.measure_label(ctl.label);
-                dotted_focus(fb, Rect::new(r.x + 15, r.y + (r.h - font.height) / 2 - 1, w + 4, font.height + 2), col.text);
+                dotted_focus(fb, Rect::new(tx - 2, r.y + (r.h - font.height) / 2 - 1, w + 4, font.height + 2), col.text);
             }
         }
         match self.kind {
@@ -306,7 +306,7 @@ impl Form for PaintDialog {
                 }
                 let t = px(13, 124, 126, 10);
                 crate::properties::check_box(fb, col, t.x, t.y + (t.h - 13) / 2, false, false, false);
-                label(fb, t.x + 16, t.y + (t.h - font.height) / 2, "Use &Transparent background color", false);
+                label(fb, crate::dialog::luna_label_x(col, t.x, false, t.x + 16), t.y + (t.h - font.height) / 2, "Use &Transparent background color", false);
                 let s = px(33, 138, 73, 14);
                 crate::dialog::push_button(fb, theme, font, s, "Select &Color...", false, false, false, false, self.keys);
             }

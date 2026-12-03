@@ -210,7 +210,7 @@ impl Form for FolderOptions {
                 fb.fill(Rect::new(x + 4, y + 2 + 5, 4, 2), c.text);
                 fb.fill(Rect::new(x + 5, y + 2 + 4, 2, 4), c.text);
             }
-            let (tx, ty) = (x + 17, y + 2);
+            let (tx, ty) = (dialog::luna_label_x(c, x, true, x + 17), y + 2);
             font.draw_label(fb, (tx, ty), label(part), i32::MAX, c.text, self.keys);
             if self.focus == part && self.keys && self.active {
                 let w = font.measure_label(label(part));

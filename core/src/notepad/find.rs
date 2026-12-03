@@ -109,9 +109,10 @@ impl FindDialog {
         }
         let font = fonts.regular;
         let ty = at.y + (at.h - font.height) / 2;
-        font.draw_label(fb, (at.x + 17, ty), label, i32::MAX, col.text, self.keys);
+        let tx = crate::dialog::luna_label_x(col, at.x, true, at.x + 17);
+        font.draw_label(fb, (tx, ty), label, i32::MAX, col.text, self.keys);
         if self.focus == part && self.active {
-            dotted(fb, Rect::new(at.x + 15, ty - 1, font.measure_label(label) + 4, font.height + 2), col.text);
+            dotted(fb, Rect::new(tx - 2, ty - 1, font.measure_label(label) + 4, font.height + 2), col.text);
         }
     }
 }
@@ -167,9 +168,10 @@ impl Form for FindDialog {
         let m = r(MATCH_CASE);
         crate::properties::check_box(fb, col, m.x, m.y + (m.h - 13) / 2, self.match_case, false, true);
         let ty = m.y + (m.h - font.height) / 2;
-        font.draw_label(fb, (m.x + 16, ty), "Match &case", i32::MAX, col.text, self.keys);
+        let tx = crate::dialog::luna_label_x(col, m.x, false, m.x + 16);
+        font.draw_label(fb, (tx, ty), "Match &case", i32::MAX, col.text, self.keys);
         if self.focus == Part::MatchCase && self.active {
-            dotted(fb, Rect::new(m.x + 14, ty - 1, font.measure_label("Match &case") + 4, font.height + 2), col.text);
+            dotted(fb, Rect::new(tx - 2, ty - 1, font.measure_label("Match &case") + 4, font.height + 2), col.text);
         }
         crate::properties::group_box(fb, col, font, r(GROUP), "Direction", self.keys);
         self.radio(fb, theme, fonts, Part::Up, r(UP), "&Up", !self.down);
