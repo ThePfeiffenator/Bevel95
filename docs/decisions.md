@@ -6185,7 +6185,9 @@ false alarms worse, GitHub issue 14); no new crate.
   `pack` refused version 1's art file with this bar. `tools\install.ps1` twice on the owner's PC:
   the art file installed after the bar had ended, the installed programs equal to the build by
   hash, the bar started again by Explorer. Not tried: install.ps1 with the web browser open (the
-  owner's own windows), and a power cut at sign-in (the bar's words are proven by a test).
+  owner's own windows), and a power cut at sign-in (the bar's words are proven by a test). Proof:
+  `cargo test --workspace` 1,264 passed, 0 failed, 135 ignored; Clippy clean (Rust 1.99.1); no
+  golden picture changed; `tools\proofs.ps1` 46 of 46.
 
 ## Every picture from the owner's own Windows (2026-11-18, groundwork for sharing)
 The owner: "why are we taking "the 16x16 Start flag come from RetroBar" if that's actually a windows
