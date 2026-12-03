@@ -292,6 +292,12 @@ impl DisplayProperties {
             }
         }
         fb.blit(&area, rows.x, rows.y);
+        // More entries than rows (the person's pictures added): XP's scroll bar (`scroll::ScrollBar`'s
+        // Luna dress) in the classic list's place (PROVISIONAL: XP's own list was not captured scrolled).
+        if let Some(bar) = list.scroll() {
+            let held = |b: super::Bar| self.pressed == Some(Part::Scroll(Which::Wallpaper, b));
+            bar.paint(fb, c, list.top, held(super::Bar::Up), held(super::Bar::Down));
+        }
     }
 
     /// The Position list's field: what is chosen, highlighted while it has the keyboard; grayed

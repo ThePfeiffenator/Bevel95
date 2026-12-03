@@ -11512,6 +11512,15 @@ redraw its own programs: it took Windows 2000's and let Luna paint the frame, th
   EBEBE4 inside its 7F9DB9 line, the words A1A192 (no etching), the drop button's disabled picture. Golden pictures
   changed: `winxp-controls-settings-1`, `-5`. No other kit window has a grayed edit or combo box today (the classic
   `well` keeps no state; a grayed edit box, when one comes, takes `luna_controls::field(.., false)` and A1A192).
+- **Scroll bars inside dialogs (2026-12-02, the next round)**: under the XP style every dialog list's scroll bar
+  (`scroll::ScrollBar`: Bevel95 Settings' tree of programs, Taskbar Properties' Start Menu Settings list, the
+  Remove Shortcuts/Folders window, Display Properties' lists) is XP's own (`luna_scroll`, the folder windows' parts:
+  the track, the arrows and their glyphs, the thumb with its gripper; hot under the pointer, an arrow pressed while
+  held), and XP's Background list draws it once the person's pictures make the list longer than its six rows (it
+  drew none before). PROVISIONAL: the bar keeps the classic places (16 wide, 2 in from the list's edge), where XP's
+  is 17 wide and 1 in (seen in `display-properties-desktop`; changing it would move what the mouse hits in every
+  classic list too). Golden picture new: `winxp-display-desktop-scrolled`; no other golden picture changed (none
+  shows a dialog list long enough under XP). Test: `scroll::tests::a_dialog_lists_bar_is_xps_under_the_xp_style`.
 - **PROVISIONAL and not done in this step**: tooltips stay the classic InfoBk ones (XP's were not themed either); XP's message box layout
   and its four 32-pixel icons (cut in the survey: not yet used; Bevel95's question boxes keep the 2000 layout with the
   Luna skin); scroll bars inside dialogs stay classic (`luna_scroll` is the folder window's); the slider and progress

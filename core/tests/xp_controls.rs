@@ -192,6 +192,13 @@ fn goldens() -> Vec<(String, Framebuffer)> {
         props.set_xp_icons(XP_ICONS.iter().map(|&s| (s, true, true)).collect());
         let mut w = bevel_core::display::form::DisplayWindow::new(props, &f);
         v.push(("winxp-display-desktop-customize".into(), xp(&mut w, None)));
+        // A Background list longer than its rows (five pictures of the person's added): XP's scroll bar.
+        let mut props = bevel_core::display::form::DisplayProperties::new_xp(bevel_core::display::xp_default());
+        for i in 1..=5 {
+            props.add_own(&format!("C:\\Pictures\\Photo {i}.jpg"));
+        }
+        let mut w = bevel_core::display::form::DisplayWindow::new(props, &f);
+        v.push(("winxp-display-desktop-scrolled".into(), xp(&mut w, None)));
         // Desktop Items: every box ticked; some unticked; Internet Explorer's program missing (its
         // box grayed).
         let all: Vec<(System, bool)> = XP_ICONS.iter().map(|&s| (s, true)).collect();
