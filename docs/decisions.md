@@ -6054,10 +6054,18 @@ false alarms worse, GitHub issue 14); no new crate.
   build-dependency on bevel-art); the stamp is not part of it, so a rebuild of the same pictures
   fits the same file.
 - **One place makes it**: `core/examples/artfile.rs` (`artfile <out> <bevel95.exe>`, the stamp read
-  from the bar; `--check`). `tools\install.ps1` makes it beside the built bar (so a copy as built
-  runs) and installs it before the programs; `tools\release.ps1` makes it, packs it into the one
-  file and puts it into the portable zip; GitHub's check makes it after the release build. The same
-  source and bar give the same bytes (a test, and two runs compared).
+  from the bar; `--check <file> [<bevel95.exe>]`). `tools\install.ps1` makes it beside the built bar
+  (so a copy as built runs) and installs it just before the bar, once the old bar has ended;
+  `tools\release.ps1` makes it, packs it into the one file and puts it into the portable zip;
+  GitHub's check makes it after the release build. The same source and bar give the same bytes (a
+  test, and two runs compared). **Checked against the bar that was built**, not against the maker's
+  own build of the core (the review of 2026-12-03, finding 5: a source changed between the build
+  and the maker's run made a file that fit the maker and not the bar): every program carries the
+  three facts it expects as text in its file (`art_file::MARK`, `"\0Bevel95 art file expected
+  <fingerprint hex> <length> <pictures>\0"`, kept by `winkit::art_file::load_at_start` as the build
+  stamp is), the maker and `pack` read them out of bevel95.exe (`art_file::expected_in`) and fail,
+  writing nothing, when the file does not fit; `pack` also refuses a companion that expects another
+  file than the bar.
 - **Who reads it**: every program at its start, before anything is written: the companions in
   `winkit::log::program_start` (after the data folder is decided), the bar in `main` for the jobs
   that start it and the diagnoses (`art_need`). `winkit::art_file::load_at_start` reads the file
@@ -6068,7 +6076,23 @@ false alarms worse, GitHub issue 14); no new crate.
   is missing, cannot be read, is cut short, damaged, of another layout or of another version gives
   ONE message in Windows' own box (`art_file::message`: what is wrong, where it belongs, "Run the
   Bevel95 installer again to repair it. Nothing was changed.") and the program ends, writing
-  nothing, not even the log. PROVISIONAL: the words.
+  nothing, not even the log. PROVISIONAL: the words. The bar's own words (`message_for_bar`) do
+  not say "Nothing was changed": started by the Run entry after a bar and its watchdog were both
+  killed (a power cut), Windows' taskbar may still be set to hide itself, so they name the
+  "Restore Windows taskbar" shortcut instead. (Restoring from the taskbar record on this path was
+  not chosen: another copy's bar may be running then, and a restore under it is new risk; the
+  shortcut is the existing way.) A file whose length is not the one the program expects
+  (`art_file::LEN`, emitted by `core/build.rs` with the fingerprint) is told from its first 128
+  bytes and never read whole (`format::wrong_length`: cut, longer than it says, another layout, not
+  ours, or a whole file of another version's), so a file of many gigabytes named bevel95.dat costs
+  nothing. Before the message, two more places are tried, each used without a word when it fits:
+  `bevel95.old.dat` beside it (below, "A program left open"), and, for the bar only, the art file
+  inside the running program when it is the one file (`install::own_art`: a portable folder holding
+  an older art file, or the one file renamed bevel95.exe whose art file went missing, showed the
+  message every time, sending the person to run that very file). Where the file beside it is
+  missing, cut or damaged, the one file's own is written there too, through Setup's staging, so the
+  copy's companions start again; one of another version is left as it is (the older companions
+  beside it may be the ones it fits), and so is a file that is not Bevel95's art file at all.
 - **What works without it, as before**: `--restore` (it runs before the file is even asked about:
   `is_restore`, then `art_need` says `Never`), `--uninstall` (Windows' own message boxes), the
   watchdog, the start-failure box and the panic path (Windows' own box; nothing of Bevel95's
@@ -6093,10 +6117,27 @@ false alarms worse, GitHub issue 14); no new crate.
   person starts in those milliseconds meets a file that does not fit it and says so, and a running
   game keeps the pictures it read. If the bar then cannot be replaced, the old art file is put back
   (or the new one taken away when there was none: `put_back_art`), so the old bar still fits its
-  pictures. A companion left old because it was running (Setup names it, as before) meets the new
-  file at its next start and says so until Setup runs again. An installed copy whose art file is
-  missing or other is not "the same copy": the one file offers Update, which repairs it. Remove
-  takes the file away; Windows' list of installed apps counts it in the size.
+  pictures. **Portable** keeps the same order and roll-back (`place_portable`, the review of
+  2026-12-03, finding 3: it went through the programs' list, so a running portable bar was "left"
+  beside a new art file, and a failed art file was named as an open program): the art file first,
+  then the bar; when the bar cannot be replaced (the portable bar runs from that folder) the old
+  art file comes back, no companion changes, and Setup says to close that bar; a failed art file is
+  said as what it is. **A program left open** (the review of 2026-12-03, finding 1: a companion left
+  old because it was running met the new file at its next start and refused for good): Install,
+  Update and Portable keep the art file they replace as `bevel95.old.dat` (`OldArt::keep`, written
+  through the staging just before the new one goes in, replacing an earlier one); every program
+  whose `bevel95.dat` does not fit tries it before it says anything
+  (`winkit::art_file::load_either`), so the program left open starts in its old version once
+  closed. When the run leaves no program behind it is taken away again (`settle_old_art`), and so
+  it is after a roll-back that put the old art file back; when the put-back itself fails, the old
+  bar still finds its pictures there. `tools\install.ps1` does the same for the web browser it
+  skips while open (its only program left as it was: a running game is replaced under it by
+  `[IO.File]::Replace`). Remove takes it away too; nothing else reads it. Setup's "left as they
+  were" message now says they keep their old version, which still opens. An installed copy whose
+  art file is missing or other is not "the same copy": the one file offers Update, which repairs it;
+  when both carry the same build stamp the choice says so: "Repair the installed Bevel95 from this
+  copy" (`setup::Age::Same`; finding 8; the plain question when Setup's window cannot be shown says
+  "Repair" too). Remove takes the file away; Windows' list of installed apps counts it in the size.
 - **Sizes** (release builds; before a26e315, after e9bba29): installed 80,195,072 bytes ->
   42,977,046 (the ten programs 29,990,912 and `bevel95.dat` 12,986,134, 653 pictures). Each
   program: bevel95.exe 16.8 -> 7.2 MB, folders.exe 11.2 -> 4.7, paint.exe 7.9 -> 2.3, mail.exe 6.6
@@ -6109,9 +6150,7 @@ false alarms worse, GitHub issue 14); no new crate.
   were drawn, and shared those pages).
 - Not done: compressing the installer (step 1 of the size report) and LTO (step 3), the owner's to
   decide separately. A lone companion copied away from its copy no longer starts by itself (it
-  needs its `bevel95.dat`). Setup offers a same-build one file over an installed copy whose art
-  file is missing as "Replace ... with this older copy" (the stamps are equal, so the files' dates
-  decide): it repairs, but the words are not right for it (PROVISIONAL, private/todo.md).
+  needs its `bevel95.dat`).
 - **Tried**: a released Calculator with its `bevel95.dat` missing, cut, damaged and of another
   layout, each on a desktop of its own with LOCALAPPDATA scratch (`private/probes/artfile/nofile.ps1`):
   the message each time, nothing written; with the good file it starts. Setup in its test mode on a

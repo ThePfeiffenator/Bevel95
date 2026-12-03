@@ -1530,7 +1530,7 @@ fn about_scene_with(theme: &Theme, era: Era, fonts: &Fonts, newer: Option<&str>)
 /// questions, with this look chosen), and another copy over an installed one.
 fn setup_scene(theme: &Theme, era: Era, fonts: &Fonts, which: &str) -> Framebuffer {
     use bevel_core::kit::Form;
-    use bevel_core::setup::{Setup, SetupKind, SetupWindow};
+    use bevel_core::setup::{Age, Setup, SetupKind, SetupWindow};
     let setup = match which {
         "first-run" => Setup::in_look(SetupKind::FirstRun, era),
         "questions" => {
@@ -1538,8 +1538,8 @@ fn setup_scene(theme: &Theme, era: Era, fonts: &Fonts, which: &str) -> Framebuff
             assert!(!s.ok());
             s
         }
-        "update" => Setup::in_look(SetupKind::OtherCopy { newer: true, can_run: true }, era),
-        "update-one-file" => Setup::in_look(SetupKind::OtherCopy { newer: true, can_run: false }, era),
+        "update" => Setup::in_look(SetupKind::OtherCopy { age: Age::Newer, can_run: true }, era),
+        "update-one-file" => Setup::in_look(SetupKind::OtherCopy { age: Age::Newer, can_run: false }, era),
         "installed" => Setup::finished(bevel_core::setup::Finished::Installed, era),
         "updated" => Setup::finished(bevel_core::setup::Finished::Updated, era),
         _ => unreachable!("{which}"),

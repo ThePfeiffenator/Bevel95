@@ -23,6 +23,34 @@ pub const HEADER: usize = 128;
 const STAMP_AT: usize = 48;
 const STAMP_LEN: usize = HEADER - STAMP_AT;
 
+/// The text before the expected file's facts in every program's file (`MARK`, made by
+/// `core/build.rs`: fingerprint in hex, the whole length, the number of pictures).
+pub const MARK_START: &str = "Bevel95 art file expected ";
+
+/// What is wrong with a file of `file_len` bytes whose first bytes are `head` (at most `HEADER`
+/// of them), when its length is not the `expected` one: told from the header alone, without
+/// reading the rest (the review of 2026-12-03, finding 6). Cut short, longer than it says, of
+/// another layout, not an art file, or (a whole file of another length) another version's.
+pub fn wrong_length(head: &[u8], file_len: u64) -> Problem {
+    if head.len() < MAGIC.len() || head[..MAGIC.len()] != MAGIC {
+        return Problem::NotOurs;
+    }
+    if head.len() < HEADER {
+        return Problem::Cut;
+    }
+    let format = u32::from_le_bytes(head[16..20].try_into().expect("4 bytes"));
+    if format != FORMAT {
+        return Problem::Format(format);
+    }
+    let said = u64::from_le_bytes(head[24..32].try_into().expect("8 bytes"));
+    let body = file_len.saturating_sub(HEADER as u64);
+    match body.cmp(&said) {
+        std::cmp::Ordering::Less => Problem::Cut,
+        std::cmp::Ordering::Greater => Problem::Damaged,
+        std::cmp::Ordering::Equal => Problem::OtherVersion,
+    }
+}
+
 /// What is wrong with an art file (or with the way to it).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Problem {

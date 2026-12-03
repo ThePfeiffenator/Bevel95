@@ -283,14 +283,23 @@ fn art_need(first: Option<&str>) -> ArtNeed {
     }
 }
 
-/// Whether the bar may start as far as its pictures go: the art file read at the start (`art`),
-/// or else (Setup took the one file's own) its pictures handed over all the same. When neither,
-/// the one plain message (Windows' own box) and false: the process ends, having written nothing.
+/// Whether the bar may start as far as its pictures go: the art file read at the start (`art`,
+/// or the old one an update kept beside it), or else (Setup took the one file's own) its
+/// pictures handed over all the same, or else the running program is the one file and brings
+/// its own fitting art file (`install::own_art`: no dead end where the message would send the
+/// person to run the very file that shows it, the review of 2026-12-03, finding 2). When none,
+/// the one plain message (Windows' own box, the bar's words) and false: the process ends.
 fn art_ready(art: Option<Result<(), (bevel_core::art_file::Problem, std::path::PathBuf)>>) -> bool {
     match art {
-        None => true,
+        None | Some(Ok(())) => true,
         Some(Err(_)) if bevel_core::art_file::available() => true,
-        Some(loaded) => bevel_winkit::art_file::start_with(loaded, bevel_winkit::art_file::tell),
+        Some(Err((problem, path))) => {
+            if install::own_art(&problem, &path) {
+                return true;
+            }
+            bevel_winkit::art_file::tell(&bevel_winkit::art_file::words_for_bar(&problem, &path));
+            false
+        }
     }
 }
 

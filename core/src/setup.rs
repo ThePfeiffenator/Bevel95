@@ -22,14 +22,24 @@ use crate::theme::{BarStyle, Era, Theme};
 pub enum SetupKind {
     /// Nothing set up yet on this PC.
     FirstRun,
-    /// Bevel95 is installed, and this is another copy (`newer`: by its build stamp, or its
-    /// file's date for copies built before the stamp). `can_run`: it can run as a bar where it
-    /// is (a copy as built, its programs beside it); the one file cannot, since its programs
-    /// are only inside it, so it does not offer "Just run this copy" (an outside review,
-    /// 2026-11-17).
-    OtherCopy { newer: bool, can_run: bool },
+    /// Bevel95 is installed, and this is another copy (`age`: by its build stamp, or its file's
+    /// date for copies built before the stamp). `can_run`: it can run as a bar where it is (a
+    /// copy as built, its programs beside it); the one file cannot, since its programs are only
+    /// inside it, so it does not offer "Just run this copy" (an outside review, 2026-11-17).
+    OtherCopy { age: Age, can_run: bool },
     /// The installed copy itself, started with `--setup` (to remove it).
     Installed,
+}
+
+/// Another copy against the installed one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Age {
+    Newer,
+    Older,
+    /// The same build (equal build stamps): Setup is shown because the installed copy is not
+    /// whole (its art file or a program missing or other), so Update repairs it (the review of
+    /// 2026-12-03, finding 8: it was offered as "Replace ... with this older copy").
+    Same,
 }
 
 /// What OK does.
@@ -298,11 +308,11 @@ impl Setup {
                 (SetupChoice::Install, "&Install it on this computer, with shortcuts on the desktop"),
                 (SetupChoice::Portable, "Keep it &portable: settings and log next to this file"),
             ],
-            SetupKind::OtherCopy { newer, can_run } => {
-                let update = if newer {
-                    concat!("&Update the installed ", crate::product_name!(), " with this newer copy")
-                } else {
-                    concat!("&Replace the installed ", crate::product_name!(), " with this older copy")
+            SetupKind::OtherCopy { age, can_run } => {
+                let update = match age {
+                    Age::Newer => concat!("&Update the installed ", crate::product_name!(), " with this newer copy"),
+                    Age::Older => concat!("&Replace the installed ", crate::product_name!(), " with this older copy"),
+                    Age::Same => concat!("&Repair the installed ", crate::product_name!(), " from this copy"),
                 };
                 let mut choices = vec![(SetupChoice::Update, update)];
                 if can_run {
@@ -930,7 +940,7 @@ mod tests {
         assert!(w.setup.answers.portable_shortcuts, "Alt+D ticks it again");
         assert_eq!(w.setup.chosen(), SetupChoice::Portable, "the choice stays");
         // The page is one row taller than before; another copy's has no box.
-        let other = SetupWindow::new(Setup::new(SetupKind::OtherCopy { newer: true, can_run: true }), &font());
+        let other = SetupWindow::new(Setup::new(SetupKind::OtherCopy { age: Age::Newer, can_run: true }), &font());
         assert!(other.layout.rect(Part::PortableShortcuts).is_none());
     }
 
@@ -1113,7 +1123,7 @@ mod tests {
 
     #[test]
     fn another_copy_can_update_run_or_remove() {
-        let mut w = SetupWindow::new(Setup::in_look(SetupKind::OtherCopy { newer: true, can_run: true }, Era::Win2000), &font());
+        let mut w = SetupWindow::new(Setup::in_look(SetupKind::OtherCopy { age: Age::Newer, can_run: true }, Era::Win2000), &font());
         let mut c = Controller::default();
         assert_eq!(w.setup.chosen(), SetupChoice::Update);
         assert_eq!(w.setup.era(), Era::Win2000, "drawn in the installed copy's look");
@@ -1126,8 +1136,13 @@ mod tests {
         assert_eq!(w.setup.chosen(), SetupChoice::Remove, "the arrows stop at the last choice");
         assert!(w.layout.rect(Part::StartWithWindows).is_none());
         assert!(w.setup.ok());
-        let older = Setup::new(SetupKind::OtherCopy { newer: false, can_run: true });
+        let older = Setup::new(SetupKind::OtherCopy { age: Age::Older, can_run: true });
         assert!(older.choices()[0].1.contains("older"));
+        // The same build (Setup shows because the installed copy is not whole): a repair, not an
+        // older copy (finding 8 of the review of 2026-12-03).
+        let same = Setup::new(SetupKind::OtherCopy { age: Age::Same, can_run: false });
+        assert_eq!(same.choices()[0], (SetupChoice::Update, concat!("&Repair the installed ", crate::product_name!(), " from this copy")));
+        assert!(!same.choices()[0].1.contains("older"));
     }
 
     /// The one file over an installed copy: Update (or the older copy's wording) and Remove, no
@@ -1135,10 +1150,10 @@ mod tests {
     /// have none).
     #[test]
     fn the_one_file_offers_update_or_remove_only() {
-        for newer in [true, false] {
-            let mut w = SetupWindow::new(Setup::in_look(SetupKind::OtherCopy { newer, can_run: false }, Era::Win95), &font());
+        for age in [Age::Newer, Age::Older, Age::Same] {
+            let mut w = SetupWindow::new(Setup::in_look(SetupKind::OtherCopy { age, can_run: false }, Era::Win95), &font());
             let chosen: Vec<SetupChoice> = w.setup.choices().iter().map(|&(c, _)| c).collect();
-            assert_eq!(chosen, [SetupChoice::Update, SetupChoice::Remove], "newer: {newer}");
+            assert_eq!(chosen, [SetupChoice::Update, SetupChoice::Remove], "{age:?}");
             assert!(w.layout.rect(Part::Option(1)).is_some() && w.layout.rect(Part::Option(2)).is_none());
             // The arrows and the access keys reach only these two.
             let mut c = Controller::default();
@@ -1148,11 +1163,11 @@ mod tests {
             c.access(&mut w, 'j');
             assert_eq!(w.setup.chosen(), SetupChoice::Remove, "no 'Just run this copy' to choose");
             c.access(&mut w, 'u');
-            assert_eq!(w.setup.chosen(), if newer { SetupChoice::Update } else { SetupChoice::Remove });
+            assert_eq!(w.setup.chosen(), if age == Age::Newer { SetupChoice::Update } else { SetupChoice::Remove });
         }
         // The page is shorter by one row than a copy as built's.
-        let one = SetupWindow::new(Setup::new(SetupKind::OtherCopy { newer: true, can_run: false }), &font());
-        let built = SetupWindow::new(Setup::new(SetupKind::OtherCopy { newer: true, can_run: true }), &font());
+        let one = SetupWindow::new(Setup::new(SetupKind::OtherCopy { age: Age::Newer, can_run: false }), &font());
+        let built = SetupWindow::new(Setup::new(SetupKind::OtherCopy { age: Age::Newer, can_run: true }), &font());
         assert_eq!(built.layout.height - one.layout.height, ROW);
         // The message of an incomplete copy names Bevel95 from the one name.
         assert!(INCOMPLETE.starts_with(concat!("This copy of ", crate::product_name!(), " is incomplete")));

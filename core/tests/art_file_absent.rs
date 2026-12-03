@@ -8,7 +8,7 @@
 use bevel_core::art_file::{available, without_file};
 use bevel_core::fb::Framebuffer;
 use bevel_core::kit::Form;
-use bevel_core::setup::{Finished, Setup, SetupKind, SetupWindow};
+use bevel_core::setup::{Age, Finished, Setup, SetupKind, SetupWindow};
 use bevel_core::text::{self, Fonts};
 use bevel_core::theme::{self, Depth, Era};
 
@@ -30,8 +30,10 @@ fn setup_and_its_messages_draw_without_the_art_file() {
                         s.ok();
                         s
                     },
-                    Setup::in_look(SetupKind::OtherCopy { newer: true, can_run: false }, era),
-                    Setup::in_look(SetupKind::OtherCopy { newer: false, can_run: true }, era),
+                    Setup::in_look(SetupKind::OtherCopy { age: Age::Newer, can_run: false }, era),
+                    Setup::in_look(SetupKind::OtherCopy { age: Age::Older, can_run: true }, era),
+                    // The repair of an installed copy whose art file is missing (finding 8).
+                    Setup::in_look(SetupKind::OtherCopy { age: Age::Same, can_run: false }, era),
                     Setup::in_look(SetupKind::Installed, era),
                     Setup::finished(Finished::Installed, era),
                     Setup::finished(Finished::Updated, era),
@@ -53,7 +55,7 @@ fn setup_and_its_messages_draw_without_the_art_file() {
             });
         }
     }
-    assert_eq!(drawn, 3 * 3 * 8);
+    assert_eq!(drawn, 3 * 3 * 9);
     assert!(available(), "outside, the file's pictures are there (a build for the tests)");
 }
 

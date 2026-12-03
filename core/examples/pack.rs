@@ -39,18 +39,25 @@ fn make(out: &Path, bar: &str, programs: &[String]) -> Result<(), String> {
         return Err(format!("{bar} is a package already"));
     }
     refuse_test_build(bar, &bar_bytes)?;
+    // What the bar that was built expects of its art file, read out of it (not this example's own
+    // build of the core, which may be of a newer source: the review of 2026-12-03, finding 5).
+    let expected = bevel_core::art_file::expected_in(&bar_bytes).ok_or(format!("{bar} does not say which art file it expects"))?;
     let mut files = Vec::new();
     let mut art = None;
     for p in programs {
         let name = Path::new(p).file_name().and_then(|n| n.to_str()).ok_or(format!("{p} has no file name"))?;
         let bytes = read(p)?;
-        // The shared art file (`core/examples/artfile.rs` made it): it must fit these programs.
+        // The shared art file (`core/examples/artfile.rs` made it): it must fit the bar.
         if name.eq_ignore_ascii_case(package::ART) {
-            bevel_core::art_file::check(&bytes).map_err(|e| format!("{p} does not fit these programs ({e:?}); make it again"))?;
+            bevel_core::art_file::check_for(&bytes, &expected).map_err(|e| format!("{p} does not fit {bar} ({e:?}); make it again"))?;
             art = Some(bytes);
             continue;
         }
         refuse_test_build(p, &bytes)?;
+        // Every companion expects the same art file as the bar (they were built together).
+        if bevel_core::art_file::expected_in(&bytes) != Some(expected) {
+            return Err(format!("{p} expects another art file than {bar}: they were not built together; build again"));
+        }
         files.push((name.to_ascii_lowercase(), bytes));
     }
     let list: Vec<(&str, &[u8])> = files.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();

@@ -37,7 +37,9 @@ foreach ($file in @("bevel95.exe") + $programs) {
 Assert-NoTestBuild (@("bevel95.exe") + $programs | ForEach-Object { Join-Path $release $_ }) "installed"
 # The shared art file every program reads at its start (docs/decisions.md, "The shared art file"),
 # made by its one maker (core/examples/artfile.rs) from this build's pictures, beside the built bar
-# (so the copy as built runs too). It is installed before the programs, which need it.
+# (so the copy as built runs too). The maker checks it against the bar that was built and fails
+# when they differ. It is installed just before the bar, once the old bar has ended, and the
+# companions after the bar.
 $art = Join-Path $release "bevel95.dat"
 & $cargo run --quiet --release --manifest-path $manifest -p bevel-core --example artfile -- $art $built
 if ($LASTEXITCODE -ne 0) { Write-Host "The art file could not be made; nothing was installed."; exit 1 }
@@ -149,17 +151,16 @@ function Remove-LegacyMedia([string]$destination) {
         }
     } finally { $sha.Dispose() }
 }
-Install-Program $art (Join-Path $dir "bevel95.dat")
-foreach ($program in $programs) {
-    $destination = Join-Path $programDir $program
-    # The web browser while a window of it is open: its program and the web engine's helper
-    # programs (msedgewebview2.exe, started by it) hold it and its data. It is not replaced then:
-    # the open browser keeps its version until the next install (brief 124).
-    if ($program -eq "explorer-web.exe" -and (Get-Process explorer-web -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $destination })) {
-        Write-Warning "Internet Explorer (explorer-web.exe) is open: it was not replaced. Close its windows and run this script again."
-        continue
-    }
-    Install-Program (Join-Path $release $program) $destination
+$installedArt = Join-Path $dir "bevel95.dat"
+# The art file an install replaces while one of the programs stays as it was (the open web
+# browser below): kept beside the new one, so that program still starts once closed; every
+# program whose bevel95.dat does not fit tries it first. Taken away by the next install that
+# leaves nothing behind (docs/decisions.md, "The shared art file").
+$oldArt = Join-Path $dir "bevel95.old.dat"
+function Test-SameFile([string]$a, [string]$b) {
+    (Test-Path -LiteralPath $a -PathType Leaf) -and (Test-Path -LiteralPath $b -PathType Leaf) -and
+        (Get-Item -LiteralPath $a).Length -eq (Get-Item -LiteralPath $b).Length -and
+        (Get-FileHash -LiteralPath $a).Hash -eq (Get-FileHash -LiteralPath $b).Hash
 }
 function Get-InstalledBar { Get-Process bevel95 -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $installed } }
 $wasRunning = $null -ne (Get-InstalledBar)
@@ -199,7 +200,44 @@ try {
         }
         if (Get-InstalledBar) { throw "The old Bevel95 is still finishing a file job after 30 minutes: bevel95.exe was not replaced. Run this script again once it has ended." }
     }
-    Install-Program $built $installed
+    # The art file just before the bar, once the old bar has ended (the review of 2026-12-03,
+    # finding 4: it was installed first, so a bar that did not close was restarted old beside a
+    # new art file that does not fit it). The one it replaces is kept as bevel95.old.dat first.
+    $hadOld = Test-Path -LiteralPath $oldArt
+    $hadArt = Test-Path -LiteralPath $installedArt -PathType Leaf
+    $artChanges = !(Test-SameFile $art $installedArt)
+    if ($artChanges -and $hadArt) { Install-Program $installedArt $oldArt }
+    Install-Program $art $installedArt
+    try {
+        Install-Program $built $installed
+    } catch {
+        # The bar was not replaced: the old one gets its art file back.
+        if ($artChanges) {
+            if ($hadArt) { Install-Program $oldArt $installedArt } else { Remove-Item -LiteralPath $installedArt }
+            if (!$hadOld) { Remove-Item -LiteralPath $oldArt -ErrorAction SilentlyContinue }
+        }
+        throw
+    }
+    # The companions last, as Setup does.
+    $left = @()
+    foreach ($program in $programs) {
+        $destination = Join-Path $programDir $program
+        # The web browser while a window of it is open: its program and the web engine's helper
+        # programs (msedgewebview2.exe, started by it) hold it and its data. It is not replaced then:
+        # the open browser keeps its version until the next install (brief 124), and its art file
+        # stays beside the new one as bevel95.old.dat, so it opens again once closed.
+        if ($program -eq "explorer-web.exe" -and (Get-Process explorer-web -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $destination })) {
+            Write-Warning "Internet Explorer (explorer-web.exe) is open: it was not replaced. Close its windows and run this script again."
+            $left += $program
+            continue
+        }
+        Install-Program (Join-Path $release $program) $destination
+    }
+    if ($left.Count -eq 0) {
+        if (Test-Path -LiteralPath $oldArt -PathType Leaf) { Remove-Item -LiteralPath $oldArt; Write-Host "Removed bevel95.old.dat (no program was left as it was)." }
+    } elseif (Test-Path -LiteralPath $oldArt -PathType Leaf) {
+        Write-Host "Kept bevel95.old.dat for the program(s) left as they were: $($left -join ', ')."
+    }
 } finally {
     # Explorer itself starts it (start.ps1), as it does for the desktop shortcut: the bar is
     # then an ordinary program of the owner's, not one of whatever ran this script (the Claude
@@ -213,7 +251,7 @@ Remove-LegacyMedia $release
 # like "folders.exe~RF1669db9a.TMP" (Windows' backup of the replaced file, still in use then).
 # Such leftovers of Bevel95's own six programs go at the next install; one still in use stays.
 function Remove-ReplaceLeftovers([string]$folder) {
-    $names = @("bevel95.exe", "bevel95.dat") + $programs
+    $names = @("bevel95.exe", "bevel95.dat", "bevel95.old.dat") + $programs
     $pattern = '^(' + (($names | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')~RF[0-9a-f]+\.TMP$'
     Get-ChildItem -LiteralPath $folder -File -Force -ErrorAction SilentlyContinue |
         Where-Object { $_.Name -match $pattern -and !($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } |

@@ -19,14 +19,22 @@ fn main() {
             _ => panic!("the art file holds only files: {}", e.what),
         })
         .collect();
-    let fingerprint = format::fingerprint(&format::contents(&pictures));
+    let contents = format::contents(&pictures);
+    let fingerprint = format::fingerprint(&contents);
+    let len = (format::HEADER + contents.len()) as u64;
+    let count = pictures.len();
     let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR")).join("art_file_expected.rs");
     let text = format!(
         "/// The fingerprint (XXH64) of the art file's contents this program was built for.\n\
          pub const FINGERPRINT: u64 = 0x{fingerprint:016x};\n\
          /// How many pictures that file holds.\n\
-         pub const COUNT: u32 = {};\n",
-        pictures.len()
+         pub const COUNT: u32 = {count};\n\
+         /// The whole file's length in bytes (its header and contents).\n\
+         pub const LEN: u64 = {len};\n\
+         /// The same three facts as text in the program's file, between two NULs, for the maker and\n\
+         /// the pack to read out of the bar that was built (`expected_in`).\n\
+         pub static MARK: &str = \"\\0{mark}{fingerprint:016x} {len} {count}\\0\";\n",
+        mark = format::MARK_START
     );
     std::fs::write(&out, text).expect("the expected art file's facts are written");
 }

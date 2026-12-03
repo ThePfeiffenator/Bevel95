@@ -23,6 +23,50 @@ include!(concat!(env!("OUT_DIR"), "/art_file_expected.rs"));
 /// The file's name, beside `bevel95.exe` (a companion in `programs\` finds it one folder up).
 pub const FILE_NAME: &str = "bevel95.dat";
 
+/// The art file an update replaced while one of the copy's programs stayed open and so was left
+/// as it was (the review of 2026-12-03, finding 1): kept beside the new one, so that program
+/// still starts once it is closed. A program whose own file does not fit `FILE_NAME` tries this
+/// one before it says so; nothing else reads it. The next install or update that leaves no
+/// program behind takes it away, and so does Remove.
+pub const OLD_FILE_NAME: &str = "bevel95.old.dat";
+
+/// What a program expects of its art file: the contents' fingerprint, the whole file's length
+/// and the number of pictures.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Expected {
+    pub fingerprint: u64,
+    pub len: u64,
+    pub count: u32,
+}
+
+/// What this program expects (`core/build.rs`).
+pub const EXPECTED: Expected = Expected { fingerprint: FINGERPRINT, len: LEN, count: COUNT };
+
+/// What the program whose file is `program` expects of its art file, read from the text every
+/// program carries (`MARK`; the Windows side keeps it in the file). For the maker and the pack,
+/// which check the art file against the bar that was actually built rather than against their own
+/// build (the review of 2026-12-03, finding 5). `None`: no such text (a program built before it).
+pub fn expected_in(program: &[u8]) -> Option<Expected> {
+    let start = format!("\0{}", format::MARK_START);
+    let at = program.windows(start.len()).position(|w| w == start.as_bytes())? + start.len();
+    let end = at + program[at..].iter().take(80).position(|&b| b == 0)?;
+    let text = std::str::from_utf8(&program[at..end]).ok()?;
+    let mut fields = text.split(' ');
+    let fingerprint = u64::from_str_radix(fields.next()?, 16).ok()?;
+    let len = fields.next()?.parse().ok()?;
+    let count = fields.next()?.parse().ok()?;
+    fields.next().is_none().then_some(Expected { fingerprint, len, count })
+}
+
+/// Checks `data` as the art file of a program that expects `expected` (`expected_in`).
+pub fn check_for(data: &[u8], expected: &Expected) -> Result<Facts, Problem> {
+    if data.len() as u64 != expected.len {
+        return Err(format::wrong_length(&data[..data.len().min(format::HEADER)], data.len() as u64));
+    }
+    let read = format::read(data, expected.fingerprint, expected.count)?;
+    Ok(Facts { stamp: read.stamp, pictures: read.pictures.len() })
+}
+
 /// Whether this build takes the pictures from bevel-art itself (a build for the tests).
 pub const BUILT_IN: bool = cfg!(feature = "builtin-art");
 
@@ -136,14 +180,16 @@ pub struct Facts {
 
 /// Checks `data` as this program's art file, without keeping it.
 pub fn check(data: &[u8]) -> Result<Facts, Problem> {
-    let read = format::read(data, FINGERPRINT, COUNT)?;
-    Ok(Facts { stamp: read.stamp, pictures: read.pictures.len() })
+    check_for(data, &EXPECTED)
 }
 
 /// Takes `data`, the art file read whole, as this run's pictures, once it checked. A second call
 /// keeps the first file (a run never changes its pictures: an update replacing the file while a
 /// program runs is never seen by it).
 pub fn install(data: &'static [u8]) -> Result<Facts, Problem> {
+    if data.len() as u64 != LEN {
+        return Err(format::wrong_length(&data[..data.len().min(format::HEADER)], data.len() as u64));
+    }
     let read = format::read(data, FINGERPRINT, COUNT)?;
     let facts = Facts { stamp: read.stamp, pictures: read.pictures.len() };
     let _ = PICTURES.set(read.pictures);
@@ -161,6 +207,21 @@ pub fn build(stamp: &str) -> Vec<u8> {
 /// The plain words for a program that cannot start because of its art file `problem`; `folder` is
 /// where the file belongs.
 pub fn message(problem: &Problem, folder: &str) -> String {
+    format!("{} Nothing was changed.", message_start(problem, folder))
+}
+
+/// The bar's words for the same: it may be started at sign-in after an earlier bar was ended
+/// unexpectedly (a power cut), when Windows' taskbar may still be set to hide itself, so it does
+/// not say that all is as it was; it names the way back (the review of 2026-12-03, finding 7).
+pub fn message_for_bar(problem: &Problem, folder: &str) -> String {
+    format!(
+        "{} This start changed nothing. If Windows' taskbar stays hidden (an earlier run of {name} was ended unexpectedly), the desktop shortcut \"Restore Windows taskbar\" brings it back.",
+        message_start(problem, folder),
+        name = crate::about::NAME
+    )
+}
+
+fn message_start(problem: &Problem, folder: &str) -> String {
     let what = match problem {
         Problem::Missing => format!("the file {FILE_NAME} is missing."),
         Problem::Unreadable(Some(n)) => format!("the file {FILE_NAME} could not be read (Windows' error number {n})."),
@@ -170,7 +231,7 @@ pub fn message(problem: &Problem, folder: &str) -> String {
         Problem::Format(_) | Problem::OtherVersion => format!("the file {FILE_NAME} belongs to another version of {}.", crate::about::NAME),
     };
     format!(
-        "{name} cannot start: {what}\n\nIt holds the pictures and letters {name}'s programs draw with, and belongs next to bevel95.exe in\n{folder}\n\nRun the {name} installer again to repair it. Nothing was changed.",
+        "{name} cannot start: {what}\n\nIt holds the pictures and letters {name}'s programs draw with, and belongs next to bevel95.exe in\n{folder}\n\nRun the {name} installer again to repair it.",
         name = crate::about::NAME
     )
 }
@@ -263,6 +324,56 @@ mod tests {
         assert!(message(&Problem::Missing, "x").contains("is missing"));
         assert!(message(&Problem::OtherVersion, "x").contains("another version"));
         assert!(message(&Problem::Unreadable(Some(5)), "x").contains("error number 5"));
+    }
+
+    /// The bar's words name the way back to Windows' taskbar instead of "Nothing was changed"
+    /// (finding 7 of the review of 2026-12-03).
+    #[test]
+    fn the_bars_message_names_the_restore_shortcut() {
+        for p in [Problem::Missing, Problem::OtherVersion, Problem::Damaged] {
+            let m = message_for_bar(&p, r"C:\Some\Folder");
+            assert!(m.contains("Run the Bevel95 installer again to repair it.") && m.contains(r"C:\Some\Folder"), "{m}");
+            assert!(m.contains("\"Restore Windows taskbar\""), "{m}");
+            assert!(!m.contains("Nothing was changed"), "{m}");
+            assert!(message(&p, "x").ends_with("Nothing was changed."));
+        }
+    }
+
+    /// The length every program expects is the file's, and a file of another length is told from
+    /// its header alone: cut, longer, another layout, not ours, or another version's (finding 6).
+    #[test]
+    fn a_file_of_another_length_is_told_from_its_header() {
+        let good = build("x");
+        assert_eq!(good.len() as u64, LEN);
+        let head = &good[..format::HEADER];
+        assert_eq!(format::wrong_length(head, LEN - 1), Problem::Cut);
+        assert_eq!(format::wrong_length(head, LEN + 1), Problem::Damaged);
+        assert_eq!(format::wrong_length(&head[..10], 10), Problem::NotOurs);
+        assert_eq!(format::wrong_length(&head[..40], 40), Problem::Cut);
+        assert_eq!(format::wrong_length(b"MZ and more than sixteen bytes of something else", 1 << 40), Problem::NotOurs);
+        let mut other_layout = head.to_vec();
+        other_layout[16] = 7;
+        assert_eq!(format::wrong_length(&other_layout, 1 << 40), Problem::Format(7));
+        let other = format::file("x", 1, &format::contents(&[b"another picture"]));
+        assert_eq!(format::wrong_length(&other[..format::HEADER], other.len() as u64), Problem::OtherVersion);
+        assert_eq!(check(&other), Err(Problem::OtherVersion));
+    }
+
+    /// The facts every program carries as text are read back as they were built (the maker and
+    /// the pack read them out of the bar: finding 5), and a file is checked against them.
+    #[test]
+    fn the_expected_facts_are_read_out_of_a_programs_bytes() {
+        let mut program = b"MZ some program bytes".to_vec();
+        program.extend_from_slice(MARK.as_bytes());
+        program.extend_from_slice(b"more bytes");
+        assert_eq!(expected_in(&program), Some(EXPECTED));
+        assert_eq!(expected_in(b"MZ a program built before the mark"), None);
+        let good = build("x");
+        assert!(check_for(&good, &EXPECTED).is_ok());
+        let other = Expected { fingerprint: FINGERPRINT ^ 1, ..EXPECTED };
+        assert_eq!(check_for(&good, &other), Err(Problem::OtherVersion));
+        let longer = Expected { len: LEN + 8, ..EXPECTED };
+        assert_eq!(check_for(&good, &longer), Err(Problem::OtherVersion), "a whole file of another length");
     }
 
     /// Every picture named by the table is a file, the classic letters stay in every program, and
