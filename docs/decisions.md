@@ -7254,8 +7254,18 @@ sharable").
   Down window, which under 7 is the Windows 2000 look's, and its list begins with "Log off"
   (`dialog::shut_down_choices`): reachable; nothing changed. Quick Search's "Shut Down..." leads
   there too.
+- **docs/preview.html links its pictures** (the owner, 2026-12-02: "Why would the entire thing
+  get rewritten if it should really just be a small diff because it's html?"): it embedded every
+  golden picture as base64 (7.9 MB, rewritten whole at each `cargo regen-golden`, a new copy in
+  the history each time). Now it links each by its path (`../core/tests/golden/<name>.png`),
+  grouped as before, the other test files' golden pictures in a last group, each at its own
+  pixels (`image-rendering: pixelated`, no scaling, no zoom buttons); its first line says it needs
+  the repository's files beside it. About 226 KB; a changed picture changes nothing in it, only an
+  added or removed one does. Test: `the_preview_links_every_golden_picture` (every `src` is a
+  file there, every golden picture is linked, no embedded data, the page is what the generator
+  writes); the old check that the page held each picture's bytes is gone.
 - Left for the owner (private/todo.md): the README's sentences, Start > Help opening Bevel95's
-  own Help, docs/preview.html in the repository.
+  own Help.
 
 ## A menu longer than the screen (2026-11-24, brief 91; a user: "I noticed some glitches with the start menu when there's too much to fit the screen"; the owner: "Start menu is worth fixing")
 - **Each look as its own Windows did**, as the Reference PCs showed it (`private/probes/start-long/survey.md`, part 1; the numbers in theme-spec.md, "A menu longer than the screen"). Until now every look went on in further columns of the menu's widest width, which could run off a small screen (and the look's screen is small at Size 2 or 3).
