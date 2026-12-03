@@ -6252,6 +6252,12 @@ false alarms worse, GitHub issue 14); no new crate.
     the shared file (one copy in memory for all). Start until the window waits for input, medians of
     11: Calculator 42.8 -> 46.6 ms, Minesweeper 45.3 -> 43.4, Notepad 47.3 -> 45.4 (the same within
     the noise).
+  - **Tried**: `tools\install.ps1` on the owner's PC (the owner's bar and programs were of the
+    read-whole build, so nothing was mapped yet): the art file differed only in its stamp, so it was
+    renamed aside as `bevel95.old.e0a691e6fe492f85.dat` and, nothing being left open, taken away;
+    the installed programs equal to the build by hash, the bar started again by Explorer. Proof:
+    `cargo test --workspace` 1,268 passed, 0 failed, 135 ignored; Clippy clean (Rust 1.99.1); no
+    golden picture changed; `tools\proofs.ps1` 46 of 46.
 
 ## Every picture from the owner's own Windows (2026-11-18, groundwork for sharing)
 The owner: "why are we taking "the 16x16 Start flag come from RetroBar" if that's actually a windows
