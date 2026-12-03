@@ -229,10 +229,11 @@ pub fn words(problem: &Problem, path: &Path) -> String {
 }
 
 /// The bar's message for `problem` with the art file at `path` (`art::message_for_bar`: it names
-/// the way back to Windows' taskbar).
+/// the way back to Windows' taskbar: the exit shortcut, by its name for this PC's Windows).
 pub fn words_for_bar(problem: &Problem, path: &Path) -> String {
     let folder = path.parent().map(|d| d.display().to_string()).unwrap_or_default();
-    art::message_for_bar(problem, &folder)
+    let build = crate::start_facts::windows_version().map(|(_, _, build)| build);
+    art::message_for_bar(problem, &folder, &bevel_core::own_shortcuts::exit_name(build))
 }
 
 /// Shows `text` in Windows' own message box and waits for OK.

@@ -43,9 +43,21 @@ pub const OLD_FILE_OTHER: &str = "bevel95.old.other.dat";
 /// `bevel95.old.dat` of the builds that read the file whole), and ends.
 pub const OLD_FILE_START: &str = "bevel95.old.";
 
-/// Whether `name` is the name of an art file an update kept (`old_file_name`).
+/// Whether `name` is the name of an art file an update kept, and only the names Setup and
+/// tools\install.ps1 make (the clean-up deletes what this accepts; an outside audit of 2026-12-03
+/// found it took any `bevel95.old.<anything>.dat`): the fingerprint's 16 hex digits
+/// (`old_file_name`), a process number (the run's own name, `OldArt::move_aside`), `OLD_FILE_OTHER`,
+/// and the single `bevel95.old.dat` of the builds that read the file whole. Case aside, as Windows'
+/// file names.
 pub fn is_old_file_name(name: &str) -> bool {
-    name.len() > OLD_FILE_START.len() && name.to_ascii_lowercase().starts_with(OLD_FILE_START) && name.to_ascii_lowercase().ends_with(".dat")
+    let lower = name.to_ascii_lowercase();
+    if lower == "bevel95.old.dat" {
+        return true;
+    }
+    let Some(middle) = lower.strip_prefix(OLD_FILE_START).and_then(|rest| rest.strip_suffix(".dat")) else { return false };
+    let fingerprint = middle.len() == 16 && middle.bytes().all(|b| b.is_ascii_hexdigit());
+    let process = (1..=10).contains(&middle.len()) && middle.bytes().all(|b| b.is_ascii_digit());
+    fingerprint || process || middle == "other"
 }
 
 /// What a program expects of its art file: the contents' fingerprint, the whole file's length
@@ -233,10 +245,11 @@ pub fn message(problem: &Problem, folder: &str) -> String {
 
 /// The bar's words for the same: it may be started at sign-in after an earlier bar was ended
 /// unexpectedly (a power cut), when Windows' taskbar may still be set to hide itself, so it does
-/// not say that all is as it was; it names the way back (the review of 2026-12-03, finding 7).
-pub fn message_for_bar(problem: &Problem, folder: &str) -> String {
+/// not say that all is as it was; it names the way back (the review of 2026-12-03, finding 7):
+/// the exit shortcut, by its name on this PC (`exit_shortcut`: `own_shortcuts::exit_name`).
+pub fn message_for_bar(problem: &Problem, folder: &str, exit_shortcut: &str) -> String {
     format!(
-        "{} This start changed nothing. If Windows' taskbar stays hidden (an earlier run of {name} was ended unexpectedly), the desktop shortcut \"Restore Windows taskbar\" brings it back.",
+        "{} This start changed nothing. If Windows' taskbar stays hidden (an earlier run of {name} was ended unexpectedly), the desktop shortcut \"{exit_shortcut}\" brings it back.",
         message_start(problem, folder),
         name = crate::about::NAME
     )
@@ -348,10 +361,27 @@ mod tests {
         assert_eq!(format::fingerprint_in(&layout), None);
         assert_eq!(old_file_name(0x0123_4567_89ab_cdef), "bevel95.old.0123456789abcdef.dat");
         assert_eq!(old_file_name(1), "bevel95.old.0000000000000001.dat");
-        for name in [old_file_name(FINGERPRINT).as_str(), OLD_FILE_OTHER, "bevel95.old.dat", "Bevel95.OLD.0123456789ABCDEF.DAT"] {
+        let own_run = format!("{OLD_FILE_START}{}.dat", 4_294_967_295u32);
+        for name in [old_file_name(FINGERPRINT).as_str(), OLD_FILE_OTHER, "bevel95.old.dat", "Bevel95.OLD.0123456789ABCDEF.DAT", "bevel95.old.1234.dat", own_run.as_str()] {
             assert!(is_old_file_name(name), "{name}");
         }
-        for name in ["bevel95.dat", "bevel95.old.", "bevel95.exe", "bevel95.old.dat.123.tmp", "settings.txt"] {
+        // Only the names Setup makes: anything else of that shape is someone's file, never deleted
+        // (an outside audit of 2026-12-03).
+        for name in [
+            "bevel95.dat",
+            "bevel95.old.",
+            "bevel95.exe",
+            "bevel95.old.dat.123.tmp",
+            "settings.txt",
+            "bevel95.old.backup.dat",
+            "bevel95.old..dat",
+            "bevel95.old.0123456789abcdeg.dat",
+            "bevel95.old.0123456789abcdef0.dat",
+            "bevel95.old.12345678901.dat",
+            "bevel95.old.other.copy.dat",
+            "bevel95.old.my pictures.dat",
+            "bevel95.old.-1.dat",
+        ] {
             assert!(!is_old_file_name(name), "{name}");
         }
     }
@@ -373,9 +403,9 @@ mod tests {
     #[test]
     fn the_bars_message_names_the_restore_shortcut() {
         for p in [Problem::Missing, Problem::OtherVersion, Problem::Damaged] {
-            let m = message_for_bar(&p, r"C:\Some\Folder");
+            let m = message_for_bar(&p, r"C:\Some\Folder", &crate::own_shortcuts::exit_name(Some(26200)));
             assert!(m.contains("Run the Bevel95 installer again to repair it.") && m.contains(r"C:\Some\Folder"), "{m}");
-            assert!(m.contains("\"Restore Windows taskbar\""), "{m}");
+            assert!(m.contains("\"Exit Bevel95 - Return to Windows 11\""), "{m}");
             assert!(!m.contains("Nothing was changed"), "{m}");
             assert!(message(&p, "x").ends_with("Nothing was changed."));
         }

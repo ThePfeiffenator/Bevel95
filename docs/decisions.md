@@ -1240,7 +1240,8 @@ it, but write nothing).
   `cargo selftest`) skips it.
 - `log::installed_dir` no longer creates the folder; `data_dir` creates it when it returns it.
   A first run logs nothing until it has a place, so Cancel and Portable leave nothing in
-  AppData. The bar's DPI call tolerates Setup having set it already.
+  AppData (since 2026-12-03 also the lines the window code writes: `log::hold_lines`, "Bevel95's own desktop
+  shortcuts" at the end). The bar's DPI call tolerates Setup having set it already.
 - Tested with LOCALAPPDATA pointed at scratch folders: Install, Portable, another newer copy,
   the installed copy's `--setup`, Remove up to its question (answered No). Update and Remove's
   actions were not run here: both close the running bar, which was the owner's.
@@ -6202,7 +6203,8 @@ false alarms worse, GitHub issue 14); no new crate.
   nothing, not even the log. PROVISIONAL: the words. The bar's own words (`message_for_bar`) do
   not say "Nothing was changed": started by the Run entry after a bar and its watchdog were both
   killed (a power cut), Windows' taskbar may still be set to hide itself, so they name the
-  "Restore Windows taskbar" shortcut instead. (Restoring from the taskbar record on this path was
+  "Restore Windows taskbar" shortcut instead (since the same day by its new name, "Exit Bevel95 - Return to Windows
+  11": "Bevel95's own desktop shortcuts", at the end). (Restoring from the taskbar record on this path was
   not chosen: another copy's bar may be running then, and a restore under it is new risk; the
   shortcut is the existing way.) A file whose length is not the one the program expects
   (`art_file::LEN`, emitted by `core/build.rs` with the fingerprint) is told from its first 128
@@ -6345,7 +6347,8 @@ false alarms worse, GitHub issue 14); no new crate.
     (it has another name), and that program finds its own again once closed. When the name is taken
     already (the same pictures, mapped, on a disk that refuses the rename over it) the file gets a
     name of the run's own (`bevel95.old.<process id>.dat`), read by no program. Every such file
-    (`art_file::is_old_file_name`, also the single `bevel95.old.dat` of the read-whole builds) is
+    (`art_file::is_old_file_name`, also the single `bevel95.old.dat` of the read-whole builds; since the audit of
+    2026-12-03 only these exact forms, "Bevel95's own desktop shortcuts" at the end) is
     taken away when a run leaves no program behind (`settle_old_art`, `old_art_files`), and by
     Remove; one Windows refuses to delete stays for the next time. `tools\install.ps1` does the same
     with `[IO.File]::Move` (it used `[IO.File]::Replace`, which would leave `~RF....TMP` copies).
@@ -12172,3 +12175,81 @@ the captures `private/reference/refs/vm/winxp-truecolor-display-*.png`, each win
   in `properties` (gone under XP over the 95 and 2000 looks, there in 95), the question's words.
 - **Not tried live**: the owner's desktop and Display Properties are not opened by a builder; proved by tests only
   (private/checklists.md, "XP's Desktop Items").
+
+## Bevel95's own desktop shortcuts: the exit shortcut's new name, no start icon on the classic desktop (2026-12-03; the owner: "I don't think we need the Bevel95 icon on the simulated desktops", and Bevel95 is no longer only a taskbar)
+- **One place for the names**: `core::own_shortcuts` (the start shortcut "Bevel95", the exit shortcut, their
+  arguments and descriptions, the old names, the portable suffix, `PORTABLE_FLAG`, which `winkit::log` now takes from
+  there). Setup (`install::shortcuts_for`), a portable copy's shortcuts (`portable_links`), Remove, the bar's art-file
+  message and the desktop all take them from it; `tools\install.ps1` holds the same words, and
+  `own_shortcuts::tests::install_ps1_names_the_shortcuts_the_same` reads the script to keep them equal.
+- **The exit shortcut** is named **"Exit Bevel95 - Return to Windows 11"**, on a PC whose Windows is 10 "... Return to
+  Windows 10" (Windows 11 is build 22000 and up: `own_shortcuts::exit_name`). The build is Windows' true one: the
+  programs read it with RtlGetVersion (`winkit::start_facts::windows_version`, the log's start facts already did;
+  `install::windows_build`), install.ps1 reads `CurrentBuildNumber` under `HKLM\SOFTWARE\Microsoft\Windows
+  NT\CurrentVersion` (the same number). A build that cannot be read counts as 11. What it does is unchanged
+  (`bevel95.exe --restore`), and it stays on the classic desktop. Its description reads "Exit Bevel95 and bring back the
+  Windows taskbar"; the start shortcut's is unchanged. Setup's first page still says "two shortcuts" (true), so no
+  golden picture changed.
+- **The old name goes, only Bevel95's own**: Setup's Install and Update (`make_shortcuts_on`) make the missing ones,
+  then, once the exit shortcut of the current name is Bevel95's, take away the exit shortcuts of every earlier name
+  ("Restore Windows taskbar", and the other Windows' "... Windows 10/11" for a PC moved from 10 to 11:
+  `own_shortcuts::earlier_exit_names`) that are Bevel95's: judged by what they do (`install::is_exit_link`: the target
+  this copy's bevel95.exe, read from the shortcut's own LinkInfo, `start_menu::local_path`, and the arguments
+  `--restore`, `winkit::shortcut::arguments`), never by the name. So a person never ends up with both, and never with
+  none (when the current name is taken by a file that is not Bevel95's, the old one stays). A shortcut of an old name
+  that is not Bevel95's (another target, other arguments) is left byte for byte. `tools\install.ps1` does the same with
+  WScript.Shell (`Test-ExitShortcut`, `Update-Shortcuts`), and now makes the shortcuts while the bar is closed, before
+  it starts it again. A portable copy (`portable_links::rename_earlier`, run at the bar's start with the moved-folder
+  check and when Settings' box is ticked again): a recorded exit shortcut of an earlier name that is still the copy's
+  own is replaced by one of the current name (its "(portable)" twin likewise), the record written before the old one
+  goes; a free name only. The record (`desktop-shortcuts.txt`) is unchanged in form: links by path, so files written by
+  older versions read as before. **Remove** (`install::own_links_on`) takes away the start shortcut when it points at
+  the installed bar, and the exit shortcut of every name when it is Bevel95's (both, should both be there).
+- **Its place on the classic desktop carries over** (`Desktop::carry_place`, called by `desktop::carry_exit_place`
+  before every `set_files`): when the desktop's items hold the exit shortcut of the current name without a saved place,
+  and an earlier name's shortcut in the same folder is gone but still has a place in desktop.txt, that place goes to
+  the new one (saved; one log line). Setup's Update and install.ps1 rename while the bar is closed, so the desktop's
+  first reading sees only the new name and the place carries. Where nothing was ever moved (no places), nothing needs
+  carrying. It works on the arrangement loaded at that moment (the classic looks', or the XP desktop's "xp " lines);
+  the other one is not looked at then, and when it is loaded later its old place may not carry (not tried): the new
+  shortcut then takes that desktop's next free place.
+- **The start shortcut is left off the classic desktop** (`desktop_items::starts_the_bar`, every look, XP included):
+  a desktop item that is a `.lnk` whose target is this copy's own `bevel95.exe` (`current_exe`, compared as the same
+  file) with no argument or only `--portable-copy` (`own_shortcuts::starts_the_bar`) starts what already runs, so the
+  reader leaves it out of the desktop's list, decided by target and arguments, never by name (one renamed by the
+  person is left out too; the exit shortcut, `--setup`, another copy's bar, another program, a folder named `.lnk` are
+  shown). Read once per file and change time. It stays on Windows' own desktop, untouched; folder windows showing the
+  Desktop folder still show it (they list the folder as it is); nothing is written into desktop.txt's `hidden` line and
+  no setting is added. Its place: the desktop's list no longer holds it, so `set_files` forgets its saved place as for
+  any file gone (the line leaves desktop.txt at the next save); with Auto Arrange the icons close up as when a file is
+  deleted, without it the other icons keep their places and its cell is simply free, as Windows leaves a deleted
+  file's.
+- **Two repairs of the same round**: (1) `art_file::is_old_file_name` accepted any `bevel95.old.<anything>.dat`, and
+  the clean-up after an update and Remove delete what it accepts (an outside audit of 2026-12-03). Now only the names
+  Setup makes: 16 hex digits (the fingerprint), a process number of 1 to 10 digits (the run's own name), `other`, and
+  the legacy `bevel95.old.dat`, case aside; `tools\install.ps1`'s `Get-OldArtFiles` had the same wide pattern and now
+  matches the same names. (2) A cancelled first run of Setup left one log line, and with it the installed folder: a
+  window of Setup's that came forward only with the input joined (`winkit::util::take_focus`, counted) logs from the
+  window code, outside Setup's own "a first run logs only once it has a place" guards. Now a first run holds back every
+  log line from before its window opens (`winkit::log::hold_lines`): a choice writes them (`write_held`, after which
+  Install makes the folder anyway), Cancel or a No to the plain question drops them (`drop_held`), so nothing is left.
+  Setup's plain-question "the one file does not run as a bar" line is no longer written for a first run either.
+- **Tests**: `own_shortcuts::tests` (the names by build, every name known, the earlier file names, the start rule,
+  install.ps1's words), `install::tests::the_exit_shortcut_of_an_earlier_name_is_replaced_and_no_other` (scratch
+  desktop: fresh, an update over Bevel95's old one, two foreign old ones kept byte for byte, 10 then 11, the current
+  name taken, Remove's list), `portable_links::tests::an_exit_shortcut_of_an_earlier_name_is_replaced_at_the_start`
+  and the existing portable tests on the new names, `desktop_items::tests::the_start_shortcut_is_left_out_and_the_exit_shortcut_is_not`,
+  `desktop_icons::tests::a_renamed_exit_shortcut_keeps_its_saved_place`, `art_file::tests::an_old_art_file_is_named_by_its_fingerprint`
+  (13 names that must not match, among them `bevel95.old.backup.dat`), `winkit/tests/held_log.rs` (held and dropped:
+  no folder; held and written: in order). No golden picture changed.
+- **Tried live** in Setup's test mode on a scratch place (`private/probes/exit-shortcut/live.ps1`: LOCALAPPDATA, the
+  desktop folder and the registry key scratch, a one file packed from this build, keys posted to Setup's own window):
+  a first run cancelled: no installed folder, no log (Windows itself made `Microsoft\Windows\Caches` under the scratch
+  LOCALAPPDATA, not Bevel95); a first run installed: "Bevel95" and "Exit Bevel95 - Return to Windows 11" on the scratch
+  desktop, and the log shows the input-joined line written only after Install, with the time it happened (held, then
+  written); a repair over a desktop with Bevel95's "Restore Windows taskbar": exactly one exit shortcut, the new one;
+  again with a foreign "Restore Windows taskbar" (another program, `--restore`): it survived byte for byte beside the
+  two; `--uninstall`, Yes, OK: both of Bevel95's shortcuts and the folder gone, the foreign one kept. `tools\install.ps1`
+  on the owner's PC renamed the owner's own "Restore Windows taskbar" (it was Bevel95's). Not tried live: the classic
+  desktop leaving out the owner's start shortcut and the carried place (the owner's desktop is not looked at by a
+  builder; the tests cover both), a portable copy's start (a portable bar cannot run beside the owner's), Windows 10.

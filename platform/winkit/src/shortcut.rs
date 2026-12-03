@@ -192,15 +192,21 @@ type GetArguments = unsafe extern "system" fn(*mut c_void, *mut u16, i32) -> win
 /// Whether the shortcut `link` carries arguments (false when it cannot be read: the caller has
 /// already read its target). COM must be usable on this thread.
 fn has_arguments(link: &str) -> bool {
+    arguments(link).is_some_and(|a| !a.trim().is_empty())
+}
+
+/// The arguments the shortcut `link` carries, as they stand in it (`None` when it cannot be read).
+/// COM must be usable on this thread.
+pub fn arguments(link: &str) -> Option<String> {
     use windows_sys::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, STGM_READ};
     use windows_sys::Win32::UI::Shell::ShellLink;
     let mut shell_link: *mut c_void = null_mut();
     // SAFETY: as `link_target`: documented tables, valid buffers, every reference released.
     unsafe {
         if CoCreateInstance(&ShellLink, null_mut(), CLSCTX_INPROC_SERVER, &IID_SHELL_LINK, &mut shell_link) < 0 || shell_link.is_null() {
-            return false;
+            return None;
         }
-        let mut found = false;
+        let mut found = None;
         let mut persist: *mut c_void = null_mut();
         if method::<QueryInterface>(shell_link, 0)(shell_link, &IID_PERSIST_FILE, &mut persist) >= 0 && !persist.is_null() {
             let name = wide(link);
@@ -208,7 +214,7 @@ fn has_arguments(link: &str) -> bool {
                 let mut buf = [0u16; 1024];
                 if method::<GetArguments>(shell_link, GET_ARGUMENTS)(shell_link, buf.as_mut_ptr(), buf.len() as i32) >= 0 {
                     let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-                    found = !String::from_utf16_lossy(&buf[..len]).trim().is_empty();
+                    found = Some(String::from_utf16_lossy(&buf[..len]));
                 }
             }
             release(persist);

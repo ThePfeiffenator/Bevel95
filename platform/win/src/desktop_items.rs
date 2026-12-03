@@ -7,7 +7,7 @@
 //! becomes an icon is shared with the folder windows (`bevel_winkit::shell`).
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -92,13 +92,27 @@ fn run() {
     let mut pace = bevel_core::reread::Pace::default();
     let started = Instant::now();
     let ms = || started.elapsed().as_millis() as u64;
+    // This copy's bar, whose start shortcut the classic desktop leaves out, and what was found of
+    // each shortcut so far (by place and time of the last change: read once).
+    let bar = std::env::current_exe().ok();
+    let mut starts: HashMap<(PathBuf, u64), bool> = HashMap::new();
     while !STOP.load(Ordering::SeqCst) {
         // A Desktop folder that cannot be read now (OneDrive busy?) is not an empty desktop:
         // the icons would lose their places. Read again a moment later.
-        let Some(seen) = list() else {
+        let Some(mut seen) = list() else {
             std::thread::sleep(Duration::from_millis(500));
             continue;
         };
+        if let Some(bar) = &bar {
+            let mut found = HashMap::new();
+            seen.retain(|s| {
+                let key = (s.path.clone(), s.modified);
+                let start = starts.get(&key).copied().unwrap_or_else(|| starts_the_bar(s, bar));
+                found.insert(key, start);
+                !start
+            });
+            starts = found;
+        }
         let full = recycle_full();
         let again = AGAIN.swap(false, Ordering::SeqCst);
         if again || last.as_ref() != Some(&(seen.clone(), full)) {
@@ -197,9 +211,68 @@ fn list() -> Option<Vec<Seen>> {
     Some(out)
 }
 
+/// Whether the desktop item `s` is a shortcut that starts this copy's bar `bar` (its target that
+/// very program, with no argument or only the portable flag: `own_shortcuts::starts_the_bar`). It
+/// starts what already runs, so the classic desktop leaves it out (the owner, 2026-12-03: "I don't
+/// think we need the Bevel95 icon on the simulated desktops"), in every look; it stays on Windows'
+/// own desktop and in the folder windows, and nothing is written about it. Decided by what the
+/// shortcut does, never by its name: the exit shortcut (`--restore`) stays. COM must be usable here.
+fn starts_the_bar(s: &Seen, bar: &Path) -> bool {
+    !s.folder
+        && s.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk"))
+        && crate::install::link_to(&s.path, bar).is_some_and(|args| bevel_core::own_shortcuts::starts_the_bar(&args))
+}
+
 /// Whether the Recycle Bin (of every drive) holds anything.
 fn recycle_full() -> bool {
     let mut info = SHQUERYRBINFO { cbSize: size_of::<SHQUERYRBINFO>() as u32, ..Default::default() };
     // SAFETY: a correctly sized out-struct; a null root means every drive.
     unsafe { SHQueryRecycleBinW(null_mut(), &mut info) == 0 && info.i64NumItems > 0 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    /// The classic desktop leaves out the shortcut that starts this copy's bar (no argument, or only
+    /// the portable flag), whatever its name, and keeps the exit shortcut, a shortcut to the bar
+    /// with another argument, one to another copy's bevel95.exe or another program, a folder named
+    /// like a shortcut, and a file. All on a scratch folder (never the person's desktop).
+    #[test]
+    fn the_start_shortcut_is_left_out_and_the_exit_shortcut_is_not() {
+        crate::audio::init();
+        let root = std::env::temp_dir().join(format!("bevel95-desktop-items-start-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (desktop, copy, other_copy) = (root.join("Desktop"), root.join("Copy"), root.join("Other"));
+        for d in [&desktop, &copy, &other_copy] {
+            fs::create_dir_all(d).unwrap();
+        }
+        let bar = copy.join("bevel95.exe");
+        fs::write(&bar, b"MZ this copy").unwrap();
+        let other_bar = other_copy.join("bevel95.exe");
+        fs::write(&other_bar, b"MZ another copy").unwrap();
+        let notepad = root.join("notepad.exe");
+        fs::write(&notepad, b"MZ").unwrap();
+        let link = |name: &str, target: &Path, args: &str| {
+            crate::install::save_shortcut(&desktop.join(name), target, args, "test", &root).unwrap();
+        };
+        link("Bevel95.lnk", &bar, "");
+        link("Renamed by the person.lnk", &bar, "");
+        link("Portable start.lnk", &bar, "--portable-copy");
+        link("Exit Bevel95 - Return to Windows 11.lnk", &bar, "--restore");
+        link("Restore Windows taskbar.lnk", &bar, "--restore");
+        link("Setup.lnk", &bar, "--setup");
+        link("Another copy.lnk", &other_bar, "");
+        link("Notepad.lnk", &notepad, "");
+        fs::create_dir_all(desktop.join("Folder.lnk")).unwrap();
+        fs::write(desktop.join("Bevel95 note.doc"), b"a note").unwrap();
+
+        let (seen, _) = bevel_winkit::shell::list_folder(&desktop).unwrap();
+        let mut left_out: Vec<String> = seen.iter().filter(|s| starts_the_bar(s, &bar)).map(|s| s.path.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        left_out.sort();
+        assert_eq!(left_out, ["Bevel95.lnk", "Portable start.lnk", "Renamed by the person.lnk"]);
+        assert_eq!(seen.len(), 10, "everything is listed (a folder window shows them all)");
+        let _ = fs::remove_dir_all(&root);
+    }
 }

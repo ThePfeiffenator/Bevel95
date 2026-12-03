@@ -1183,6 +1183,25 @@ fn take_pending_place(view: &mut Desktop) {
     }
 }
 
+/// An update replaced Bevel95's exit shortcut of an earlier name ("Restore Windows taskbar") by
+/// the one of its current name while the bar was closed: the saved place of the old one, now
+/// gone, carries over to the new one (`Desktop::carry_place`), so it stands where the person put
+/// it. Before `set_files`, which forgets the places of icons gone.
+fn carry_exit_place(view: &mut Desktop, files: &[bevel_core::desktop_icons::Item]) {
+    let build = crate::install::windows_build();
+    let present: std::collections::HashSet<&str> = files.iter().map(|f| f.id.as_str()).collect();
+    for f in files {
+        let path = std::path::Path::new(&f.id);
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else { continue };
+        for earlier in bevel_core::own_shortcuts::earlier_file_names(name, build) {
+            let from = path.with_file_name(&earlier).to_string_lossy().into_owned();
+            if !present.contains(from.as_str()) && view.carry_place(&from, &f.id) {
+                log("desktop: the exit shortcut's saved place carried over from its earlier name");
+            }
+        }
+    }
+}
+
 /// Takes the bar's look (and the screens' sizes) into the state, keeping the icons and their
 /// selection; does nothing if nothing changed, unless `force`. The first time, the places file is
 /// read before the items.
@@ -1273,6 +1292,7 @@ fn rebuild(hwnd: HWND, force: bool) {
         view.set_area(area);
         if let Some(snapshot) = crate::desktop_items::take() {
             take_pending_place(&mut view);
+            carry_exit_place(&mut view, &snapshot.files);
             view.set_files(snapshot.files);
             view.set_hidden(snapshot.hidden);
             view.recycle_full = snapshot.recycle_full;
@@ -2589,6 +2609,7 @@ pub unsafe extern "system" fn desktop_proc(hwnd: HWND, msg: u32, wparam: WPARAM,
             if let Some(snapshot) = crate::desktop_items::take() {
                 with_state(hwnd, |st, _| {
                     take_pending_place(&mut st.view);
+                    carry_exit_place(&mut st.view, &snapshot.files);
                     st.view.set_files(snapshot.files);
                     st.view.set_hidden(snapshot.hidden);
                     st.view.recycle_full = snapshot.recycle_full;

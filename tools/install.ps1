@@ -3,7 +3,8 @@
 #     the shared art file bevel95.dat beside it, and its bundled applications in the programs
 #     subfolder
 #   - puts two shortcuts on the desktop: "Bevel95" (start it) and
-#     "Restore Windows taskbar" (the emergency button: bevel95 --restore)
+#     "Exit Bevel95 - Return to Windows 11" (10 on Windows 10; the emergency button: bevel95
+#     --restore), replacing Bevel95's own "Restore Windows taskbar" of earlier versions
 # If Bevel95 is running, it is closed first (a running program can't be replaced; closing
 # brings the Windows taskbar back meanwhile) and started again afterwards.
 #
@@ -169,7 +170,7 @@ function Get-OldArtName([string]$path) {
 }
 function Get-OldArtFiles {
     Get-ChildItem -LiteralPath $dir -File -Force -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -match '^bevel95\.old\..+\.dat$' -or $_.Name -eq 'bevel95.old.dat' }
+        Where-Object { $_.Name -match '^bevel95\.old\.([0-9a-f]{16}|[0-9]+|other)\.dat$' -or $_.Name -eq 'bevel95.old.dat' }
 }
 function Test-SameFile([string]$a, [string]$b) {
     (Test-Path -LiteralPath $a -PathType Leaf) -and (Test-Path -LiteralPath $b -PathType Leaf) -and
@@ -177,6 +178,46 @@ function Test-SameFile([string]$a, [string]$b) {
         (Get-FileHash -LiteralPath $a).Hash -eq (Get-FileHash -LiteralPath $b).Hash
 }
 function Get-InstalledBar { Get-Process bevel95 -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $installed } }
+
+# The two desktop shortcuts, the same as Setup's (core/src/own_shortcuts.rs, the one place of their
+# names; a test there reads this file): "Bevel95" and "Exit Bevel95 - Return to Windows 11" (10 on
+# Windows 10: Windows 11 is build 22000 and up, read from Windows' own CurrentBuildNumber). Made
+# while the bar is closed, so the classic desktop finds the exit shortcut's new name in place of the
+# old one at its start and keeps its place. The exit shortcut of an earlier name ("Restore Windows
+# taskbar", or the other Windows') goes once the new one is there, but only one of Bevel95's own:
+# its target this installed bevel95.exe, its arguments --restore. Any other file of that name stays.
+$desktop = [Environment]::GetFolderPath("Desktop")
+$shell = New-Object -ComObject WScript.Shell
+$build = [int](Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').CurrentBuildNumber
+$windows = if ($build -ge 22000) { 11 } else { 10 }
+$exitName = "Exit Bevel95 - Return to Windows $windows"
+$earlierExitNames = @("Exit Bevel95 - Return to Windows $(21 - $windows)", "Restore Windows taskbar")
+function Set-Shortcut([string]$name, [string]$arguments, [string]$description) {
+    $link = $shell.CreateShortcut((Join-Path $desktop "$name.lnk"))
+    $link.TargetPath = $installed
+    $link.Arguments = $arguments
+    $link.WorkingDirectory = $dir
+    $link.Description = $description
+    $link.Save()
+}
+function Test-ExitShortcut([string]$path) {
+    if (!(Test-Path -LiteralPath $path -PathType Leaf)) { return $false }
+    $link = $shell.CreateShortcut($path)
+    return ([string]::Equals($link.TargetPath, $installed, [StringComparison]::OrdinalIgnoreCase)) -and ($link.Arguments.Trim() -eq "--restore")
+}
+function Update-Shortcuts {
+    Set-Shortcut "Bevel95" "" "Start the Windows 95-style taskbar"
+    Set-Shortcut $exitName "--restore" "Exit Bevel95 and bring back the Windows taskbar"
+    if (Test-ExitShortcut (Join-Path $desktop "$exitName.lnk")) {
+        foreach ($earlier in $earlierExitNames) {
+            $path = Join-Path $desktop "$earlier.lnk"
+            if (Test-ExitShortcut $path) {
+                Remove-Item -LiteralPath $path
+                Write-Host "Replaced the desktop shortcut `"$earlier`" by `"$exitName`"."
+            }
+        }
+    }
+}
 $wasRunning = $null -ne (Get-InstalledBar)
 try {
     if ($wasRunning) {
@@ -273,6 +314,8 @@ try {
     } elseif ($oldFiles) {
         Write-Host "Kept $($oldFiles.Name -join ', ') for the program(s) left as they were: $($left -join ', ')."
     }
+    # The shortcuts while the bar is still closed (above).
+    Update-Shortcuts
 } finally {
     # Explorer itself starts it (start.ps1), as it does for the desktop shortcut: the bar is
     # then an ordinary program of the owner's, not one of whatever ran this script (the Claude
@@ -297,19 +340,6 @@ function Remove-ReplaceLeftovers([string]$folder) {
 }
 Remove-ReplaceLeftovers $dir
 Remove-ReplaceLeftovers $programDir
-
-$desktop = [Environment]::GetFolderPath("Desktop")
-$shell = New-Object -ComObject WScript.Shell
-function Set-Shortcut([string]$name, [string]$arguments, [string]$description) {
-    $link = $shell.CreateShortcut((Join-Path $desktop "$name.lnk"))
-    $link.TargetPath = $installed
-    $link.Arguments = $arguments
-    $link.WorkingDirectory = $dir
-    $link.Description = $description
-    $link.Save()
-}
-Set-Shortcut "Bevel95" "" "Start the Windows 95-style taskbar"
-Set-Shortcut "Restore Windows taskbar" "--restore" "Close Bevel95 and bring back the Windows taskbar"
 
 foreach ($file in @($installed, (Join-Path $dir "bevel95.dat")) + @($programs | ForEach-Object { Join-Path $programDir $_ })) {
     $item = Get-Item -LiteralPath $file

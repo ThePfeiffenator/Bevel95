@@ -1911,6 +1911,22 @@ impl Desktop {
 
     /// A new item made by the desktop's menu: when it shows, its picture's corner lies at (x, y)
     /// (desktop pixels: where the menu was opened).
+    /// The saved place of the icon `from`, which is gone, goes to the icon `to`, which has none yet:
+    /// an update replaced Bevel95's exit shortcut of an earlier name ("Restore Windows taskbar") by
+    /// the one of its current name (`own_shortcuts::earlier_file_names`), and the person's
+    /// arrangement keeps it where it stood. Call it before `set_files`, which forgets the places of
+    /// icons that are gone. True if a place moved (it is then saved).
+    pub fn carry_place(&mut self, from: &str, to: &str) -> bool {
+        let Some(places) = self.places.as_mut() else { return false };
+        if places.contains_key(to) {
+            return false;
+        }
+        let Some(cell) = places.remove(from) else { return false };
+        places.insert(to.to_string(), cell);
+        self.changed = true;
+        true
+    }
+
     pub fn place_new(&mut self, id: &str, x: i32, y: i32) {
         let (ix, iy) = self.icon_xy();
         let cell = self.clamp((x - self.area.x - ix, y - self.area.y - iy));
@@ -3788,6 +3804,43 @@ mod tests {
         let before = cells_now(&e);
         e.set_auto_arrange(false);
         assert_eq!(cells_now(&e), before);
+    }
+
+    /// The exit shortcut renamed by an update (the owner, 2026-12-03): carried, its new name stands
+    /// where the old one stood and the old place is gone from the file; not carried, the new one
+    /// takes a free place and the old place is simply forgotten, as for any file gone. Never over a
+    /// place the new one has, nor where nothing was ever moved.
+    #[test]
+    fn a_renamed_exit_shortcut_keeps_its_saved_place() {
+        let (old, new) = ("C:\\Desktop\\Restore Windows taskbar.lnk", "C:\\Desktop\\Exit Bevel95 - Return to Windows 11.lnk");
+        let exit = Item { id: new.into(), name: "Exit Bevel95 - Return to Windows 11".into(), ..file("x", false) };
+        let files = vec![file("a", false), exit];
+        let text = format!("arrange = name\nauto_arrange = no\n0 0 C:\\Desktop\\a\n300 150 {old}\n");
+        let fresh = || {
+            let mut d = Desktop::new(Era::Win98, Rect::new(0, 0, 800, 572));
+            d.load_places(&text);
+            d
+        };
+
+        let mut d = fresh();
+        d.set_files(files.clone());
+        assert_ne!(cell_of(&d, "Exit Bevel95 - Return to Windows 11"), (300, 150), "not carried: a free place");
+        assert!(!d.places_text().contains("Restore Windows taskbar"));
+
+        let mut d = fresh();
+        assert!(d.carry_place(old, new));
+        d.set_files(files.clone());
+        assert_eq!(cell_of(&d, "Exit Bevel95 - Return to Windows 11"), (300, 150), "where the old one stood");
+        assert_eq!(cell_of(&d, "a"), (0, 0));
+        assert!(d.take_changed(), "saved");
+        let saved = d.places_text();
+        assert!(saved.contains(&format!("300 150 {new}")) && !saved.contains("Restore Windows taskbar"), "{saved}");
+
+        let mut d = Desktop::new(Era::Win98, Rect::new(0, 0, 800, 572));
+        d.load_places(&format!("{text}75 0 {new}\n"));
+        assert!(!d.carry_place(old, new), "the new one has a place of its own");
+        let mut d = Desktop::new(Era::Win98, Rect::new(0, 0, 800, 572));
+        assert!(!d.carry_place(old, new), "nothing was ever moved");
     }
 
     #[test]

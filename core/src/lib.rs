@@ -50,6 +50,7 @@ pub mod minefield;
 pub mod monitor_lines;
 pub mod notepad;
 pub mod own_icons;
+pub mod own_shortcuts;
 pub mod package;
 pub mod paint;
 pub mod paint_app;

@@ -4,7 +4,8 @@ All in `%LOCALAPPDATA%\Bevel95` (a portable copy keeps them next to its `bevel95
 Remove (installed copy only; a portable copy is never touched by it) deletes every one of them,
 and asks first about two folders, each kept unless you answer Yes: `Web data` (the web browser's
 data: sites you are signed in to) and `Mail` (Outlook Express's play mailbox). It also takes away
-the two desktop shortcuts it made ("Bevel95" and "Restore Windows taskbar"), the Start with
+the two desktop shortcuts it made ("Bevel95" and "Exit Bevel95 - Return to Windows 11", or 10;
+"Restore Windows taskbar" in earlier versions), the Start with
 Windows entry and its line in Windows' list of installed apps. Before anything is deleted, Remove
 puts Windows' own taskbar setting back from `windows-taskbar-state.txt`; if it cannot, it says how
 to do that by hand and keeps that file (and the folder). Files you put there yourself stay, and
@@ -16,7 +17,7 @@ so does the folder then.
   program maps it read-only (Windows then keeps one copy in memory for all of them and reads only
   the parts that are drawn). It belongs to its version: a program that finds it missing or from
   another version says so and does not start; run the Bevel95 installer again to put it right.
-  Restore Windows taskbar works without it.
+  The desktop shortcut "Exit Bevel95 - Return to Windows 11" works without it.
 - `bevel95.old.<16 letters and digits>.dat`: only after an update that left a program as it was
   because it was open (Setup names it): the `bevel95.dat` that update replaced, renamed aside, so
   that program still starts in its old version once it is closed. The letters and digits are that

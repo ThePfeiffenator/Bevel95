@@ -164,7 +164,7 @@ pub enum Told {
 /// portable one". A plain flag, no path: the folder is always the copy's own. The started program
 /// keeps its data beside the copy's bevel95.exe without reading settings.txt to decide; every
 /// write of settings.txt still checks the mark there (`state_file::change_settings`).
-pub const PORTABLE_FLAG: &str = "--portable-copy";
+pub const PORTABLE_FLAG: &str = bevel_core::own_shortcuts::PORTABLE_FLAG;
 
 /// Takes `PORTABLE_FLAG` out of a program's arguments; true if it was there.
 pub fn take_portable_flag(args: &mut Vec<String>) -> bool {
@@ -407,10 +407,6 @@ pub fn log(message: &str) {
     if not_known() {
         return;
     }
-    let path = data_dir().join("bevel95.log");
-    if fs::metadata(&path).is_ok_and(|m| m.len() > MAX_BYTES) {
-        let _ = fs::rename(&path, path.with_extension("old.log"));
-    }
     let mut t = SYSTEMTIME::default();
     // SAFETY: plain Win32 calls with a valid out-pointer.
     let pid = unsafe {
@@ -421,8 +417,54 @@ pub fn log(message: &str) {
         "{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03} [{pid}] {message}\r\n",
         t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, t.wMilliseconds
     );
+    // Held back (`hold_lines`): kept here until the run has a place, or dropped with it.
+    if let Ok(mut held) = HELD.lock()
+        && let Some(lines) = held.as_mut()
+    {
+        lines.push(line);
+        return;
+    }
+    append(&line);
+}
+
+/// Writes whole lines at the end of this run's log (renamed to bevel95.old.log first when large).
+fn append(text: &str) {
+    let path = data_dir().join("bevel95.log");
+    if fs::metadata(&path).is_ok_and(|m| m.len() > MAX_BYTES) {
+        let _ = fs::rename(&path, path.with_extension("old.log"));
+    }
     if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&path) {
-        let _ = file.write_all(line.as_bytes());
+        let _ = file.write_all(text.as_bytes());
+    }
+}
+
+/// The lines held back while `hold_lines` holds (`None`: written at once, as always).
+static HELD: std::sync::Mutex<Option<Vec<String>>> = std::sync::Mutex::new(None);
+
+/// From now on, until `write_held` or `drop_held`, no line is written: each is kept in memory. For a
+/// first run of Setup, which has no place yet (the installed folder does not exist, and a log line
+/// would make it): a Cancel then leaves nothing behind (the last round's find: a window of Setup's
+/// coming forward with the input joined wrote one line, `util::take_focus`).
+pub fn hold_lines() {
+    if let Ok(mut held) = HELD.lock() {
+        held.get_or_insert_with(Vec::new);
+    }
+}
+
+/// Writes the lines held back (`hold_lines`), in their order, and writes at once from now on.
+pub fn write_held() {
+    let lines = HELD.lock().ok().and_then(|mut held| held.take());
+    if let Some(lines) = lines
+        && !lines.is_empty()
+    {
+        append(&lines.concat());
+    }
+}
+
+/// Forgets the lines held back (`hold_lines`), writing nothing, and writes at once from now on.
+pub fn drop_held() {
+    if let Ok(mut held) = HELD.lock() {
+        *held = None;
     }
 }
 

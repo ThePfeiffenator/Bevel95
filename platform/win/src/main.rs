@@ -430,7 +430,7 @@ fn end_if_stuck(bar: usize) {
                 // back now (the review of 2026-12-03, B4).
                 if bevel_winkit::jobs::running() != 0 && !said {
                     said = true;
-                    log::log("the bar is stuck after a panic on a worker thread while a copy or move of files runs: it ends when the job is done; the desktop shortcut \"Restore Windows taskbar\" gives Windows' taskbar back now, ending the bar and the job with it");
+                    log::log("the bar is stuck after a panic on a worker thread while a copy or move of files runs: it ends when the job is done; the desktop shortcut \"Exit Bevel95 - Return to Windows ...\" gives Windows' taskbar back now, ending the bar and the job with it");
                 }
                 if bevel_winkit::jobs::running() == 0 {
                     log::log("the bar's thread did not close its window within 10 s of a panic on a worker thread: the bar ends now, and its watchdog gives the screen back");

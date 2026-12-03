@@ -31,6 +31,7 @@
 use std::cell::Cell;
 use std::ffi::c_void;
 use std::fs;
+use std::os::windows::ffi::OsStringExt;
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
@@ -70,11 +71,62 @@ const SET_PATH: usize = 20;
 
 type SetText = unsafe extern "system" fn(*mut c_void, PCWSTR) -> HRESULT;
 
-/// The desktop shortcuts: name, arguments, description (the same as tools\install.ps1's).
-pub(crate) const SHORTCUTS: [(&str, &str, &str); 2] = [
-    ("Bevel95", "", "Start the Windows 95-style taskbar"),
-    ("Restore Windows taskbar", "--restore", "Close Bevel95 and bring back the Windows taskbar"),
-];
+/// The desktop shortcuts on a PC of Windows build `build`: name, arguments, description, the start
+/// shortcut first (`bevel_core::own_shortcuts`, the one place of their names; the same as
+/// tools\install.ps1's).
+pub(crate) fn shortcuts_for(build: Option<u32>) -> [(String, &'static str, &'static str); 2] {
+    use bevel_core::own_shortcuts as own;
+    [
+        (own::START_NAME.to_string(), own::START_ARGUMENTS, own::START_TEXT),
+        (own::exit_name(build), own::EXIT_ARGUMENTS, own::EXIT_TEXT),
+    ]
+}
+
+/// This PC's Windows build, as Windows itself says (RtlGetVersion: not shaped by the program's
+/// manifest), for the exit shortcut's name.
+pub(crate) fn windows_build() -> Option<u32> {
+    bevel_winkit::start_facts::windows_version().map(|(_, _, build)| build)
+}
+
+/// What the shortcut file `link` is, when it points at the program `bar`: `Some(its arguments)`;
+/// `None` when it cannot be read or points elsewhere. COM must be initialized on this thread.
+pub(crate) fn link_to(link: &Path, bar: &Path) -> Option<String> {
+    let bytes = fs::read(link).ok()?;
+    let target = start_menu::local_path(&bytes)?;
+    if !same_file(Path::new(&std::ffi::OsString::from_wide(&target)), bar) {
+        return None;
+    }
+    bevel_winkit::shortcut::arguments(&link.to_string_lossy())
+}
+
+/// Whether the shortcut file `link` is Bevel95's exit shortcut of the program `bar`: it points at
+/// it with `--restore` (judged by what it does, never by its name).
+pub(crate) fn is_exit_link(link: &Path, bar: &Path) -> bool {
+    link_to(link, bar).is_some_and(|args| bevel_core::own_shortcuts::exits(&args))
+}
+
+/// Takes away, from `desktop`, the exit shortcuts of earlier names (`own_shortcuts::
+/// earlier_exit_names`, `suffix` added: a portable copy's "(portable)") that are Bevel95's for
+/// `bar`, once the one of the current name is Bevel95's too: a person never ends up with both, nor
+/// with none. A shortcut of an old name that is not Bevel95's (another target, other arguments) is
+/// left alone. Returns how many went.
+pub(crate) fn retire_old_exit_links(desktop: &Path, bar: &Path, build: Option<u32>, suffix: &str) -> usize {
+    let current = desktop.join(format!("{}{suffix}.lnk", bevel_core::own_shortcuts::exit_name(build)));
+    if !is_exit_link(&current, bar) {
+        return 0;
+    }
+    let mut gone = 0;
+    for name in bevel_core::own_shortcuts::earlier_exit_names(build) {
+        let old = desktop.join(format!("{name}{suffix}.lnk"));
+        if is_exit_link(&old, bar) {
+            match fs::remove_file(&old) {
+                Ok(()) => gone += 1,
+                Err(e) => log(&format!("setup: an exit shortcut of an earlier name could not be taken away ({e})")),
+            }
+        }
+    }
+    gone
+}
 
 const LEGACY_FILES: &str = include_str!("../../../tools/legacy-files.txt");
 
@@ -260,6 +312,13 @@ pub fn setup(forced: bool) -> bool {
         bevel_core::config::parse(&state_file::read(&dir.join("settings.txt")).text().unwrap_or_default()).0
     };
     SETUP_STYLE.with(|s| s.set(settings.bar_style));
+    // A first run has no place yet: every log line meanwhile, also one the windows' own code writes
+    // (a window coming forward only with the input joined, `util::take_focus`), is held back until a
+    // choice gives it one; Cancel drops them, so nothing is left behind (not even the folder).
+    let first_run = kind == SetupKind::FirstRun;
+    if first_run {
+        bevel_winkit::log::hold_lines();
+    }
     let answer = match ask(kind, settings.era, settings.colors) {
         Ok(answer) => answer,
         Err(Unshown) => {
@@ -268,13 +327,18 @@ pub fn setup(forced: bool) -> bool {
             // A copy as built runs from where it is, as before (`not_started_here`); only the one
             // file asks plainly, and never runs as a bar from where it is.
             if !bundle.packed {
+                bevel_winkit::log::write_held();
                 log("setup: this copy runs from where it is without Setup");
                 return true;
             }
             match ask_plainly(kind, message) {
                 Some(chosen) => Some(chosen),
                 None => {
-                    log("setup: the one file does not run as a bar from where it is");
+                    // A first run answered No: nothing is left behind, as by Cancel.
+                    bevel_winkit::log::drop_held();
+                    if !first_run {
+                        log("setup: the one file does not run as a bar from where it is");
+                    }
                     return false;
                 }
             }
@@ -282,11 +346,14 @@ pub fn setup(forced: bool) -> bool {
     };
     // (A first run logs only once it has a place: nothing is left behind by Cancel.)
     let Some((choice, answers)) = answer else {
+        bevel_winkit::log::drop_held();
         if kind != SetupKind::FirstRun {
             log("setup: cancelled");
         }
         return false;
     };
+    // A choice was made: the lines held back go into the log of the place it makes (Install).
+    bevel_winkit::log::write_held();
     if kind != SetupKind::FirstRun {
         log(&format!("setup: {choice:?} (from {kind:?})"));
     }
@@ -1322,7 +1389,6 @@ fn removable_programs(dir: &Path) -> std::io::Result<Vec<(PathBuf, fs::File)>> {
 /// Directory removal is nonrecursive, so any files the owner has added stay in place; the two
 /// exceptions are `Web data` and `Mail`, removed whole only after the person answered Yes.
 fn remove(dir: &Path, here_installed: bool) {
-    use std::os::windows::ffi::OsStringExt;
     let question = format!(
         "Remove Bevel95 from this computer?\n\n\
          This removes the installed programs, their shortcuts, settings, game scores and logs from\n{}",
@@ -1427,12 +1493,9 @@ fn remove(dir: &Path, here_installed: bool) {
         }
     };
     if let Some(desktop) = desktop_dir() {
-        for (name, ..) in SHORTCUTS {
-            let link = desktop.join(format!("{name}.lnk"));
-            if let Ok(bytes) = fs::read(&link) && let Some(target) = start_menu::local_path(&bytes)
-                && same_file(Path::new(&std::ffi::OsString::from_wide(&target)), &installed) {
-                remove_file(&link, &mut errors);
-            }
+        audio::init();
+        for link in own_links_on(&desktop, &installed, windows_build()) {
+            remove_file(&link, &mut errors);
         }
     }
     for (file, _handle) in files {
@@ -1797,22 +1860,47 @@ fn start_with(installed: &Path, dir: &Path, args: &[&str]) -> bool {
     }
 }
 
-/// Makes the desktop shortcuts that are missing, pointing at `installed`.
+/// Makes the desktop shortcuts that are missing, pointing at `installed`, and takes away the exit
+/// shortcut of an earlier name ("Restore Windows taskbar") once the current one is there.
 fn make_shortcuts(installed: &Path, dir: &Path) {
     let Some(desktop) = desktop_dir() else { return };
     audio::init();
+    make_shortcuts_on(&desktop, installed, dir, windows_build());
+}
+
+/// `make_shortcuts` on the desktop folder `desktop` for Windows build `build`.
+fn make_shortcuts_on(desktop: &Path, installed: &Path, dir: &Path, build: Option<u32>) {
     let mut made = Vec::new();
-    for (name, arguments, description) in SHORTCUTS {
+    for (k, (name, arguments, description)) in shortcuts_for(build).into_iter().enumerate() {
         let link = desktop.join(format!("{name}.lnk"));
         if link.exists() {
             continue;
         }
         match save_shortcut(&link, installed, arguments, description, dir) {
-            Ok(()) => made.push(name),
-            Err(what) => log(&format!("setup: shortcut {name:?} not made ({what})")),
+            Ok(()) => made.push(if k == 0 { "start" } else { "exit" }),
+            Err(what) => log(&format!("setup: the {} shortcut was not made ({what})", if k == 0 { "start" } else { "exit" })),
         }
     }
     log(&format!("setup: desktop shortcuts made: {made:?}"));
+    let gone = retire_old_exit_links(desktop, installed, build, "");
+    if gone > 0 {
+        log(&format!("setup: {gone} exit shortcut(s) of an earlier name replaced by the current one"));
+    }
+}
+
+/// Bevel95's own shortcuts to `installed` on `desktop`, for Remove: the start shortcut when it
+/// points at `installed`, and the exit shortcut of every name it has had (`own_shortcuts::
+/// exit_names`) when it points at `installed` with `--restore`. Nothing else of that name.
+fn own_links_on(desktop: &Path, installed: &Path, build: Option<u32>) -> Vec<PathBuf> {
+    let start = desktop.join(format!("{}.lnk", bevel_core::own_shortcuts::START_NAME));
+    let mut links: Vec<PathBuf> = link_to(&start, installed).map(|_| start).into_iter().collect();
+    for name in bevel_core::own_shortcuts::exit_names(build) {
+        let link = desktop.join(format!("{name}.lnk"));
+        if is_exit_link(&link, installed) {
+            links.push(link);
+        }
+    }
+    links
 }
 
 /// Whether the file at `path` holds exactly `bytes`.
@@ -2262,15 +2350,100 @@ mod tests {
         audio::init();
         let dir = std::env::temp_dir().join(format!("bevel95-shortcut-test-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        let link = dir.join("Restore Windows taskbar.lnk");
+        let link = dir.join("Exit Bevel95 - Return to Windows 11.lnk");
         let target = std::env::current_exe().unwrap();
         save_shortcut(&link, &target, "--restore", "test", &dir).unwrap();
         let bytes = fs::read(&link).unwrap();
+        assert!(is_exit_link(&link, &target), "read back as the exit shortcut");
+        assert_eq!(link_to(&link, &target).as_deref(), Some("--restore"));
         fs::remove_dir_all(&dir).unwrap();
         // a shell link header, and the arguments stored as Unicode text
         assert_eq!(bytes[0], 0x4C);
         let arguments: Vec<u8> = "--restore".encode_utf16().flat_map(u16::to_le_bytes).collect();
         assert!(bytes.windows(arguments.len()).any(|w| w == arguments));
+    }
+
+    /// The exit shortcut's new name (the owner, 2026-12-03): a fresh desktop gets "Bevel95" and "Exit
+    /// Bevel95 - Return to Windows 11" (10 on Windows 10); an update over a desktop with Bevel95's
+    /// "Restore Windows taskbar" leaves exactly one exit shortcut, of the new name; an old-named
+    /// shortcut that is not Bevel95's (another target, or no `--restore`) is left byte for byte; a PC
+    /// moved from Windows 10 to 11 gets the 11 name; Remove finds every name's shortcut that is
+    /// Bevel95's and no other. All on scratch folders.
+    #[test]
+    fn the_exit_shortcut_of_an_earlier_name_is_replaced_and_no_other() {
+        audio::init();
+        let root = std::env::temp_dir().join(format!("bevel95-exit-shortcut-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (desktop, dir) = (root.join("Desktop"), root.join("Installed"));
+        fs::create_dir_all(&desktop).unwrap();
+        fs::create_dir_all(&dir).unwrap();
+        let installed = dir.join("bevel95.exe");
+        fs::write(&installed, b"MZ installed").unwrap();
+        let other = root.join("other.exe");
+        fs::write(&other, b"MZ other").unwrap();
+        let names = || {
+            let mut n: Vec<String> = fs::read_dir(&desktop).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+            n.sort();
+            n
+        };
+        let clear = || {
+            for e in fs::read_dir(&desktop).unwrap().flatten() {
+                fs::remove_file(e.path()).unwrap();
+            }
+        };
+        let (eleven, ten, old) = ("Exit Bevel95 - Return to Windows 11.lnk", "Exit Bevel95 - Return to Windows 10.lnk", "Restore Windows taskbar.lnk");
+
+        // A fresh install.
+        make_shortcuts_on(&desktop, &installed, &dir, Some(26200));
+        assert_eq!(names(), ["Bevel95.lnk", eleven]);
+        assert_eq!(link_to(&desktop.join("Bevel95.lnk"), &installed).as_deref(), Some(""));
+        assert!(is_exit_link(&desktop.join(eleven), &installed));
+
+        // An update over an older install: its "Restore Windows taskbar" goes, one exit shortcut stays.
+        clear();
+        save_shortcut(&desktop.join("Bevel95.lnk"), &installed, "", "old", &dir).unwrap();
+        save_shortcut(&desktop.join(old), &installed, "--restore", "old", &dir).unwrap();
+        make_shortcuts_on(&desktop, &installed, &dir, Some(26200));
+        assert_eq!(names(), ["Bevel95.lnk", eleven]);
+        make_shortcuts_on(&desktop, &installed, &dir, Some(26200));
+        assert_eq!(names(), ["Bevel95.lnk", eleven], "a second run changes nothing");
+
+        // An old-named shortcut that is not Bevel95's stays as it is: another program's, or one to the
+        // bar without --restore.
+        for args in ["--restore", ""] {
+            clear();
+            let target = if args.is_empty() { &installed } else { &other };
+            save_shortcut(&desktop.join(old), target, args, "theirs", &root).unwrap();
+            let theirs = fs::read(desktop.join(old)).unwrap();
+            make_shortcuts_on(&desktop, &installed, &dir, Some(26200));
+            assert_eq!(names(), ["Bevel95.lnk", eleven, old], "{args:?}");
+            assert_eq!(fs::read(desktop.join(old)).unwrap(), theirs, "{args:?}: byte for byte");
+            assert_eq!(own_links_on(&desktop, &installed, Some(26200)), [desktop.join("Bevel95.lnk"), desktop.join(eleven)], "{args:?}");
+        }
+
+        // Windows 10, then the same PC on Windows 11.
+        clear();
+        make_shortcuts_on(&desktop, &installed, &dir, Some(19045));
+        assert_eq!(names(), ["Bevel95.lnk", ten]);
+        make_shortcuts_on(&desktop, &installed, &dir, Some(26200));
+        assert_eq!(names(), ["Bevel95.lnk", eleven]);
+
+        // The current name taken by a file that is not Bevel95's: the old one is kept (never none).
+        clear();
+        fs::write(desktop.join(eleven), b"not a shortcut").unwrap();
+        save_shortcut(&desktop.join(old), &installed, "--restore", "old", &dir).unwrap();
+        make_shortcuts_on(&desktop, &installed, &dir, Some(26200));
+        assert_eq!(names(), ["Bevel95.lnk", eleven, old]);
+
+        // Remove: every name's that is Bevel95's (both, should an older Setup have left both).
+        clear();
+        save_shortcut(&desktop.join(old), &installed, "--restore", "old", &dir).unwrap();
+        save_shortcut(&desktop.join(eleven), &installed, "--restore", "new", &dir).unwrap();
+        save_shortcut(&desktop.join("Bevel95.lnk"), &other, "", "theirs", &root).unwrap();
+        let mut found = own_links_on(&desktop, &installed, Some(26200));
+        found.sort();
+        assert_eq!(found, [desktop.join(eleven), desktop.join(old)], "the start shortcut to another program is not Bevel95's");
+        let _ = fs::remove_dir_all(&root);
     }
 
     /// A file that is already under a desktop shortcut's name (one that appeared after Setup
