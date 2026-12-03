@@ -200,11 +200,21 @@ pub fn setup(forced: bool) -> bool {
             return false;
         }
     };
+    // The one file brings its own art file: without one beside it (a download folder), Setup's
+    // windows draw with that one, so they look as the installed copy's look says (XP's frame).
+    if !bevel_core::art_file::available()
+        && let Some(art) = &bundle.art
+    {
+        let _ = bevel_core::art_file::install(Box::leak(art.clone().into_boxed_slice()));
+    }
     let kind = if here_installed {
         SetupKind::Installed
     } else if installed_set_up {
         let old = fs::read(&installed).unwrap_or_default();
-        if !forced && bundle.bar == old && bundle.programs.iter().all(|p| same_bytes_as(&p.bytes, &dir.join("programs").join(p.file))) {
+        // (An installed copy whose art file is missing or other is not the same: Setup offers to
+        // update it, which repairs it.)
+        let same_art = bundle.art.as_ref().is_some_and(|art| same_bytes_as(art, &dir.join(package::ART)));
+        if !forced && bundle.bar == old && same_art && bundle.programs.iter().all(|p| same_bytes_as(&p.bytes, &dir.join("programs").join(p.file))) {
             // Started again while that very build runs: starting it would show nothing (a second
             // bar ends at once), so the person is told, in the installed copy's look.
             if running_bar_is(&installed) {
@@ -487,9 +497,14 @@ struct Program {
 struct Bundle {
     bar: Vec<u8>,
     programs: Vec<Program>,
+    /// The shared art file (`package::ART`), when this copy brings one that fits it.
+    art: Option<Vec<u8>>,
     /// From the one file (each checked against its fingerprint) rather than files beside it.
     packed: bool,
 }
+
+/// The shared art file's name in Setup's messages and log.
+const ART_NAME: &str = "Bevel95's pictures";
 
 impl Bundle {
     /// The one file's programs, or for a copy as built the companions found beside it (`dir`:
@@ -506,15 +521,23 @@ impl Bundle {
                     Some(Program { name, file, bytes: bytes.to_vec(), date })
                 })
                 .collect();
-            return Ok(Bundle { bar, programs, packed: true });
+            // The art file it brings must be the one its programs were built for.
+            let art = match files.iter().find(|(e, _)| e.name == package::ART) {
+                Some((_, bytes)) => match bevel_core::art_file::check(bytes) {
+                    Ok(_) => Some(bytes.to_vec()),
+                    Err(_) => return Err(format!("its {} does not fit its programs", package::ART)),
+                },
+                None => None,
+            };
+            return Ok(Bundle { bar, programs, art, packed: true });
         }
         Ok(Bundle::beside(exe, dir, data))
     }
 
-    /// Whether this copy brings all eight companions (from the one file, or beside a copy as
-    /// built).
+    /// Whether this copy brings all nine companions and its art file (from the one file, or
+    /// beside a copy as built).
     fn complete(&self) -> bool {
-        start_menu::companions().all(|(_, file)| self.programs.iter().any(|p| p.file == file))
+        self.art.is_some() && start_menu::companions().all(|(_, file)| self.programs.iter().any(|p| p.file == file))
     }
 
     /// A copy as built: the bar's bytes and the companions found beside `exe`.
@@ -531,7 +554,9 @@ impl Bundle {
                 Some(Program { name, file, bytes: fs::read(&source).ok()?, date: modified(&source) })
             })
             .collect();
-        Bundle { bar: data, programs, packed: false }
+        // The art file beside it, if it fits this bar (one that does not counts as none).
+        let art = fs::read(from.join(package::ART)).ok().filter(|bytes| bevel_core::art_file::check(bytes).is_ok());
+        Bundle { bar: data, programs, art, packed: false }
     }
 }
 
@@ -561,6 +586,44 @@ impl Staged {
     }
 }
 
+/// Puts the written art file `art` in place, tried again for a moment while a program starting
+/// just then reads the old one (readers share the file for deleting, so this is rare).
+fn commit_art(art: &Staged) -> std::io::Result<()> {
+    let mut result = Err(std::io::Error::other("not tried"));
+    for _ in 0..10 {
+        result = fs::rename(&art.temp, &art.target);
+        if result.is_ok() {
+            return result;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    art.discard();
+    result
+}
+
+/// After a failed install or update whose art file was already put in place: the art file as it
+/// was before (`old`), or none when there was none, so the old bar still fits its pictures.
+fn put_back_art(dir: &Path, old: Option<&[u8]>) {
+    let target = dir.join(package::ART);
+    match old {
+        Some(bytes) => match stage(bytes, &target) {
+            Ok(Some(temp)) => {
+                let put = Staged { name: ART_NAME, shown: package::ART.to_string(), temp, target };
+                if let Err(e) = commit_art(&put) {
+                    log(&format!("setup: the earlier {} could not be put back ({e})", package::ART));
+                }
+            }
+            Ok(None) => {}
+            Err(e) => log(&format!("setup: the earlier {} could not be put back ({e})", package::ART)),
+        },
+        None => {
+            if let Err(e) = fs::remove_file(&target) {
+                log(&format!("setup: the new {} could not be taken away ({e})", package::ART));
+            }
+        }
+    }
+}
+
 /// Writes `bytes` beside `target` under a temporary name and reads them back. `None`: `target`
 /// holds these bytes already.
 fn stage(bytes: &[u8], target: &Path) -> std::io::Result<Option<PathBuf>> {
@@ -575,7 +638,9 @@ fn stage(bytes: &[u8], target: &Path) -> std::io::Result<Option<PathBuf>> {
     if same_bytes_as(bytes, target) {
         return Ok(None);
     }
-    let temp = target.with_extension(format!("{}.tmp", std::process::id()));
+    // `<file>.<pid>.tmp` (the whole name kept: bevel95.exe and bevel95.dat are staged side by side).
+    let file = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let temp = target.with_file_name(format!("{file}.{}.tmp", std::process::id()));
     let result = fs::File::create_new(&temp).and_then(|mut file| std::io::Write::write_all(&mut file, bytes)).and_then(|()| {
         if fs::read(&temp)? == bytes { Ok(()) } else { Err(std::io::Error::other("the written copy differs")) }
     });
@@ -588,13 +653,14 @@ fn stage(bytes: &[u8], target: &Path) -> std::io::Result<Option<PathBuf>> {
     }
 }
 
-/// Writes every companion (and with `bar`, the bar as `dir\bevel95.exe`) beside its place. On a
-/// failure nothing stays behind: the error names what could not be written.
+/// Writes every companion and the shared art file (and with `bar`, the bar as `dir\bevel95.exe`)
+/// beside its place. On a failure nothing stays behind: the error names what could not be written.
 fn stage_all(bundle: &Bundle, dir: &Path, bar: bool) -> Result<Vec<Staged>, String> {
     let mut staged: Vec<Staged> = Vec::new();
     let bar_file = bar.then(|| (NAME, package::BAR.to_string(), bundle.bar.as_slice(), dir.join(package::BAR)));
+    let art = bundle.art.as_deref().map(|bytes| (ART_NAME, package::ART.to_string(), bytes, dir.join(package::ART)));
     let programs = bundle.programs.iter().map(|p| (p.name, format!("programs/{}", p.file), p.bytes.as_slice(), dir.join("programs").join(p.file)));
-    for (name, shown, bytes, target) in bar_file.into_iter().chain(programs) {
+    for (name, shown, bytes, target) in bar_file.into_iter().chain(art).chain(programs) {
         match stage(bytes, &target) {
             Ok(Some(temp)) => staged.push(Staged { name, shown, temp, target }),
             Ok(None) => {}
@@ -682,11 +748,25 @@ fn install(exe: &Path, bundle: &Bundle, dir: &Path, answers: &Answers) -> bool {
             return failed(&e);
         }
     };
-    let (bar, programs): (Vec<&Staged>, Vec<&Staged>) = staged.iter().partition(|s| s.shown == package::BAR);
+    let (bar, rest): (Vec<&Staged>, Vec<&Staged>) = staged.iter().partition(|s| s.shown == package::BAR);
+    let (art, programs): (Vec<&Staged>, Vec<&Staged>) = rest.into_iter().partition(|s| s.shown == package::ART);
+    // The art file first, then the bar (the bar never stands beside pictures that do not fit it:
+    // decisions.md, "The shared art file").
+    let old_art = fs::read(dir.join(package::ART)).ok();
+    if let Some(art) = art.first()
+        && let Err(e) = commit_art(art)
+    {
+        bar.iter().chain(&programs).for_each(|s| s.discard());
+        log(&format!("setup: could not copy to {} ({e}); nothing was changed", path_kind(&dir.join(package::ART))));
+        return failed(&e);
+    }
     if let Some(bar) = bar.first()
         && let Err(e) = bar.commit()
     {
         programs.iter().for_each(|s| s.discard());
+        if !art.is_empty() {
+            put_back_art(dir, old_art.as_deref());
+        }
         log(&format!("setup: could not copy to {} ({e}); nothing was changed", path_kind(&installed)));
         return failed(&e);
     }
@@ -718,7 +798,10 @@ fn install(exe: &Path, bundle: &Bundle, dir: &Path, answers: &Answers) -> bool {
             MB_OK | MB_ICONWARNING,
         );
     }
-    let programs: Vec<Staged> = staged.into_iter().filter(|s| s.shown != package::BAR).collect();
+    if !art.is_empty() {
+        log(&format!("setup: installed {ART_NAME} ({})", package::ART));
+    }
+    let programs: Vec<Staged> = staged.into_iter().filter(|s| s.shown != package::BAR && s.shown != package::ART).collect();
     let placed = place_programs(&programs, dir);
     placed.lines.iter().for_each(|line| log(line));
     make_shortcuts(&installed, dir);
@@ -845,7 +928,8 @@ fn update(bundle: &Bundle, dir: &Path) -> bool {
             return false;
         }
     };
-    let (bar, programs): (Vec<Staged>, Vec<Staged>) = staged.into_iter().partition(|s| s.shown == package::BAR);
+    let (bar, rest): (Vec<Staged>, Vec<Staged>) = staged.into_iter().partition(|s| s.shown == package::BAR);
+    let (art, programs): (Vec<Staged>, Vec<Staged>) = rest.into_iter().partition(|s| s.shown == package::ART);
     let was_running = close_running_bar(&installed);
     // An old bar whose windows are gone but which is still finishing a copy or move of the
     // owner's files (decisions.md, "File jobs outlive their window") cannot be replaced, and is
@@ -853,7 +937,7 @@ fn update(bundle: &Bundle, dir: &Path) -> bool {
     // that was running (the old version) is started again meanwhile.
     let still = wait_for_copies(&installed, std::process::id(), FINISH_WAIT);
     if !still.is_empty() {
-        bar.iter().chain(&programs).for_each(Staged::discard);
+        bar.iter().chain(&art).chain(&programs).for_each(Staged::discard);
         let said = still_running_message(&still, true);
         log(&format!(
             "setup: {} copy(ies) of bevel95.exe still run ({}); nothing was changed",
@@ -864,6 +948,23 @@ fn update(bundle: &Bundle, dir: &Path) -> bool {
             start(&installed, dir);
         }
         message(said, MB_OK | MB_ICONINFORMATION);
+        return false;
+    }
+    // The art file first, the bar right after, the companions last (decisions.md, "The shared art
+    // file"): no bar runs now (it was closed and waited for), and a program that starts in the
+    // milliseconds between finds a file that does not fit it and says so; a running game read its
+    // pictures when it started and never reads the file again. If the bar cannot be replaced, the
+    // old art file is put back, so the old bar still fits its pictures.
+    let old_art = fs::read(dir.join(package::ART)).ok();
+    if let Some(a) = art.first()
+        && let Err(e) = commit_art(a)
+    {
+        bar.iter().chain(&programs).for_each(Staged::discard);
+        log(&format!("setup: could not replace {} ({e}); nothing was changed", path_kind(&dir.join(package::ART))));
+        if was_running {
+            start(&installed, dir);
+        }
+        message(&format!("{NAME} could not replace\n{}\n({e}).\n\nNothing was changed.", dir.join(package::ART).display()), MB_OK | MB_ICONWARNING);
         return false;
     }
     if let Some(bar) = bar.first() {
@@ -878,6 +979,9 @@ fn update(bundle: &Bundle, dir: &Path) -> bool {
         if let Err(e) = copied {
             bar.discard();
             programs.iter().for_each(Staged::discard);
+            if !art.is_empty() {
+                put_back_art(dir, old_art.as_deref());
+            }
             log(&format!("setup: could not replace {} ({e}); nothing was changed", path_kind(&installed)));
             if was_running {
                 start(&installed, dir);
@@ -885,6 +989,9 @@ fn update(bundle: &Bundle, dir: &Path) -> bool {
             message(&format!("{NAME} could not replace\n{}\n({e}).\n\nNothing was changed.", installed.display()), MB_OK | MB_ICONWARNING);
             return false;
         }
+    }
+    if !art.is_empty() {
+        log(&format!("setup: installed {ART_NAME} ({})", package::ART));
     }
     let placed = place_programs(&programs, dir);
     placed.lines.iter().for_each(|line| log(line));
@@ -930,6 +1037,7 @@ fn entry_values(dir: &Path, size_kb: u32) -> Vec<(&'static str, RegValue)> {
 fn installed_size_kb(dir: &Path) -> u32 {
     let size = |p: PathBuf| fs::metadata(p).map(|m| m.len()).unwrap_or(0);
     let bytes = size(dir.join(package::BAR))
+        + size(dir.join(package::ART))
         + start_menu::companions().map(|(_, file)| size(dir.join("programs").join(file))).sum::<u64>();
     bytes.div_ceil(1024).min(u64::from(u32::MAX)) as u32
 }
@@ -1191,6 +1299,8 @@ fn remove(dir: &Path, here_installed: bool) {
     for (file, _handle) in files {
         remove_file(&file, &mut errors);
     }
+    // The shared art file (no program keeps it open: each read it whole at its start).
+    remove_file(&dir.join(package::ART), &mut errors);
     if plain_dir(&dir.join("programs")) {
         let _ = fs::remove_dir(dir.join("programs"));
     }
@@ -1729,7 +1839,7 @@ mod tests {
             names
         };
         let program = |file: &'static str| Program { name: file, file, bytes: b"MZ".to_vec(), date: std::time::SystemTime::now() };
-        let bundle = Bundle { bar: b"MZ bar".to_vec(), programs: start_menu::companions().map(|(_, f)| program(f)).collect(), packed: true };
+        let bundle = Bundle { bar: b"MZ bar".to_vec(), programs: start_menu::companions().map(|(_, f)| program(f)).collect(), art: None, packed: true };
         for text in [theirs.as_slice(), b"[General]\nscale = 2\n", b""] {
             fs::write(&settings, text).unwrap();
             assert!(!bevel_winkit::log::is_portable_folder(&exe), "not portable: Setup shows");
@@ -1823,7 +1933,7 @@ mod tests {
             // (Only with the writing really denied: else Install would go on to the desktop's
             // shortcuts and the registry.)
             for packed in [true, false] {
-                let bundle = Bundle { bar: b"MZ bar".to_vec(), programs: start_menu::companions().map(|(_, f)| program(f)).collect(), packed };
+                let bundle = Bundle { bar: b"MZ bar".to_vec(), programs: start_menu::companions().map(|(_, f)| program(f)).collect(), art: None, packed };
                 SAID.with(|s| s.borrow_mut().clear());
                 let runs = install(&one, &bundle, &dir, &Answers::default());
                 results.push((packed, runs, SAID.with(|s| s.borrow().clone()), fs::read_dir(&dir).map(|d| d.count()).unwrap_or(99)));
@@ -1843,7 +1953,7 @@ mod tests {
             }
         }
         // Setup's other ways out for the one file: a message, no bar; a copy as built: as before.
-        let bundle = |packed| Bundle { bar: Vec::new(), programs: Vec::new(), packed };
+        let bundle = |packed| Bundle { bar: Vec::new(), programs: Vec::new(), art: None, packed };
         SAID.with(|s| s.borrow_mut().clear());
         assert!(!not_started_here(&bundle(true), "Bevel95 Setup could not be shown.\n\nNothing was changed."));
         assert!(not_started_here(&bundle(false), "not said"));
@@ -2175,17 +2285,20 @@ mod tests {
         let files: Vec<(String, Vec<u8>)> = companions.iter().map(|(_, f)| (f.to_string(), format!("MZ {f} 1").into_bytes())).collect();
         let list: Vec<(&str, &[u8])> = files.iter().map(|(f, b)| (f.as_str(), b.as_slice())).collect();
         let one = download.join("Bevel95-0.1.0.exe");
-        fs::write(&one, package::pack(b"MZ bar 1", &list)).unwrap();
+        fs::write(&one, package::pack_with_art(b"MZ bar 1", &list, Some(test_art()))).unwrap();
         let bundle = Bundle::of(&one, &to).unwrap();
         assert!(bundle.packed);
         assert_eq!(bundle.bar, b"MZ bar 1", "the bar is the front part only");
         assert_eq!(bundle.programs.len(), 9, "all nine companions");
+        assert_eq!(bundle.art.as_deref(), Some(test_art()), "and the shared art file");
         let staged = stage_all(&bundle, &to, true).unwrap();
-        assert_eq!(staged.len(), 10, "the bar and its nine companions");
+        assert_eq!(staged.len(), 11, "the bar, the art file and the nine companions");
+        assert_eq!(staged.iter().filter(|s| s.shown == package::ART && s.target == to.join("bevel95.dat")).count(), 1);
         for s in &staged {
             s.commit().unwrap();
         }
         assert_eq!(fs::read(to.join("bevel95.exe")).unwrap(), b"MZ bar 1");
+        assert_eq!(fs::read(to.join("bevel95.dat")).unwrap(), test_art(), "beside the bar");
         for (_, file) in &companions {
             assert_eq!(fs::read(to.join("programs").join(file)).unwrap(), format!("MZ {file} 1").into_bytes());
         }
@@ -2221,6 +2334,51 @@ mod tests {
         bytes[3] ^= 1;
         fs::write(&one, bytes).unwrap();
         assert!(Bundle::of(&one, &to).err().is_some_and(|e| e.contains("fingerprint")));
+        // A one file whose art file is whole but not its programs' (another version's): refused.
+        let other = bevel_core::art_file::format::file("x", 1, &bevel_core::art_file::format::contents(&[b"other pictures"]));
+        fs::write(&one, package::pack_with_art(b"MZ bar 4", &list, Some(&other))).unwrap();
+        assert!(Bundle::of(&one, &to).err().is_some_and(|e| e.contains("bevel95.dat does not fit")));
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// The shared art file for the tests: this source's, made by the one place that makes it.
+    fn test_art() -> &'static [u8] {
+        static ART: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(|| bevel_core::art_file::build("0.1.10 test 0"));
+        &ART
+    }
+
+    /// Install and Update put the art file in place before the bar; when the bar then cannot be
+    /// replaced, the art file as it was comes back (or the new one goes, when there was none), so
+    /// the old bar keeps pictures that fit it. The installed size counts it.
+    #[test]
+    fn the_art_file_goes_before_the_bar_and_comes_back_on_a_failure() {
+        let base = std::env::current_exe().unwrap().with_file_name(format!("bevel95-art-file-setup-test-{}", std::process::id()));
+        let to = base.join("installed");
+        fs::create_dir_all(to.join("programs")).unwrap();
+        let bundle = Bundle { bar: b"MZ bar".to_vec(), programs: Vec::new(), art: Some(test_art().to_vec()), packed: true };
+        // Over an older art file.
+        fs::write(to.join("bevel95.dat"), b"the old version's pictures").unwrap();
+        let staged = stage_all(&bundle, &to, true).unwrap();
+        let art = staged.iter().find(|s| s.shown == package::ART).unwrap();
+        assert!(art.temp.to_string_lossy().ends_with(&format!("bevel95.dat.{}.tmp", std::process::id())), "its own temporary name beside the bar's");
+        commit_art(art).unwrap();
+        assert_eq!(fs::read(to.join("bevel95.dat")).unwrap(), test_art());
+        put_back_art(&to, Some(b"the old version's pictures"));
+        assert_eq!(fs::read(to.join("bevel95.dat")).unwrap(), b"the old version's pictures", "the old one is back");
+        staged.iter().for_each(Staged::discard);
+        // Where there was none, the new one goes again.
+        fs::remove_file(to.join("bevel95.dat")).unwrap();
+        let staged = stage_all(&bundle, &to, false).unwrap();
+        commit_art(staged.iter().find(|s| s.shown == package::ART).unwrap()).unwrap();
+        put_back_art(&to, None);
+        assert!(!to.join("bevel95.dat").exists());
+        staged.iter().for_each(Staged::discard);
+        let leftovers: Vec<_> = fs::read_dir(&to).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".tmp")).collect();
+        assert!(leftovers.is_empty(), "{leftovers:?}");
+        // Windows' list of installed apps counts it.
+        fs::write(to.join("bevel95.exe"), vec![0u8; 2048]).unwrap();
+        fs::write(to.join("bevel95.dat"), vec![0u8; 4096]).unwrap();
+        assert_eq!(installed_size_kb(&to), 6);
         fs::remove_dir_all(&base).unwrap();
     }
 
@@ -2238,7 +2396,7 @@ mod tests {
         let companions: Vec<(&str, &str)> = start_menu::companions().collect();
         let files: Vec<(String, Vec<u8>)> = companions.iter().map(|(_, f)| (f.to_string(), format!("MZ {f}").into_bytes())).collect();
         let list: Vec<(&str, &[u8])> = files.iter().map(|(f, b)| (f.as_str(), b.as_slice())).collect();
-        let whole = package::pack(b"MZ the bar", &list);
+        let whole = package::pack_with_art(b"MZ the bar", &list, Some(test_art()));
         let one = download.join("Bevel95-0.1.0.exe");
         let kind = |bundle: &Bundle| other_copy(bundle, true);
 
@@ -2257,7 +2415,10 @@ mod tests {
         }
 
         // A package listing only some of the seven.
-        fs::write(&one, package::pack(b"MZ the bar", &list[..4])).unwrap();
+        fs::write(&one, package::pack_with_art(b"MZ the bar", &list[..4], Some(test_art()))).unwrap();
+        assert!(refused(&Bundle::of(&one, &dir).unwrap(), SetupKind::FirstRun));
+        // All its programs but no art file (an older package's layout): refused too.
+        fs::write(&one, package::pack(b"MZ the bar", &list)).unwrap();
         assert!(refused(&Bundle::of(&one, &dir).unwrap(), SetupKind::FirstRun));
 
         // A copy as built: refused with any program missing, not with all seven beside it.
@@ -2267,12 +2428,17 @@ mod tests {
             assert!(refused(&Bundle::of(&bar, &dir).unwrap(), SetupKind::FirstRun), "{i} of seven beside it");
             fs::write(built.join(file), format!("MZ {file}")).unwrap();
         }
+        // All the programs, but no art file beside them, or one that does not fit: refused.
+        assert!(refused(&Bundle::of(&bar, &dir).unwrap(), SetupKind::FirstRun), "no art file beside it");
+        fs::write(built.join("bevel95.dat"), &test_art()[..test_art().len() - 1]).unwrap();
+        assert!(refused(&Bundle::of(&bar, &dir).unwrap(), SetupKind::FirstRun), "a cut art file beside it");
+        fs::write(built.join("bevel95.dat"), test_art()).unwrap();
         let bundle = Bundle::of(&bar, &dir).unwrap();
         assert!(bundle.complete() && !refused(&bundle, SetupKind::FirstRun));
         assert_eq!(kind(&bundle), SetupKind::OtherCopy { newer: true, can_run: true });
 
         // The installed copy itself (its `--setup`, to remove it) is never refused.
-        let lone = Bundle { bar: b"MZ".to_vec(), programs: Vec::new(), packed: false };
+        let lone = Bundle { bar: b"MZ".to_vec(), programs: Vec::new(), art: None, packed: false };
         assert!(refused(&lone, SetupKind::FirstRun) && !refused(&lone, SetupKind::Installed));
         fs::remove_dir_all(&base).unwrap();
     }
@@ -2297,7 +2463,7 @@ mod tests {
     #[test]
     fn a_stamped_copy_is_compared_by_its_build() {
         let stamped = |time: &str| package::stamp_text("0.1.0", "abc", time).into_bytes();
-        let bundle = |bar: Vec<u8>| Bundle { bar, programs: Vec::new(), packed: true };
+        let bundle = |bar: Vec<u8>| Bundle { bar, programs: Vec::new(), art: None, packed: true };
         let exe = std::env::current_exe().unwrap();
         // The commit's time decides, whatever the files' dates say.
         assert!(is_newer(&bundle(stamped("200")), &exe, &stamped("100"), &exe));

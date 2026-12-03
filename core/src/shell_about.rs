@@ -6,7 +6,7 @@ use crate::text::Font;
 use crate::theme::{Era, Theme, rgb};
 use crate::window;
 
-const BANNER: &[u8; 413 * 77 * 3] = crate::art::exactly("about/banner", crate::art::Look::Win2000);
+const BANNER: crate::art::Pic = crate::art::pic_exactly::<{ 413 * 77 * 3 }>("about/banner", crate::art::Look::Win2000);
 
 fn position(x: i32, y: i32) -> (i32, i32) {
     (window::FRAME + (x * 6 + 2) / 4, window::CLIENT_Y + (y * 13 + 4) / 8)
@@ -47,7 +47,7 @@ pub(crate) fn paint(fb: &mut Framebuffer, era: Era, theme: &Theme, font: &Font, 
     let modern = era == Era::Win2000;
     let (x, first, info_y, value_x) = if modern { (70, 55, 142, 202) } else { (52, 11, 104, 184) };
     let (icon, separator, separator_width) = if modern {
-        for (i, &[r, g, b]) in BANNER.as_chunks::<3>().0.iter().enumerate() {
+        for (i, &[r, g, b]) in BANNER.bytes().as_chunks::<3>().0.iter().enumerate() {
             fb.set(
                 3 + (i % 413) as i32,
                 22 + (i / 413) as i32,

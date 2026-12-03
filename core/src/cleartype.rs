@@ -19,7 +19,7 @@ pub const MEASURED_INKS: [u8; 12] = [0x00, 0xFF, 0x6D, 0x57, 0x28, 0x45, 0x4B, 0
 /// byte `(i * 256 + b) * 7 + k`. Even the ends are Windows' own: a level of 0 does not always
 /// leave the background as it was, nor 6 give the ink (Windows' blend goes through tables that
 /// round: 282828 fully covered on white shows 272727, black on 111111 at level 0 shows 151515).
-const TABLE: &[u8] = crate::art::bytes("letters/cleartype-blend", crate::art::ANY);
+const TABLE: crate::art::Pic = crate::art::pic("letters/cleartype-blend", crate::art::ANY);
 
 /// Gamma 2.2 in linear light: a sixth-step coverage `k` of `ink` over `back`, one channel.
 pub fn by_gamma(ink: u8, back: u8, k: u8) -> u8 {

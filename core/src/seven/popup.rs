@@ -34,39 +34,39 @@ use crate::text::{Font, split_access_key};
 struct Pic {
     w: i32,
     h: i32,
-    bytes: &'static [u8],
+    bytes: crate::art::Pic,
 }
 
 impl Pic {
-    const fn new(w: i32, h: i32, bytes: &'static [u8]) -> Pic {
+    const fn new(w: i32, h: i32, bytes: crate::art::Pic) -> Pic {
         Pic { w, h, bytes }
     }
 
     fn px(&self, x: i32, y: i32) -> u32 {
         let i = ((y * self.w + x) * 4) as usize;
-        let b = self.bytes;
+        let b = self.bytes.bytes();
         u32::from_be_bytes([b[i + 3], b[i], b[i + 1], b[i + 2]])
     }
 }
 
-const BORDER: Pic = Pic::new(3, 3, crate::art::exactly::<{ 3 * 3 * 4 }>("seven/popup-border-975-pm", Look::Win7));
-const FACE: Pic = Pic::new(1, 1, crate::art::exactly::<4>("seven/popup-background-974-pm", Look::Win7));
-const GUTTER: Pic = Pic::new(3, 1, crate::art::exactly::<{ 3 * 4 }>("seven/popup-gutter-979-pm", Look::Win7));
-const ITEM: Pic = Pic::new(7, 21, crate::art::exactly::<{ 7 * 84 * 4 }>("seven/popup-item-980-pm", Look::Win7));
-const SEPARATOR: Pic = Pic::new(1, 6, crate::art::exactly::<{ 6 * 4 }>("seven/popup-separator-981-pm", Look::Win7));
-const CHECK_BACK: Pic = Pic::new(7, 7, crate::art::exactly::<{ 7 * 21 * 4 }>("seven/popup-check-back-978-pm", Look::Win7));
+const BORDER: Pic = Pic::new(3, 3, crate::art::pic_exactly::<{ 3 * 3 * 4 }>("seven/popup-border-975-pm", Look::Win7));
+const FACE: Pic = Pic::new(1, 1, crate::art::pic_exactly::<4>("seven/popup-background-974-pm", Look::Win7));
+const GUTTER: Pic = Pic::new(3, 1, crate::art::pic_exactly::<{ 3 * 4 }>("seven/popup-gutter-979-pm", Look::Win7));
+const ITEM: Pic = Pic::new(7, 21, crate::art::pic_exactly::<{ 7 * 84 * 4 }>("seven/popup-item-980-pm", Look::Win7));
+const SEPARATOR: Pic = Pic::new(1, 6, crate::art::pic_exactly::<{ 6 * 4 }>("seven/popup-separator-981-pm", Look::Win7));
+const CHECK_BACK: Pic = Pic::new(7, 7, crate::art::pic_exactly::<{ 7 * 21 * 4 }>("seven/popup-check-back-978-pm", Look::Win7));
 const CHECKS: [Pic; 2] = [
-    Pic::new(16, 16, crate::art::exactly::<{ 16 * 64 * 4 }>("seven/popup-check-96-pm", Look::Win7)),
-    Pic::new(18, 18, crate::art::exactly::<{ 18 * 72 * 4 }>("seven/popup-check-120-pm", Look::Win7)),
+    Pic::new(16, 16, crate::art::pic_exactly::<{ 16 * 64 * 4 }>("seven/popup-check-96-pm", Look::Win7)),
+    Pic::new(18, 18, crate::art::pic_exactly::<{ 18 * 72 * 4 }>("seven/popup-check-120-pm", Look::Win7)),
 ];
-const ARROW: Pic = Pic::new(9, 9, crate::art::exactly::<{ 9 * 18 * 4 }>("seven/popup-arrow-982-pm", Look::Win7));
-const CLOSE: Pic = Pic::new(11, 10, crate::art::exactly::<{ 11 * 20 * 4 }>("seven/popup-close-983-pm", Look::Win7));
-const MAXIMIZE: Pic = Pic::new(11, 10, crate::art::exactly::<{ 11 * 20 * 4 }>("seven/popup-maximize-984-pm", Look::Win7));
-const MINIMIZE: Pic = Pic::new(11, 10, crate::art::exactly::<{ 11 * 20 * 4 }>("seven/popup-minimize-985-pm", Look::Win7));
-const RESTORE: Pic = Pic::new(11, 10, crate::art::exactly::<{ 11 * 20 * 4 }>("seven/popup-restore-986-pm", Look::Win7));
-const LIST_FACE: Pic = Pic::new(5, 5, crate::art::exactly::<{ 5 * 5 * 4 }>("seven/stack-list-1045-pm", Look::Win7));
-const LIST_HOT: Pic = Pic::new(7, 14, crate::art::exactly::<{ 7 * 70 * 4 }>("seven/stack-list-hot-1034-pm", Look::Win7));
-const TIP: Pic = Pic::new(9, 22, crate::art::exactly::<{ 9 * 22 * 4 }>("seven/tooltip-881-pm", Look::Win7));
+const ARROW: Pic = Pic::new(9, 9, crate::art::pic_exactly::<{ 9 * 18 * 4 }>("seven/popup-arrow-982-pm", Look::Win7));
+const CLOSE: Pic = Pic::new(11, 10, crate::art::pic_exactly::<{ 11 * 20 * 4 }>("seven/popup-close-983-pm", Look::Win7));
+const MAXIMIZE: Pic = Pic::new(11, 10, crate::art::pic_exactly::<{ 11 * 20 * 4 }>("seven/popup-maximize-984-pm", Look::Win7));
+const MINIMIZE: Pic = Pic::new(11, 10, crate::art::pic_exactly::<{ 11 * 20 * 4 }>("seven/popup-minimize-985-pm", Look::Win7));
+const RESTORE: Pic = Pic::new(11, 10, crate::art::pic_exactly::<{ 11 * 20 * 4 }>("seven/popup-restore-986-pm", Look::Win7));
+const LIST_FACE: Pic = Pic::new(5, 5, crate::art::pic_exactly::<{ 5 * 5 * 4 }>("seven/stack-list-1045-pm", Look::Win7));
+const LIST_HOT: Pic = Pic::new(7, 14, crate::art::pic_exactly::<{ 7 * 70 * 4 }>("seven/stack-list-hot-1034-pm", Look::Win7));
+const TIP: Pic = Pic::new(9, 22, crate::art::pic_exactly::<{ 9 * 22 * 4 }>("seven/tooltip-881-pm", Look::Win7));
 
 /// The letters' colours: an entry, an unavailable one (Menu part 8's), the list's, a tooltip's.
 pub const TEXT: u32 = 0xFF00_0000;

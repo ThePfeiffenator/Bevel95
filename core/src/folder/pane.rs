@@ -750,7 +750,7 @@ pub fn content_width(t: &Tree, font: &Font, xp: bool) -> i32 {
 }
 
 /// Luna's TreeView glyph (9 x 9: the plus, then the minus).
-const XP_GLYPH: &[u8] = crate::art::exactly::<{ 9 * 18 * 4 }>("xp/tree-glyph", crate::art::Look::WinXp);
+const XP_GLYPH: crate::art::Pic = crate::art::pic_exactly::<{ 9 * 18 * 4 }>("xp/tree-glyph", crate::art::Look::WinXp);
 
 /// XP's selection: 316AC5 with white letters while the tree has the keyboard, else Luna's face
 /// ECE9D8 with black letters (`folder-tree-selection-unfocused`).

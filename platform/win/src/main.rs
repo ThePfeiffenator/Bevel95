@@ -112,6 +112,13 @@ fn main() {
         // them has taken it: the bar has not started.
         return;
     }
+    // The shared art file beside this copy (decisions.md, "The shared art file"), read whole and
+    // closed at once, for the jobs that start the bar and the diagnoses; never for `--restore`
+    // (above), `--uninstall` or the watchdog. Setup reads it if it is there and draws without it.
+    let art = match art_need(args.first().map(String::as_str)) {
+        ArtNeed::Needed => Some(bevel_winkit::art_file::load_at_start()),
+        ArtNeed::Never => None,
+    };
     // Never Bevel95's own folder as the working folder: what Run, an address bar or a program
     // started from the bar finds by a relative name (decisions.md, "Folder windows").
     bevel_winkit::shell::start_in_profile();
@@ -121,6 +128,10 @@ fn main() {
     // place; the watchdog's two short-lived jobs, which every start of the bar runs besides, write
     // none).
     if matches!(args.first().map(String::as_str), Some(a) if a.starts_with("--list-")) {
+        // (the diagnoses read icons, some of them the art file's)
+        if !art_ready(art.clone()) {
+            return;
+        }
         log::started();
     }
     let code = match args.first().map(String::as_str) {
@@ -135,6 +146,11 @@ fn main() {
                 start_failure::wait();
                 return; // the installed copy runs instead, or Setup was cancelled or removed it
             }
+            // The bar draws with the art file: without it, one plain message, nothing written, and
+            // Windows' taskbar untouched (the bar has not started).
+            if !art_ready(art) {
+                return;
+            }
             install_panic_hook();
             let code = bar::run();
             // The screen is given back: the check for a new version stops (review of brief 126, 5).
@@ -145,6 +161,9 @@ fn main() {
             code
         }
         Some("--after") => {
+            if !art_ready(art) {
+                return;
+            }
             watchdog::wait_for_place(number(1) as u32);
             install_panic_hook();
             let code = bar::run();
@@ -242,6 +261,37 @@ fn main() {
         }
     };
     std::process::exit(code as i32);
+}
+
+/// What a job of this program needs of the shared art file (decisions.md, "The shared art file").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ArtNeed {
+    /// The jobs that start the bar (Setup first, which draws without it) and the diagnoses
+    /// (`--list-...`, which read icons): read at the start, and needed before the bar starts.
+    Needed,
+    /// `--restore`, `--uninstall` (Windows' own message boxes), the watchdog: never read, so they
+    /// work as ever without it.
+    Never,
+}
+
+/// The art file's need of the job named by the first argument.
+fn art_need(first: Option<&str>) -> ArtNeed {
+    match first {
+        None | Some("--setup" | "--after") => ArtNeed::Needed,
+        Some(diagnosis) if diagnosis.starts_with("--list-") => ArtNeed::Needed,
+        _ => ArtNeed::Never,
+    }
+}
+
+/// Whether the bar may start as far as its pictures go: the art file read at the start (`art`),
+/// or else (Setup took the one file's own) its pictures handed over all the same. When neither,
+/// the one plain message (Windows' own box) and false: the process ends, having written nothing.
+fn art_ready(art: Option<Result<(), (bevel_core::art_file::Problem, std::path::PathBuf)>>) -> bool {
+    match art {
+        None => true,
+        Some(Err(_)) if bevel_core::art_file::available() => true,
+        Some(loaded) => bevel_winkit::art_file::start_with(loaded, bevel_winkit::art_file::tell),
+    }
 }
 
 /// Whether this start is `--restore` (the first argument that is not `PORTABLE_FLAG`): it then
@@ -452,5 +502,21 @@ mod tests {
         for other in [&[][..], &["--setup"], &["--after", "1"], &["--uninstall"], &["x", "--restore"]] {
             assert!(!super::is_restore(&args(other)), "{other:?}");
         }
+    }
+
+    /// The shared art file is read only by the jobs that start the bar and by the diagnoses;
+    /// `--restore`, `--uninstall` and the watchdog never read it, so they work without it as before
+    /// (and `--restore` goes to `restore_command` before even this is asked: the test above).
+    #[test]
+    fn only_the_bar_needs_the_art_file() {
+        use super::{ArtNeed, art_need};
+        for job in [None, Some("--setup"), Some("--after"), Some("--list-windows"), Some("--list-programs"), Some("--list-status")] {
+            assert_eq!(art_need(job), ArtNeed::Needed, "{job:?}");
+        }
+        for job in ["--restore", "--uninstall", "--watchdog", "--watchdog-launch", "--other"] {
+            assert_eq!(art_need(Some(job)), ArtNeed::Never, "{job}");
+        }
+        // Without a need nothing stops the job; a missing file stops the bar with the message.
+        assert!(super::art_ready(None));
     }
 }

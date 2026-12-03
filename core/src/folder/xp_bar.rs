@@ -169,16 +169,16 @@ pub fn layout(width: i32, frame: i32, font: &Font, titles: &[&str], above: i32, 
 }
 
 // Luna's and shell32's pictures (bevel-art `xp/folder-...`), looked up while the program is built.
-const REBAR_PIC: &[u8] = crate::art::exactly::<{ 320 * 13 * 4 }>("xp/folder-rebar", Look::WinXp);
-const BUTTON_PIC: &[u8] = crate::art::exactly::<{ 20 * 138 * 4 }>("xp/folder-button", Look::WinXp);
-const SPLIT_PIC: &[u8] = crate::art::exactly::<{ 24 * 138 * 4 }>("xp/folder-split", Look::WinXp);
-const DROPDOWN_PIC: &[u8] = crate::art::exactly::<{ 11 * 138 * 4 }>("xp/folder-split-dropdown", Look::WinXp);
-const GLYPH_PIC: &[u8] = crate::art::exactly::<{ 5 * 18 * 4 }>("xp/folder-split-glyph", Look::WinXp);
-const TOOLS_PIC: &[u8] = crate::art::exactly::<{ 24 * 288 * 4 }>("xp/folder-tools", Look::WinXp);
-const GO_PIC: &[u8] = crate::art::exactly::<{ 20 * 40 * 4 }>("xp/folder-go", Look::WinXp);
-const THROBBER_PIC: &[u8] = crate::art::exactly::<{ 22 * 22 * 4 }>("xp/folder-throbber", Look::WinXp);
-const COMBO_PIC: &[u8] = crate::art::exactly::<{ 15 * 64 * 4 }>("xp/folder-combo-button", Look::WinXp);
-const COMBO_GLYPH_PIC: &[u8] = crate::art::exactly::<{ 10 * 28 * 4 }>("xp/folder-combo-glyph", Look::WinXp);
+const REBAR_PIC: crate::art::Pic = crate::art::pic_exactly::<{ 320 * 13 * 4 }>("xp/folder-rebar", Look::WinXp);
+const BUTTON_PIC: crate::art::Pic = crate::art::pic_exactly::<{ 20 * 138 * 4 }>("xp/folder-button", Look::WinXp);
+const SPLIT_PIC: crate::art::Pic = crate::art::pic_exactly::<{ 24 * 138 * 4 }>("xp/folder-split", Look::WinXp);
+const DROPDOWN_PIC: crate::art::Pic = crate::art::pic_exactly::<{ 11 * 138 * 4 }>("xp/folder-split-dropdown", Look::WinXp);
+const GLYPH_PIC: crate::art::Pic = crate::art::pic_exactly::<{ 5 * 18 * 4 }>("xp/folder-split-glyph", Look::WinXp);
+const TOOLS_PIC: crate::art::Pic = crate::art::pic_exactly::<{ 24 * 288 * 4 }>("xp/folder-tools", Look::WinXp);
+const GO_PIC: crate::art::Pic = crate::art::pic_exactly::<{ 20 * 40 * 4 }>("xp/folder-go", Look::WinXp);
+const THROBBER_PIC: crate::art::Pic = crate::art::pic_exactly::<{ 22 * 22 * 4 }>("xp/folder-throbber", Look::WinXp);
+const COMBO_PIC: crate::art::Pic = crate::art::pic_exactly::<{ 15 * 64 * 4 }>("xp/folder-combo-button", Look::WinXp);
+const COMBO_GLYPH_PIC: crate::art::Pic = crate::art::pic_exactly::<{ 10 * 28 * 4 }>("xp/folder-combo-glyph", Look::WinXp);
 
 /// A part of the rebar, for the larger masters (`luna::master`'s way: one lookup, `master`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -197,7 +197,7 @@ pub enum Part {
 
 /// The 1x picture of a part (straight alpha, as stored).
 pub fn picture(part: Part) -> Icon {
-    let (bytes, w): (&[u8], i32) = match part {
+    let (bytes, w): (crate::art::Pic, i32) = match part {
         Part::Rebar => (REBAR_PIC, 320),
         Part::Button => (BUTTON_PIC, 20),
         Part::Split => (SPLIT_PIC, 24),

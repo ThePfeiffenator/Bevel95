@@ -6,6 +6,7 @@
 //! lookup while the program runs would put every picture of bevel-art into every program (about
 //! 1.6 MB each; `art/tests/one_place.rs` checks).
 
+pub(crate) use crate::art_file::Pic;
 pub(crate) use bevel_art::{Look, Rows};
 use bevel_art::{Art, Caption, Depth, Place};
 
@@ -24,12 +25,37 @@ pub(crate) const fn bytes(what: &str, look: Look) -> &'static [u8] {
     bytes_at(what, look, Depth::TrueColor)
 }
 
-/// A file's bytes at `depth`.
+/// A file's bytes at `depth`. Not for a picture of the shared art file (`bevel_art::IN_FILE`):
+/// its bytes are not inside the program (`pic`).
 pub(crate) const fn bytes_at(what: &str, look: Look, depth: Depth) -> &'static [u8] {
+    if bevel_art::file_place(what, look, depth).is_some() {
+        panic!("this picture is kept in the shared art file (bevel95.dat): look it up with art::pic");
+    }
     match find(what, look, depth) {
         Art::Bytes(b) => b,
         _ => panic!("not a file in bevel-art"),
     }
+}
+
+/// A file's picture (True Color), wherever it is kept: in the shared art file when the table
+/// says so (`bevel_art::IN_FILE`), else inside the program (`art_file::Pic`).
+pub(crate) const fn pic(what: &str, look: Look) -> Pic {
+    pic_at(what, look, Depth::TrueColor)
+}
+
+/// `pic` at `depth`.
+pub(crate) const fn pic_at(what: &str, look: Look, depth: Depth) -> Pic {
+    match bevel_art::file_place(what, look, depth) {
+        Some((place, len)) => Pic::in_file(place, len),
+        None => Pic::here(bytes_at(what, look, depth)),
+    }
+}
+
+/// `pic` of a file that must be exactly `N` bytes long (checked while the program is built).
+pub(crate) const fn pic_exactly<const N: usize>(what: &str, look: Look) -> Pic {
+    let p = pic(what, look);
+    assert!(p.len() == N, "a file in bevel-art of another size");
+    p
 }
 
 /// A file's bytes, which must be exactly `N` of them.

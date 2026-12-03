@@ -68,46 +68,46 @@ pub fn drive(kind: crate::folder::art::DriveKind) -> XpIcon {
 
 macro_rules! sizes {
     ($($size:literal => $key:literal),* $(,)?) => {
-        &[$(($size, const { crate::art::bytes($key, Look::WinXp) })),*]
+        &[$(($size, const { crate::art::pic($key, Look::WinXp) })),*]
     };
 }
 
-const FOLDER: &[(i32, &[u8])] = sizes![16 => "xp4/icon/folder-16", 32 => "xp4/icon/folder-32", 48 => "xp4/icon/folder-48"];
-const MY_COMPUTER: &[(i32, &[u8])] =
+const FOLDER: &[(i32, crate::art::Pic)] = sizes![16 => "xp4/icon/folder-16", 32 => "xp4/icon/folder-32", 48 => "xp4/icon/folder-48"];
+const MY_COMPUTER: &[(i32, crate::art::Pic)] =
     sizes![16 => "xp4/icon/my-computer-16", 24 => "xp4/icon/my-computer-24", 32 => "xp4/icon/my-computer-32", 48 => "xp4/icon/my-computer-48"];
-const MY_DOCUMENTS: &[(i32, &[u8])] =
+const MY_DOCUMENTS: &[(i32, crate::art::Pic)] =
     sizes![16 => "xp4/icon/my-documents-16", 24 => "xp4/icon/my-documents-24", 32 => "xp4/icon/my-documents-32", 48 => "xp4/icon/my-documents-48"];
-const CONTROL_PANEL: &[(i32, &[u8])] =
+const CONTROL_PANEL: &[(i32, crate::art::Pic)] =
     sizes![16 => "xp4/icon/control-panel-16", 24 => "xp4/icon/control-panel-24", 32 => "xp4/icon/control-panel-32", 48 => "xp4/icon/control-panel-48"];
-const NETWORK: &[(i32, &[u8])] =
+const NETWORK: &[(i32, crate::art::Pic)] =
     sizes![16 => "xp4/icon/my-network-places-16", 32 => "xp4/icon/my-network-places-32", 48 => "xp4/icon/my-network-places-48"];
-const BIN_EMPTY: &[(i32, &[u8])] =
+const BIN_EMPTY: &[(i32, crate::art::Pic)] =
     sizes![16 => "xp4/icon/recycle-bin-empty-16", 32 => "xp4/icon/recycle-bin-empty-32", 48 => "xp4/icon/recycle-bin-empty-48"];
-const BIN_FULL: &[(i32, &[u8])] =
+const BIN_FULL: &[(i32, crate::art::Pic)] =
     sizes![16 => "xp4/icon/recycle-bin-full-16", 32 => "xp4/icon/recycle-bin-full-32", 48 => "xp4/icon/recycle-bin-full-48"];
-const FLOPPY: &[(i32, &[u8])] = sizes![16 => "xp4/icon/drive-floppy-16", 32 => "xp4/icon/drive-floppy-32", 48 => "xp4/icon/drive-floppy-48"];
-const FIXED: &[(i32, &[u8])] = sizes![16 => "xp4/icon/drive-fixed-16", 32 => "xp4/icon/drive-fixed-32", 48 => "xp4/icon/drive-fixed-48"];
-const CD: &[(i32, &[u8])] = sizes![16 => "xp4/icon/drive-cd-16", 32 => "xp4/icon/drive-cd-32", 48 => "xp4/icon/drive-cd-48"];
-const TEXT: &[(i32, &[u8])] = sizes![16 => "xp4/icon/file-text-16", 32 => "xp4/icon/file-text-32", 48 => "xp4/icon/file-text-48"];
-const UNKNOWN: &[(i32, &[u8])] = sizes![16 => "xp4/icon/file-unknown-16", 32 => "xp4/icon/file-unknown-32", 48 => "xp4/icon/file-unknown-48"];
-const PROGRAM: &[(i32, &[u8])] = sizes![16 => "xp4/icon/file-program-16", 32 => "xp4/icon/file-program-32", 48 => "xp4/icon/file-program-48"];
-const EXPLORER: &[(i32, &[u8])] =
+const FLOPPY: &[(i32, crate::art::Pic)] = sizes![16 => "xp4/icon/drive-floppy-16", 32 => "xp4/icon/drive-floppy-32", 48 => "xp4/icon/drive-floppy-48"];
+const FIXED: &[(i32, crate::art::Pic)] = sizes![16 => "xp4/icon/drive-fixed-16", 32 => "xp4/icon/drive-fixed-32", 48 => "xp4/icon/drive-fixed-48"];
+const CD: &[(i32, crate::art::Pic)] = sizes![16 => "xp4/icon/drive-cd-16", 32 => "xp4/icon/drive-cd-32", 48 => "xp4/icon/drive-cd-48"];
+const TEXT: &[(i32, crate::art::Pic)] = sizes![16 => "xp4/icon/file-text-16", 32 => "xp4/icon/file-text-32", 48 => "xp4/icon/file-text-48"];
+const UNKNOWN: &[(i32, crate::art::Pic)] = sizes![16 => "xp4/icon/file-unknown-16", 32 => "xp4/icon/file-unknown-32", 48 => "xp4/icon/file-unknown-48"];
+const PROGRAM: &[(i32, crate::art::Pic)] = sizes![16 => "xp4/icon/file-program-16", 32 => "xp4/icon/file-program-32", 48 => "xp4/icon/file-program-48"];
+const EXPLORER: &[(i32, crate::art::Pic)] =
     sizes![16 => "xp4/icon/windows-explorer-16", 32 => "xp4/icon/windows-explorer-32", 48 => "xp4/icon/windows-explorer-48"];
-const FOLDER_OPEN: &[(i32, &[u8])] = sizes![16 => "xp4/icon/folder-open-16", 32 => "xp4/icon/folder-open-32", 48 => "xp4/icon/folder-open-48"];
-const DESKTOP: &[(i32, &[u8])] = sizes![16 => "xp4/icon/task-desktop-16", 32 => "xp4/icon/desktop-32", 48 => "xp4/icon/desktop-48"];
-const REMOVABLE: &[(i32, &[u8])] =
+const FOLDER_OPEN: &[(i32, crate::art::Pic)] = sizes![16 => "xp4/icon/folder-open-16", 32 => "xp4/icon/folder-open-32", 48 => "xp4/icon/folder-open-48"];
+const DESKTOP: &[(i32, crate::art::Pic)] = sizes![16 => "xp4/icon/task-desktop-16", 32 => "xp4/icon/desktop-32", 48 => "xp4/icon/desktop-48"];
+const REMOVABLE: &[(i32, crate::art::Pic)] =
     sizes![16 => "xp4/icon/drive-removable-16", 32 => "xp4/icon/drive-removable-32", 48 => "xp4/icon/drive-removable-48"];
-const NET_DRIVE: &[(i32, &[u8])] = sizes![16 => "xp4/icon/drive-network-16", 32 => "xp4/icon/drive-network-32", 48 => "xp4/icon/drive-network-48"];
-const FLOPPY_525: &[(i32, &[u8])] = sizes![16 => "xp4/icon/drive-525-16", 32 => "xp4/icon/drive-525-32", 48 => "xp4/icon/drive-525-48"];
-const PRINTERS: &[(i32, &[u8])] = sizes![16 => "xp4/icon/printers-16", 32 => "xp4/icon/printers-32", 48 => "xp4/icon/printers-48"];
-const ARROW: &[(i32, &[u8])] = sizes![16 => "xp4/icon/shortcut-arrow-16", 32 => "xp4/icon/shortcut-arrow-32"];
-const CALCULATOR: &[(i32, &[u8])] = sizes![16 => "xp4/icon/calculator-16", 32 => "xp4/icon/calculator-32", 48 => "xp4/icon/calculator-48"];
-const MINESWEEPER: &[(i32, &[u8])] =
+const NET_DRIVE: &[(i32, crate::art::Pic)] = sizes![16 => "xp4/icon/drive-network-16", 32 => "xp4/icon/drive-network-32", 48 => "xp4/icon/drive-network-48"];
+const FLOPPY_525: &[(i32, crate::art::Pic)] = sizes![16 => "xp4/icon/drive-525-16", 32 => "xp4/icon/drive-525-32", 48 => "xp4/icon/drive-525-48"];
+const PRINTERS: &[(i32, crate::art::Pic)] = sizes![16 => "xp4/icon/printers-16", 32 => "xp4/icon/printers-32", 48 => "xp4/icon/printers-48"];
+const ARROW: &[(i32, crate::art::Pic)] = sizes![16 => "xp4/icon/shortcut-arrow-16", 32 => "xp4/icon/shortcut-arrow-32"];
+const CALCULATOR: &[(i32, crate::art::Pic)] = sizes![16 => "xp4/icon/calculator-16", 32 => "xp4/icon/calculator-32", 48 => "xp4/icon/calculator-48"];
+const MINESWEEPER: &[(i32, crate::art::Pic)] =
     sizes![16 => "xp4/icon/minesweeper-16", 32 => "xp4/icon/minesweeper-32", 48 => "xp4/icon/minesweeper-48"];
-const SOLITAIRE: &[(i32, &[u8])] = sizes![16 => "xp4/icon/solitaire-16", 32 => "xp4/icon/solitaire-32", 48 => "xp4/icon/solitaire-48"];
-const NOTEPAD: &[(i32, &[u8])] = sizes![16 => "xp4/icon/notepad-16", 32 => "xp4/icon/notepad-32", 48 => "xp4/icon/notepad-48"];
-const INTERNET: &[(i32, &[u8])] = sizes![16 => "xp4/icon/internet-16", 32 => "xp4/icon/internet-32", 48 => "xp4/icon/internet-48"];
-const E_MAIL: &[(i32, &[u8])] = sizes![16 => "xp4/icon/e-mail-16", 32 => "xp4/icon/e-mail-32", 48 => "xp4/icon/e-mail-48"];
+const SOLITAIRE: &[(i32, crate::art::Pic)] = sizes![16 => "xp4/icon/solitaire-16", 32 => "xp4/icon/solitaire-32", 48 => "xp4/icon/solitaire-48"];
+const NOTEPAD: &[(i32, crate::art::Pic)] = sizes![16 => "xp4/icon/notepad-16", 32 => "xp4/icon/notepad-32", 48 => "xp4/icon/notepad-48"];
+const INTERNET: &[(i32, crate::art::Pic)] = sizes![16 => "xp4/icon/internet-16", 32 => "xp4/icon/internet-32", 48 => "xp4/icon/internet-48"];
+const E_MAIL: &[(i32, crate::art::Pic)] = sizes![16 => "xp4/icon/e-mail-16", 32 => "xp4/icon/e-mail-32", 48 => "xp4/icon/e-mail-48"];
 
 /// XP's own picture for one of Bevel95's own programs (`file`, as in `programs::OWN_PROGRAMS`), or
 /// `None` where XP's is not among the pictures cut (Paint: the 2000 look's stays, PROVISIONAL).

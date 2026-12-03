@@ -11,6 +11,18 @@ license.workspace = true
 [dependencies]
 bevel-art = { path = "../art" }
 
+# build.rs works out the fingerprint every program expects of the shared art file (bevel95.dat).
+[build-dependencies]
+bevel-art = { path = "../art" }
+
+[features]
+# Only for the tests: the shared art file's pictures are taken from bevel-art itself, so no test
+# needs a bevel95.dat (src/art_file). Never on in a released program: switched on only by the
+# dev-dependencies (this crate's own below, and bevel-winkit's feature `test-scratch`).
+builtin-art = []
+
 [dev-dependencies]
 # Only used by tests, to read and write golden images.
 png = "=0.18.1"
+# This crate's own tests (and examples) take the art file's pictures from bevel-art.
+bevel-core = { path = ".", features = ["builtin-art"] }

@@ -252,12 +252,16 @@ pub fn decide_quietly(args: &mut Vec<String>, unflagged: Told) -> Home {
 }
 
 /// A companion program's first step (`decide_at_start` for a start by the person or a flagged
-/// one): its arguments without `PORTABLE_FLAG`; `None` when its data folder is not known, or a
-/// settings.txt beside its copy could not be read (`companion_home`: the message was shown), and
-/// it must end at once.
+/// one, then its copy's shared art file, `art_file::load_at_start`): its arguments without
+/// `PORTABLE_FLAG`; `None` when its data folder is not known, a settings.txt beside its copy could
+/// not be read (`companion_home`), or the art file is missing or does not fit (the message was
+/// shown in each case, nothing was written), and it must end at once.
 pub fn program_start() -> Option<Vec<String>> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    decide_at_start_as(&mut args, Told::Ask, true).then_some(args)
+    if !decide_at_start_as(&mut args, Told::Ask, true) {
+        return None;
+    }
+    crate::art_file::start_with(crate::art_file::load_at_start(), crate::art_file::tell).then_some(args)
 }
 
 /// This run's data folder as decided (at the start; a library's tests, which have no start, decide
@@ -292,7 +296,7 @@ fn is_programs(dir: &Path) -> bool {
 
 /// The folder of the copy `dir` (an exe's folder) belongs to: the folder above `programs\` when
 /// that holds bevel95.exe, else `dir` itself (the bar's own, or the flat layout).
-fn copy_folder(dir: &Path) -> PathBuf {
+pub(crate) fn copy_folder(dir: &Path) -> PathBuf {
     match dir.parent() {
         Some(root) if is_programs(dir) && root.join("bevel95.exe").is_file() => root.to_path_buf(),
         _ => dir.to_path_buf(),

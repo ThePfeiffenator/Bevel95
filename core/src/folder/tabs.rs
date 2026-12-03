@@ -328,7 +328,7 @@ pub fn paint_hot(fb: &mut Framebuffer, theme: &Theme, font: &Font, era: Era, row
     }
 }
 
-const XP_TAB: &[u8] = crate::art::exactly::<{ 18 * 90 * 4 }>("xp/tab-item", crate::art::Look::WinXp);
+const XP_TAB: crate::art::Pic = crate::art::pic_exactly::<{ 18 * 90 * 4 }>("xp/tab-item", crate::art::Look::WinXp);
 const XP_FACE: u32 = 0xFFEC_E9D8;
 const XP_PANE_EDGE: u32 = 0xFF91_9B9C;
 

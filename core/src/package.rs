@@ -7,8 +7,10 @@
 //! `pack`):
 //! - the bar's program, unchanged, from byte 0;
 //! - each companion's program, one after the other;
+//! - the shared art file (`ART`, `bevel95.dat`: decisions.md, "The shared art file");
 //! - the index: lines of text, `Bevel95 package 1`, then one `file <name> <offset> <length>
-//!   <sha-256>` per program (the bar first, at offset 0; companions as `programs/<file>`);
+//!   <sha-256>` per file (the bar first, at offset 0; companions as `programs/<file>`; the art
+//!   file as `bevel95.dat`);
 //! - the trailer, the last 32 bytes: `MAGIC`, then the index's offset and length (8 bytes each,
 //!   little-endian).
 //!
@@ -34,13 +36,26 @@ pub struct Entry {
     pub sha256: [u8; 32],
 }
 
+/// The shared art file's name in the index (and in the installed folder, beside the bar):
+/// `art_file::FILE_NAME`.
+pub const ART: &str = crate::art_file::FILE_NAME;
+
 /// The bar's bytes followed by `programs` (each `(file name, bytes)`, installed as
 /// `programs\<file name>`), the index and the trailer.
 pub fn pack(bar: &[u8], programs: &[(&str, &[u8])]) -> Vec<u8> {
+    pack_with_art(bar, programs, None)
+}
+
+/// `pack`, with the shared art file (`ART`, installed beside the bar) after the programs.
+pub fn pack_with_art(bar: &[u8], programs: &[(&str, &[u8])], art: Option<&[u8]>) -> Vec<u8> {
     let mut out = bar.to_vec();
     let mut index = format!("{HEADER}\nfile {BAR} 0 {} {}\n", bar.len(), hex(&sha256(bar)));
     for (file, bytes) in programs {
         index.push_str(&format!("file programs/{file} {} {} {}\n", out.len(), bytes.len(), hex(&sha256(bytes))));
+        out.extend_from_slice(bytes);
+    }
+    if let Some(bytes) = art {
+        index.push_str(&format!("file {ART} {} {} {}\n", out.len(), bytes.len(), hex(&sha256(bytes))));
         out.extend_from_slice(bytes);
     }
     let index_offset = out.len() as u64;
@@ -99,10 +114,10 @@ pub fn entries(data: &[u8]) -> Result<Option<Vec<Entry>>, String> {
     }
 }
 
-/// `bevel95.exe` or `programs/<letters, digits and dashes>.exe`: nothing that could reach outside
-/// the folder it is unpacked into.
+/// `bevel95.exe`, `bevel95.dat` or `programs/<letters, digits and dashes>.exe`: nothing that could
+/// reach outside the folder it is unpacked into.
 fn good_name(name: &str) -> bool {
-    if name == BAR {
+    if name == BAR || name == ART {
         return true;
     }
     let Some(file) = name.strip_prefix("programs/").and_then(|f| f.strip_suffix(".exe")) else { return false };
@@ -262,6 +277,16 @@ mod tests {
         // A program as built is no package.
         assert_eq!(unpack(&bar).unwrap(), None);
         assert!(!is_packed(b"short"));
+        // The shared art file goes after the programs, under its own name, fingerprinted alike.
+        let with_art = pack_with_art(&bar, &[("minefield.exe", b"MZ the game")], Some(b"the pictures"));
+        let files = unpack(&with_art).unwrap().unwrap();
+        let names: Vec<&str> = files.iter().map(|(e, _)| e.name.as_str()).collect();
+        assert_eq!(names, ["bevel95.exe", "programs/minefield.exe", "bevel95.dat"]);
+        assert_eq!(files[2].1, b"the pictures");
+        let mut damaged = with_art.clone();
+        let at = with_art.windows(12).position(|w| w == b"the pictures").unwrap();
+        damaged[at] ^= 1;
+        assert_eq!(unpack(&damaged).unwrap_err(), "bevel95.dat does not match its fingerprint");
     }
 
     #[test]
@@ -282,7 +307,8 @@ mod tests {
         for bad in ["programs/../x.exe", "..\\x.exe", "programs/x.dll", "c:/x.exe", "programs/.exe", "programs/X.exe"] {
             assert!(!good_name(bad), "{bad}");
         }
-        assert!(good_name("programs/bevel-help.exe") && good_name("bevel95.exe"));
+        assert!(good_name("programs/bevel-help.exe") && good_name("bevel95.exe") && good_name("bevel95.dat"));
+        assert!(!good_name("programs/bevel95.dat") && !good_name("other.dat"));
         let mut renamed = package.clone();
         let at = renamed.windows(11).position(|w| w == b"/solitaire.").unwrap();
         renamed[at + 1..at + 3].copy_from_slice(b"..");

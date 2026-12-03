@@ -5,8 +5,9 @@
 #     code that no commit holds, under a commit's name)
 #   - runs `cargo test --workspace` and Clippy as GitHub's check does, and refuses on a failure
 #   - builds every program in release mode
-#   - appends the nine companions to the bar's own program, each with its SHA-256 fingerprint
-#     (core/src/package.rs says how; core/examples/pack.rs does it and reads the result back)
+#   - makes the shared art file bevel95.dat (core/examples/artfile.rs)
+#   - appends the nine companions and the art file to the bar's own program, each with its SHA-256
+#     fingerprint (core/src/package.rs says how; core/examples/pack.rs does it and reads the result back)
 #   - writes it to private\dist\<build>\Bevel95-<version>.exe and prints its size and SHA-256
 # Nothing is installed, started or published, and nothing that is already in private\ is changed:
 # if that file exists, the script stops (move it away first).
@@ -68,12 +69,17 @@ foreach ($file in $files) { if (!(Test-Path -LiteralPath $file -PathType Leaf)) 
 # packing checks again (core/examples/pack.rs).
 . (Join-Path $PSScriptRoot "no-test-build.ps1")
 Assert-NoTestBuild $files "packed"
-$built = @($files | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash })
+# The shared art file (docs/decisions.md, "The shared art file"), made by its one maker from this
+# build's pictures and the bar's build stamp; the one file carries it once, after the companions.
+$art = Join-Path $release "bevel95.dat"
+& $cargo run --quiet --release --manifest-path $manifest -p bevel-core --example artfile -- $art (Join-Path $release "bevel95.exe")
+if ($LASTEXITCODE -ne 0) { throw "The art file could not be made; no release was made." }
+$built = @(@($files) + $art | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash })
 
 New-Item -ItemType Directory -Force $dist | Out-Null
-& $cargo run --quiet --release --manifest-path $manifest -p bevel-core --example pack -- $out @files
+& $cargo run --quiet --release --manifest-path $manifest -p bevel-core --example pack -- $out @files $art
 if ($LASTEXITCODE -ne 0) { throw "The one file could not be made." }
-$packed = @($files | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash })
+$packed = @(@($files) + $art | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash })
 if (($built -join '|') -ne ($packed -join '|')) {
     Remove-Item -LiteralPath $out -ErrorAction SilentlyContinue
     throw "Refused: a program in the build folder changed between the build and the packing (another build?); the one file was taken away. Run the release again."
@@ -107,6 +113,7 @@ try {
     if ($LASTEXITCODE -ne 0 -or $time -lt 315532800) { throw "The commit's time could not be read; no zip was made." }
     $when = [DateTimeOffset]::FromUnixTimeSeconds($time)
     $entries = @(, @("bevel95.exe", (Join-Path $release "bevel95.exe")))
+    $entries += , @("bevel95.dat", $art)
     foreach ($c in $companions) { $entries += , @("programs/$c", (Join-Path $release $c)) }
     $entries += , @("settings.txt", $settings)
     Add-Type -AssemblyName System.IO.Compression

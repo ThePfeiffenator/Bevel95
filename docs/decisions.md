@@ -6020,6 +6020,87 @@ builds currently don't sit next to a pile of files"), but what was taken from Wi
   moved: 729 cases with no differing pixel, one skipped for a missing capture as before
   (win2000-calculator-sci-menu-help). Installed: the bar started through Explorer, its log clean.
 
+## The shared art file, `bevel95.dat` (2026-12-03, the owner: the first size step, "one shared art file with a version stamp")
+Each of the ten programs carried about 3.4 MB of the same pictures (the XP window masters every
+window can wear, Windows 7's Segoe letters and menu pictures, which the shared menu painter can
+draw, the larger letters), Paint and the bar each the classic wallpapers: 80.2 MB installed at
+a26e315 (`private/probes/size/report.md`, `private/probes/artfile`). Now those pictures are kept
+once, in a file beside `bevel95.exe`. Not compressed (packed programs make Windows Defender's
+false alarms worse, GitHub issue 14); no new crate.
+- **What is in it: one table decides, by the picture's name** (`bevel_art::IN_FILE`, in
+  `art/src/lib.rs`): every file (`Art::Bytes`) named `xp/...`, `xp4/...`, `seven/...` (the XP and
+  7 styles: the classic looks need none of it), `letters/...` (every stored face and size but
+  the classic looks' own four, `IN_EVERY_PROGRAM`: MS Sans Serif and Tahoma 11 px, regular and
+  bold), `wallpaper/...`, and the shared sheets `file-icons/sheet`, `explorer/sheet`, `web/sheet`
+  and 2000's `about/banner`. Chosen by measurement (`private/probes/artfile/presence.ps1`: which
+  art file is inside which program): what all or several programs carried alike. Pictures
+  written as text (`Rows`), palettes and tables stay in the programs, and so does every picture
+  only one program uses (the games' cards and tiles, the bar's classic pictures): moving those
+  would not make the whole smaller, only every start slower.
+- **How the core names them**: `core::art::pic(what, look)` (and `pic_at`, `pic_exactly::<N>`),
+  looked up while the program is built like every other picture, gives a `art_file::Pic`: the bytes
+  themselves for a picture kept in the program, or for one of the file's its place in the file and
+  its length (`bevel_art::file_place`, worked out once in a table, `PLACES`, so a lookup costs no
+  more than `get`). `art::bytes` refuses a picture of the file while the program is built ("look it
+  up with art::pic"), so none can slip back into the programs. A `Pic` gives its bytes when drawn
+  (`Deref`, `AsRef`, `bytes()`): a table lookup, no copy.
+- **The file** (`core/src/art_file/format.rs`): a 128-byte header (16 bytes `Bevel95 art file`, the
+  format number 1, the number of pictures, the contents' length, the contents' fingerprint, the
+  build stamp of the bar it goes with as text), then the contents: an index (offset and length of
+  each picture) and the pictures in `bevel_art::file_entries`' order. The fingerprint is XXH64 of
+  the contents (checked against XXH64's published answers): about a millisecond for the whole file
+  at every start, where SHA-256 took 40 ms on the owner's PC. Every program has the fingerprint it
+  expects compiled in (`core/build.rs` works it out from bevel-art with the same layout code, a
+  build-dependency on bevel-art); the stamp is not part of it, so a rebuild of the same pictures
+  fits the same file.
+- **One place makes it**: `core/examples/artfile.rs` (`artfile <out> <bevel95.exe>`, the stamp read
+  from the bar; `--check`). `tools\install.ps1` makes it beside the built bar (so a copy as built
+  runs) and installs it before the programs; `tools\release.ps1` makes it, packs it into the one
+  file and puts it into the portable zip; GitHub's check makes it after the release build. The same
+  source and bar give the same bytes (a test, and two runs compared).
+- **Who reads it**: every program at its start, before anything is written: the companions in
+  `winkit::log::program_start` (after the data folder is decided), the bar in `main` for the jobs
+  that start it and the diagnoses (`art_need`). `winkit::art_file::load_at_start` reads the file
+  beside the copy's `bevel95.exe` (`place_for`: a companion in `programs\` one folder up, a flat
+  copy beside itself) whole, closes it, checks it and hands it to the core once
+  (`art_file::install`, kept for the run). No handle stays open and nothing reads it again: an
+  update can replace it while an old game runs, and that game never sees the new file. A file that
+  is missing, cannot be read, is cut short, damaged, of another layout or of another version gives
+  ONE message in Windows' own box (`art_file::message`: what is wrong, where it belongs, "Run the
+  Bevel95 installer again to repair it. Nothing was changed.") and the program ends, writing
+  nothing, not even the log. PROVISIONAL: the words.
+- **What works without it, as before**: `--restore` (it runs before the file is even asked about:
+  `is_restore`, then `art_need` says `Never`), `--uninstall` (Windows' own message boxes), the
+  watchdog, the start-failure box and the panic path (Windows' own box; nothing of Bevel95's
+  drawing), and Setup's windows before anything is installed: the one file brings its own art file
+  and hands it to the core when none is beside it (`install::setup`), and wherever no file is to be
+  had a window under the XP style keeps the 2000 look's classic frame (`winkit::look::xp_frame`),
+  which needs none of the file's pictures (`core/tests/art_file_absent.rs` draws every Setup page
+  and the look's message box in the three looks at every depth with the file refused). The classic
+  looks' letters stay in every program for this.
+- **The tests need no file**: a build for the tests takes the file's pictures from bevel-art itself
+  (core's feature `builtin-art`, switched on only by dev-dependencies: core's own and winkit's
+  `test-scratch`); `art_file::without_file` refuses them on one thread, for the test above. GitHub's
+  runner has no `private\` and no installed copy.
+- **Setup**: the one file carries the art file once (`package::pack_with_art`, its own SHA-256 in
+  the index like the companions'; `package::ART` is an allowed name), and `Bundle` takes it only
+  when it fits its bar (`art_file::check`; a one file whose art file does not fit is "damaged", one
+  without it, or a copy as built without a fitting one beside it, "incomplete"). It is written
+  through the same staging as the programs (`<file>.<pid>.tmp`, now with the whole name kept, as
+  `bevel95.exe` and `bevel95.dat` are staged side by side). **Order on Install and Update: the art
+  file first, the bar right after, the companions last** (`commit_art`, a few tries while a starting
+  program reads the old one). On Update no bar runs then (it was closed and waited for); a game the
+  person starts in those milliseconds meets a file that does not fit it and says so, and a running
+  game keeps the pictures it read. If the bar then cannot be replaced, the old art file is put back
+  (or the new one taken away when there was none: `put_back_art`), so the old bar still fits its
+  pictures. A companion left old because it was running (Setup names it, as before) meets the new
+  file at its next start and says so until Setup runs again. An installed copy whose art file is
+  missing or other is not "the same copy": the one file offers Update, which repairs it. Remove
+  takes the file away; Windows' list of installed apps counts it in the size.
+- Not done: compressing the installer (step 1 of the size report) and LTO (step 3), the owner's to
+  decide separately. A lone companion copied away from its copy no longer starts by itself (it
+  needs its `bevel95.dat`).
+
 ## Every picture from the owner's own Windows (2026-11-18, groundwork for sharing)
 The owner: "why are we taking "the 16x16 Start flag come from RetroBar" if that's actually a windows
 icon?" A few early pictures reached the project through someone else's file or published

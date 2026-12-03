@@ -157,9 +157,9 @@ pub fn picture(era: Era, depth: Depth, kind: Kind, id: &str, small: bool) -> Opt
     named(era, depth, name, small)
 }
 
-const SHEET_95: &[u8] = art::bytes("file-icons/sheet", Look::Win95);
-const SHEET_98: &[u8] = art::bytes("file-icons/sheet", Look::Win98);
-const SHEET_2000: &[u8] = art::bytes("file-icons/sheet", Look::Win2000);
+const SHEET_95: art::Pic = art::pic("file-icons/sheet", Look::Win95);
+const SHEET_98: art::Pic = art::pic("file-icons/sheet", Look::Win98);
+const SHEET_2000: art::Pic = art::pic("file-icons/sheet", Look::Win2000);
 const TRUE_95: &[Place] = art::places("file-icons/places", Look::Win95);
 const TRUE_98: &[Place] = art::places("file-icons/places", Look::Win98);
 const TRUE_2000: &[Place] = art::places("file-icons/places", Look::Win2000);
@@ -168,11 +168,11 @@ const SIXTEEN_2000: &[Place] = art::places_at("file-icons/places", Look::Win2000
 
 fn sheet(era: Era, depth: Depth) -> (&'static [u8], &'static [Place]) {
     match (era, depth.reduced()) {
-        (Era::Win95, _) => (SHEET_95, TRUE_95),
-        (Era::Win98, false) => (SHEET_98, TRUE_98),
-        (Era::Win98, true) => (SHEET_98, SIXTEEN_98),
-        (Era::Win2000, false) => (SHEET_2000, TRUE_2000),
-        (Era::Win2000, true) => (SHEET_2000, SIXTEEN_2000),
+        (Era::Win95, _) => (SHEET_95.bytes(), TRUE_95),
+        (Era::Win98, false) => (SHEET_98.bytes(), TRUE_98),
+        (Era::Win98, true) => (SHEET_98.bytes(), SIXTEEN_98),
+        (Era::Win2000, false) => (SHEET_2000.bytes(), TRUE_2000),
+        (Era::Win2000, true) => (SHEET_2000.bytes(), SIXTEEN_2000),
     }
 }
 

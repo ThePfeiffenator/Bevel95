@@ -1,6 +1,7 @@
 # install.ps1: builds Bevel95 and installs it for everyday use.
 #   - copies the program to %LOCALAPPDATA%\Bevel95\bevel95.exe (next to settings.txt and the log),
-#     and its bundled applications in the programs subfolder
+#     the shared art file bevel95.dat beside it, and its bundled applications in the programs
+#     subfolder
 #   - puts two shortcuts on the desktop: "Bevel95" (start it) and
 #     "Restore Windows taskbar" (the emergency button: bevel95 --restore)
 # If Bevel95 is running, it is closed first (a running program can't be replaced; closing
@@ -34,6 +35,12 @@ foreach ($file in @("bevel95.exe") + $programs) {
 # Never a program built by cargo test (the third safety review of 2026-11-18, suspected 1).
 . (Join-Path $PSScriptRoot "no-test-build.ps1")
 Assert-NoTestBuild (@("bevel95.exe") + $programs | ForEach-Object { Join-Path $release $_ }) "installed"
+# The shared art file every program reads at its start (docs/decisions.md, "The shared art file"),
+# made by its one maker (core/examples/artfile.rs) from this build's pictures, beside the built bar
+# (so the copy as built runs too). It is installed before the programs, which need it.
+$art = Join-Path $release "bevel95.dat"
+& $cargo run --quiet --release --manifest-path $manifest -p bevel-core --example artfile -- $art $built
+if ($LASTEXITCODE -ne 0) { Write-Host "The art file could not be made; nothing was installed."; exit 1 }
 # One installed copy. A program started from a packaged (MSIX) app, such as the Claude desktop
 # app, does not always write where it says: a folder it creates at the top of %LOCALAPPDATA%
 # lands in that app's private area (Packages\<the app's package>\LocalCache\Local), and from then on everything it writes at the top of
@@ -142,6 +149,7 @@ function Remove-LegacyMedia([string]$destination) {
         }
     } finally { $sha.Dispose() }
 }
+Install-Program $art (Join-Path $dir "bevel95.dat")
 foreach ($program in $programs) {
     $destination = Join-Path $programDir $program
     # The web browser while a window of it is open: its program and the web engine's helper
@@ -205,7 +213,7 @@ Remove-LegacyMedia $release
 # like "folders.exe~RF1669db9a.TMP" (Windows' backup of the replaced file, still in use then).
 # Such leftovers of Bevel95's own six programs go at the next install; one still in use stays.
 function Remove-ReplaceLeftovers([string]$folder) {
-    $names = @("bevel95.exe") + $programs
+    $names = @("bevel95.exe", "bevel95.dat") + $programs
     $pattern = '^(' + (($names | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')~RF[0-9a-f]+\.TMP$'
     Get-ChildItem -LiteralPath $folder -File -Force -ErrorAction SilentlyContinue |
         Where-Object { $_.Name -match $pattern -and !($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } |
@@ -230,7 +238,7 @@ function Set-Shortcut([string]$name, [string]$arguments, [string]$description) {
 Set-Shortcut "Bevel95" "" "Start the Windows 95-style taskbar"
 Set-Shortcut "Restore Windows taskbar" "--restore" "Close Bevel95 and bring back the Windows taskbar"
 
-foreach ($file in @($installed) + @($programs | ForEach-Object { Join-Path $programDir $_ })) {
+foreach ($file in @($installed, (Join-Path $dir "bevel95.dat")) + @($programs | ForEach-Object { Join-Path $programDir $_ })) {
     $item = Get-Item -LiteralPath $file
     Write-Host ("Installed {0} ({1:N0} bytes, built {2:yyyy-MM-dd HH:mm})" -f $item.FullName, $item.Length, $item.LastWriteTime)
 }

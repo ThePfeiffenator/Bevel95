@@ -120,6 +120,8 @@ fn runtime_lookup(text: &str) -> Option<String> {
     const CALLS: &[&str] = &[
         "art::rows(", "art::rows_at(", "art::bytes(", "art::bytes_at(", "art::exactly(", "art::colors(",
         "art::captions(", "art::places(", "art::places_at(", "art::text(", "ClassicIcon::art(", "Drawing::art(", "Banner::art(", "bevel_art::get(",
+        // The shared art file's lookups (`art::pic`): looked up while building too, by place.
+        "art::pic(", "art::pic_at(", "art::pic_exactly(", "bevel_art::file_place(",
     ];
     let mut in_const_fn = false;
     let mut item_open = false; // a const or static item whose value goes on over more lines
@@ -164,6 +166,27 @@ fn pictures_are_looked_up_while_building() {
     assert!(runtime_lookup("fn f() {\n    let b = const { art::bytes(\"x\", Look::Win95) };\n}\n").is_none());
     assert!(runtime_lookup("const B: &[u8] =\n    art::bytes(\"x\", Look::Win95);\n").is_none());
     assert!(runtime_lookup("static F: LazyLock<Font> =\n    LazyLock::new(|| load(art::bytes(\"x\", Look::Win98)));\n").is_some());
+    assert!(runtime_lookup("fn f() {\n    let b = art::pic(\"xp/x\", Look::WinXp);\n}\n").is_some());
+    assert!(runtime_lookup("fn f() {\n    let b = const { art::pic(\"xp/x\", Look::WinXp) }.bytes();\n}\n").is_none());
+}
+
+/// The shared art file holds files only, each named by `IN_FILE` and none of `IN_EVERY_PROGRAM`
+/// (the classic looks' letters, which Setup's windows need without the file), in one order.
+#[test]
+fn the_art_files_pictures_are_named_by_the_table() {
+    let mut n = 0;
+    for e in bevel_art::file_entries() {
+        assert!(matches!(e.art, Art::Bytes(_)), "{}", e.what);
+        assert!(bevel_art::IN_FILE.iter().any(|p| e.what.starts_with(p)), "{}", e.what);
+        assert!(!bevel_art::IN_EVERY_PROGRAM.contains(&e.what), "{}", e.what);
+        assert_eq!(bevel_art::file_place(e.what, e.looks[0], e.depth).map(|(p, _)| p), Some(n), "{}", e.what);
+        n += 1;
+    }
+    assert!(n > 400, "{n} pictures in the art file");
+    for keep in bevel_art::IN_EVERY_PROGRAM {
+        assert!(bevel_art::entries().any(|e| e.what == *keep), "{keep} is a picture");
+        assert!(!bevel_art::in_file(keep));
+    }
 }
 
 #[test]

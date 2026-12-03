@@ -26,6 +26,7 @@ pub static STAMP: &str = concat!(
     "\0"
 );
 
+pub mod art_file;
 pub mod bitlocker;
 pub mod clipboard;
 pub mod com;

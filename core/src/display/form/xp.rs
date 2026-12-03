@@ -42,11 +42,11 @@ const DESKTOP: u32 = crate::xp_desktop::DESKTOP;
 /// A grayed control's text (XP's GrayText under Luna, measured on the captures' grayed Apply).
 const GRAYED: u32 = 0xFFA1_A192;
 
-const MONITOR_ART: &[u8] = crate::art::bytes("xp/display-monitor", Look::WinXp);
-const NONE_ART: &[u8] = crate::art::bytes("xp/display-none", Look::WinXp);
-const JPEG_ART: &[u8] = crate::art::bytes("xp/display-jpeg", Look::WinXp);
-const BITMAP_ART: &[u8] = crate::art::bytes("xp/display-bitmap", Look::WinXp);
-const BITMAP_SEL_ART: &[u8] = crate::art::bytes("xp/display-bitmap-sel", Look::WinXp);
+const MONITOR_ART: crate::art::Pic = crate::art::pic("xp/display-monitor", Look::WinXp);
+const NONE_ART: crate::art::Pic = crate::art::pic("xp/display-none", Look::WinXp);
+const JPEG_ART: crate::art::Pic = crate::art::pic("xp/display-jpeg", Look::WinXp);
+const BITMAP_ART: crate::art::Pic = crate::art::pic("xp/display-bitmap", Look::WinXp);
+const BITMAP_SEL_ART: crate::art::Pic = crate::art::pic("xp/display-bitmap-sel", Look::WinXp);
 
 /// The Background list's entries: "(None)", Bliss (a bitmap, as XP listed it), then the person's own
 /// pictures in the order they came (as Windows 98's list added one; XP's capture shows none).
@@ -274,7 +274,7 @@ impl DisplayProperties {
                 _ if selected && focused => BITMAP_SEL_ART,
                 _ => BITMAP_ART,
             };
-            area.draw_icon(&small_icon(art), 4, y);
+            area.draw_icon(&small_icon(&art), 4, y);
             let w = font.measure(name);
             let label = Rect::new(21, y, w + 4, ROW - 1);
             let ink = if selected && focused {

@@ -33,7 +33,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use crate::art::Look;
+use crate::art::{Look, Pic};
 use crate::fb::{Framebuffer, Icon, Rect};
 use crate::scale::Scale;
 
@@ -85,7 +85,7 @@ const ICON_SIZES: [i32; 4] = [16, 24, 32, 48];
 pub fn menu_icon(k: u8, n: i32) -> Icon {
     let row = &ICONS[usize::from(k).min(ICONS.len() - 1)];
     let i = ICON_SIZES.iter().position(|&s| s >= n).unwrap_or(ICON_SIZES.len() - 1);
-    let native = rgba(row[i], ICON_SIZES[i]);
+    let native = rgba(&row[i], ICON_SIZES[i]);
     resample(&native, n, n)
 }
 
@@ -95,8 +95,8 @@ pub fn menu_icon(k: u8, n: i32) -> Icon {
 pub fn menu_icon_hot(k: u8, n: i32, hot: &Icon) -> Icon {
     let row = &ICONS[usize::from(k).min(ICONS.len() - 1)];
     let i = ICON_SIZES.iter().position(|&s| s >= n).unwrap_or(ICON_SIZES.len() - 1);
-    let normal = rgba(row[1], 24);
-    resample(&hot_from(&rgba(row[i], ICON_SIZES[i]), &normal, hot), n, n)
+    let normal = rgba(&row[1], 24);
+    resample(&hot_from(&rgba(&row[i], ICON_SIZES[i]), &normal, hot), n, n)
 }
 
 /// `native` (an icon at any size) changed as `hot` changes `normal` (both 24, the same outline):
@@ -186,111 +186,111 @@ pub fn paint_part_as(master: Master, fb: &mut Framebuffer, pic: &Icon, states: i
 }
 
 // The masters, looked up while the program is built (never while it runs).
-const TASKBAR: &[u8] = crate::art::exactly::<{ 200 * 112 * 4 }>("xp4/taskbar", Look::WinXp);
-const START_NORMAL: &[u8] = crate::art::exactly::<{ 396 * 132 * 4 }>("xp4/start-button-normal", Look::WinXp);
-const START_HOT: &[u8] = crate::art::exactly::<{ 396 * 132 * 4 }>("xp4/start-button-hot", Look::WinXp);
-const START_PRESSED: &[u8] = crate::art::exactly::<{ 396 * 132 * 4 }>("xp4/start-button-pressed", Look::WinXp);
-const WORD: &[u8] = crate::art::exactly::<{ 164 * 64 * 4 }>("xp4/start-word", Look::WinXp);
-const WORD_SHADOW: &[u8] = crate::art::exactly::<{ 164 * 64 * 4 }>("xp4/start-word-shadow", Look::WinXp);
-const FLAG: &[u8] = crate::art::exactly::<{ 100 * 80 * 4 }>("xp4/start-flag", Look::WinXp);
-const TASK_NORMAL: &[u8] = crate::art::exactly::<{ 104 * 112 * 4 }>("xp4/task-button-normal", Look::WinXp);
-const TASK_HOT: &[u8] = crate::art::exactly::<{ 104 * 112 * 4 }>("xp4/task-button-hot", Look::WinXp);
-const TASK_FRONT: &[u8] = crate::art::exactly::<{ 104 * 112 * 4 }>("xp4/task-button-in-front", Look::WinXp);
-const TASK_FRONT_HOT: &[u8] = crate::art::exactly::<{ 104 * 112 * 4 }>("xp4/task-button-in-front-hot", Look::WinXp);
-const TASK_FLASH: &[u8] = crate::art::exactly::<{ 104 * 112 * 4 }>("xp4/task-button-flashing", Look::WinXp);
-const TRAY: &[u8] = crate::art::exactly::<{ 440 * 112 * 4 }>("xp4/tray", Look::WinXp);
-const MENU_BAND: &[u8] = crate::art::exactly::<{ 480 * 252 * 4 }>("xp4/menu-band", Look::WinXp);
-const MENU_FRAME: &[u8] = crate::art::exactly::<{ 220 * 220 * 4 }>("xp4/menu-user-frame", Look::WinXp);
-const MENU_LEFT: &[u8] = crate::art::exactly::<{ 624 * 16 * 4 }>("xp4/menu-left", Look::WinXp);
-const MENU_RIGHT: &[u8] = crate::art::exactly::<{ 720 * 24 * 4 }>("xp4/menu-right", Look::WinXp);
-const MENU_MORE: &[u8] = crate::art::exactly::<{ 16 * 8 * 4 }>("xp4/menu-more", Look::WinXp);
-const MENU_ARROW: &[u8] = crate::art::exactly::<{ 64 * 96 * 4 }>("xp4/menu-more-arrow-normal", Look::WinXp);
-const MENU_ARROW_HOT: &[u8] = crate::art::exactly::<{ 64 * 96 * 4 }>("xp4/menu-more-arrow-hot", Look::WinXp);
-const SHADOW: &[u8] = crate::art::exactly::<{ 391 * 5 * 4 }>("xp/start-menu-shadow", Look::WinXp);
-const MENU_LOGOFF: &[u8] = crate::art::exactly::<{ 388 * 156 * 4 }>("xp4/menu-logoff", Look::WinXp);
+const TASKBAR: Pic = crate::art::pic_exactly::<{ 200 * 112 * 4 }>("xp4/taskbar", Look::WinXp);
+const START_NORMAL: Pic = crate::art::pic_exactly::<{ 396 * 132 * 4 }>("xp4/start-button-normal", Look::WinXp);
+const START_HOT: Pic = crate::art::pic_exactly::<{ 396 * 132 * 4 }>("xp4/start-button-hot", Look::WinXp);
+const START_PRESSED: Pic = crate::art::pic_exactly::<{ 396 * 132 * 4 }>("xp4/start-button-pressed", Look::WinXp);
+const WORD: Pic = crate::art::pic_exactly::<{ 164 * 64 * 4 }>("xp4/start-word", Look::WinXp);
+const WORD_SHADOW: Pic = crate::art::pic_exactly::<{ 164 * 64 * 4 }>("xp4/start-word-shadow", Look::WinXp);
+const FLAG: Pic = crate::art::pic_exactly::<{ 100 * 80 * 4 }>("xp4/start-flag", Look::WinXp);
+const TASK_NORMAL: Pic = crate::art::pic_exactly::<{ 104 * 112 * 4 }>("xp4/task-button-normal", Look::WinXp);
+const TASK_HOT: Pic = crate::art::pic_exactly::<{ 104 * 112 * 4 }>("xp4/task-button-hot", Look::WinXp);
+const TASK_FRONT: Pic = crate::art::pic_exactly::<{ 104 * 112 * 4 }>("xp4/task-button-in-front", Look::WinXp);
+const TASK_FRONT_HOT: Pic = crate::art::pic_exactly::<{ 104 * 112 * 4 }>("xp4/task-button-in-front-hot", Look::WinXp);
+const TASK_FLASH: Pic = crate::art::pic_exactly::<{ 104 * 112 * 4 }>("xp4/task-button-flashing", Look::WinXp);
+const TRAY: Pic = crate::art::pic_exactly::<{ 440 * 112 * 4 }>("xp4/tray", Look::WinXp);
+const MENU_BAND: Pic = crate::art::pic_exactly::<{ 480 * 252 * 4 }>("xp4/menu-band", Look::WinXp);
+const MENU_FRAME: Pic = crate::art::pic_exactly::<{ 220 * 220 * 4 }>("xp4/menu-user-frame", Look::WinXp);
+const MENU_LEFT: Pic = crate::art::pic_exactly::<{ 624 * 16 * 4 }>("xp4/menu-left", Look::WinXp);
+const MENU_RIGHT: Pic = crate::art::pic_exactly::<{ 720 * 24 * 4 }>("xp4/menu-right", Look::WinXp);
+const MENU_MORE: Pic = crate::art::pic_exactly::<{ 16 * 8 * 4 }>("xp4/menu-more", Look::WinXp);
+const MENU_ARROW: Pic = crate::art::pic_exactly::<{ 64 * 96 * 4 }>("xp4/menu-more-arrow-normal", Look::WinXp);
+const MENU_ARROW_HOT: Pic = crate::art::pic_exactly::<{ 64 * 96 * 4 }>("xp4/menu-more-arrow-hot", Look::WinXp);
+const SHADOW: Pic = crate::art::pic_exactly::<{ 391 * 5 * 4 }>("xp/start-menu-shadow", Look::WinXp);
+const MENU_LOGOFF: Pic = crate::art::pic_exactly::<{ 388 * 156 * 4 }>("xp4/menu-logoff", Look::WinXp);
 
 /// The Start menu's fixed pictures that have XP's own icon in every native size (brief 122), by
 /// `Master::MenuIcon`'s number: the right column's ten in `xp_start::RIGHT`'s order, then Log Off and
 /// Turn Off. Each row the sizes 16, 24, 32 and 48.
 #[rustfmt::skip]
-const ICONS: [[&[u8]; 4]; 12] = [
+const ICONS: [[Pic; 4]; 12] = [
     [
-        crate::art::exactly::<{ 16 * 16 * 4 }>("xp4/icon/my-documents-16", Look::WinXp),
-        crate::art::exactly::<{ 24 * 24 * 4 }>("xp4/icon/my-documents-24", Look::WinXp),
-        crate::art::exactly::<{ 32 * 32 * 4 }>("xp4/icon/my-documents-32", Look::WinXp),
-        crate::art::exactly::<{ 48 * 48 * 4 }>("xp4/icon/my-documents-48", Look::WinXp),
+        crate::art::pic_exactly::<{ 16 * 16 * 4 }>("xp4/icon/my-documents-16", Look::WinXp),
+        crate::art::pic_exactly::<{ 24 * 24 * 4 }>("xp4/icon/my-documents-24", Look::WinXp),
+        crate::art::pic_exactly::<{ 32 * 32 * 4 }>("xp4/icon/my-documents-32", Look::WinXp),
+        crate::art::pic_exactly::<{ 48 * 48 * 4 }>("xp4/icon/my-documents-48", Look::WinXp),
     ],
     [
-        crate::art::exactly::<{ 16 * 16 * 4 }>("xp4/icon/my-recent-documents-16", Look::WinXp),
-        crate::art::exactly::<{ 24 * 24 * 4 }>("xp4/icon/my-recent-documents-24", Look::WinXp),
-        crate::art::exactly::<{ 32 * 32 * 4 }>("xp4/icon/my-recent-documents-32", Look::WinXp),
-        crate::art::exactly::<{ 48 * 48 * 4 }>("xp4/icon/my-recent-documents-48", Look::WinXp),
+        crate::art::pic_exactly::<{ 16 * 16 * 4 }>("xp4/icon/my-recent-documents-16", Look::WinXp),
+        crate::art::pic_exactly::<{ 24 * 24 * 4 }>("xp4/icon/my-recent-documents-24", Look::WinXp),
+        crate::art::pic_exactly::<{ 32 * 32 * 4 }>("xp4/icon/my-recent-documents-32", Look::WinXp),
+        crate::art::pic_exactly::<{ 48 * 48 * 4 }>("xp4/icon/my-recent-documents-48", Look::WinXp),
     ],
     [
-        crate::art::exactly::<{ 16 * 16 * 4 }>("xp4/icon/my-pictures-16", Look::WinXp),
-        crate::art::exactly::<{ 24 * 24 * 4 }>("xp4/icon/my-pictures-24", Look::WinXp),
-        crate::art::exactly::<{ 32 * 32 * 4 }>("xp4/icon/my-pictures-32", Look::WinXp),
-        crate::art::exactly::<{ 48 * 48 * 4 }>("xp4/icon/my-pictures-48", Look::WinXp),
+        crate::art::pic_exactly::<{ 16 * 16 * 4 }>("xp4/icon/my-pictures-16", Look::WinXp),
+        crate::art::pic_exactly::<{ 24 * 24 * 4 }>("xp4/icon/my-pictures-24", Look::WinXp),
+        crate::art::pic_exactly::<{ 32 * 32 * 4 }>("xp4/icon/my-pictures-32", Look::WinXp),
+        crate::art::pic_exactly::<{ 48 * 48 * 4 }>("xp4/icon/my-pictures-48", Look::WinXp),
     ],
     [
-        crate::art::exactly::<{ 16 * 16 * 4 }>("xp4/icon/my-music-16", Look::WinXp),
-        crate::art::exactly::<{ 24 * 24 * 4 }>("xp4/icon/my-music-24", Look::WinXp),
-        crate::art::exactly::<{ 32 * 32 * 4 }>("xp4/icon/my-music-32", Look::WinXp),
-        crate::art::exactly::<{ 48 * 48 * 4 }>("xp4/icon/my-music-48", Look::WinXp),
+        crate::art::pic_exactly::<{ 16 * 16 * 4 }>("xp4/icon/my-music-16", Look::WinXp),
+        crate::art::pic_exactly::<{ 24 * 24 * 4 }>("xp4/icon/my-music-24", Look::WinXp),
+        crate::art::pic_exactly::<{ 32 * 32 * 4 }>("xp4/icon/my-music-32", Look::WinXp),
+        crate::art::pic_exactly::<{ 48 * 48 * 4 }>("xp4/icon/my-music-48", Look::WinXp),
     ],
     [
-        crate::art::exactly::<{ 16 * 16 * 4 }>("xp4/icon/my-computer-16", Look::WinXp),
-        crate::art::exactly::<{ 24 * 24 * 4 }>("xp4/icon/my-computer-24", Look::WinXp),
-        crate::art::exactly::<{ 32 * 32 * 4 }>("xp4/icon/my-computer-32", Look::WinXp),
-        crate::art::exactly::<{ 48 * 48 * 4 }>("xp4/icon/my-computer-48", Look::WinXp),
+        crate::art::pic_exactly::<{ 16 * 16 * 4 }>("xp4/icon/my-computer-16", Look::WinXp),
+        crate::art::pic_exactly::<{ 24 * 24 * 4 }>("xp4/icon/my-computer-24", Look::WinXp),
+        crate::art::pic_exactly::<{ 32 * 32 * 4 }>("xp4/icon/my-computer-32", Look::WinXp),
+        crate::art::pic_exactly::<{ 48 * 48 * 4 }>("xp4/icon/my-computer-48", Look::WinXp),
     ],
     [
-        crate::art::exactly::<{ 16 * 16 * 4 }>("xp4/icon/control-panel-16", Look::WinXp),
-        crate::art::exactly::<{ 24 * 24 * 4 }>("xp4/icon/control-panel-24", Look::WinXp),
-        crate::art::exactly::<{ 32 * 32 * 4 }>("xp4/icon/control-panel-32", Look::WinXp),
-        crate::art::exactly::<{ 48 * 48 * 4 }>("xp4/icon/control-panel-48", Look::WinXp),
+        crate::art::pic_exactly::<{ 16 * 16 * 4 }>("xp4/icon/control-panel-16", Look::WinXp),
+        crate::art::pic_exactly::<{ 24 * 24 * 4 }>("xp4/icon/control-panel-24", Look::WinXp),
+        crate::art::pic_exactly::<{ 32 * 32 * 4 }>("xp4/icon/control-panel-32", Look::WinXp),
+        crate::art::pic_exactly::<{ 48 * 48 * 4 }>("xp4/icon/control-panel-48", Look::WinXp),
     ],
     [
-        crate::art::exactly::<{ 16 * 16 * 4 }>("xp4/icon/printers-and-faxes-16", Look::WinXp),
-        crate::art::exactly::<{ 24 * 24 * 4 }>("xp4/icon/printers-and-faxes-24", Look::WinXp),
-        crate::art::exactly::<{ 32 * 32 * 4 }>("xp4/icon/printers-and-faxes-32", Look::WinXp),
-        crate::art::exactly::<{ 48 * 48 * 4 }>("xp4/icon/printers-and-faxes-48", Look::WinXp),
+        crate::art::pic_exactly::<{ 16 * 16 * 4 }>("xp4/icon/printers-and-faxes-16", Look::WinXp),
+        crate::art::pic_exactly::<{ 24 * 24 * 4 }>("xp4/icon/printers-and-faxes-24", Look::WinXp),
+        crate::art::pic_exactly::<{ 32 * 32 * 4 }>("xp4/icon/printers-and-faxes-32", Look::WinXp),
+        crate::art::pic_exactly::<{ 48 * 48 * 4 }>("xp4/icon/printers-and-faxes-48", Look::WinXp),
     ],
     [
-        crate::art::exactly::<{ 16 * 16 * 4 }>("xp4/icon/help-and-support-16", Look::WinXp),
-        crate::art::exactly::<{ 24 * 24 * 4 }>("xp4/icon/help-and-support-24", Look::WinXp),
-        crate::art::exactly::<{ 32 * 32 * 4 }>("xp4/icon/help-and-support-32", Look::WinXp),
-        crate::art::exactly::<{ 48 * 48 * 4 }>("xp4/icon/help-and-support-48", Look::WinXp),
+        crate::art::pic_exactly::<{ 16 * 16 * 4 }>("xp4/icon/help-and-support-16", Look::WinXp),
+        crate::art::pic_exactly::<{ 24 * 24 * 4 }>("xp4/icon/help-and-support-24", Look::WinXp),
+        crate::art::pic_exactly::<{ 32 * 32 * 4 }>("xp4/icon/help-and-support-32", Look::WinXp),
+        crate::art::pic_exactly::<{ 48 * 48 * 4 }>("xp4/icon/help-and-support-48", Look::WinXp),
     ],
     [
-        crate::art::exactly::<{ 16 * 16 * 4 }>("xp4/icon/search-16", Look::WinXp),
-        crate::art::exactly::<{ 24 * 24 * 4 }>("xp4/icon/search-24", Look::WinXp),
-        crate::art::exactly::<{ 32 * 32 * 4 }>("xp4/icon/search-32", Look::WinXp),
-        crate::art::exactly::<{ 48 * 48 * 4 }>("xp4/icon/search-48", Look::WinXp),
+        crate::art::pic_exactly::<{ 16 * 16 * 4 }>("xp4/icon/search-16", Look::WinXp),
+        crate::art::pic_exactly::<{ 24 * 24 * 4 }>("xp4/icon/search-24", Look::WinXp),
+        crate::art::pic_exactly::<{ 32 * 32 * 4 }>("xp4/icon/search-32", Look::WinXp),
+        crate::art::pic_exactly::<{ 48 * 48 * 4 }>("xp4/icon/search-48", Look::WinXp),
     ],
     [
-        crate::art::exactly::<{ 16 * 16 * 4 }>("xp4/icon/run-16", Look::WinXp),
-        crate::art::exactly::<{ 24 * 24 * 4 }>("xp4/icon/run-24", Look::WinXp),
-        crate::art::exactly::<{ 32 * 32 * 4 }>("xp4/icon/run-32", Look::WinXp),
-        crate::art::exactly::<{ 48 * 48 * 4 }>("xp4/icon/run-48", Look::WinXp),
+        crate::art::pic_exactly::<{ 16 * 16 * 4 }>("xp4/icon/run-16", Look::WinXp),
+        crate::art::pic_exactly::<{ 24 * 24 * 4 }>("xp4/icon/run-24", Look::WinXp),
+        crate::art::pic_exactly::<{ 32 * 32 * 4 }>("xp4/icon/run-32", Look::WinXp),
+        crate::art::pic_exactly::<{ 48 * 48 * 4 }>("xp4/icon/run-48", Look::WinXp),
     ],
     [
-        crate::art::exactly::<{ 16 * 16 * 4 }>("xp4/icon/log-off-16", Look::WinXp),
-        crate::art::exactly::<{ 24 * 24 * 4 }>("xp4/icon/log-off-24", Look::WinXp),
-        crate::art::exactly::<{ 32 * 32 * 4 }>("xp4/icon/log-off-32", Look::WinXp),
-        crate::art::exactly::<{ 48 * 48 * 4 }>("xp4/icon/log-off-48", Look::WinXp),
+        crate::art::pic_exactly::<{ 16 * 16 * 4 }>("xp4/icon/log-off-16", Look::WinXp),
+        crate::art::pic_exactly::<{ 24 * 24 * 4 }>("xp4/icon/log-off-24", Look::WinXp),
+        crate::art::pic_exactly::<{ 32 * 32 * 4 }>("xp4/icon/log-off-32", Look::WinXp),
+        crate::art::pic_exactly::<{ 48 * 48 * 4 }>("xp4/icon/log-off-48", Look::WinXp),
     ],
     [
-        crate::art::exactly::<{ 16 * 16 * 4 }>("xp4/icon/turn-off-16", Look::WinXp),
-        crate::art::exactly::<{ 24 * 24 * 4 }>("xp4/icon/turn-off-24", Look::WinXp),
-        crate::art::exactly::<{ 32 * 32 * 4 }>("xp4/icon/turn-off-32", Look::WinXp),
-        crate::art::exactly::<{ 48 * 48 * 4 }>("xp4/icon/turn-off-48", Look::WinXp),
+        crate::art::pic_exactly::<{ 16 * 16 * 4 }>("xp4/icon/turn-off-16", Look::WinXp),
+        crate::art::pic_exactly::<{ 24 * 24 * 4 }>("xp4/icon/turn-off-24", Look::WinXp),
+        crate::art::pic_exactly::<{ 32 * 32 * 4 }>("xp4/icon/turn-off-32", Look::WinXp),
+        crate::art::pic_exactly::<{ 48 * 48 * 4 }>("xp4/icon/turn-off-48", Look::WinXp),
     ],
 ];
 
 /// The master's picture for `master` in `state`, at 4x.
 fn master_pic(master: Master, state: i32) -> Icon {
-    let (bytes, w): (&[u8], i32) = match (master, state) {
+    let (bytes, w): (Pic, i32) = match (master, state) {
         (Master::Taskbar, _) => (TASKBAR, 200),
         (Master::StartButton, 1) => (START_HOT, 396),
         (Master::StartButton, 2) => (START_PRESSED, 396),
@@ -315,7 +315,7 @@ fn master_pic(master: Master, state: i32) -> Icon {
         (Master::MenuIcon(k) | Master::MenuIconHot(k), _) => return menu_icon(k, 4 * 24),
         (Master::MenuFill, _) => return Icon { width: 1, height: 1, pixels: vec![0] },
     };
-    let pic = rgba(bytes, w);
+    let pic = rgba(&bytes, w);
     if master == Master::MenuBandMiddle {
         // The band's middle column, 4 master columns for its 1x one (column 60).
         let pixels = (0..pic.height).flat_map(|y| (0..4).map(move |x| (x, y))).map(|(x, y)| pic.pixels[(y * pic.width + 240 + x) as usize]).collect();
@@ -325,9 +325,9 @@ fn master_pic(master: Master, state: i32) -> Icon {
 }
 
 fn word_parts() -> [(Icon, Rect); 3] {
-    let flag = rgba(FLAG, 100);
-    let shadow = rgba(WORD_SHADOW, 164);
-    let word = rgba(WORD, 164);
+    let flag = rgba(&FLAG, 100);
+    let shadow = rgba(&WORD_SHADOW, 164);
+    let word = rgba(&WORD, 164);
     // On the button, at 1x (the kit's manifest): the flag at (10, 5), the shadow and the word at (34, 8).
     [(flag, Rect::new(10, 5, 25, 20)), (shadow, Rect::new(34, 8, 41, 16)), (word, Rect::new(34, 8, 41, 16))]
 }
@@ -542,7 +542,7 @@ mod tests {
     #[test]
     fn menu_icons_follow_the_kits_rule() {
         for k in 0..12u8 {
-            let native = |i: usize| rgba(ICONS[usize::from(k)][i], ICON_SIZES[i]);
+            let native = |i: usize| rgba(&ICONS[usize::from(k)][i], ICON_SIZES[i]);
             assert_eq!(menu_icon(k, 24).pixels, native(1).pixels, "{k}: the native 24 at 1x");
             assert_eq!(menu_icon(k, 48).pixels, native(3).pixels, "{k}: the native 48 at 2x");
             assert_eq!(menu_icon(k, 36).pixels, resample(&native(3), 36, 36).pixels, "{k}");
@@ -558,12 +558,12 @@ mod tests {
     /// 48's alpha and is lighter than the plain 48 wherever the icon is opaque and not white.
     #[test]
     fn hot_log_off_and_turn_off_are_made_from_the_icons() {
-        const BUTTONS: &[u8] = crate::art::exactly::<{ 72 * 48 * 4 }>("xp/menu-logoff-buttons", Look::WinXp);
-        let all = rgba(BUTTONS, 72);
+        const BUTTONS: Pic = crate::art::pic_exactly::<{ 72 * 48 * 4 }>("xp/menu-logoff-buttons", Look::WinXp);
+        let all = rgba(&BUTTONS, 72);
         let cell = |state: i32, k: i32| Icon { width: 24, height: 24, pixels: (0..24 * 24).map(|i| all.pixels[((state * 24 + i / 24) * 72 + k * 24 + i % 24) as usize]).collect() };
         for (k, row) in [(1, 10u8), (2, 11)] {
             let (normal, hot) = (cell(0, k), cell(1, k));
-            assert_eq!(normal.pixels, rgba(ICONS[usize::from(row)][1], 24).pixels, "{row}: the theme's normal picture is the icon");
+            assert_eq!(normal.pixels, rgba(&ICONS[usize::from(row)][1], 24).pixels, "{row}: the theme's normal picture is the icon");
             let made = menu_icon_hot(row, 24, &hot);
             let close = made.pixels.iter().zip(&hot.pixels).filter(|(a, b)| **a >> 24 == **b >> 24 && (0..3).all(|s| ((*a >> (8 * s)) & 255).abs_diff((*b >> (8 * s)) & 255) <= 8)).count();
             assert!(close >= 560, "{row}: {close} of 576 within 8 of the theme's hot picture");

@@ -9,7 +9,7 @@
 //! with their shadows, the selection boxes, the rename box) drawn at 1x and enlarged as the XP
 //! style's letters are. At size 1 every part is XP's own rule.
 
-use crate::art::Look;
+use crate::art::{Look, Pic};
 use crate::desktop_icons::{Desktop, Picture as Shown, System};
 use crate::display::Picture;
 use crate::fb::{Framebuffer, Icon, Rect};
@@ -29,7 +29,7 @@ const DRAG_ALPHA: u32 = 120;
 pub const DESKTOP: u32 = 0xFF00_4E98;
 
 /// The disc's bliss.jpg (`art` key `xp/bliss`).
-const BLISS_FILE: &[u8] = crate::art::bytes("xp/bliss", crate::art::Look::WinXp);
+const BLISS_FILE: crate::art::Pic = crate::art::pic("xp/bliss", crate::art::Look::WinXp);
 
 /// XP's own picture the XP desktop's wallpaper is drawn from for a screen of `w` x `h` pixels:
 /// Bliss's 800x600, kept decoded (1.9 MB). The owner's larger master (`bliss_master`) is chosen in
@@ -41,7 +41,7 @@ pub fn wallpaper_source(_w: i32, _h: i32) -> Option<std::sync::Arc<Picture>> {
     BLISS.with(|b| {
         let mut b = b.borrow_mut();
         if b.is_none() {
-            *b = crate::jpeg::decode(BLISS_FILE).map(std::sync::Arc::new);
+            *b = crate::jpeg::decode(&BLISS_FILE).map(std::sync::Arc::new);
         }
         b.clone()
     })
@@ -111,11 +111,11 @@ pub fn stretch(src: &Picture, w: i32, h: i32) -> Framebuffer {
 }
 
 /// The owner's larger Bliss (`art` `xp/bliss-4k`: the owner's own enlargement and crop, 3840x2160).
-const BLISS_MASTER_FILE: &[u8] = crate::art::bytes("xp/bliss-4k", crate::art::Look::WinXp);
+const BLISS_MASTER_FILE: crate::art::Pic = crate::art::pic("xp/bliss-4k", crate::art::Look::WinXp);
 
 /// The owner's larger Bliss decoded (33 MB: decoded only while a ground is made, then let go).
 pub fn bliss_master() -> Option<Picture> {
-    crate::jpeg::decode(BLISS_MASTER_FILE)
+    crate::jpeg::decode(&BLISS_MASTER_FILE)
 }
 
 /// Whether a screen of `w` x `h` real pixels shows the owner's larger master (the coordinator's
@@ -284,13 +284,13 @@ pub fn ground_for(w: i32, h: i32, screens: &[Rect], upscaled: bool, choice: &cra
 }
 
 /// XP's own pictures of the desktop's icons, 32x32 and 48x48 (`art`, `xp4/icon/...`).
-const MY_DOCUMENTS: [&[u8]; 2] = [crate::art::bytes("xp4/icon/my-documents-32", Look::WinXp), crate::art::bytes("xp4/icon/my-documents-48", Look::WinXp)];
-const MY_COMPUTER: [&[u8]; 2] = [crate::art::bytes("xp4/icon/my-computer-32", Look::WinXp), crate::art::bytes("xp4/icon/my-computer-48", Look::WinXp)];
-const NETWORK: [&[u8]; 2] = [crate::art::bytes("xp4/icon/my-network-places-32", Look::WinXp), crate::art::bytes("xp4/icon/my-network-places-48", Look::WinXp)];
-const INTERNET: [&[u8]; 2] = [crate::art::bytes("xp4/icon/internet-32", Look::WinXp), crate::art::bytes("xp4/icon/internet-48", Look::WinXp)];
-const BIN_EMPTY: [&[u8]; 2] = [crate::art::bytes("xp4/icon/recycle-bin-empty-32", Look::WinXp), crate::art::bytes("xp4/icon/recycle-bin-empty-48", Look::WinXp)];
-const BIN_FULL: [&[u8]; 2] = [crate::art::bytes("xp4/icon/recycle-bin-full-32", Look::WinXp), crate::art::bytes("xp4/icon/recycle-bin-full-48", Look::WinXp)];
-const FOLDER: [&[u8]; 2] = [crate::art::bytes("xp4/icon/folder-32", Look::WinXp), crate::art::bytes("xp4/icon/folder-48", Look::WinXp)];
+const MY_DOCUMENTS: [Pic; 2] = [crate::art::pic("xp4/icon/my-documents-32", Look::WinXp), crate::art::pic("xp4/icon/my-documents-48", Look::WinXp)];
+const MY_COMPUTER: [Pic; 2] = [crate::art::pic("xp4/icon/my-computer-32", Look::WinXp), crate::art::pic("xp4/icon/my-computer-48", Look::WinXp)];
+const NETWORK: [Pic; 2] = [crate::art::pic("xp4/icon/my-network-places-32", Look::WinXp), crate::art::pic("xp4/icon/my-network-places-48", Look::WinXp)];
+const INTERNET: [Pic; 2] = [crate::art::pic("xp4/icon/internet-32", Look::WinXp), crate::art::pic("xp4/icon/internet-48", Look::WinXp)];
+const BIN_EMPTY: [Pic; 2] = [crate::art::pic("xp4/icon/recycle-bin-empty-32", Look::WinXp), crate::art::pic("xp4/icon/recycle-bin-empty-48", Look::WinXp)];
+const BIN_FULL: [Pic; 2] = [crate::art::pic("xp4/icon/recycle-bin-full-32", Look::WinXp), crate::art::pic("xp4/icon/recycle-bin-full-48", Look::WinXp)];
+const FOLDER: [Pic; 2] = [crate::art::pic("xp4/icon/folder-32", Look::WinXp), crate::art::pic("xp4/icon/folder-48", Look::WinXp)];
 
 /// Straight RGBA bytes as an `Icon` (`n` square).
 fn rgba(bytes: &[u8], n: i32) -> Icon {
@@ -304,7 +304,7 @@ fn rgba(bytes: &[u8], n: i32) -> Icon {
 pub fn picture(d: &Desktop, i: usize, large: bool) -> Option<Icon> {
     let item = d.items.get(i)?;
     let (k, n) = if large { (1, 48) } else { (0, 32) };
-    let own = |set: [&[u8]; 2]| Some(rgba(set[k], n));
+    let own = |set: [Pic; 2]| Some(rgba(&set[k], n));
     let base = match &item.picture {
         Shown::System(System::MyDocuments) => own(MY_DOCUMENTS),
         Shown::System(System::MyComputer) => own(MY_COMPUTER),
@@ -790,14 +790,14 @@ mod tests {
     fn pictures_follow_the_size_and_the_way() {
         let d = Desktop::new_xp(Rect::new(0, 0, 800, 570));
         let one = final_picture(&d, 1, Scale::ONE, true).unwrap();
-        assert_eq!(one.pixels, rgba(MY_COMPUTER[0], 32).pixels);
+        assert_eq!(one.pixels, rgba(&MY_COMPUTER[0], 32).pixels);
         let up = final_picture(&d, 1, Scale::whole(2), true).unwrap();
         assert_eq!((up.width, up.height), (64, 64));
         let exact = final_picture(&d, 1, Scale::whole(2), false).unwrap();
         let blocky = (0..32).all(|y| (0..32).all(|x| exact.pixels[(2 * y * 64 + 2 * x) as usize] == exact.pixels[((2 * y + 1) * 64 + 2 * x + 1) as usize]));
         assert!(blocky, "the exact way enlarges in blocks");
         assert_ne!(up.pixels, exact.pixels, "the upscaled way is drawn from the 48");
-        assert_eq!(final_picture(&d, 1, Scale::from_quarters(6), true).unwrap().pixels, rgba(MY_COMPUTER[1], 48).pixels, "1.5: the native 48");
+        assert_eq!(final_picture(&d, 1, Scale::from_quarters(6), true).unwrap().pixels, rgba(&MY_COMPUTER[1], 48).pixels, "1.5: the native 48");
     }
 
     /// A made-up soft picture of `n`×`n` (a disc fading out), as today's Windows gives them.

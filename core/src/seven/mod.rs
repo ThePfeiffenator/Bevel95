@@ -30,7 +30,7 @@ pub mod menu;
 pub mod overflow;
 pub mod popup;
 
-use crate::art::Look;
+use crate::art::{Look, Pic as ArtPic};
 use crate::fb::{Framebuffer, Icon, Rect};
 use crate::text::Font;
 
@@ -559,23 +559,24 @@ fn digit_top(font: &Font) -> i32 {
 
 // ---- the pictures ----
 
-const FADE_PIC: &[u8; 40 * 40 * 4] = crate::art::exactly("seven/bar-fade", Look::Win7);
-const ZONE_PIC: &[u8; 40 * 4] = crate::art::exactly("seven/bar-zone", Look::Win7);
-const ORB_PIC: &[u8; 56 * 160 * 4] = crate::art::exactly("seven/orb", Look::Win7);
-const BUTTON_PIC: &[u8; 60 * 400 * 4] = crate::art::exactly("seven/task-button-pm", Look::Win7);
-const EDGE_PIC: &[u8; 8 * 120 * 4] = crate::art::exactly("seven/stack-edge-pm", Look::Win7);
-const EDGE_FRONT_PIC: &[u8; 8 * 120 * 4] = crate::art::exactly("seven/stack-edge-front-pm", Look::Win7);
-const ARROW_BUTTON_PIC: &[u8; 24 * 160 * 4] = crate::art::exactly("seven/tray-arrow-button", Look::Win7);
-const PAGE_PIC: &[u8; 17 * 80 * 4] = crate::art::exactly("seven/page-arrows", Look::Win7);
-const ORB_125_PIC: &[u8; 66 * 198 * 4] = crate::art::exactly("seven/orb-125-pm", Look::Win7);
-const ORB_150_PIC: &[u8; 81 * 243 * 4] = crate::art::exactly("seven/orb-150-pm", Look::Win7);
-const ORB_200_PIC: &[u8; 106 * 318 * 4] = crate::art::exactly("seven/orb-200-pm", Look::Win7);
-const ARROW_120_PIC: &[u8; 25 * 72 * 4] = crate::art::exactly("seven/tray-arrow-120-pm", Look::Win7);
-const ARROW_144_PIC: &[u8; 29 * 84 * 4] = crate::art::exactly("seven/tray-arrow-144-pm", Look::Win7);
-const SHOW_PIC: &[u8; 15 * 120 * 4] = crate::art::exactly("seven/show-desktop", Look::Win7);
+const FADE_PIC: ArtPic = crate::art::pic_exactly::<{ 40 * 40 * 4 }>("seven/bar-fade", Look::Win7);
+const ZONE_PIC: ArtPic = crate::art::pic_exactly::<{ 40 * 4 }>("seven/bar-zone", Look::Win7);
+const ORB_PIC: ArtPic = crate::art::pic_exactly::<{ 56 * 160 * 4 }>("seven/orb", Look::Win7);
+const BUTTON_PIC: ArtPic = crate::art::pic_exactly::<{ 60 * 400 * 4 }>("seven/task-button-pm", Look::Win7);
+const EDGE_PIC: ArtPic = crate::art::pic_exactly::<{ 8 * 120 * 4 }>("seven/stack-edge-pm", Look::Win7);
+const EDGE_FRONT_PIC: ArtPic = crate::art::pic_exactly::<{ 8 * 120 * 4 }>("seven/stack-edge-front-pm", Look::Win7);
+const ARROW_BUTTON_PIC: ArtPic = crate::art::pic_exactly::<{ 24 * 160 * 4 }>("seven/tray-arrow-button", Look::Win7);
+const PAGE_PIC: ArtPic = crate::art::pic_exactly::<{ 17 * 80 * 4 }>("seven/page-arrows", Look::Win7);
+const ORB_125_PIC: ArtPic = crate::art::pic_exactly::<{ 66 * 198 * 4 }>("seven/orb-125-pm", Look::Win7);
+const ORB_150_PIC: ArtPic = crate::art::pic_exactly::<{ 81 * 243 * 4 }>("seven/orb-150-pm", Look::Win7);
+const ORB_200_PIC: ArtPic = crate::art::pic_exactly::<{ 106 * 318 * 4 }>("seven/orb-200-pm", Look::Win7);
+const ARROW_120_PIC: ArtPic = crate::art::pic_exactly::<{ 25 * 72 * 4 }>("seven/tray-arrow-120-pm", Look::Win7);
+const ARROW_144_PIC: ArtPic = crate::art::pic_exactly::<{ 29 * 84 * 4 }>("seven/tray-arrow-144-pm", Look::Win7);
+const SHOW_PIC: ArtPic = crate::art::pic_exactly::<{ 15 * 120 * 4 }>("seven/show-desktop", Look::Win7);
 
 /// Pixel (x, y) of an RGBA picture `w` wide, as 0xAARRGGBB.
-fn px(rgba: &[u8], w: i32, x: i32, y: i32) -> u32 {
+fn px(rgba: impl AsRef<[u8]>, w: i32, x: i32, y: i32) -> u32 {
+    let rgba = rgba.as_ref();
     let i = ((y * w + x) * 4) as usize;
     u32::from_be_bytes([rgba[i + 3], rgba[i], rgba[i + 1], rgba[i + 2]])
 }
@@ -638,7 +639,8 @@ fn row_of(y: i32, h: i32, top: i32, bottom: i32, t: i32) -> i32 {
 /// does at every scale, found exact at 125% and 150%; `t` times as thick: `thick_lines`), over
 /// `fb` at (x, 0).
 #[allow(clippy::too_many_arguments)]
-fn lay_stretched(fb: &mut Framebuffer, pic: &[u8], w: i32, state: i32, x: i32, dw: i32, h: i32, t: i32) {
+fn lay_stretched(fb: &mut Framebuffer, pic: ArtPic, w: i32, state: i32, x: i32, dw: i32, h: i32, t: i32) {
+    let pic = pic.bytes();
     for y in 0..h {
         let sy = (state - 1) * HEIGHT + row_of(y, h, 3, 3, t);
         for dx in 0..dw {
@@ -664,7 +666,7 @@ fn paint_slot(fb: &mut Framebuffer, dpi: Dpi, slot: &Slot, r: Rect, t: i32) {
         // The program in front has the theme's other edge (1023; found on the owner's PC); under
         // the pointer too (PROVISIONAL: the light Windows adds there hides it in the captures).
         // Above 100% stretched with its own margins, its width as it is.
-        let pic = if slot.kind == SlotKind::Front || slot.hot { EDGE_FRONT_PIC } else { EDGE_PIC };
+        let pic = (if slot.kind == SlotKind::Front || slot.hot { EDGE_FRONT_PIC } else { EDGE_PIC }).bytes();
         for y in 0..r.h {
             // The theme's sizing margins for the edge (TaskBand2 parts 13, 14): top 4, bottom 35.
             let sy = (edge - 1) * HEIGHT + row_of(y, r.h, 4, 35, t);
@@ -712,9 +714,9 @@ pub fn background(l: &Layout, x: i32, y: i32) -> u32 {
 /// The orb's premultiplied picture above 100% (side, bytes).
 fn orb_picture(dpi: Dpi) -> Option<(i32, &'static [u8])> {
     match dpi.orb_side() {
-        106 => Some((106, ORB_200_PIC)),
-        81 => Some((81, ORB_150_PIC)),
-        66 => Some((66, ORB_125_PIC)),
+        106 => Some((106, ORB_200_PIC.bytes())),
+        81 => Some((81, ORB_150_PIC.bytes())),
+        66 => Some((66, ORB_125_PIC.bytes())),
         _ => None,
     }
 }
@@ -801,7 +803,7 @@ pub fn paint(fb: &mut Framebuffer, bar: &SevenBar, l: &Layout, font: &Font) {
         // states, PROVISIONAL: no capture at these scales shows them). At 100% with no 96-DPI
         // picture cut (1062 is the capture's button): only 125% takes 1063.
         let (pw, ph, ..) = dpi.arrow_picture();
-        let pic: &[u8] = if pw == 25 { ARROW_120_PIC } else { ARROW_144_PIC };
+        let pic = (if pw == 25 { ARROW_120_PIC } else { ARROW_144_PIC }).bytes();
         for y in 0..ph {
             for x in 0..pw {
                 fb.over_premultiplied(l.arrow.x + x, l.arrow.y + y, px(pic, pw, x, arrow * ph + y));

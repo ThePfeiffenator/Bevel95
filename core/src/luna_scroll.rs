@@ -27,16 +27,16 @@ pub enum Arrow {
     Right = 3,
 }
 
-const ARROWS: &[u8] = crate::art::exactly::<{ 17 * 272 * 4 }>("xp/scroll-arrows", Look::WinXp);
-const GLYPHS: &[u8] = crate::art::exactly::<{ 9 * 144 * 4 }>("xp/scroll-glyphs", Look::WinXp);
-const THUMB_V: &[u8] = crate::art::exactly::<{ 15 * 88 * 4 }>("xp/scroll-thumb-v", Look::WinXp);
-const THUMB_H: &[u8] = crate::art::exactly::<{ 22 * 60 * 4 }>("xp/scroll-thumb-h", Look::WinXp);
-const GRIPPER_V: &[u8] = crate::art::exactly::<{ 8 * 32 * 4 }>("xp/scroll-gripper-v", Look::WinXp);
-const GRIPPER_H: &[u8] = crate::art::exactly::<{ 8 * 32 * 4 }>("xp/scroll-gripper-h", Look::WinXp);
-const TRACK_V: &[u8] = crate::art::exactly::<{ 17 * 68 * 4 }>("xp/scroll-track-v", Look::WinXp);
-const TRACK_H: &[u8] = crate::art::exactly::<{ 17 * 68 * 4 }>("xp/scroll-track-h", Look::WinXp);
+const ARROWS: crate::art::Pic = crate::art::pic_exactly::<{ 17 * 272 * 4 }>("xp/scroll-arrows", Look::WinXp);
+const GLYPHS: crate::art::Pic = crate::art::pic_exactly::<{ 9 * 144 * 4 }>("xp/scroll-glyphs", Look::WinXp);
+const THUMB_V: crate::art::Pic = crate::art::pic_exactly::<{ 15 * 88 * 4 }>("xp/scroll-thumb-v", Look::WinXp);
+const THUMB_H: crate::art::Pic = crate::art::pic_exactly::<{ 22 * 60 * 4 }>("xp/scroll-thumb-h", Look::WinXp);
+const GRIPPER_V: crate::art::Pic = crate::art::pic_exactly::<{ 8 * 32 * 4 }>("xp/scroll-gripper-v", Look::WinXp);
+const GRIPPER_H: crate::art::Pic = crate::art::pic_exactly::<{ 8 * 32 * 4 }>("xp/scroll-gripper-h", Look::WinXp);
+const TRACK_V: crate::art::Pic = crate::art::pic_exactly::<{ 17 * 68 * 4 }>("xp/scroll-track-v", Look::WinXp);
+const TRACK_H: crate::art::Pic = crate::art::pic_exactly::<{ 17 * 68 * 4 }>("xp/scroll-track-h", Look::WinXp);
 
-fn pic(bytes: &[u8], w: i32) -> Icon {
+fn pic(bytes: crate::art::Pic, w: i32) -> Icon {
     crate::luna::icon_of(bytes, w)
 }
 

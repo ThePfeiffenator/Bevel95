@@ -17,6 +17,7 @@ name = "bevel-core"
 version = "0.1.10"
 dependencies = [
  "bevel-art",
+ "bevel-core",
  "png",
 ]
 

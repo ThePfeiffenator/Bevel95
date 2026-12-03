@@ -74,8 +74,8 @@ const DETAIL_X: i32 = 14;
 /// The underline under a link's words: this many rows below their cell's top.
 const UNDERLINE_Y: i32 = 11;
 
-const HEADER: &[u8] = crate::art::exactly::<{ 186 * 21 * 4 }>("xp/taskpane-header", Look::WinXp);
-const BUTTONS: &[u8] = crate::art::exactly::<{ 21 * 92 * 4 }>("xp/taskpane-button", Look::WinXp);
+const HEADER: crate::art::Pic = crate::art::pic_exactly::<{ 186 * 21 * 4 }>("xp/taskpane-header", Look::WinXp);
+const BUTTONS: crate::art::Pic = crate::art::pic_exactly::<{ 21 * 92 * 4 }>("xp/taskpane-button", Look::WinXp);
 
 /// A box of the pane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -538,8 +538,8 @@ fn task_bytes(name: &str) -> &'static [u8] {
     macro_rules! k {
         ($($name:literal),*) => {
             match name {
-                $($name => const { crate::art::bytes(concat!("xp4/icon/task-", $name, "-16"), Look::WinXp) },)*
-                _ => const { crate::art::bytes("xp4/icon/task-desktop-16", Look::WinXp) },
+                $($name => const { crate::art::pic(concat!("xp4/icon/task-", $name, "-16"), Look::WinXp) }.bytes(),)*
+                _ => const { crate::art::pic("xp4/icon/task-desktop-16", Look::WinXp) }.bytes(),
             }
         };
     }

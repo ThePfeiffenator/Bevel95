@@ -24,3 +24,6 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Release build
         run: cargo build --workspace --release
+      # The shared art file the programs read at their start, made by its one maker beside the bar.
+      - name: Art file
+        run: cargo run --release -p bevel-core --example artfile -- target/release/bevel95.dat target/release/bevel95.exe

@@ -5,6 +5,7 @@
 
 pub mod about;
 mod art;
+pub mod art_file;
 pub mod banner;
 pub mod calculator;
 pub mod cleartype;

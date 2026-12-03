@@ -55,7 +55,7 @@ pub enum State {
 #[derive(Clone, Copy, Debug)]
 pub struct Row {
     pub name: &'static str,
-    bytes: &'static [u8],
+    bytes: crate::art::Pic,
     pub width: i32,
     pub states: i32,
     pub margins: (i32, i32, i32, i32),
@@ -70,7 +70,7 @@ impl Row {
 
 macro_rules! pic {
     ($name:literal, $w:literal, $h:literal) => {
-        crate::art::exactly::<{ $w * $h * 4 }>($name, Look::WinXp)
+        crate::art::pic_exactly::<{ $w * $h * 4 }>($name, Look::WinXp)
     };
 }
 
@@ -286,10 +286,10 @@ pub enum MessageIcon {
     Information,
 }
 
-const MSG_ERROR: &[u8] = crate::art::exactly::<{ 32 * 32 * 4 }>("xp/msgbox-error", crate::art::Look::WinXp);
-const MSG_WARNING: &[u8] = crate::art::exactly::<{ 32 * 32 * 4 }>("xp/msgbox-warning", crate::art::Look::WinXp);
-const MSG_QUESTION: &[u8] = crate::art::exactly::<{ 32 * 32 * 4 }>("xp/msgbox-question", crate::art::Look::WinXp);
-const MSG_INFORMATION: &[u8] = crate::art::exactly::<{ 32 * 32 * 4 }>("xp/msgbox-information", crate::art::Look::WinXp);
+const MSG_ERROR: crate::art::Pic = crate::art::pic_exactly::<{ 32 * 32 * 4 }>("xp/msgbox-error", crate::art::Look::WinXp);
+const MSG_WARNING: crate::art::Pic = crate::art::pic_exactly::<{ 32 * 32 * 4 }>("xp/msgbox-warning", crate::art::Look::WinXp);
+const MSG_QUESTION: crate::art::Pic = crate::art::pic_exactly::<{ 32 * 32 * 4 }>("xp/msgbox-question", crate::art::Look::WinXp);
+const MSG_INFORMATION: crate::art::Pic = crate::art::pic_exactly::<{ 32 * 32 * 4 }>("xp/msgbox-information", crate::art::Look::WinXp);
 
 /// XP's own 32-pixel message box icon `which` (user32.dll's, with its soft edges).
 pub fn message_icon(which: MessageIcon) -> Icon {

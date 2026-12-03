@@ -24,6 +24,10 @@ mod article_fonts;
 #[allow(dead_code, unused_imports)]
 #[path = "../src/art.rs"]
 mod art;
+// (art.rs names the shared art file's pictures by the core's type)
+mod art_file {
+    pub use bevel_core::art_file::Pic;
+}
 
 use bevel_core::dialog::{self, Dialog, DialogKind};
 use bevel_core::fb::{Framebuffer, Icon, Rect};

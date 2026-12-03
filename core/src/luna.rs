@@ -285,18 +285,18 @@ const MENU_HOT: u32 = 0xFF31_6AC5;
 const MENU_BEHIND: u32 = 0xFFAC_A899;
 
 // Luna's pictures, looked up while the program is built (bevel-art `xp/luna-...`).
-const CAPTION_PIC: &[u8] = crate::art::exactly::<{ 66 * 58 * 4 }>("xp/luna-frame-caption", Look::WinXp);
-const MAXIMIZED_PIC: &[u8] = crate::art::exactly::<{ 66 * 58 * 4 }>("xp/luna-frame-maximized", Look::WinXp);
-const LEFT_PIC: &[u8] = crate::art::exactly::<{ 5 * 62 * 4 }>("xp/luna-frame-left", Look::WinXp);
-const RIGHT_PIC: &[u8] = crate::art::exactly::<{ 5 * 62 * 4 }>("xp/luna-frame-right", Look::WinXp);
-const BOTTOM_PIC: &[u8] = crate::art::exactly::<{ 49 * 10 * 4 }>("xp/luna-frame-bottom", Look::WinXp);
-const BUTTON_PIC: &[u8] = crate::art::exactly::<{ 21 * 168 * 4 }>("xp/luna-caption-button", Look::WinXp);
-const CLOSE_PIC: &[u8] = crate::art::exactly::<{ 21 * 168 * 4 }>("xp/luna-close-button", Look::WinXp);
-const MINIMIZE_GLYPH: &[u8] = crate::art::exactly::<{ 13 * 104 * 4 }>("xp/luna-glyph-minimize", Look::WinXp);
-const MAXIMIZE_GLYPH: &[u8] = crate::art::exactly::<{ 13 * 104 * 4 }>("xp/luna-glyph-maximize", Look::WinXp);
-const RESTORE_GLYPH: &[u8] = crate::art::exactly::<{ 13 * 104 * 4 }>("xp/luna-glyph-restore", Look::WinXp);
-const CLOSE_GLYPH: &[u8] = crate::art::exactly::<{ 13 * 104 * 4 }>("xp/luna-glyph-close", Look::WinXp);
-const HELP_GLYPH: &[u8] = crate::art::exactly::<{ 13 * 104 * 4 }>("xp/luna-glyph-help", Look::WinXp);
+const CAPTION_PIC: crate::art::Pic = crate::art::pic_exactly::<{ 66 * 58 * 4 }>("xp/luna-frame-caption", Look::WinXp);
+const MAXIMIZED_PIC: crate::art::Pic = crate::art::pic_exactly::<{ 66 * 58 * 4 }>("xp/luna-frame-maximized", Look::WinXp);
+const LEFT_PIC: crate::art::Pic = crate::art::pic_exactly::<{ 5 * 62 * 4 }>("xp/luna-frame-left", Look::WinXp);
+const RIGHT_PIC: crate::art::Pic = crate::art::pic_exactly::<{ 5 * 62 * 4 }>("xp/luna-frame-right", Look::WinXp);
+const BOTTOM_PIC: crate::art::Pic = crate::art::pic_exactly::<{ 49 * 10 * 4 }>("xp/luna-frame-bottom", Look::WinXp);
+const BUTTON_PIC: crate::art::Pic = crate::art::pic_exactly::<{ 21 * 168 * 4 }>("xp/luna-caption-button", Look::WinXp);
+const CLOSE_PIC: crate::art::Pic = crate::art::pic_exactly::<{ 21 * 168 * 4 }>("xp/luna-close-button", Look::WinXp);
+const MINIMIZE_GLYPH: crate::art::Pic = crate::art::pic_exactly::<{ 13 * 104 * 4 }>("xp/luna-glyph-minimize", Look::WinXp);
+const MAXIMIZE_GLYPH: crate::art::Pic = crate::art::pic_exactly::<{ 13 * 104 * 4 }>("xp/luna-glyph-maximize", Look::WinXp);
+const RESTORE_GLYPH: crate::art::Pic = crate::art::pic_exactly::<{ 13 * 104 * 4 }>("xp/luna-glyph-restore", Look::WinXp);
+const CLOSE_GLYPH: crate::art::Pic = crate::art::pic_exactly::<{ 13 * 104 * 4 }>("xp/luna-glyph-close", Look::WinXp);
+const HELP_GLYPH: crate::art::Pic = crate::art::pic_exactly::<{ 13 * 104 * 4 }>("xp/luna-glyph-help", Look::WinXp);
 
 /// A part of the frame, for the larger masters (`master`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -340,7 +340,7 @@ pub fn upscaled() -> bool {
 
 /// The 1x picture of a frame part.
 pub(crate) fn picture(part: Part) -> Icon {
-    let (bytes, w): (&[u8], i32) = match part {
+    let (bytes, w): (crate::art::Pic, i32) = match part {
         Part::Folder(p) => return crate::folder::xp_bar::picture(p),
         // (the folder window's own parts: their painters hold their pictures)
         Part::ScrollArrow
@@ -371,7 +371,8 @@ pub(crate) fn picture(part: Part) -> Icon {
 }
 
 /// A picture stored as straight RGBA bytes, `w` wide, as an `Icon` (straight alpha).
-pub fn icon_of(bytes: &[u8], w: i32) -> Icon {
+pub fn icon_of(bytes: impl AsRef<[u8]>, w: i32) -> Icon {
+    let bytes = bytes.as_ref();
     let pixels = bytes.chunks(4).map(|p| u32::from(p[3]) << 24 | u32::from(p[0]) << 16 | u32::from(p[1]) << 8 | u32::from(p[2])).collect();
     Icon { width: w, height: bytes.len() as i32 / 4 / w, pixels }
 }

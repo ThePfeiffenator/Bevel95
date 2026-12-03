@@ -9,8 +9,9 @@ license.workspace = true
 [features]
 # Only for the tests: %LOCALAPPDATA% is replaced by a scratch folder (log::installed_dir). Never
 # on in a released program: it is switched on only by the dev-dependencies below and in the other
-# crates.
-test-scratch = []
+# crates. It also takes the shared art file's pictures from bevel-art (core's `builtin-art`), so
+# no test needs a bevel95.dat.
+test-scratch = ["bevel-core/builtin-art"]
 
 [dev-dependencies]
 # This crate's own integration tests (tests/*.rs) get the scratch folder too.

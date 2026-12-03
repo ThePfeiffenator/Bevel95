@@ -71,10 +71,10 @@ impl Show {
 #[derive(Clone, Copy, Debug)]
 enum File {
     /// The BMPs, pixel for pixel in bevel-art's compact form: decoded here.
-    Compact(&'static [u8]),
+    Compact(art::Pic),
     /// Windows 2000's JPEGs, the files as they are: decoded by Windows on the bar's side (read on
     /// a thread of their own, like a person's own picture).
-    Jpeg(&'static [u8]),
+    Jpeg(art::Pic),
 }
 
 /// One of a look's wallpapers: its name in the list and its picture (`bevel-art`).
@@ -86,13 +86,13 @@ pub struct Wallpaper {
 
 macro_rules! wallpaper {
     ($name:literal, $look:ident) => {
-        Wallpaper { name: $name, file: File::Compact(const { art::bytes(concat!("wallpaper/", $name), Look::$look) }) }
+        Wallpaper { name: $name, file: File::Compact(const { art::pic(concat!("wallpaper/", $name), Look::$look) }) }
     };
 }
 
 macro_rules! jpeg {
     ($name:literal) => {
-        Wallpaper { name: $name, file: File::Jpeg(const { art::bytes(concat!("wallpaper/", $name), Look::Win2000) }) }
+        Wallpaper { name: $name, file: File::Jpeg(const { art::pic(concat!("wallpaper/", $name), Look::Win2000) }) }
     };
 }
 
@@ -308,7 +308,7 @@ impl PictureId {
     pub fn bytes(&self) -> Option<&'static [u8]> {
         match self {
             PictureId::Windows(era, name) => match wallpaper(*era, name)?.file {
-                File::Jpeg(bytes) => Some(bytes),
+                File::Jpeg(bytes) => Some(bytes.bytes()),
                 File::Compact(_) => None,
             },
             PictureId::Own(_) => None,
@@ -448,7 +448,7 @@ impl Wallpaper {
     /// (`Choice::to_read`).
     pub fn picture(&self) -> Option<Picture> {
         match self.file {
-            File::Compact(bytes) => Some(decode(bytes)),
+            File::Compact(bytes) => Some(decode(&bytes)),
             File::Jpeg(_) => None,
         }
     }

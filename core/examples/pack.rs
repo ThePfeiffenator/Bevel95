@@ -1,7 +1,7 @@
 //! Makes the one file of a release (`tools\release.ps1` runs it; `bevel_core::package` says how
 //! it is laid out), or checks one.
 //!
-//!   cargo run --release -p bevel-core --example pack -- <out.exe> <bevel95.exe> <companion.exe>...
+//!   cargo run --release -p bevel-core --example pack -- <out.exe> <bevel95.exe> <companion.exe>... <bevel95.dat>
 //!   cargo run --release -p bevel-core --example pack -- --check <file.exe>
 //!   cargo run --release -p bevel-core --example pack -- --settings <settings.txt>
 //!
@@ -40,14 +40,21 @@ fn make(out: &Path, bar: &str, programs: &[String]) -> Result<(), String> {
     }
     refuse_test_build(bar, &bar_bytes)?;
     let mut files = Vec::new();
+    let mut art = None;
     for p in programs {
         let name = Path::new(p).file_name().and_then(|n| n.to_str()).ok_or(format!("{p} has no file name"))?;
         let bytes = read(p)?;
+        // The shared art file (`core/examples/artfile.rs` made it): it must fit these programs.
+        if name.eq_ignore_ascii_case(package::ART) {
+            bevel_core::art_file::check(&bytes).map_err(|e| format!("{p} does not fit these programs ({e:?}); make it again"))?;
+            art = Some(bytes);
+            continue;
+        }
         refuse_test_build(p, &bytes)?;
         files.push((name.to_ascii_lowercase(), bytes));
     }
     let list: Vec<(&str, &[u8])> = files.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
-    let bytes = package::pack(&bar_bytes, &list);
+    let bytes = package::pack_with_art(&bar_bytes, &list, art.as_deref());
     // Read back through the same code Setup uses: the names are allowed, the fingerprints match.
     package::unpack(&bytes)?.ok_or("the package cannot be read back")?;
     std::fs::write(out, &bytes).map_err(|e| format!("cannot write {}: {e}", out.display()))?;

@@ -170,6 +170,137 @@ pub fn entries() -> impl Iterator<Item = &'static Entry> {
     GROUPS.iter().flat_map(|g| g.iter())
 }
 
+/// The pictures kept in Bevel95's shared art file, `bevel95.dat` beside `bevel95.exe`, instead of
+/// inside every program (decisions.md, "The shared art file"): every file (`Art::Bytes`) whose
+/// name starts with one of these, except those of `IN_EVERY_PROGRAM`. Chosen by measurement
+/// (2026-12-02, `private/probes/artfile`): what all or several programs carried alike.
+pub const IN_FILE: &[&str] = &[
+    // The XP and 7 styles: the classic looks need none of it.
+    "xp/",
+    "xp4/",
+    "seven/",
+    // The letters of every face and size but the classic looks' own (`IN_EVERY_PROGRAM`).
+    "letters/",
+    // The classic wallpapers (the classic desktop and Paint's Set As Wallpaper).
+    "wallpaper/",
+    // The sheets the bar, the folder windows and the browser share.
+    "file-icons/sheet",
+    "explorer/sheet",
+    "web/sheet",
+    // Windows 2000's About banner (the games', the Calculator's, Notepad's and Paint's About).
+    "about/banner",
+];
+
+/// What stays inside every program although `IN_FILE` names its group: what Bevel95's windows
+/// need when the art file is not there (Setup's windows before anything is installed, its
+/// messages): the letters of the three classic looks.
+pub const IN_EVERY_PROGRAM: &[&str] =
+    &["letters/ms-sans-serif-11px", "letters/ms-sans-serif-11px-bold", "letters/tahoma-11px", "letters/tahoma-11px-bold"];
+
+/// Whether the file `what` is kept in the art file (`IN_FILE`) rather than in the programs.
+pub const fn in_file(what: &str) -> bool {
+    let mut i = 0;
+    while i < IN_EVERY_PROGRAM.len() {
+        if same(IN_EVERY_PROGRAM[i], what) {
+            return false;
+        }
+        i += 1;
+    }
+    let mut i = 0;
+    while i < IN_FILE.len() {
+        if starts_with(what, IN_FILE[i]) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Whether the entry `e` is one of the art file's.
+const fn kept_in_file(e: &Entry) -> bool {
+    matches!(e.art, Art::Bytes(_)) && in_file(e.what)
+}
+
+/// How many pictures there are in all.
+const TOTAL: usize = {
+    let mut n = 0;
+    let mut g = 0;
+    while g < GROUPS.len() {
+        n += GROUPS[g].len();
+        g += 1;
+    }
+    n
+};
+
+/// Not one of the art file's pictures (`PLACES`).
+const NOT_IN_FILE: u16 = u16::MAX;
+
+/// For every picture in `entries`' order, its place among the art file's pictures, or
+/// `NOT_IN_FILE`: worked out once, so that each lookup (`file_place`) costs no more than `get`.
+const PLACES: [u16; TOTAL] = {
+    let mut out = [NOT_IN_FILE; TOTAL];
+    let (mut k, mut n) = (0, 0);
+    let mut g = 0;
+    while g < GROUPS.len() {
+        let group = GROUPS[g];
+        let mut i = 0;
+        while i < group.len() {
+            if kept_in_file(&group[i]) {
+                out[k] = n;
+                n += 1;
+            }
+            k += 1;
+            i += 1;
+        }
+        g += 1;
+    }
+    out
+};
+
+/// The place of the picture `what` of `look` at `depth` among the art file's pictures
+/// (`file_entries`' order), and its length; `None` when it is not one of them.
+pub const fn file_place(what: &str, look: Look, depth: Depth) -> Option<(usize, usize)> {
+    let mut k = 0;
+    let mut g = 0;
+    while g < GROUPS.len() {
+        let group = GROUPS[g];
+        let mut i = 0;
+        while i < group.len() {
+            let e = &group[i];
+            if e.depth as u8 == depth as u8 && same(e.what, what) && answers(e.looks, look) {
+                return match e.art {
+                    Art::Bytes(b) if PLACES[k] != NOT_IN_FILE => Some((PLACES[k] as usize, b.len())),
+                    _ => None,
+                };
+            }
+            k += 1;
+            i += 1;
+        }
+        g += 1;
+    }
+    None
+}
+
+/// The art file's pictures, in the order the file holds them (`file_place`).
+pub fn file_entries() -> impl Iterator<Item = &'static Entry> {
+    entries().filter(|e| kept_in_file(e))
+}
+
+const fn starts_with(a: &str, prefix: &str) -> bool {
+    let (a, p) = (a.as_bytes(), prefix.as_bytes());
+    if a.len() < p.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < p.len() {
+        if a[i] != p[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
 const fn same(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
     if a.len() != b.len() {

@@ -8,8 +8,8 @@ use crate::fb::Icon;
 use crate::icons::ClassicIcon;
 use crate::theme::Era;
 
-const SHEET_98: &[u8] = art::bytes("web/sheet", Look::Win98);
-const SHEET_2000: &[u8] = art::bytes("web/sheet", Look::Win2000);
+const SHEET_98: art::Pic = art::pic("web/sheet", Look::Win98);
+const SHEET_2000: art::Pic = art::pic("web/sheet", Look::Win2000);
 
 const TABLE_98: &[(&str, usize, i32, i32)] = art::places("web/places", Look::Win98);
 const TABLE_2000: &[(&str, usize, i32, i32)] = art::places("web/places", Look::Win2000);
@@ -24,8 +24,8 @@ type Places = &'static [(&'static str, usize, i32, i32)];
 fn sheet(era: Era) -> Option<(&'static [u8], Places)> {
     match era {
         Era::Win95 => None,
-        Era::Win98 => Some((SHEET_98, TABLE_98)),
-        Era::Win2000 => Some((SHEET_2000, TABLE_2000)),
+        Era::Win98 => Some((SHEET_98.bytes(), TABLE_98)),
+        Era::Win2000 => Some((SHEET_2000.bytes(), TABLE_2000)),
     }
 }
 

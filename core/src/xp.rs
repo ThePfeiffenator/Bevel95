@@ -28,22 +28,23 @@ pub fn pictures_read() -> usize {
 }
 
 /// An RGBA picture `w` wide as an `Icon`.
-fn icon_of(bytes: &[u8], w: i32) -> Icon {
+fn icon_of(bytes: impl AsRef<[u8]>, w: i32) -> Icon {
+    let bytes = bytes.as_ref();
     let pixels: Vec<u32> = bytes.chunks(4).map(|p| u32::from(p[3]) << 24 | u32::from(p[0]) << 16 | u32::from(p[1]) << 8 | u32::from(p[2])).collect();
     Icon { width: w, height: pixels.len() as i32 / w.max(1), pixels }
 }
 
 /// Luna's own pictures from the owner's XP (brief 117; bevel-art `xp/...`).
-const TASKBAR_PIC: &[u8; 50 * 28 * 4] = art::exactly("xp/taskbar", Look::WinXp);
-const START_PIC: &[u8; 99 * 99 * 4] = art::exactly("xp/start-button", Look::WinXp);
-const WORD_PIC: &[u8; 72 * 90 * 4] = art::exactly("xp/start-word", Look::WinXp);
-const SHADOW_PIC: &[u8; 391 * 5 * 4] = art::exactly("xp/start-menu-shadow", Look::WinXp);
-const TASK_PIC: &[u8; 26 * 168 * 4] = art::exactly("xp/task-button", Look::WinXp);
-const FLASH_PIC: &[u8; 26 * 28 * 4] = art::exactly("xp/task-flash", Look::WinXp);
-const TRAY_PIC: &[u8; 110 * 28 * 4] = art::exactly("xp/tray", Look::WinXp);
+const TASKBAR_PIC: art::Pic = art::pic_exactly::<{ 50 * 28 * 4 }>("xp/taskbar", Look::WinXp);
+const START_PIC: art::Pic = art::pic_exactly::<{ 99 * 99 * 4 }>("xp/start-button", Look::WinXp);
+const WORD_PIC: art::Pic = art::pic_exactly::<{ 72 * 90 * 4 }>("xp/start-word", Look::WinXp);
+const SHADOW_PIC: art::Pic = art::pic_exactly::<{ 391 * 5 * 4 }>("xp/start-menu-shadow", Look::WinXp);
+const TASK_PIC: art::Pic = art::pic_exactly::<{ 26 * 168 * 4 }>("xp/task-button", Look::WinXp);
+const FLASH_PIC: art::Pic = art::pic_exactly::<{ 26 * 28 * 4 }>("xp/task-flash", Look::WinXp);
+const TRAY_PIC: art::Pic = art::pic_exactly::<{ 110 * 28 * 4 }>("xp/tray", Look::WinXp);
 
 /// A Luna picture by its bytes and width (counted, as `picture`).
-fn luna(bytes: &[u8], w: i32) -> Icon {
+fn luna(bytes: art::Pic, w: i32) -> Icon {
     READ.with(|r| r.set(r.get() + 1));
     icon_of(bytes, w)
 }

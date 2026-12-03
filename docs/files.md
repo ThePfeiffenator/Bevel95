@@ -11,6 +11,11 @@ to do that by hand and keeps that file (and the folder). Files you put there you
 so does the folder then.
 
 - `bevel95.exe` and the `programs` folder: the programs.
+- `bevel95.dat`: the pictures and letters all the programs share (Windows XP's and 7's, the
+  larger letters, the wallpapers), kept once instead of inside each program. Every program reads
+  it whole when it starts and lets go of it at once. It belongs to its version: a program that
+  finds it missing or from another version says so and does not start; run the Bevel95 installer
+  again to put it right. Restore Windows taskbar works without it.
 - `settings.txt`: the look, the size and every other setting (Bevel95 Settings and Taskbar
   Properties change it; it explains each line). Edit it in Notepad if you like and save it as UTF-8. A
   file Bevel95 cannot read (UTF-16, say) is left exactly as it is: Bevel95 runs on its defaults

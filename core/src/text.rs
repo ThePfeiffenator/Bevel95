@@ -25,43 +25,43 @@ pub(crate) fn ms_sans_serif() -> &'static Font {
 /// (`bevel_winkit::font::gdi::charset`), as Windows 11's own fonts draw them at 96 DPI without
 /// smoothing (made again by `cargo regen-letters`, and checked letter for letter against Windows
 /// on the PC, by `bevel_winkit::font::gdi`'s tests). Kept in bevel-art (`art/assets/fonts`).
-const STORED: [(&str, i32, bool, &[u8]); 16] = [
+const STORED: [(&str, i32, bool, crate::art::Pic); 16] = [
     // Notepad's letters in the 95 and 98 looks (2026-12-01): Fixedsys 8 x 15 from Windows' own
     // vgafix.fon, code page 1252's 224 letters only (`core::notepad::fixedsys`).
-    ("Fixedsys", 15, false, crate::art::bytes("letters/fixedsys-15px", crate::art::ANY)),
+    ("Fixedsys", 15, false, crate::art::pic("letters/fixedsys-15px", crate::art::ANY)),
     // The Windows 7 style's letters at its larger scales (brief 118; `seven::Dpi::letters_px`).
-    ("Tahoma", 13, false, crate::art::bytes("letters/tahoma-13px", crate::art::ANY)),
-    ("Tahoma", 15, false, crate::art::bytes("letters/tahoma-15px", crate::art::ANY)),
-    ("Tahoma", 17, false, crate::art::bytes("letters/tahoma-17px", crate::art::ANY)),
-    ("Tahoma", 19, false, crate::art::bytes("letters/tahoma-19px", crate::art::ANY)),
-    ("Tahoma", 21, false, crate::art::bytes("letters/tahoma-21px", crate::art::ANY)),
-    ("Tahoma", 23, false, crate::art::bytes("letters/tahoma-23px", crate::art::ANY)),
-    ("Tahoma", 25, false, crate::art::bytes("letters/tahoma-25px", crate::art::ANY)),
-    ("MS Sans Serif", 11, false, crate::art::bytes("letters/ms-sans-serif-11px", crate::art::ANY)),
-    ("MS Sans Serif", 11, true, crate::art::bytes("letters/ms-sans-serif-11px-bold", crate::art::ANY)),
-    ("Tahoma", 11, false, crate::art::bytes("letters/tahoma-11px", crate::art::ANY)),
-    ("Tahoma", 11, true, crate::art::bytes("letters/tahoma-11px-bold", crate::art::ANY)),
-    ("Tahoma", 17, true, crate::art::bytes("letters/tahoma-17px-bold", crate::art::ANY)),
-    ("Verdana", 11, false, crate::art::bytes("letters/verdana-11px", crate::art::ANY)),
-    ("Verdana", 11, true, crate::art::bytes("letters/verdana-11px-bold", crate::art::ANY)),
-    ("Verdana", 21, true, crate::art::bytes("letters/verdana-21px-bold", crate::art::ANY)),
+    ("Tahoma", 13, false, crate::art::pic("letters/tahoma-13px", crate::art::ANY)),
+    ("Tahoma", 15, false, crate::art::pic("letters/tahoma-15px", crate::art::ANY)),
+    ("Tahoma", 17, false, crate::art::pic("letters/tahoma-17px", crate::art::ANY)),
+    ("Tahoma", 19, false, crate::art::pic("letters/tahoma-19px", crate::art::ANY)),
+    ("Tahoma", 21, false, crate::art::pic("letters/tahoma-21px", crate::art::ANY)),
+    ("Tahoma", 23, false, crate::art::pic("letters/tahoma-23px", crate::art::ANY)),
+    ("Tahoma", 25, false, crate::art::pic("letters/tahoma-25px", crate::art::ANY)),
+    ("MS Sans Serif", 11, false, crate::art::pic("letters/ms-sans-serif-11px", crate::art::ANY)),
+    ("MS Sans Serif", 11, true, crate::art::pic("letters/ms-sans-serif-11px-bold", crate::art::ANY)),
+    ("Tahoma", 11, false, crate::art::pic("letters/tahoma-11px", crate::art::ANY)),
+    ("Tahoma", 11, true, crate::art::pic("letters/tahoma-11px-bold", crate::art::ANY)),
+    ("Tahoma", 17, true, crate::art::pic("letters/tahoma-17px-bold", crate::art::ANY)),
+    ("Verdana", 11, false, crate::art::pic("letters/verdana-11px", crate::art::ANY)),
+    ("Verdana", 11, true, crate::art::pic("letters/verdana-11px-bold", crate::art::ANY)),
+    ("Verdana", 21, true, crate::art::pic("letters/verdana-21px-bold", crate::art::ANY)),
 ];
 
 /// Windows 7's own letters (brief 120): Segoe UI 9 pt with ClearType at 100, 125, 150, 175 and
 /// 200% (12, 15, 18, 21, 24 px), drawn by the owner's Windows 7 Reference PC itself and stored with
 /// their coverage levels (`Font::new_smooth`; made by `core/tests/seven_letters.rs`), and the
 /// italic of the search box's hint (printable ASCII only).
-const STORED_CLEARTYPE: [(i32, bool, &[u8]); 10] = [
-    (12, false, crate::art::bytes("letters/segoe-ui-12px-cleartype", crate::art::ANY)),
-    (15, false, crate::art::bytes("letters/segoe-ui-15px-cleartype", crate::art::ANY)),
-    (18, false, crate::art::bytes("letters/segoe-ui-18px-cleartype", crate::art::ANY)),
-    (21, false, crate::art::bytes("letters/segoe-ui-21px-cleartype", crate::art::ANY)),
-    (24, false, crate::art::bytes("letters/segoe-ui-24px-cleartype", crate::art::ANY)),
-    (12, true, crate::art::bytes("letters/segoe-ui-italic-12px-cleartype", crate::art::ANY)),
-    (15, true, crate::art::bytes("letters/segoe-ui-italic-15px-cleartype", crate::art::ANY)),
-    (18, true, crate::art::bytes("letters/segoe-ui-italic-18px-cleartype", crate::art::ANY)),
-    (21, true, crate::art::bytes("letters/segoe-ui-italic-21px-cleartype", crate::art::ANY)),
-    (24, true, crate::art::bytes("letters/segoe-ui-italic-24px-cleartype", crate::art::ANY)),
+const STORED_CLEARTYPE: [(i32, bool, crate::art::Pic); 10] = [
+    (12, false, crate::art::pic("letters/segoe-ui-12px-cleartype", crate::art::ANY)),
+    (15, false, crate::art::pic("letters/segoe-ui-15px-cleartype", crate::art::ANY)),
+    (18, false, crate::art::pic("letters/segoe-ui-18px-cleartype", crate::art::ANY)),
+    (21, false, crate::art::pic("letters/segoe-ui-21px-cleartype", crate::art::ANY)),
+    (24, false, crate::art::pic("letters/segoe-ui-24px-cleartype", crate::art::ANY)),
+    (12, true, crate::art::pic("letters/segoe-ui-italic-12px-cleartype", crate::art::ANY)),
+    (15, true, crate::art::pic("letters/segoe-ui-italic-15px-cleartype", crate::art::ANY)),
+    (18, true, crate::art::pic("letters/segoe-ui-italic-18px-cleartype", crate::art::ANY)),
+    (21, true, crate::art::pic("letters/segoe-ui-italic-21px-cleartype", crate::art::ANY)),
+    (24, true, crate::art::pic("letters/segoe-ui-italic-24px-cleartype", crate::art::ANY)),
 ];
 
 /// Windows 7's Segoe UI with ClearType at `px` (12, 15, 18, 21 or 24; a size between or beyond
@@ -71,7 +71,7 @@ pub fn segoe(px: i32, italic: bool) -> &'static Font {
     let k = STORED_CLEARTYPE.iter().rposition(|&(p, it, _)| it == italic && p <= px.max(12)).expect("12 px is stored");
     READ[k].get_or_init(|| {
         let (_, italic, bytes) = STORED_CLEARTYPE[k];
-        match Font::from_stored_smooth(bytes, if italic { "Segoe UI Italic" } else { "Segoe UI" }) {
+        match Font::from_stored_smooth(&bytes, if italic { "Segoe UI Italic" } else { "Segoe UI" }) {
             Ok(font) => font,
             Err(e) => panic!("Bevel95's built-in letters cannot be read (a mistake in the program): {e}"),
         }
@@ -82,7 +82,7 @@ pub fn segoe(px: i32, italic: bool) -> &'static Font {
 /// with XP's "Standard" smoothing, as GDI draws them from the owner's XP's own trebucbd.ttf
 /// (bevel-winkit's `font::gdi::tests::regenerate_xp_caption_letters`), read once and kept.
 pub fn xp_caption() -> &'static Font {
-    static FONT: LazyLock<Font> = LazyLock::new(|| match Font::from_stored_gray(XP_CAPTION, "Trebuchet MS", true) {
+    static FONT: LazyLock<Font> = LazyLock::new(|| match Font::from_stored_gray(&XP_CAPTION, "Trebuchet MS", true) {
         Ok(font) => font,
         Err(e) => panic!("Bevel95's built-in letters cannot be read (a mistake in the program): {e}"),
     });
@@ -103,7 +103,7 @@ fn darker(share: u8) -> u8 {
 }
 
 /// The stored form of `xp_caption`.
-pub const XP_CAPTION: &[u8] = crate::art::bytes("letters/trebuchet-ms-13px-bold-smooth", crate::art::ANY);
+pub const XP_CAPTION: crate::art_file::Pic = crate::art::pic("letters/trebuchet-ms-13px-bold-smooth", crate::art::ANY);
 
 /// Every stored face, size and weight (for the checks and for making them again).
 pub fn stored_list() -> impl Iterator<Item = (&'static str, i32, bool)> {
@@ -116,7 +116,7 @@ pub fn stored_list() -> impl Iterator<Item = (&'static str, i32, bool)> {
 /// silence (the review of brief 89).
 pub fn stored(face: &str, px: i32, bold: bool) -> Option<Font> {
     let &(name, _, _, bytes) = STORED.iter().find(|&&(f, p, b, _)| f.eq_ignore_ascii_case(face) && p == px && b == bold)?;
-    match Font::from_stored(bytes, name, bold) {
+    match Font::from_stored(&bytes, name, bold) {
         Ok(font) => Some(font),
         Err(e) => panic!("Bevel95's built-in letters cannot be read (a mistake in the program): {e}"),
     }

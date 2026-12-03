@@ -21,8 +21,8 @@ const ARROW_GAP: i32 = 10;
 const ARROW_Y: i32 = 7;
 const ARROW: u32 = 0xFFAC_A899;
 
-const ITEM: &[u8] = crate::art::exactly::<{ 18 * 54 * 4 }>("xp/folder-header-item", Look::WinXp);
-const BACK: &[u8] = crate::art::exactly::<{ 17 * 4 }>("xp/folder-header-back", Look::WinXp);
+const ITEM: crate::art::Pic = crate::art::pic_exactly::<{ 18 * 54 * 4 }>("xp/folder-header-item", Look::WinXp);
+const BACK: crate::art::Pic = crate::art::pic_exactly::<{ 17 * 4 }>("xp/folder-header-back", Look::WinXp);
 
 /// XP's status bar (the survey, section 7; `folder-test-icons-statusbar`, 800 wide): 23 rows above
 /// the bottom frame, luna's StatusBackground (68x15, margins 50, 17, 5, 9, tiled) over it all; the
@@ -31,9 +31,9 @@ const BACK: &[u8] = crate::art::exactly::<{ 17 * 4 }>("xp/folder-header-back", L
 /// and name) after the second; the right end with the size grip as XP drew it (17 wide), only while
 /// the window is not maximized. Letters Tahoma 8 black, 6 rows down.
 pub const STATUS_H: i32 = 23;
-const STATUS_BACK: &[u8] = crate::art::exactly::<{ 68 * 15 * 4 }>("xp/status-back", Look::WinXp);
-const STATUS_PANE: &[u8] = crate::art::exactly::<{ 3 * 15 * 4 }>("xp/status-pane", Look::WinXp);
-const STATUS_CORNER: &[u8] = crate::art::exactly::<{ 17 * 23 * 4 }>("xp/status-corner", Look::WinXp);
+const STATUS_BACK: crate::art::Pic = crate::art::pic_exactly::<{ 68 * 15 * 4 }>("xp/status-back", Look::WinXp);
+const STATUS_PANE: crate::art::Pic = crate::art::pic_exactly::<{ 3 * 15 * 4 }>("xp/status-pane", Look::WinXp);
+const STATUS_CORNER: crate::art::Pic = crate::art::pic_exactly::<{ 17 * 23 * 4 }>("xp/status-corner", Look::WinXp);
 /// The dividers' places from the inside's right edge; the letters' pens in each part, the zone's
 /// picture and its name; the letters' row.
 const PANE_1: i32 = 237;

@@ -508,88 +508,88 @@ pub fn trimmed(right: &[RightEntry], r: usize) -> Vec<RightEntry> {
 struct Pic {
     w: i32,
     h: i32,
-    bytes: &'static [u8],
+    bytes: crate::art::Pic,
 }
 
 impl Pic {
-    const fn new(w: i32, h: i32, bytes: &'static [u8]) -> Pic {
+    const fn new(w: i32, h: i32, bytes: crate::art::Pic) -> Pic {
         Pic { w, h, bytes }
     }
 
     fn px(&self, x: i32, y: i32) -> u32 {
-        px(self.bytes, self.w, x, y)
+        px(&self.bytes, self.w, x, y)
     }
 }
 
-const LEFT: Pic = Pic::new(20, 342, crate::art::exactly::<{ 20 * 342 * 4 }>("seven/menu-left-pm", Look::Win7));
-const RIGHT: Pic = Pic::new(9, 373, crate::art::exactly::<{ 9 * 373 * 4 }>("seven/menu-right-pm", Look::Win7));
-const ALL: Pic = Pic::new(12, 31, crate::art::exactly::<{ 12 * 31 * 4 }>("seven/menu-all-programs-771-pm", Look::Win7));
-const BAND: Pic = Pic::new(44, 54, crate::art::exactly::<{ 44 * 54 * 4 }>("seven/menu-band-783-pm", Look::Win7));
-const BAND_RIGHT: Pic = Pic::new(3, 54, crate::art::exactly::<{ 3 * 54 * 4 }>("seven/menu-band-right-769-pm", Look::Win7));
-const LINE: Pic = Pic::new(232, 1, crate::art::exactly::<{ 232 * 4 }>("seven/menu-line-766-pm", Look::Win7));
-const SEPARATOR: Pic = Pic::new(133, 2, crate::art::exactly::<{ 133 * 2 * 4 }>("seven/menu-separator-762-pm", Look::Win7));
-const ROW_HOT: Pic = Pic::new(7, 74, crate::art::exactly::<{ 7 * 296 * 4 }>("seven/menu-row-hot-795-pm", Look::Win7));
-const ALL_HOT: Pic = Pic::new(5, 23, crate::art::exactly::<{ 5 * 115 * 4 }>("seven/menu-all-programs-hot-756-pm", Look::Win7));
-const RIGHT_HOT: Pic = Pic::new(73, 30, crate::art::exactly::<{ 73 * 30 * 4 }>("seven/menu-right-hot-pm", Look::Win7));
-const SHUT: Pic = Pic::new(24, 24, crate::art::exactly::<{ 24 * 72 * 4 }>("seven/menu-shutdown-787-pm", Look::Win7));
-const SHUT_ARROW: Pic = Pic::new(23, 24, crate::art::exactly::<{ 23 * 72 * 4 }>("seven/menu-shutdown-arrow-767-pm", Look::Win7));
+const LEFT: Pic = Pic::new(20, 342, crate::art::pic_exactly::<{ 20 * 342 * 4 }>("seven/menu-left-pm", Look::Win7));
+const RIGHT: Pic = Pic::new(9, 373, crate::art::pic_exactly::<{ 9 * 373 * 4 }>("seven/menu-right-pm", Look::Win7));
+const ALL: Pic = Pic::new(12, 31, crate::art::pic_exactly::<{ 12 * 31 * 4 }>("seven/menu-all-programs-771-pm", Look::Win7));
+const BAND: Pic = Pic::new(44, 54, crate::art::pic_exactly::<{ 44 * 54 * 4 }>("seven/menu-band-783-pm", Look::Win7));
+const BAND_RIGHT: Pic = Pic::new(3, 54, crate::art::pic_exactly::<{ 3 * 54 * 4 }>("seven/menu-band-right-769-pm", Look::Win7));
+const LINE: Pic = Pic::new(232, 1, crate::art::pic_exactly::<{ 232 * 4 }>("seven/menu-line-766-pm", Look::Win7));
+const SEPARATOR: Pic = Pic::new(133, 2, crate::art::pic_exactly::<{ 133 * 2 * 4 }>("seven/menu-separator-762-pm", Look::Win7));
+const ROW_HOT: Pic = Pic::new(7, 74, crate::art::pic_exactly::<{ 7 * 296 * 4 }>("seven/menu-row-hot-795-pm", Look::Win7));
+const ALL_HOT: Pic = Pic::new(5, 23, crate::art::pic_exactly::<{ 5 * 115 * 4 }>("seven/menu-all-programs-hot-756-pm", Look::Win7));
+const RIGHT_HOT: Pic = Pic::new(73, 30, crate::art::pic_exactly::<{ 73 * 30 * 4 }>("seven/menu-right-hot-pm", Look::Win7));
+const SHUT: Pic = Pic::new(24, 24, crate::art::pic_exactly::<{ 24 * 72 * 4 }>("seven/menu-shutdown-787-pm", Look::Win7));
+const SHUT_ARROW: Pic = Pic::new(23, 24, crate::art::pic_exactly::<{ 23 * 72 * 4 }>("seven/menu-shutdown-arrow-767-pm", Look::Win7));
 const GLYPHS: [Pic; 3] = [
-    Pic::new(6, 9, crate::art::exactly::<{ 6 * 27 * 4 }>("seven/menu-shutdown-glyph-96-pm", Look::Win7)),
-    Pic::new(7, 11, crate::art::exactly::<{ 7 * 33 * 4 }>("seven/menu-shutdown-glyph-120-pm", Look::Win7)),
-    Pic::new(8, 13, crate::art::exactly::<{ 8 * 39 * 4 }>("seven/menu-shutdown-glyph-144-pm", Look::Win7)),
+    Pic::new(6, 9, crate::art::pic_exactly::<{ 6 * 27 * 4 }>("seven/menu-shutdown-glyph-96-pm", Look::Win7)),
+    Pic::new(7, 11, crate::art::pic_exactly::<{ 7 * 33 * 4 }>("seven/menu-shutdown-glyph-120-pm", Look::Win7)),
+    Pic::new(8, 13, crate::art::pic_exactly::<{ 8 * 39 * 4 }>("seven/menu-shutdown-glyph-144-pm", Look::Win7)),
 ];
 const ALL_ARROWS: [Pic; 3] = [
-    Pic::new(18, 18, crate::art::exactly::<{ 18 * 18 * 4 }>("seven/menu-all-programs-arrow-96-pm", Look::Win7)),
-    Pic::new(23, 23, crate::art::exactly::<{ 23 * 23 * 4 }>("seven/menu-all-programs-arrow-120-pm", Look::Win7)),
-    Pic::new(29, 29, crate::art::exactly::<{ 29 * 29 * 4 }>("seven/menu-all-programs-arrow-144-pm", Look::Win7)),
+    Pic::new(18, 18, crate::art::pic_exactly::<{ 18 * 18 * 4 }>("seven/menu-all-programs-arrow-96-pm", Look::Win7)),
+    Pic::new(23, 23, crate::art::pic_exactly::<{ 23 * 23 * 4 }>("seven/menu-all-programs-arrow-120-pm", Look::Win7)),
+    Pic::new(29, 29, crate::art::pic_exactly::<{ 29 * 29 * 4 }>("seven/menu-all-programs-arrow-144-pm", Look::Win7)),
 ];
 const SUBMENU_ARROWS: [Pic; 2] = [
-    Pic::new(4, 7, crate::art::exactly::<{ 4 * 7 * 4 }>("seven/menu-submenu-arrow-96-pm", Look::Win7)),
-    Pic::new(5, 9, crate::art::exactly::<{ 5 * 9 * 4 }>("seven/menu-submenu-arrow-120-pm", Look::Win7)),
+    Pic::new(4, 7, crate::art::pic_exactly::<{ 4 * 7 * 4 }>("seven/menu-submenu-arrow-96-pm", Look::Win7)),
+    Pic::new(5, 9, crate::art::pic_exactly::<{ 5 * 9 * 4 }>("seven/menu-submenu-arrow-120-pm", Look::Win7)),
 ];
 const TILES: [Pic; 4] = [
-    Pic::new(64, 64, crate::art::exactly::<{ 64 * 64 * 4 }>("seven/menu-tile-64-pm", Look::Win7)),
-    Pic::new(80, 80, crate::art::exactly::<{ 80 * 80 * 4 }>("seven/menu-tile-80-pm", Look::Win7)),
-    Pic::new(96, 96, crate::art::exactly::<{ 96 * 96 * 4 }>("seven/menu-tile-96-pm", Look::Win7)),
-    Pic::new(128, 128, crate::art::exactly::<{ 128 * 128 * 4 }>("seven/menu-tile-128-pm", Look::Win7)),
+    Pic::new(64, 64, crate::art::pic_exactly::<{ 64 * 64 * 4 }>("seven/menu-tile-64-pm", Look::Win7)),
+    Pic::new(80, 80, crate::art::pic_exactly::<{ 80 * 80 * 4 }>("seven/menu-tile-80-pm", Look::Win7)),
+    Pic::new(96, 96, crate::art::pic_exactly::<{ 96 * 96 * 4 }>("seven/menu-tile-96-pm", Look::Win7)),
+    Pic::new(128, 128, crate::art::pic_exactly::<{ 128 * 128 * 4 }>("seven/menu-tile-128-pm", Look::Win7)),
 ];
 const USER_PICTURES: [Pic; 4] = [
-    Pic::new(48, 48, crate::art::exactly::<{ 48 * 48 * 4 }>("seven/menu-user-picture-48", Look::Win7)),
-    Pic::new(60, 60, crate::art::exactly::<{ 60 * 60 * 4 }>("seven/menu-user-picture-60", Look::Win7)),
-    Pic::new(72, 72, crate::art::exactly::<{ 72 * 72 * 4 }>("seven/menu-user-picture-72", Look::Win7)),
-    Pic::new(96, 96, crate::art::exactly::<{ 96 * 96 * 4 }>("seven/menu-user-picture-96", Look::Win7)),
+    Pic::new(48, 48, crate::art::pic_exactly::<{ 48 * 48 * 4 }>("seven/menu-user-picture-48", Look::Win7)),
+    Pic::new(60, 60, crate::art::pic_exactly::<{ 60 * 60 * 4 }>("seven/menu-user-picture-60", Look::Win7)),
+    Pic::new(72, 72, crate::art::pic_exactly::<{ 72 * 72 * 4 }>("seven/menu-user-picture-72", Look::Win7)),
+    Pic::new(96, 96, crate::art::pic_exactly::<{ 96 * 96 * 4 }>("seven/menu-user-picture-96", Look::Win7)),
 ];
 /// The search box with its light ring (SearchBox part 1, 864: 4 states of 23; brief 120, step 5).
-const SEARCH_BOX: Pic = Pic::new(9, 23, crate::art::exactly::<{ 9 * 92 * 4 }>("seven/menu-search-box-864-pm", Look::Win7));
+const SEARCH_BOX: Pic = Pic::new(9, 23, crate::art::pic_exactly::<{ 9 * 92 * 4 }>("seven/menu-search-box-864-pm", Look::Win7));
 // All Programs opened in place (brief 120).
 const BACK_ARROWS: [Pic; 3] = [
-    Pic::new(18, 18, crate::art::exactly::<{ 18 * 18 * 4 }>("seven/menu-back-arrow-96-pm", Look::Win7)),
-    Pic::new(23, 23, crate::art::exactly::<{ 23 * 23 * 4 }>("seven/menu-back-arrow-120-pm", Look::Win7)),
-    Pic::new(29, 29, crate::art::exactly::<{ 29 * 29 * 4 }>("seven/menu-back-arrow-144-pm", Look::Win7)),
+    Pic::new(18, 18, crate::art::pic_exactly::<{ 18 * 18 * 4 }>("seven/menu-back-arrow-96-pm", Look::Win7)),
+    Pic::new(23, 23, crate::art::pic_exactly::<{ 23 * 23 * 4 }>("seven/menu-back-arrow-120-pm", Look::Win7)),
+    Pic::new(29, 29, crate::art::pic_exactly::<{ 29 * 29 * 4 }>("seven/menu-back-arrow-144-pm", Look::Win7)),
 ];
-const LIST_HOT: Pic = Pic::new(7, 74, crate::art::exactly::<{ 7 * 74 * 4 }>("seven/menu-list-hot-603-pm", Look::Win7));
-const SCROLL_TRACK: Pic = Pic::new(14, 1, crate::art::exactly::<{ 14 * 5 * 4 }>("seven/scroll-track-728-pm", Look::Win7));
-const SCROLL_BUTTON: Pic = Pic::new(17, 17, crate::art::exactly::<{ 17 * 340 * 4 }>("seven/scroll-button-717-pm", Look::Win7));
-const SCROLL_THUMB: Pic = Pic::new(17, 22, crate::art::exactly::<{ 17 * 110 * 4 }>("seven/scroll-thumb-733-pm", Look::Win7));
+const LIST_HOT: Pic = Pic::new(7, 74, crate::art::pic_exactly::<{ 7 * 74 * 4 }>("seven/menu-list-hot-603-pm", Look::Win7));
+const SCROLL_TRACK: Pic = Pic::new(14, 1, crate::art::pic_exactly::<{ 14 * 5 * 4 }>("seven/scroll-track-728-pm", Look::Win7));
+const SCROLL_BUTTON: Pic = Pic::new(17, 17, crate::art::pic_exactly::<{ 17 * 340 * 4 }>("seven/scroll-button-717-pm", Look::Win7));
+const SCROLL_THUMB: Pic = Pic::new(17, 22, crate::art::pic_exactly::<{ 17 * 110 * 4 }>("seven/scroll-thumb-733-pm", Look::Win7));
 /// The arrow glyphs (13, 16, 20 square; 20 states: up 0..3, down 4..7), chosen by the button's
 /// side (Windows' least sizes 17, 21, 26).
 const SCROLL_GLYPHS: [(i32, Pic); 3] = [
-    (17, Pic::new(13, 13, crate::art::exactly::<{ 13 * 260 * 4 }>("seven/scroll-glyph-13-pm", Look::Win7))),
-    (21, Pic::new(16, 16, crate::art::exactly::<{ 16 * 320 * 4 }>("seven/scroll-glyph-16-pm", Look::Win7))),
-    (26, Pic::new(20, 20, crate::art::exactly::<{ 20 * 400 * 4 }>("seven/scroll-glyph-20-pm", Look::Win7))),
+    (17, Pic::new(13, 13, crate::art::pic_exactly::<{ 13 * 260 * 4 }>("seven/scroll-glyph-13-pm", Look::Win7))),
+    (21, Pic::new(16, 16, crate::art::pic_exactly::<{ 16 * 320 * 4 }>("seven/scroll-glyph-16-pm", Look::Win7))),
+    (26, Pic::new(20, 20, crate::art::pic_exactly::<{ 20 * 400 * 4 }>("seven/scroll-glyph-20-pm", Look::Win7))),
 ];
 const GRIPPERS: [Pic; 3] = [
-    Pic::new(9, 10, crate::art::exactly::<{ 9 * 50 * 4 }>("seven/scroll-gripper-96-pm", Look::Win7)),
-    Pic::new(11, 12, crate::art::exactly::<{ 11 * 60 * 4 }>("seven/scroll-gripper-120-pm", Look::Win7)),
-    Pic::new(14, 16, crate::art::exactly::<{ 14 * 80 * 4 }>("seven/scroll-gripper-144-pm", Look::Win7)),
+    Pic::new(9, 10, crate::art::pic_exactly::<{ 9 * 50 * 4 }>("seven/scroll-gripper-96-pm", Look::Win7)),
+    Pic::new(11, 12, crate::art::pic_exactly::<{ 11 * 60 * 4 }>("seven/scroll-gripper-120-pm", Look::Win7)),
+    Pic::new(14, 16, crate::art::pic_exactly::<{ 14 * 80 * 4 }>("seven/scroll-gripper-144-pm", Look::Win7)),
 ];
 /// The rows' letters (the tree's: the window text, black).
 pub const LIST_TEXT: u32 = 0xFF00_0000;
 
 const GLASSES: [Pic; 3] = [
-    Pic::new(15, 15, crate::art::exactly::<{ 15 * 15 * 4 }>("seven/menu-search-glass-4", Look::Win7)),
-    Pic::new(18, 18, crate::art::exactly::<{ 18 * 18 * 4 }>("seven/menu-search-glass-5", Look::Win7)),
-    Pic::new(21, 21, crate::art::exactly::<{ 21 * 21 * 4 }>("seven/menu-search-glass-6", Look::Win7)),
+    Pic::new(15, 15, crate::art::pic_exactly::<{ 15 * 15 * 4 }>("seven/menu-search-glass-4", Look::Win7)),
+    Pic::new(18, 18, crate::art::pic_exactly::<{ 18 * 18 * 4 }>("seven/menu-search-glass-5", Look::Win7)),
+    Pic::new(21, 21, crate::art::pic_exactly::<{ 21 * 21 * 4 }>("seven/menu-search-glass-6", Look::Win7)),
 ];
 
 /// Windows' own picture for the scale among those made for 96, 120 and 144 DPI (the largest not

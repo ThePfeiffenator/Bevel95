@@ -26,28 +26,29 @@ use crate::art::{self, Look};
 use crate::xp::paint_part;
 
 /// Luna's Start menu pictures and the cuts from the owner's XP (bevel-art `xp/menu-...`).
-const BAND_PIC: &[u8; 120 * 63 * 4] = art::exactly("xp/menu-band", Look::WinXp);
-const LEFT_PIC: &[u8; 156 * 4 * 4] = art::exactly("xp/menu-left", Look::WinXp);
-const RIGHT_PIC: &[u8; 180 * 6 * 4] = art::exactly("xp/menu-right", Look::WinXp);
-const LOGOFF_PIC: &[u8; 97 * 39 * 4] = art::exactly("xp/menu-logoff", Look::WinXp);
-const LOGOFF_BUTTONS_PIC: &[u8; 72 * 48 * 4] = art::exactly("xp/menu-logoff-buttons", Look::WinXp);
-const FRAME_PIC: &[u8; 55 * 55 * 4] = art::exactly("xp/menu-user-frame", Look::WinXp);
-const MORE_PIC: &[u8; 4 * 2 * 4] = art::exactly("xp/menu-more", Look::WinXp);
-const MORE_ARROW_PIC: &[u8; 16 * 48 * 4] = art::exactly("xp/menu-more-arrow", Look::WinXp);
-const USER_PIC: &[u8; 48 * 48 * 4] = art::exactly("xp/menu-user-picture", Look::WinXp);
-const SEP_LEFT_PIC: &[u8; 160 * 2 * 4] = art::exactly("xp/menu-separator-left", Look::WinXp);
-const SEP_RIGHT_PIC: &[u8; 134 * 2 * 4] = art::exactly("xp/menu-separator-right", Look::WinXp);
-const RIGHT_ICONS_PIC: &[u8; 24 * 240 * 4] = art::exactly("xp/menu-right-icons", Look::WinXp);
+const BAND_PIC: art::Pic = art::pic_exactly::<{ 120 * 63 * 4 }>("xp/menu-band", Look::WinXp);
+const LEFT_PIC: art::Pic = art::pic_exactly::<{ 156 * 4 * 4 }>("xp/menu-left", Look::WinXp);
+const RIGHT_PIC: art::Pic = art::pic_exactly::<{ 180 * 6 * 4 }>("xp/menu-right", Look::WinXp);
+const LOGOFF_PIC: art::Pic = art::pic_exactly::<{ 97 * 39 * 4 }>("xp/menu-logoff", Look::WinXp);
+const LOGOFF_BUTTONS_PIC: art::Pic = art::pic_exactly::<{ 72 * 48 * 4 }>("xp/menu-logoff-buttons", Look::WinXp);
+const FRAME_PIC: art::Pic = art::pic_exactly::<{ 55 * 55 * 4 }>("xp/menu-user-frame", Look::WinXp);
+const MORE_PIC: art::Pic = art::pic_exactly::<{ 4 * 2 * 4 }>("xp/menu-more", Look::WinXp);
+const MORE_ARROW_PIC: art::Pic = art::pic_exactly::<{ 16 * 48 * 4 }>("xp/menu-more-arrow", Look::WinXp);
+const USER_PIC: art::Pic = art::pic_exactly::<{ 48 * 48 * 4 }>("xp/menu-user-picture", Look::WinXp);
+const SEP_LEFT_PIC: art::Pic = art::pic_exactly::<{ 160 * 2 * 4 }>("xp/menu-separator-left", Look::WinXp);
+const SEP_RIGHT_PIC: art::Pic = art::pic_exactly::<{ 134 * 2 * 4 }>("xp/menu-separator-right", Look::WinXp);
+const RIGHT_ICONS_PIC: art::Pic = art::pic_exactly::<{ 24 * 240 * 4 }>("xp/menu-right-icons", Look::WinXp);
 
 /// XP's own picture of a program that has none (shell32's icon 3 at 32, from the owner's XP;
 /// brief 123): what a left column row shows when the shell gives no picture, never a blank.
 pub fn default_program_icon() -> Icon {
-    const DEFAULT: &[u8; 32 * 32 * 4] = art::exactly("xp4/icon/program-default-32", Look::WinXp);
+    const DEFAULT: art::Pic = art::pic_exactly::<{ 32 * 32 * 4 }>("xp4/icon/program-default-32", Look::WinXp);
     pic(DEFAULT, 32)
 }
 
 /// An RGBA picture `w` wide.
-fn pic(bytes: &[u8], w: i32) -> Icon {
+fn pic(bytes: impl AsRef<[u8]>, w: i32) -> Icon {
+    let bytes = bytes.as_ref();
     let pixels: Vec<u32> = bytes.chunks(4).map(|p| u32::from(p[3]) << 24 | u32::from(p[0]) << 16 | u32::from(p[1]) << 8 | u32::from(p[2])).collect();
     Icon { width: w, height: pixels.len() as i32 / w, pixels }
 }
