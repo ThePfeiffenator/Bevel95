@@ -11499,8 +11499,13 @@ redraw its own programs: it took Windows 2000's and let Luna paint the frame, th
 - **Golden pictures** (`core/tests/golden/winxp-controls-*.png`, written by the ignored `write_xp_controls_goldens`):
   Calculator Standard, its key 7 hot and held, Scientific; Minesweeper's Custom Field and Best Times; Solitaire's
   Options and Select Card Back; About Bevel95; a question box; Bevel95 Settings' six pages.
-- **PROVISIONAL and not done in this step**: greyed edit boxes (`well` has no state: always white), the disabled
-  combo box's colours; tooltips stay the classic InfoBk ones (XP's were not themed either); XP's message box layout
+- **A grayed drop-down list (2026-12-02, the next round)**: Bevel95 Settings' grayed drop-down lists under the XP
+  style (`properties::paint_list_field`: the grayed list on the Theme page, the tabs' close button place on the
+  Folders page) are XP's own grayed combo box, as measured on XP's Display Properties' Position field: Luna's field
+  EBEBE4 inside its 7F9DB9 line, the words A1A192 (no etching), the drop button's disabled picture. Golden pictures
+  changed: `winxp-controls-settings-1`, `-5`. No other kit window has a grayed edit or combo box today (the classic
+  `well` keeps no state; a grayed edit box, when one comes, takes `luna_controls::field(.., false)` and A1A192).
+- **PROVISIONAL and not done in this step**: tooltips stay the classic InfoBk ones (XP's were not themed either); XP's message box layout
   and its four 32-pixel icons (cut in the survey: not yet used; Bevel95's question boxes keep the 2000 layout with the
   Luna skin); scroll bars inside dialogs stay classic (`luna_scroll` is the folder window's); the slider and progress
   bar (no kit window has them); links keep their colours; Bevel95's own dialogs use the theme's Tahoma 8 as before, the

@@ -2187,6 +2187,15 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, p: &Properties,
 #[allow(clippy::too_many_arguments)]
 fn paint_list_field(fb: &mut Framebuffer, theme: &Theme, font: &Font, p: &Properties, list: Part, r: Rect, enabled: bool, keys: bool) {
     let c = &theme.colors;
+    if c.luna && !enabled {
+        // XP's own grayed drop-down list (as XP's Display Properties' Position field measured): Luna's
+        // field EBEBE4 inside its 7F9DB9 line, the words A1A192, the drop button's disabled picture.
+        let field = crate::luna_controls::field(fb, r, false);
+        let item = Rect::new(field.x + 1, field.y + 1, field.w - 2 - 16, field.h - 2);
+        font.draw(fb, item.x + 1, item.y + 1, &p.list_text(list), crate::luna_controls::DISABLED_TEXT);
+        crate::luna_controls::combo_button(fb, Rect::new(field.right() - 16, field.y, 16, field.h), false, false);
+        return;
+    }
     let field = dialog::well(fb, r, c);
     let item = Rect::new(field.x + 1, field.y + 1, field.w - 2 - 16, field.h - 2);
     let text = p.list_text(list);
