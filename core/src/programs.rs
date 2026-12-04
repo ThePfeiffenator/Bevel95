@@ -153,15 +153,15 @@ pub const OWN_PROGRAMS: [OwnProgram; 8] = [
         folder: |_| &[],
         icon: |_| crate::mail::file_icon(16),
     },
-    // Notepad (`programs/notepad`, Windows 98's NOTEPAD): under Accessories just before Paint, as in
-    // 98, with 98's notepad (group 1); the 95 and 2000 looks show the 98 version for now
-    // (PROVISIONAL, as Paint's). Started only by its whole path in Bevel95's own programs folder,
+    // Notepad (`programs/notepad`): under Accessories just before Paint, as in 95, 98 and 2000 (and
+    // XP: `later_place`), each look's own Notepad (decisions.md, "Notepad in the 95, 2000 and XP looks")
+    // with its own picture (95's cyan notepad; 98's, which 2000's equals). Started only by its whole path in Bevel95's own programs folder,
     // never by the name "notepad.exe", so Windows' own Notepad is never confused with it.
     OwnProgram {
         name: "Notepad",
         file: "notepad.exe",
         folder: |_| &[ACCESSORIES],
-        icon: |_| crate::notepad::icon(16),
+        icon: |era| crate::notepad::icon_in(era, 16),
     },
     // Paint (`programs/paint`, Windows 98's MSPAINT): under Accessories in 95, 98 and 2000 alike,
     // with 98's pencil cup; the 95 and 2000 looks show the 98 version for now (PROVISIONAL, as
@@ -170,7 +170,7 @@ pub const OWN_PROGRAMS: [OwnProgram; 8] = [
         name: "Paint",
         file: "paint.exe",
         folder: |_| &[ACCESSORIES],
-        icon: |_| crate::paint_app::art::icon(16),
+        icon: |era| crate::paint_app::art::icon_in(era, 16),
     },
 ];
 
@@ -193,15 +193,16 @@ pub fn picture_under_xp(file: &str, n: i32) -> Option<Icon> {
 /// Bevel95's own programs a later style lists (2026-12-02, the owner: under XP "I can't access those
 /// at all"): under XP's style Windows Explorer and the three included classic programs, Calculator,
 /// Minesweeper and Solitaire, in XP's own places (All Programs > Accessories > Calculator, All
-/// Programs > Games > Minesweeper, Solitaire; Windows Explorer under Accessories); Paint, Notepad,
-/// Outlook Express and Internet Explorer wait for their XP versions. Under 7's style only Windows
+/// Programs > Games > Minesweeper, Solitaire; Windows Explorer under Accessories) and, since their XP
+/// versions (2026-12-03), Notepad under Accessories; Paint, Outlook Express and Internet Explorer wait
+/// for theirs. Under 7's style only Windows
 /// Explorer. `None`: left out under that style.
 pub fn later_place(style: crate::theme::BarStyle, file: &str) -> Option<&'static [&'static str]> {
     use crate::theme::BarStyle;
     match (style, file) {
         (BarStyle::Classic, _) => None,
         (_, "folders.exe") => Some(&[ACCESSORIES]),
-        (BarStyle::Xp, "calculator.exe") => Some(&[ACCESSORIES]),
+        (BarStyle::Xp, "calculator.exe" | "notepad.exe") => Some(&[ACCESSORIES]),
         (BarStyle::Xp, "minefield.exe" | "solitaire.exe") => Some(&["Games"]),
         _ => None,
     }
@@ -791,8 +792,8 @@ mod tests {
     use crate::paint::EntryKind;
 
     /// Under XP's style Calculator, Minesweeper and Solitaire are listed in XP's places and Quick
-    /// Search finds them ("calc", "mine", "sol"); Paint, Notepad, Outlook Express and Internet
-    /// Explorer stay out; under 7's style only Windows Explorer (the owner, 2026-12-02).
+    /// Search finds them ("calc", "mine", "sol"); Notepad too since its XP version (2026-12-03); Paint,
+    /// Outlook Express and Internet Explorer stay out; under 7's style only Windows Explorer (the owner, 2026-12-02).
     #[test]
     fn xp_lists_the_three_classic_programs_in_xps_places() {
         use crate::theme::BarStyle;
@@ -805,14 +806,15 @@ mod tests {
             }
             folder.items.iter().map(|i| i.name.clone()).collect()
         };
-        assert_eq!(names(&xp, &[ACCESSORIES]), vec!["Calculator".to_string(), "Windows Explorer".to_string()]);
+        assert_eq!(names(&xp, &[ACCESSORIES]), vec!["Calculator".to_string(), "Windows Explorer".to_string(), "Notepad".to_string()]);
         assert_eq!(names(&xp, &["Games"]), vec!["Minesweeper".to_string(), "Solitaire".to_string()]);
         assert!(xp.items.is_empty(), "nothing at the top: {:?}", xp.items.iter().map(|i| &i.name).collect::<Vec<_>>());
-        for file in ["paint.exe", "notepad.exe", "mail.exe", "explorer-web.exe"] {
+        for file in ["paint.exe", "mail.exe", "explorer-web.exe"] {
             assert_eq!(later_place(BarStyle::Xp, file), None, "{file}");
         }
+        assert_eq!(later_place(BarStyle::Seven, "notepad.exe"), None, "under 7 Notepad stays out");
         let found = crate::find::programs(&xp);
-        for (typed, name) in [("calc", "Calculator"), ("mine", "Minesweeper"), ("sol", "Solitaire")] {
+        for (typed, name) in [("calc", "Calculator"), ("mine", "Minesweeper"), ("sol", "Solitaire"), ("notepad", "Notepad")] {
             let hits = crate::find::find(&found, typed);
             assert!(hits.iter().any(|&i| found[i].name == name), "{typed}");
         }

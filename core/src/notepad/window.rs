@@ -19,7 +19,7 @@ use super::encoding::{self, Format, Unfaithful};
 use super::find::Search;
 use super::menus::{self, Command};
 use super::text::{self, History, Kind, Pos, Text, Widths, end_of};
-use super::{CELL_H, CELL_W};
+use super::{CELL_H, CELL_W, Edition};
 
 /// Rectangles meeting and holding each other.
 trait Meet {
@@ -44,6 +44,8 @@ pub const FIRST_WINDOW: (i32, i32) = (600, 411);
 pub const MIN_SIZE: (i32, i32) = (120, 100);
 /// A scroll bar's width.
 const BAR: i32 = 16;
+/// XP's themed scroll bars are 17 wide (`winxp-truecolor-notepad-first-start-window`).
+const XP_BAR: i32 = 17;
 /// The rows the wheel scrolls per notch (Windows' default).
 const WHEEL_ROWS: i64 = 3;
 
@@ -90,25 +92,38 @@ pub struct Layout {
     /// A width unit's pixels and a row's height: Fixedsys' cell (8 x 15), or 1 and the letters'
     /// height in an embedded editor of proportional letters.
     pub cell: (i32, i32),
+    /// The scroll bars' width.
+    pub bar: i32,
 }
 
 impl Layout {
     pub fn new(size: (i32, i32), maximized: bool, wrap: bool) -> Layout {
+        Layout::with_status(size, maximized, wrap, 0, BAR)
+    }
+
+    /// `new` with a status bar `status` rows high under the edit box (XP's View > Status Bar).
+    /// `bar`: the scroll bars' width (16; XP's themed ones 17).
+    pub fn with_status(size: (i32, i32), maximized: bool, wrap: bool, status: i32, bar: i32) -> Layout {
         let f = window::sizable_border(maximized);
         let top = f + window::CLIENT_Y_WITH_MENU - window::FRAME;
-        let edit = Rect::new(f, top, (size.0 - 2 * f).max(4), (size.1 - f - top).max(4));
-        Layout::in_box(edit, wrap)
+        let edit = Rect::new(f, top, (size.0 - 2 * f).max(4), (size.1 - f - top - status).max(4));
+        Layout::in_box_with(edit, wrap, bar)
     }
 
     /// The edit box `edit` (its client edge included) laid out: what an embedding form gives.
     pub fn in_box(edit: Rect, wrap: bool) -> Layout {
+        Layout::in_box_with(edit, wrap, BAR)
+    }
+
+    /// `in_box` with scroll bars `bar` wide.
+    pub fn in_box_with(edit: Rect, wrap: bool, bar: i32) -> Layout {
         let inner = edit.inset(2, 2, 2, 2);
-        let low = if wrap { 0 } else { BAR };
-        let vbar = Rect::new(inner.right() - BAR, inner.y, BAR, (inner.h - low).max(0));
-        let hbar = (!wrap).then(|| Rect::new(inner.x, inner.bottom() - BAR, (inner.w - BAR).max(0), BAR));
-        let corner = (!wrap).then(|| Rect::new(inner.right() - BAR, inner.bottom() - BAR, BAR, BAR));
-        let area = Rect::new(inner.x, inner.y, (inner.w - BAR).max(0), (inner.h - low).max(0));
-        Layout { edit, area, vbar, hbar, corner, cell: (CELL_W, CELL_H) }
+        let low = if wrap { 0 } else { bar };
+        let vbar = Rect::new(inner.right() - bar, inner.y, bar, (inner.h - low).max(0));
+        let hbar = (!wrap).then(|| Rect::new(inner.x, inner.bottom() - bar, (inner.w - bar).max(0), bar));
+        let corner = (!wrap).then(|| Rect::new(inner.right() - bar, inner.bottom() - bar, bar, bar));
+        let area = Rect::new(inner.x, inner.y, (inner.w - bar).max(0), (inner.h - low).max(0));
+        Layout { edit, area, vbar, hbar, corner, cell: (CELL_W, CELL_H), bar }
     }
 
     /// A page of rows: the edit box's count of whole lines in its text rectangle, a pixel in at the
@@ -171,16 +186,41 @@ pub struct Now {
 
 /// 98's Time/Date: "8:27 PM 12/1/26" (its short time, a space, its short date: `time-date`).
 pub fn time_date(now: Now) -> String {
+    time_date_in(Edition::Win98, now)
+}
+
+/// Time/Date as `edition` wrote it: 95 and 98 "8:27 PM 12/1/26", 2000 and XP with the whole year,
+/// "8:39 PM 12/1/2026" (2000's `time-date`; XP's not captured, its short date the same as 2000's).
+pub fn time_date_in(edition: Edition, now: Now) -> String {
     let h12 = match now.hour % 12 {
         0 => 12,
         h => h,
     };
     let ampm = if now.hour < 12 { "AM" } else { "PM" };
-    format!("{h12}:{:02} {ampm} {}/{}/{:02}", now.minute, now.month, now.day, now.year % 100)
+    if edition.lucida() {
+        format!("{h12}:{:02} {ampm} {}/{}/{}", now.minute, now.month, now.day, now.year)
+    } else {
+        format!("{h12}:{:02} {ampm} {}/{}/{:02}", now.minute, now.month, now.day, now.year % 100)
+    }
+}
+
+/// XP's status bar's height under the edit box (`status-bar`).
+pub const STATUS_H: i32 = 23;
+
+/// The plain message a command shown but not built opens (Page Setup, Print, Help Topics, Font).
+pub fn not_yet(c: Command, edition: Edition) -> String {
+    let name: String = c.label(edition).split('\t').next().unwrap_or("").replace("...", "").replace('&', "");
+    format!("{name} is not available in Bevel95's Notepad yet.")
 }
 
 pub struct NotepadWindow {
     pub era: Era,
+    /// Which Windows' Notepad this is (the look; XP's under the XP style: `set_look`).
+    pub edition: Edition,
+    /// XP's View > Status Bar (shown only while Word Wrap is off, as XP's).
+    pub status_bar: bool,
+    /// Whether the clipboard holds text (the Windows side tells it before a menu opens).
+    pub clipboard_has_text: bool,
     pub text: Text,
     pub format: Format,
     /// Why the file is read-only (its bytes would not come back exactly), if it is.
@@ -229,6 +269,9 @@ impl NotepadWindow {
     pub fn new(era: Era, icon: Icon) -> NotepadWindow {
         let mut w = NotepadWindow {
             era,
+            edition: Edition::of(era, false),
+            status_bar: false,
+            clipboard_has_text: true,
             text: Text::default(),
             format: Format::NEW,
             read_only: None,
@@ -272,7 +315,43 @@ impl NotepadWindow {
     }
 
     pub fn set_era(&mut self, era: Era) {
+        self.set_look(era, false);
+    }
+
+    /// The look `era`, `xp` under XP's style: which Windows' Notepad shows (its menus, letters and
+    /// rows).
+    pub fn set_look(&mut self, era: Era, xp: bool) {
         self.era = era;
+        let edition = Edition::of(era, xp);
+        if edition != self.edition {
+            if self.embedded.is_none() {
+                self.icon = super::window_icon_in(era, 16);
+            }
+            self.edition = edition;
+            self.leave_menus();
+            self.relayout();
+        }
+    }
+
+    /// Whether XP's status bar shows (View > Status Bar ticked, Word Wrap off: XP's rule).
+    pub fn status_shown(&self) -> bool {
+        self.edition == Edition::WinXp && self.status_bar && !self.wrap && self.embedded.is_none()
+    }
+
+    /// The status bar's place (XP), if it shows.
+    pub fn status_rect(&self) -> Option<Rect> {
+        self.status_shown().then(|| {
+            let f = window::sizable_border(self.maximized);
+            Rect::new(f, self.layout.edit.bottom(), self.size.0 - 2 * f, STATUS_H)
+        })
+    }
+
+    /// XP's status bar's words: "   Ln 3, Col 11  " (its string 37), the caret's line and column (one
+    /// from the start of the line, a tab counting as one: XP's, PROVISIONAL).
+    pub fn status_words(&self) -> String {
+        let line = self.caret.line + 1;
+        let col = self.text.line(self.caret.line)[..self.caret.byte].chars().count() + 1;
+        format!("   Ln {line}, Col {col}  ")
     }
 
     pub fn layout_now(&self) -> Layout {
@@ -329,7 +408,7 @@ impl NotepadWindow {
     /// A width unit's pixels and a row's height (Fixedsys' cell, or 1 and the letters' height).
     fn unit_px(&self) -> (i32, i32) {
         match self.text.unit() {
-            Widths::Cells => (CELL_W, CELL_H),
+            Widths::Cells => (CELL_W, self.edition.cell_h()),
             Widths::Letters(f) => (1, f.height),
         }
     }
@@ -337,7 +416,7 @@ impl NotepadWindow {
     fn relayout(&mut self) {
         self.layout = match self.embedded {
             Some(edit) => Layout::in_box(edit, true),
-            None => Layout::new(self.size, self.maximized, self.wrap),
+            None => Layout::with_status(self.size, self.maximized, self.wrap, if self.status_shown() { STATUS_H } else { 0 }, if self.edition == Edition::WinXp { XP_BAR } else { BAR }),
         };
         self.layout.cell = self.unit_px();
         self.text.set_wrap(self.wrap.then(|| self.layout.cells()));
@@ -912,12 +991,21 @@ impl NotepadWindow {
             Cut | Delete => self.editable() && self.has_selection(),
             Copy => self.has_selection(),
             Paste | TimeDate => self.editable(),
-            New | Open | Save | SaveAs | Exit | SelectAll | WordWrap | Find | FindNext | About => !self.reading,
+            // XP greys Find and Find Next while the text is empty (`menu-edit-open`).
+            Find | FindNext if self.edition == Edition::WinXp => !self.reading && !self.text.is_empty(),
+            // Replace changes the text; Go To has no lines to go to with Word Wrap on (2000's and XP's).
+            Replace => self.editable(),
+            GoTo => !self.reading && !self.wrap,
+            // XP's status bar is off and grey while Word Wrap is on.
+            StatusBar => !self.reading && !self.wrap,
+            // 95 greyed Print (`menu-file-open`: no printer on the PC, and Bevel95 prints nothing).
+            Print if self.edition == Edition::Win95 => false,
+            New | Open | Save | SaveAs | Exit | SelectAll | WordWrap | Find | FindNext | About | PageSetup | Print | HelpTopics | Font => !self.reading,
         }
     }
 
     pub fn checked(&self, c: Command) -> bool {
-        c == Command::WordWrap && self.wrap
+        (c == Command::WordWrap && self.wrap) || (c == Command::StatusBar && self.status_bar && !self.wrap)
     }
 
     /// Carries out a command the window does itself (the others go to the Windows side). Returns
@@ -942,6 +1030,11 @@ impl NotepadWindow {
             }
             Command::SelectAll => self.select_all(),
             Command::WordWrap => self.set_wrap(!self.wrap),
+            Command::StatusBar => {
+                self.status_bar = !self.status_bar;
+                self.relayout();
+                self.show_caret();
+            }
             _ => return vec![Effect::Activate(Part::Ask(c))],
         }
         Vec::new()
@@ -1006,17 +1099,73 @@ impl NotepadWindow {
         true
     }
 
+    /// Edit > Go To... (2000's and XP's "Goto line"): the caret to the start of line `n` (from 1),
+    /// shown. False: no such line (XP's "Line number out of range").
+    pub fn go_to_line(&mut self, n: usize) -> bool {
+        if n == 0 || n > self.text.line_count() {
+            return false;
+        }
+        let p = Pos::new(n - 1, 0);
+        self.select(p, p);
+        self.dirty = None;
+        true
+    }
+
+    /// Whether the selection is `search`'s text (as Find Next would find it).
+    fn selection_is(&self, search: &Search) -> bool {
+        let s = self.selected_text();
+        if search.what.is_empty() || s.contains('\n') {
+            return false;
+        }
+        if search.match_case { s == search.what } else { crate::text::fold(&s) == crate::text::fold(&search.what) }
+    }
+
+    /// The Replace window's Replace: the selection, when it is what is searched, becomes `with`; then
+    /// the next place is found (Windows' Replace). False: nothing more found.
+    pub fn replace_next(&mut self, search: &Search, with: &str) -> bool {
+        if self.editable() && self.selection_is(search) {
+            self.put(encoding::lines_of(with), Kind::Other);
+        }
+        self.find_next(&Search { down: true, ..search.clone() })
+    }
+
+    /// Replace All: every place from the top, each one Undo step (PROVISIONAL: 2000's own Undo of
+    /// Replace All not tried). The count replaced.
+    pub fn replace_all(&mut self, search: &Search, with: &str) -> usize {
+        if !self.editable() || search.what.is_empty() {
+            return 0;
+        }
+        let start = Pos::default();
+        self.select(start, start);
+        let down = Search { down: true, ..search.clone() };
+        let mut n = 0;
+        while self.find_next(&down) {
+            self.put(encoding::lines_of(with), Kind::Other);
+            n += 1;
+        }
+        self.last_search = search.clone();
+        self.dirty = None;
+        n
+    }
+
     // The menus.
 
+    /// The menu bar's titles (each Windows' own).
+    pub fn titles(&self) -> &'static [&'static str] {
+        menus::titles(self.edition)
+    }
+
     pub fn menu_rows(&self, title: usize) -> &'static [menus::Row] {
-        menus::rows(title)
+        menus::rows_of(self.edition, title)
     }
 
     pub fn rows_menu(&self, rows: &[menus::Row]) -> Menu {
-        let mut m = menus::menu(rows, &|c| self.enabled(c), &|c| self.checked(c));
+        // Paste is grey while the clipboard holds no text (every Notepad's menu; `menu-edit-open`).
+        let mut m = menus::menu(self.edition, rows, &|c| self.enabled(c) && (c != Command::Paste || self.clipboard_has_text), &|c| self.checked(c));
         m.show_keys = true;
         if self.titles.keyboard {
-            m.hover = (0..m.entries.len()).find(|&i| m.entries[i].choosable());
+            // Opened by the keyboard, Windows chooses the first entry, grey or not (`menu-edit-open`).
+            m.hover = (0..m.entries.len()).find(|&i| m.entries[i].kind != crate::paint::EntryKind::Separator);
         }
         m
     }
@@ -1057,7 +1206,7 @@ impl NotepadWindow {
     }
 
     fn title_looks(&self) -> Vec<TitleLook> {
-        (0..menus::TITLES.len())
+        (0..self.titles().len())
             .map(|i| match (self.titles.chosen, self.titles.hot) {
                 (Some(c), _) if c == i => TitleLook::Chosen,
                 (None, Some(h)) if h == i => TitleLook::Hot,
@@ -1096,19 +1245,19 @@ impl NotepadWindow {
             Axis::H => self.layout.hbar?,
             Axis::V => self.layout.vbar,
         };
-        if bar.w < 2 * BAR && axis == Axis::H || bar.h < 2 * BAR && axis == Axis::V {
+        if bar.w < 2 * self.layout.bar && axis == Axis::H || bar.h < 2 * self.layout.bar && axis == Axis::V {
             return None;
         }
         let (total, page, pos) = self.bar_values(axis);
         let (back, fwd, track) = match axis {
-            Axis::H => (Rect::new(bar.x, bar.y, BAR, BAR), Rect::new(bar.right() - BAR, bar.y, BAR, BAR), bar.inset(BAR, 0, BAR, 0)),
-            Axis::V => (Rect::new(bar.x, bar.y, BAR, BAR), Rect::new(bar.x, bar.bottom() - BAR, BAR, BAR), bar.inset(0, BAR, 0, BAR)),
+            Axis::H => (Rect::new(bar.x, bar.y, self.layout.bar, self.layout.bar), Rect::new(bar.right() - self.layout.bar, bar.y, self.layout.bar, self.layout.bar), bar.inset(self.layout.bar, 0, self.layout.bar, 0)),
+            Axis::V => (Rect::new(bar.x, bar.y, self.layout.bar, self.layout.bar), Rect::new(bar.x, bar.bottom() - self.layout.bar, self.layout.bar, self.layout.bar), bar.inset(0, self.layout.bar, 0, self.layout.bar)),
         };
         let t = if total > page { thumb(track, axis, total, page, pos) } else { Rect::new(track.x, track.y, 0, 0) };
         let (pb, pf) = if total > page {
             match axis {
-                Axis::H => (Rect::new(track.x, track.y, t.x - track.x, BAR), Rect::new(t.right(), track.y, track.right() - t.right(), BAR)),
-                Axis::V => (Rect::new(track.x, track.y, BAR, t.y - track.y), Rect::new(track.x, t.bottom(), BAR, track.bottom() - t.bottom())),
+                Axis::H => (Rect::new(track.x, track.y, t.x - track.x, self.layout.bar), Rect::new(t.right(), track.y, track.right() - t.right(), self.layout.bar)),
+                Axis::V => (Rect::new(track.x, track.y, self.layout.bar, t.y - track.y), Rect::new(track.x, t.bottom(), self.layout.bar, track.bottom() - t.bottom())),
             }
         } else {
             (track, Rect::new(track.x, track.y, 0, 0))
@@ -1201,22 +1350,23 @@ impl NotepadWindow {
             self.paint_letters(fb, theme, clip, letters);
             return;
         }
-        let page_h = self.layout.page_rows() as i32 * CELL_H;
+        let cell_h = self.edition.cell_h();
+        let page_h = self.layout.page_rows() as i32 * cell_h;
         let ink = clip.intersect(Rect::new(area.x, area.y, area.w - 1, page_h + 1));
-        let font = super::fixedsys();
+        let font = self.edition.font();
         let (ox, oy) = self.layout.origin();
         let (sa, sb) = self.selection();
         let block_glyph = font.glyph('\u{0081}');
         let mut line = self.top.0;
         let mut sub = self.top.1 as usize;
         let mut y = oy;
-        let mut cell_buf = Framebuffer::new(CELL_W, CELL_H, 0);
+        let mut cell_buf = Framebuffer::new(CELL_W, cell_h, 0);
         let bottom = clip.bottom().min(oy + page_h);
         while y < bottom && line < self.text.line_count() {
             let starts = self.text.row_starts(line);
             let s = self.text.line(line);
             while sub < starts.len() && y < bottom {
-                if y + CELL_H > clip.y {
+                if y + cell_h > clip.y {
                     let (rs, re) = (starts[sub], self.row_end(line, &starts, sub));
                     let mut cell = 0usize;
                     for (i, ch) in s[rs..re].char_indices() {
@@ -1234,19 +1384,19 @@ impl NotepadWindow {
                         let (bg, fg) = if selected { (c.menu_highlight, c.menu_highlight_text) } else { (0xFFFF_FFFF, c.text) };
                         let span = (next - cell) as i32 * CELL_W;
                         if selected {
-                            fb.fill(Rect::new(x, y, span, CELL_H).intersect(ink), bg);
+                            fb.fill(Rect::new(x, y, span, cell_h).intersect(ink), bg);
                         }
                         if ch != '\t' && ch != ' ' {
                             let g = if (ch as u32) < 0x20 { block_glyph } else { font.glyph(ch) };
-                            cell_buf.fill(Rect::new(0, 0, CELL_W, CELL_H), bg);
-                            for row in 0..CELL_H {
+                            cell_buf.fill(Rect::new(0, 0, CELL_W, cell_h), bg);
+                            for row in 0..cell_h {
                                 for col in 0..g.ink_w {
                                     if g.ink[(row * g.ink_w + col) as usize] {
                                         cell_buf.set(g.ink_x + col, row, fg);
                                     }
                                 }
                             }
-                            let r = Rect::new(x, y, CELL_W, CELL_H).intersect(ink);
+                            let r = Rect::new(x, y, CELL_W, cell_h).intersect(ink);
                             if r.w > 0 && r.h > 0 {
                                 fb.blit_part(&cell_buf, Rect::new(r.x - x, r.y - y, r.w, r.h), r.x, r.y);
                             }
@@ -1254,7 +1404,7 @@ impl NotepadWindow {
                         cell = next;
                     }
                 }
-                y += CELL_H;
+                y += cell_h;
                 sub += 1;
             }
             line += 1;
@@ -1363,6 +1513,10 @@ impl NotepadWindow {
 
     fn paint_bars(&self, fb: &mut Framebuffer, theme: &Theme) {
         let c = &theme.colors;
+        if c.luna {
+            self.paint_luna_bars(fb);
+            return;
+        }
         for axis in [Axis::H, Axis::V] {
             if let Some(parts) = self.bar_parts(axis) {
                 paint_bar(fb, theme, axis, &parts, self.pressed, self.bar_enabled(axis));
@@ -1373,6 +1527,54 @@ impl NotepadWindow {
             if !self.maximized {
                 // Windows' size grip in the corner of a sizable window's scroll bars.
                 grip(fb, theme, r);
+            }
+        }
+    }
+
+    /// XP's themed scroll bars (`luna_scroll`): disabled while everything fits (no thumb, the arrows
+    /// grey), an arrow pressed while held, hot under the pointer; the corner XP's face.
+    fn paint_luna_bars(&self, fb: &mut Framebuffer) {
+        use crate::luna_scroll::{self, Arrow, State};
+        for axis in [Axis::H, Axis::V] {
+            let Some(parts) = self.bar_parts(axis) else { continue };
+            let bar = if axis == Axis::H { self.layout.hbar.unwrap_or_default() } else { self.layout.vbar };
+            let on = self.bar_enabled(axis);
+            let vertical = axis == Axis::V;
+            let state = |p: ScrollPart, r: Rect| {
+                if !on {
+                    State::Disabled
+                } else if self.pressed == Some(Part::Scroll(axis, p)) {
+                    State::Pressed
+                } else if crate::luna_controls::is_hot(r) {
+                    State::Hot
+                } else {
+                    State::Normal
+                }
+            };
+            let b = self.layout.bar;
+            let track = if vertical { bar.inset(0, b, 0, b) } else { bar.inset(b, 0, b, 0) };
+            // XP's edit box draws its track as usual while disabled (`first-start-window`).
+            luna_scroll::track(fb, track, vertical, State::Normal);
+            for &(p, r) in &parts {
+                if r.w <= 0 || r.h <= 0 {
+                    continue;
+                }
+                match p {
+                    ScrollPart::Back => luna_scroll::arrow(fb, r, if vertical { Arrow::Up } else { Arrow::Left }, state(p, r)),
+                    ScrollPart::Forward => luna_scroll::arrow(fb, r, if vertical { Arrow::Down } else { Arrow::Right }, state(p, r)),
+                    ScrollPart::Thumb if on => luna_scroll::thumb(fb, r, vertical, state(p, r)),
+                    ScrollPart::PageBack | ScrollPart::PageForward if on && self.pressed == Some(Part::Scroll(axis, p)) => {
+                        luna_scroll::track(fb, r, vertical, State::Pressed);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if let Some(r) = self.layout.corner {
+            luna_scroll::corner(fb, r);
+            // (with the status bar shown, its own end has the grip: `status-bar`)
+            if !self.maximized && !self.status_shown() {
+                xp_grip(fb, r);
             }
         }
     }
@@ -1472,6 +1674,23 @@ fn paint_bar(fb: &mut Framebuffer, theme: &Theme, axis: Axis, parts: &[(ScrollPa
     }
 }
 
+/// XP's size grip in the bars' corner (`winxp-truecolor-notepad-first-start-window`): six dots of
+/// 2 x 2, B8B4A3 with B8B4A1 and B8B5A1 at their right, a white shadow one down and right, at (13, 5),
+/// (9, 9), (13, 9), (5, 13), (9, 13), (13, 13) of the 17 x 17 corner.
+fn xp_grip(fb: &mut Framebuffer, r: Rect) {
+    let (x0, y0) = (r.right() - 17, r.bottom() - 17);
+    for (dx, dy) in [(13, 5), (9, 9), (13, 9), (5, 13), (9, 13), (13, 13)] {
+        let (x, y) = (x0 + dx, y0 + dy);
+        fb.set(x + 2, y + 1, 0xFFFF_FFFF);
+        fb.set(x + 1, y + 2, 0xFFFF_FFFF);
+        fb.set(x + 2, y + 2, 0xFFFF_FFFF);
+        fb.set(x, y, 0xFFB8_B4A3);
+        fb.set(x + 1, y, 0xFFB8_B4A1);
+        fb.set(x, y + 1, 0xFFB8_B4A3);
+        fb.set(x + 1, y + 1, 0xFFB8_B5A1);
+    }
+}
+
 /// Windows' size grip in the 16 x 16 corner of the bars: the 12 diagonals nearest the corner,
 /// white, grey, grey, face, three times (`first-start-window`).
 /// Windows' size grip in the corner `r` (a scroll bars' corner, a status bar's end).
@@ -1504,8 +1723,16 @@ fn button_for(part: Part) -> Option<TitleButton> {
 /// The window's own shortcut keys (98's accelerators; Ctrl+A as every Bevel95 field, Ctrl+Y for Redo;
 /// Ctrl+S for Save, the owner's, 2026-12-02: 98's had none and its menu shows none, so the File
 /// menu's Save stays without it. Embedded, `key_body` keeps Save away: the embedding form has its own).
-fn shortcut(key: Key, mods: Mods) -> Option<Command> {
+/// 2000 and XP add the keys their menus show: Ctrl+N, O, P, F, H, G (Ctrl+S and A already given).
+fn shortcut(edition: Edition, key: Key, mods: Mods) -> Option<Command> {
     let letter = |l: u8| key == Key::Other(u16::from(l));
+    if edition.lucida() && mods.ctrl && !mods.shift {
+        for (l, c) in [(b'N', Command::New), (b'O', Command::Open), (b'P', Command::Print), (b'F', Command::Find), (b'H', Command::Replace), (b'G', Command::GoTo)] {
+            if letter(l) {
+                return Some(c);
+            }
+        }
+    }
     Some(match (mods.ctrl, mods.shift) {
         (true, false) if letter(b'S') => Command::Save,
         (true, false) if letter(b'Z') => Command::Undo,
@@ -1534,10 +1761,17 @@ impl Form for NotepadWindow {
     fn layout(&mut self, fonts: &Fonts) {
         // 98's Notepad's titles are wider than Paint's (`menu-*-open`: File 32, Edit 32, Search 48,
         // Help 40 wide from x 4): the label and 6 on both sides, rounded up to whole 8 pixels.
+        // 2000's and XP's are Windows' own menu bar's (the label and 6 on both sides, as Paint's).
         let d = window::sizable_border(self.maximized) - window::FRAME;
-        let row = window::menu_bar_layout(fonts, &menus::TITLES[..1])[0];
+        let titles = self.titles();
+        if self.edition.lucida() {
+            self.titles.rects = window::menu_bar_layout(fonts, titles).into_iter().map(|r| Rect::new(r.x + d, r.y + d, r.w, r.h)).collect();
+            self.relayout();
+            return;
+        }
+        let row = window::menu_bar_layout(fonts, &titles[..1])[0];
         let mut x = row.x + d;
-        self.titles.rects = menus::TITLES
+        self.titles.rects = titles
             .iter()
             .map(|label| {
                 let w = (fonts.regular.measure_label(label) + 12 + 7) / 8 * 8;
@@ -1557,15 +1791,27 @@ impl Form for NotepadWindow {
         let pressed = self.pressed.and_then(button_for);
         window::paint_sizable_frame(fb, theme, fonts, self.era, &self.title, &self.icon, self.active, pressed, self.maximized);
         let keys = self.era != Era::Win2000 || self.titles.keys;
-        window::paint_menu_bar(fb, theme, fonts, self.era, &menus::TITLES, &self.titles.rects, &self.title_looks(), keys, self.active);
+        window::paint_menu_bar(fb, theme, fonts, self.era, self.titles(), &self.titles.rects, &self.title_looks(), keys, self.active);
         self.paint_editor(fb, theme);
+        self.paint_status(fb, theme, fonts);
     }
 
     fn take_dirty(&mut self) -> Option<Vec<Rect>> {
-        self.dirty.take()
+        let mut d = self.dirty.take();
+        // XP's status bar follows the caret.
+        if let (Some(parts), Some(bar)) = (d.as_mut(), self.status_rect())
+            && !parts.is_empty()
+        {
+            parts.push(bar);
+        }
+        d
     }
 
-    fn paint_part(&self, fb: &mut Framebuffer, theme: &Theme, _fonts: &Fonts, part: Rect) -> bool {
+    fn paint_part(&self, fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, part: Rect) -> bool {
+        if Some(part) == self.status_rect() {
+            self.paint_status(fb, theme, fonts);
+            return true;
+        }
         self.paint_editor_part(fb, theme, part)
     }
 
@@ -1629,7 +1875,7 @@ impl Form for NotepadWindow {
     fn key(&mut self, key: Key, mods: Mods) -> Option<Vec<Effect<Part>>> {
         if let Some(i) = self.titles.chosen.filter(|_| !self.titles.open) {
             self.dirty = None;
-            let n = menus::TITLES.len();
+            let n = self.titles().len();
             match key {
                 Key::Left => self.titles.chosen = Some((i + n - 1) % n),
                 Key::Right => self.titles.chosen = Some((i + 1) % n),
@@ -1663,13 +1909,15 @@ impl Form for NotepadWindow {
 
     fn access(&mut self, ch: char) -> Vec<Effect<Part>> {
         self.dirty = None;
-        match ch.to_ascii_lowercase() {
-            'f' => self.open_by_key(0),
-            'e' => self.open_by_key(1),
-            's' => self.open_by_key(2),
-            'h' => self.open_by_key(3),
-            ' ' => vec![Effect::Activate(Part::KeyMenu)],
-            _ => Vec::new(),
+        if ch == ' ' {
+            return vec![Effect::Activate(Part::KeyMenu)];
+        }
+        // The title whose access key (the letter after "&") is `ch`.
+        let lower = ch.to_ascii_lowercase();
+        let found = self.titles().iter().position(|t| t.split('&').nth(1).and_then(|s| s.chars().next()).is_some_and(|k| k.to_ascii_lowercase() == lower));
+        match found {
+            Some(i) => self.open_by_key(i),
+            None => Vec::new(),
         }
     }
 
@@ -1793,7 +2041,7 @@ impl Form for NotepadWindow {
                 let (total, page, _) = self.bar_values(axis);
                 let bar = if axis == Axis::H { self.layout.hbar.unwrap_or_default() } else { self.layout.vbar };
                 let t = parts[2].1;
-                let track = if axis == Axis::H { bar.w - 2 * BAR - t.w } else { bar.h - 2 * BAR - t.h };
+                let track = if axis == Axis::H { bar.w - 2 * self.layout.bar - t.w } else { bar.h - 2 * self.layout.bar - t.h };
                 let moved = i64::from(if axis == Axis::H { x } else { y } - grab);
                 let to = from + moved * (total - page).max(0) / i64::from(track.max(1));
                 let before = self.bar_values(axis).2;
@@ -1890,12 +2138,32 @@ impl Form for NotepadWindow {
     }
 }
 
+/// XP's status bar: its divider 151 pixels from the right edge, the words' pen after it
+/// (`winxp-truecolor-notepad-status-bar`).
+const STATUS_DIVIDER: i32 = 151;
+const STATUS_TEXT: (i32, i32) = (4, 6);
+
 impl NotepadWindow {
+    /// XP's status bar (View > Status Bar), when it shows.
+    fn paint_status(&self, fb: &mut Framebuffer, _theme: &Theme, fonts: &Fonts) {
+        if let Some(bar) = self.status_rect() {
+            crate::folder::xp_files::paint_status_parts(fb, fonts.regular, bar, self.maximized, STATUS_DIVIDER, &self.status_words(), STATUS_TEXT);
+        }
+    }
+
     /// The edit box alone: its client edge, the text and the bars (Notepad's, and an embedding
     /// form's).
     pub fn paint_editor(&self, fb: &mut Framebuffer, theme: &Theme) {
         let c = &theme.colors;
         let e = self.layout.edit;
+        if c.luna {
+            // XP's themed edit box: a line of 7F9DB9, then white (`status-bar`).
+            fb.frame(e, 0xFF7F_9DB9, 0xFF7F_9DB9);
+            fb.frame(e.inset(1, 1, 1, 1), 0xFFFF_FFFF, 0xFFFF_FFFF);
+            self.paint_text(fb, theme, self.layout.area);
+            self.paint_bars(fb, theme);
+            return;
+        }
         fb.hline(e.x, e.y, e.w - 1, c.shadow);
         fb.vline(e.x, e.y, e.h - 1, c.shadow);
         fb.hline(e.x, e.bottom() - 1, e.w, c.highlight);
@@ -1950,7 +2218,7 @@ impl NotepadWindow {
         // Embedded, only the edit box's own commands: the rest (files, Find, Time/Date) are
         // Notepad's and the embedding form has its own.
         let own = |c: Command| matches!(c, Command::Undo | Command::Cut | Command::Copy | Command::Paste | Command::Delete | Command::SelectAll);
-        if let Some(c) = shortcut(key, mods).filter(|&c| self.embedded.is_none() || own(c)) {
+        if let Some(c) = shortcut(self.edition, key, mods).filter(|&c| self.embedded.is_none() || own(c)) {
             self.dirty = None;
             return Some(self.command(c));
         }

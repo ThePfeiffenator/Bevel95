@@ -10,6 +10,9 @@ const OPAQUE: &[u8; 72 * 23 * 3] = crate::art::exactly("paint/opaque", crate::ar
 const AIRBRUSH: &[u8; 72 * 24 * 3] = crate::art::exactly("paint/airbrush", crate::art::ANY);
 const DOCUMENT: &[u8; (16 * 16 + 32 * 32) * 4] = crate::art::exactly("paint/document", crate::art::ANY);
 const PROGRAM: &[u8; (16 * 16 + 32 * 32) * 4] = crate::art::exactly("paint/program", crate::art::ANY);
+/// 95's own (`private/probes/paint/icons/win95-*`): the paint bucket, and the picture page of its caption.
+const PROGRAM_95: &[u8; (16 * 16 + 32 * 32) * 4] = crate::art::exactly("paint/program-95", crate::art::ANY);
+const DOCUMENT_95: &[u8; (16 * 16 + 32 * 32) * 4] = crate::art::exactly("paint/document-95", crate::art::ANY);
 
 /// A strip of R G B pixels `width` wide.
 struct Strip {
@@ -119,4 +122,14 @@ pub fn window_icon(size: i32) -> Icon {
 /// The program's own icon (its file, the Start menu, Quick Search): the pencil cup, 16 or 32.
 pub fn icon(size: i32) -> Icon {
     icon_from(PROGRAM, size)
+}
+
+/// The caption's picture in the look `era` (95's own picture page; 98's elsewhere, 2000's the same).
+pub fn window_icon_in(era: crate::theme::Era, size: i32) -> Icon {
+    icon_from(if era == crate::theme::Era::Win95 { DOCUMENT_95 } else { DOCUMENT }, size)
+}
+
+/// The program's picture in the look `era` (95's paint bucket; 98's pencil cup elsewhere).
+pub fn icon_in(era: crate::theme::Era, size: i32) -> Icon {
+    icon_from(if era == crate::theme::Era::Win95 { PROGRAM_95 } else { PROGRAM }, size)
 }

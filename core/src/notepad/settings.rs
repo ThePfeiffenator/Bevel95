@@ -9,6 +9,8 @@ pub struct Settings {
     pub window: Option<(i32, i32, i32, i32)>,
     pub maximized: bool,
     pub word_wrap: bool,
+    /// XP's View > Status Bar (written only when on).
+    pub status_bar: bool,
     /// The folder a file was last opened from or saved in (the file windows open there).
     pub folder: Option<String>,
 }
@@ -31,6 +33,7 @@ impl Settings {
                 }
                 "maximized" => s.maximized = value == "1",
                 "word_wrap" => s.word_wrap = value == "1",
+                "status_bar" => s.status_bar = value == "1",
                 "folder" if !value.is_empty() => s.folder = Some(value.to_string()),
                 _ => {}
             }
@@ -44,6 +47,9 @@ impl Settings {
             t += &format!("window = {x},{y},{w},{h}\r\n");
         }
         t += &format!("maximized = {}\r\nword_wrap = {}\r\n", u8::from(self.maximized), u8::from(self.word_wrap));
+        if self.status_bar {
+            t += "status_bar = 1\r\n";
+        }
         if let Some(f) = &self.folder {
             t += &format!("folder = {f}\r\n");
         }
@@ -57,7 +63,7 @@ mod tests {
 
     #[test]
     fn what_is_written_reads_back_and_rubbish_is_left_out() {
-        let s = Settings { window: Some((-5, 10, 600, 411)), maximized: true, word_wrap: true, folder: Some("C:\\Docs".into()) };
+        let s = Settings { window: Some((-5, 10, 600, 411)), maximized: true, word_wrap: true, status_bar: true, folder: Some("C:\\Docs".into()) };
         assert_eq!(Settings::parse(&s.to_text()), s);
         let r = Settings::parse("window = 1,2,0,4\r\nword_wrap = yes\r\nnonsense\r\n");
         assert_eq!(r, Settings::default());

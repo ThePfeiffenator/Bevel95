@@ -11,7 +11,7 @@ use std::cell::Cell;
 
 use bevel_core::notepad::menus::{self, Command};
 use bevel_core::notepad::settings::Settings;
-use bevel_core::notepad::window::{FIRST_WINDOW, MIN_SIZE, Now};
+use bevel_core::notepad::window::{MIN_SIZE, Now};
 use bevel_core::notepad::{NotepadWindow, Part};
 use bevel_core::paint::MenuStyle;
 use bevel_winkit::kit::{self, Hosted, Kind};
@@ -155,7 +155,7 @@ impl Hosted for Notepad {
     fn look_changed() {
         let (era, paints) = look::load();
         kit::with::<Notepad, _>(|p| {
-            p.form.set_era(era);
+            p.form.set_look(era, paints.theme.colors.luna);
             p.scale = paints.scale;
         });
         kit::retheme_with::<Notepad>(paints, |w, h, old| on_screen((old.left, old.top), w, h));
@@ -177,6 +177,7 @@ fn remember_window(p: &mut Notepad, hwnd: HWND) {
     }
     p.settings.maximized = zoomed;
     p.settings.word_wrap = p.form.wrap;
+    p.settings.status_bar = p.form.status_bar;
 }
 
 fn save(p: &mut Notepad) {
@@ -221,10 +222,17 @@ fn run(command: Command) {
         Command::SaveAs => return files::save_as(None),
         Command::Exit => return files::leave_then(After::Exit, false),
         Command::About => return boxes::about(),
-        Command::Find => return boxes::find(),
+        Command::Find => return boxes::find(false),
+        Command::Replace => return boxes::find(true),
+        Command::GoTo => return boxes::go_to(),
+        c if c.later() => {
+            let edition = kit::with::<Notepad, _>(|p| p.form.edition).unwrap_or(bevel_core::notepad::Edition::Win98);
+            return files::message(&bevel_core::notepad::window::not_yet(c, edition));
+        }
         Command::FindNext => return boxes::find_next(),
         Command::TimeDate => {
-            let text = bevel_core::notepad::window::time_date(now());
+            let edition = kit::with::<Notepad, _>(|p| p.form.edition).unwrap_or(bevel_core::notepad::Edition::Win98);
+            let text = bevel_core::notepad::window::time_date_in(edition, now());
             return kit::update::<Notepad>(|p| {
                 p.form.insert_text(&text);
             });
@@ -256,10 +264,12 @@ fn menu_bar(first: usize) {
     let (Some(hwnd), Some(look)) = (kit::hwnd::<Notepad>(), kit::look_of::<Notepad>()) else { return };
     let scale = look.scale;
     let mut title = first;
-    let count = menus::TITLES.len();
+    let has_text = kit::clipboard_text().is_some_and(|t| !t.is_empty());
+    let count = kit::with::<Notepad, _>(|p| p.form.titles().len()).unwrap_or(0);
     loop {
         let Some((rows, m, rects)) = kit::with::<Notepad, _>(|p| {
             p.form.show_menu(Some(title));
+            p.form.clipboard_has_text = has_text;
             let rows = p.form.menu_rows(title);
             let m = p.form.rows_menu(rows);
             let rects: Vec<_> = (0..count).filter_map(|i| p.form.title_rect(i).map(|r| (i, r))).collect();
@@ -352,17 +362,19 @@ fn main() {
     let (era, paints) = look::load();
     let settings = Settings::parse(&state_file::load(&settings_path()).text().unwrap_or_default());
     let scale = paints.scale;
-    let mut form = NotepadWindow::new(era, bevel_core::notepad::window_icon(16));
+    let mut form = NotepadWindow::new(era, bevel_core::notepad::window_icon_in(era, 16));
+    form.set_look(era, paints.theme.colors.luna);
+    form.status_bar = settings.status_bar;
     let (size, at) = match settings.window {
         Some((x, y, w, h)) => ((w.max(MIN_SIZE.0), h.max(MIN_SIZE.1)), Some((x, y))),
-        None => (FIRST_WINDOW, None),
+        None => (form.edition.first_window(), None),
     };
     form.set_size(size, false);
     if settings.word_wrap {
         form.set_wrap(true);
     }
     let maximized = settings.maximized;
-    let kind = Kind::ResizableProgram { small: Some(bevel_core::notepad::window_icon(16)), big: Some(bevel_core::notepad::window_icon(32)) };
+    let kind = Kind::ResizableProgram { small: Some(bevel_core::notepad::window_icon_in(era, 16)), big: Some(bevel_core::notepad::window_icon_in(era, 32)) };
     // A first start: 98's 600 x 411 near the work area's corner (98's came at Windows' next cascade
     // place: (4, 0) on its first start); after that the window as it was.
     let place = move |w: i32, h: i32| {

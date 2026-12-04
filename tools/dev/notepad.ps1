@@ -2,7 +2,7 @@
 # (made from paint.ps1). Never touches the clipboard: no Ctrl+C, X or V is sent by a live try
 # unless the person's clipboard was saved first.
 #
-#   -Start [-Era win98] [-Scale 2] [-Window "x y w h"] [-Maximized] [-Fresh] [-Release] [-File <path>]
+#   -Start [-Era win98] [-Style xp] [-Scale 2] [-Window "x y w h"] [-Maximized] [-Fresh] [-Release] [-File <path>]
 #         starts the built Notepad with its data in a scratch folder (-Data, by default
 #         private\scratch\notepad-live: files Notepad saves in a live try go there too), in the look and
 #         size given; -Window writes notepad.txt's remembered window (its corner in screen pixels, its
@@ -25,7 +25,7 @@
 # made only when Notepad's window is what lies under that point, and keys only while one of its
 # windows is in front.
 param(
-    [switch]$Start, [string]$Era = "win98", [int]$Scale = 2, [string]$Window = "", [switch]$Maximized, [switch]$Fresh,
+    [switch]$Start, [string]$Era = "win98", [string]$Style = "", [int]$Scale = 2, [string]$Window = "", [switch]$Maximized, [switch]$Fresh,
     [switch]$Release, [string]$File = "", [string]$Snap = "", [string]$Click = "", [string]$Drag = "", [string]$MenuClick = "", [string]$Hover = "",
     [string]$Button = "left", [switch]$Down, [switch]$Up, [string]$Keys = "", [string]$Look = "", [switch]$Stop, [switch]$QueryEnd,
     [string]$Data = (Join-Path $PSScriptRoot '..\..\private\scratch\notepad-live'), [string]$Out = ""
@@ -87,7 +87,8 @@ if ($Start) {
     if ($app) { throw "Notepad is already running (process $($app.Id))" }
     $folder = Join-Path $Data "Bevel95"
     New-Item -ItemType Directory -Force $folder | Out-Null
-    [IO.File]::WriteAllText($settingsFile, "era = $Era`r`nscale = $Scale`r`n")
+    $styleLine = if ($Style) { "bar_style = $Style`r`n" } else { "" }
+    [IO.File]::WriteAllText($settingsFile, "era = $Era`r`nscale = $Scale`r`n$styleLine")
     $saved = Join-Path $folder "notepad.txt"
     if ($Fresh -and (Test-Path $saved)) { Remove-Item $saved }
     if ($Window -or $Maximized) {

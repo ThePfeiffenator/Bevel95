@@ -25,10 +25,13 @@ pub(crate) fn ms_sans_serif() -> &'static Font {
 /// (`bevel_winkit::font::gdi::charset`), as Windows 11's own fonts draw them at 96 DPI without
 /// smoothing (made again by `cargo regen-letters`, and checked letter for letter against Windows
 /// on the PC, by `bevel_winkit::font::gdi`'s tests). Kept in bevel-art (`art/assets/fonts`).
-const STORED: [(&str, i32, bool, crate::art::Pic); 16] = [
+const STORED: [(&str, i32, bool, crate::art::Pic); 17] = [
     // Notepad's letters in the 95 and 98 looks (2026-12-01): Fixedsys 8 x 15 from Windows' own
     // vgafix.fon, code page 1252's 224 letters only (`core::notepad::fixedsys`).
     ("Fixedsys", 15, false, crate::art::pic("letters/fixedsys-15px", crate::art::ANY)),
+    // Notepad's letters in the 2000 look and under XP (2026-12-03): Lucida Console 10 pt, 8 x 13
+    // cells (`core::notepad::lucida_console`).
+    ("Lucida Console", 13, false, crate::art::pic("letters/lucida-console-13px", crate::art::ANY)),
     // The Windows 7 style's letters at its larger scales (brief 118; `seven::Dpi::letters_px`).
     ("Tahoma", 13, false, crate::art::pic("letters/tahoma-13px", crate::art::ANY)),
     ("Tahoma", 15, false, crate::art::pic("letters/tahoma-15px", crate::art::ANY)),

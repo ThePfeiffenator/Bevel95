@@ -15,7 +15,7 @@ use bevel_core::paint_app::dialogs::PaintDialog;
 use bevel_core::paint::MenuStyle;
 use bevel_core::paint_app::menus::{self, Row};
 use bevel_core::paint_app::settings::Settings;
-use bevel_core::paint_app::{Command, FIRST_WINDOW, MIN_SIZE, PaintWindow, Part, art};
+use bevel_core::paint_app::{Command, MIN_SIZE, PaintWindow, Part, art};
 use bevel_winkit::kit::{self, Hosted, Kind};
 use bevel_winkit::log::{data_dir, log};
 use bevel_winkit::menu::{self, Outcome, Request};
@@ -143,7 +143,7 @@ impl Hosted for Paint {
             (unsafe { IsZoomed(hwnd) != 0 && GetWindowRect(hwnd, &mut r) != 0 }).then_some(r)
         });
         kit::with::<Paint, _>(|p| {
-            p.form.set_era(era);
+            p.form.set_look(era, paints.theme.colors.luna);
             p.scale = paints.scale;
             p.form.screen_w = screen_width(paints.scale);
             if let Some(r) = maximized {
@@ -243,6 +243,10 @@ fn run(command: Command) {
         Command::CopyTo => return files::copy_to(),
         Command::PasteFrom => return files::paste_from(),
         Command::Paste => return paste(),
+        c if c.later() => {
+            let edition = kit::with::<Paint, _>(|p| p.form.edition).unwrap_or(bevel_core::notepad::Edition::Win98);
+            return files::message(&menus::not_yet(c, edition));
+        }
         _ => {}
     }
     // Cut and Copy: Paint keeps the picture, and puts it on the person's clipboard for other
@@ -294,13 +298,14 @@ fn menu_bar(first: usize) {
     let (Some(hwnd), Some(look)) = (kit::hwnd::<Paint>(), kit::look_of::<Paint>()) else { return };
     let scale = look.scale;
     let mut title = first;
-    let count = menus::TITLES.len();
+    let count = kit::with::<Paint, _>(|p| p.form.titles().len()).unwrap_or(0);
+    let edition = kit::with::<Paint, _>(|p| p.form.edition).unwrap_or(bevel_core::notepad::Edition::Win98);
     loop {
         let Some((rows, m, zoom, rects)) = kit::with::<Paint, _>(|p| {
             p.form.show_menu(Some(title));
             let rows = p.form.menu_rows(title);
             let m = p.form.rows_menu(&rows);
-            let zoom = p.form.rows_menu(menus::zoom_rows());
+            let zoom = p.form.rows_menu(menus::zoom_rows_in(p.form.edition));
             let rects: Vec<_> = (0..count).filter_map(|i| p.form.title_rect(i).map(|r| (i, r))).collect();
             (rows, m, zoom, rects)
         }) else {
@@ -321,15 +326,15 @@ fn menu_bar(first: usize) {
         let others: Vec<(usize, RECT)> = rects.iter().filter(|&&(i, _)| i != title).map(|&(i, r)| (i, screen(r))).collect();
         let place = screen(anchor);
         let request = Request { owner: hwnd, menu: m, style: MenuStyle::Popup, at: (place.left, place.bottom), above: Some(place.top), titles: &others };
-        let zoom_rows = menus::zoom_rows();
+        let zoom_rows = menus::zoom_rows_in(edition);
         let end = menu::track_cascade(
             &look,
             request,
             &|i| (rows.get(i) == Some(&Row::Zoom)).then(|| zoom.clone()),
             |i, sub| {
                 let help = match sub {
-                    Some(j) => menus::command(zoom_rows, j).map(Command::status),
-                    None => menus::command(&rows, i).map(Command::status),
+                    Some(j) => menus::command(zoom_rows, j).map(|c| c.status_in(edition)),
+                    None => menus::command(&rows, i).map(|c| c.status_in(edition)),
                 };
                 kit::update::<Paint>(|p| p.form.menu_help = help);
             },
@@ -410,7 +415,16 @@ fn main() {
     let (era, paints) = look::load();
     let settings = Settings::parse(&state_file::load(&settings_path()).text().unwrap_or_default());
     let scale = paints.scale;
-    let mut form = PaintWindow::new(era, settings.picture);
+    // 95's first picture is the screen's size (98's, 2000's and XP's 400 x 300: `paint/notes.md` section 11).
+    let picture = if era == bevel_core::theme::Era::Win95 && settings.window.is_none() && settings.picture == bevel_core::paint_app::PICTURE_SIZE {
+        let work = look::main_screen().0;
+        let side = |n: i32| scale.old_fit(n).clamp(1, bevel_core::paint_app::settings::MAX_SIDE);
+        (side(work.right - work.left), side(work.bottom - work.top))
+    } else {
+        settings.picture
+    };
+    let mut form = PaintWindow::new(era, picture);
+    form.set_look(era, paints.theme.colors.luna);
     form.tool_box = settings.tool_box;
     form.color_box = settings.color_box;
     form.status_bar = settings.status_bar;
@@ -425,11 +439,11 @@ fn main() {
     // A first start: 98's 275 x 400 window at the screen's corner; after that the window as it was.
     let (size, at) = match settings.window {
         Some((x, y, w, h)) => ((w.max(MIN_SIZE.0), h.max(MIN_SIZE.1)), Some((x, y))),
-        None => (FIRST_WINDOW, None),
+        None => (bevel_core::paint_app::first_window(form.edition), None),
     };
     form.set_size(size, false);
     let maximized = settings.maximized;
-    let kind = Kind::ResizableProgram { small: Some(art::window_icon(16)), big: Some(art::window_icon(32)) };
+    let kind = Kind::ResizableProgram { small: Some(art::window_icon_in(era, 16)), big: Some(art::window_icon_in(era, 32)) };
     let place = move |w: i32, h: i32| {
         let work = look::main_screen().0;
         on_screen(at.unwrap_or((work.left, work.top)), w, h)

@@ -91,6 +91,31 @@ pub fn paint_status(fb: &mut Framebuffer, font: &Font, size: (i32, i32), frame: 
     words(fb, "My Computer", z + ZONE_TEXT_IN, x1 - grip - (z + ZONE_TEXT_IN));
 }
 
+/// XP's status bar of two parts in `bar` (23 rows): an empty first part and, after the divider
+/// `divider` pixels from the bar's right edge, `right` with its pen `text_in` after the divider
+/// (XP's Notepad: "Ln 3, Col 11", `winxp-truecolor-notepad-status-bar`); the size grip unless
+/// maximized.
+pub fn paint_status_parts(fb: &mut Framebuffer, font: &Font, bar: Rect, maximized: bool, divider: i32, right: &str, text_in: (i32, i32)) {
+    let back = crate::luna::icon_of(STATUS_BACK, 68);
+    crate::xp::paint_part(fb, &back, 1, 0, (50, 17, 5, 9), bar, true);
+    let x1 = bar.right();
+    if !maximized && bar.w >= 17 {
+        fb.draw_icon(&crate::luna::icon_of(STATUS_CORNER, 17), x1 - 17, bar.y);
+    }
+    let p = x1 - divider;
+    if p > bar.x {
+        let pane = crate::luna::icon_of(STATUS_PANE, 3);
+        crate::xp::paint_part(fb, &pane, 1, 0, (0, 0, 2, 2), Rect::new(p, bar.y + 2, 3, bar.h - 2), true);
+    }
+    let grip = if maximized { 0 } else { 13 };
+    let x = p + 3 + text_in.0;
+    let room = x1 - grip - x;
+    if room > 0 {
+        let text = font.elide(right, room);
+        font.draw(fb, x, bar.y + text_in.1, &text, 0xFF00_0000);
+    }
+}
+
 /// Paints XP's Details header into `fb` at `r` (`x0`: where the first column starts after
 /// scrolling, window pixels); `hot`, `pressed`: the column under the pointer, held down; `sorted`:
 /// the column and whether descending.

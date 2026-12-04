@@ -8,7 +8,7 @@
 //! 2000's icons are the same.
 
 use crate::Depth::TrueColor;
-use crate::{Art, EVERY_LOOK, Entry};
+use crate::{Art, EVERY_LOOK, Entry, Rows};
 
 macro_rules! file {
     ($what:literal, $file:literal) => {
@@ -25,4 +25,51 @@ pub(crate) const ENTRIES: &[Entry] = &[
     file!("paint/fonts-bar", "fonts-bar.rgb"),
     file!("paint/document", "document.rgba"),
     file!("paint/program", "program.rgba"),
+    // Windows 95's MSPAINT.EXE 4.00.950 has its own (4-bit only): group 1 the paint bucket with
+    // brushes (the program), group 2 its picture page (the caption, as 95's capture shows it).
+    file!("paint/program-95", "program-95.rgba"),
+    file!("paint/document-95", "document-95.rgba"),
+    // Windows 95's status bar pictures before the pointer's place and a size (bitmaps 3551 and 3550 of
+    // its MSPAINT.EXE, `private/probes/paint/files/win95/bmp`; `#` black, `.` the bar's face): 98 has
+    // them in its file but shows none.
+    Entry { what: "paint/status-position-95", looks: EVERY_LOOK, depth: TrueColor, art: Art::Rows(&POSITION_95) },
+    Entry { what: "paint/status-size-95", looks: EVERY_LOOK, depth: TrueColor, art: Art::Rows(&SIZE_95) },
 ];
+
+#[rustfmt::skip]
+const POSITION_95: Rows = Rows { w: 15, h: 15, palette: &[], rows: &[
+    "....#..........",
+    "....#..........",
+    "....#..........",
+    "...............",
+    "###.#.###.#.#.#",
+    "...............",
+    "....#.........#",
+    "....#..........",
+    "....#.........#",
+    "...............",
+    "....#.........#",
+    "...............",
+    "....#.........#",
+    "...............",
+    "....#.#.#.#.#.#",
+] };
+
+#[rustfmt::skip]
+const SIZE_95: Rows = Rows { w: 15, h: 15, palette: &[], rows: &[
+    "......#....#..#",
+    "......#.....#.#",
+    "......#.#######",
+    "......#.....#.#",
+    "......#....#..#",
+    "...............",
+    "#####.#.#.#.#.#",
+    "...............",
+    "..#...#.......#",
+    "..#............",
+    "..#...#.......#",
+    "#.#.#..........",
+    ".###..#.......#",
+    "..#............",
+    "#####.#.#.#.#.#",
+] };

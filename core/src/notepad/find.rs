@@ -20,6 +20,10 @@ pub enum Part {
     Cancel,
     Help,
     Close,
+    /// The Replace window's (2000's and XP's Edit > Replace...): "Replace with", Replace, Replace All.
+    With,
+    Replace,
+    ReplaceAll,
 }
 
 /// What to look for.
@@ -45,12 +49,29 @@ const DOWN: (i32, i32, i32, i32) = (138, 38, 35, 12);
 const FIND_NEXT: (i32, i32, i32, i32) = (182, 5, 50, 14);
 const CANCEL: (i32, i32, i32, i32) = (182, 23, 50, 14);
 
+/// The Replace window: COMMDLG's template 1541 (230 x 94), "Match whole word only" and Help hidden as
+/// Notepad had them (2000's `dlg-replace`: the window 350 x 177, Find Next at client x 261).
+const R_SIZE: (i32, i32) = (230, 94);
+const R_FIND_WHAT: (i32, i32, i32, i32) = (4, 9, 48, 8);
+const R_FIELD: (i32, i32, i32, i32) = (54, 7, 114, 12);
+const R_WITH_LABEL: (i32, i32, i32, i32) = (4, 26, 48, 8);
+const R_WITH: (i32, i32, i32, i32) = (54, 24, 114, 12);
+const R_MATCH_CASE: (i32, i32, i32, i32) = (5, 62, 59, 12);
+const R_FIND_NEXT: (i32, i32, i32, i32) = (174, 4, 50, 14);
+const R_REPLACE: (i32, i32, i32, i32) = (174, 21, 50, 14);
+const R_REPLACE_ALL: (i32, i32, i32, i32) = (174, 38, 50, 14);
+const R_CANCEL: (i32, i32, i32, i32) = (174, 55, 50, 14);
+
 fn r(t: (i32, i32, i32, i32)) -> Rect {
     px(t.0, t.1, t.2, t.3)
 }
 
 pub struct FindDialog {
     pub era: Era,
+    /// The Replace window rather than Find.
+    pub replace: bool,
+    /// Its "Replace with" (the Replace window's).
+    pub with: Edit,
     pub field: Edit,
     pub match_case: bool,
     pub down: bool,
@@ -69,6 +90,8 @@ impl FindDialog {
         field.select_all();
         FindDialog {
             era,
+            replace: false,
+            with: Edit::new("").with_rule(Some(crate::edit::HELP_QUERY_LIMIT), crate::edit::Allow::Any),
             field,
             match_case: last.match_case,
             down: last.down || last.what.is_empty(),
@@ -81,8 +104,89 @@ impl FindDialog {
         }
     }
 
+    /// The Replace window (2000's and XP's), opened with the last search and the last replacement.
+    pub fn new_replace(era: Era, last: &Search, with: &str) -> FindDialog {
+        let mut d = FindDialog::new(era, last);
+        d.replace = true;
+        d.down = true;
+        d.with = Edit::new(with).with_rule(Some(crate::edit::HELP_QUERY_LIMIT), crate::edit::Allow::Any);
+        d
+    }
+
     pub fn search(&self) -> Search {
         Search { what: self.field.text.clone(), match_case: self.match_case, down: self.down }
+    }
+
+    /// The replacement typed (the Replace window).
+    pub fn replacement(&self) -> String {
+        self.with.text.clone()
+    }
+
+    /// Where `part` stands (each window's own template).
+    fn place(&self, part: Part) -> Option<Rect> {
+        Some(r(match (self.replace, part) {
+            (false, Part::Field) => FIELD,
+            (false, Part::MatchCase) => MATCH_CASE,
+            (false, Part::Up) => UP,
+            (false, Part::Down) => DOWN,
+            (false, Part::FindNext) => FIND_NEXT,
+            (false, Part::Cancel) => CANCEL,
+            (true, Part::Field) => R_FIELD,
+            (true, Part::With) => R_WITH,
+            (true, Part::MatchCase) => R_MATCH_CASE,
+            (true, Part::FindNext) => R_FIND_NEXT,
+            (true, Part::Replace) => R_REPLACE,
+            (true, Part::ReplaceAll) => R_REPLACE_ALL,
+            (true, Part::Cancel) => R_CANCEL,
+            _ => return None,
+        }))
+    }
+
+    /// The edit box with the keyboard, if one has it.
+    fn edit_mut(&mut self) -> Option<&mut Edit> {
+        match self.focus {
+            Part::Field => Some(&mut self.field),
+            Part::With => Some(&mut self.with),
+            _ => None,
+        }
+    }
+
+    fn edit_box(fb: &mut Framebuffer, theme: &Theme, font: &crate::text::Font, f: Rect, e: &Edit, focused: bool, caret_on: bool) {
+        let col = &theme.colors;
+        crate::dialog::well(fb, f, col);
+        crate::edit::paint_line(fb, font, e, f.x + 3, f.y + 3, f.w - 5, focused, caret_on, col);
+    }
+
+    /// The Replace window's inside.
+    fn paint_replace(&self, fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts) {
+        let col = &theme.colors;
+        let font = fonts.regular;
+        for (t, label) in [(R_FIND_WHAT, "Fi&nd what:"), (R_WITH_LABEL, "Re&place with:")] {
+            let l = r(t);
+            font.draw_label(fb, (l.x, l.y - 2), label, i32::MAX, col.text, self.keys);
+        }
+        Self::edit_box(fb, theme, font, r(R_FIELD), &self.field, self.focus == Part::Field && self.active, self.caret_on);
+        Self::edit_box(fb, theme, font, r(R_WITH), &self.with, self.focus == Part::With && self.active, self.caret_on);
+        self.match_case_box(fb, theme, fonts, r(R_MATCH_CASE));
+        let can = !self.field.is_empty();
+        let default = if self.focus == Part::Cancel { Part::Cancel } else { Part::FindNext };
+        for (part, t, label) in [(Part::FindNext, R_FIND_NEXT, "&Find Next"), (Part::Replace, R_REPLACE, "&Replace"), (Part::ReplaceAll, R_REPLACE_ALL, "Replace &All")] {
+            let is_default = part == default && can;
+            crate::dialog::push_button(fb, theme, font, r(t), label, is_default, self.pressed == Some(part), self.focus == part && self.active, can, self.keys);
+        }
+        crate::dialog::push_button(fb, theme, font, r(R_CANCEL), "Cancel", default == Part::Cancel, self.pressed == Some(Part::Cancel), self.focus == Part::Cancel && self.active, true, self.keys);
+    }
+
+    fn match_case_box(&self, fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, m: Rect) {
+        let col = &theme.colors;
+        let font = fonts.regular;
+        crate::properties::check_box(fb, col, m.x, m.y + (m.h - 13) / 2, self.match_case, false, true);
+        let ty = m.y + (m.h - font.height) / 2;
+        let tx = crate::dialog::luna_label_x(col, m.x, false, m.x + 16);
+        font.draw_label(fb, (tx, ty), "Match &case", i32::MAX, col.text, self.keys);
+        if self.focus == Part::MatchCase && self.active {
+            dotted(fb, Rect::new(tx - 2, ty - 1, font.measure_label("Match &case") + 4, font.height + 2), col.text);
+        }
     }
 
     #[allow(clippy::too_many_arguments)] // a painter's inputs: a struct would only rename them
@@ -138,11 +242,11 @@ impl Form for FindDialog {
     type Part = Part;
 
     fn title(&self) -> &str {
-        "Find"
+        if self.replace { "Replace" } else { "Find" }
     }
 
     fn size(&self) -> (i32, i32) {
-        let r = px(0, 0, 236, 62);
+        let r = if self.replace { px(0, 0, R_SIZE.0, R_SIZE.1) } else { px(0, 0, 236, 62) };
         (r.w + 2 * window::FRAME, r.h + window::CLIENT_Y + window::FRAME)
     }
 
@@ -155,24 +259,16 @@ impl Form for FindDialog {
             ButtonLook { button: TitleButton::Help, rect: window::title_button_rect(w, TitleButton::Help), pressed: self.pressed == Some(Part::Help), enabled: true },
             ButtonLook { button: TitleButton::Close, rect: window::title_button_rect(w, TitleButton::Close), pressed: self.pressed == Some(Part::Close), enabled: true },
         ];
-        window::paint_frame(fb, theme, fonts, &Frame { era: self.era, title: "Find", active: self.active, icon: None, buttons: &buttons });
+        window::paint_frame(fb, theme, fonts, &Frame { era: self.era, title: self.title(), active: self.active, icon: None, buttons: &buttons });
+        if self.replace {
+            self.paint_replace(fb, theme, fonts);
+            return;
+        }
         let font = fonts.regular;
         let l = r(FIND_WHAT);
         font.draw_label(fb, (l.x, l.y - 2), "Fi&nd what:", i32::MAX, col.text, self.keys);
-        let f = r(FIELD);
-        fb.frame(f, col.shadow, col.highlight);
-        fb.frame(f.inset(1, 1, 1, 1), col.dark_shadow, col.light);
-        fb.fill(f.inset(2, 2, 2, 2), 0xFFFF_FFFF);
-        let focused = self.focus == Part::Field && self.active;
-        crate::edit::paint_line(fb, font, &self.field, f.x + 3, f.y + 3, f.w - 5, focused, self.caret_on, col);
-        let m = r(MATCH_CASE);
-        crate::properties::check_box(fb, col, m.x, m.y + (m.h - 13) / 2, self.match_case, false, true);
-        let ty = m.y + (m.h - font.height) / 2;
-        let tx = crate::dialog::luna_label_x(col, m.x, false, m.x + 16);
-        font.draw_label(fb, (tx, ty), "Match &case", i32::MAX, col.text, self.keys);
-        if self.focus == Part::MatchCase && self.active {
-            dotted(fb, Rect::new(tx - 2, ty - 1, font.measure_label("Match &case") + 4, font.height + 2), col.text);
-        }
+        Self::edit_box(fb, theme, font, r(FIELD), &self.field, self.focus == Part::Field && self.active, self.caret_on);
+        self.match_case_box(fb, theme, fonts, r(MATCH_CASE));
         crate::properties::group_box(fb, col, font, r(GROUP), "Direction", self.keys);
         self.radio(fb, theme, fonts, Part::Up, r(UP), "&Up", !self.down);
         self.radio(fb, theme, fonts, Part::Down, r(DOWN), "&Down", self.down);
@@ -184,26 +280,21 @@ impl Form for FindDialog {
 
     fn rect(&self, part: Part) -> Option<Rect> {
         let w = self.size().0;
-        Some(match part {
-            Part::Field => r(FIELD),
-            Part::MatchCase => r(MATCH_CASE),
-            Part::Up => r(UP),
-            Part::Down => r(DOWN),
-            Part::FindNext => r(FIND_NEXT),
-            Part::Cancel => r(CANCEL),
-            Part::Help => window::title_button_rect(w, TitleButton::Help),
-            Part::Close => window::title_button_rect(w, TitleButton::Close),
-        })
+        match part {
+            Part::Help => Some(window::title_button_rect(w, TitleButton::Help)),
+            Part::Close => Some(window::title_button_rect(w, TitleButton::Close)),
+            _ => self.place(part),
+        }
     }
 
     fn hit(&self, x: i32, y: i32) -> Option<Part> {
-        [Part::Field, Part::MatchCase, Part::Up, Part::Down, Part::FindNext, Part::Cancel, Part::Help, Part::Close]
+        [Part::Field, Part::With, Part::MatchCase, Part::Up, Part::Down, Part::FindNext, Part::Replace, Part::ReplaceAll, Part::Cancel, Part::Help, Part::Close]
             .into_iter()
             .find(|&p| self.rect(p).is_some_and(|q| q.contains(x, y)))
     }
 
     fn enabled(&self, part: Part) -> bool {
-        part != Part::FindNext || !self.field.is_empty()
+        !matches!(part, Part::FindNext | Part::Replace | Part::ReplaceAll) || !self.field.is_empty()
     }
 
     fn focus(&self) -> Part {
@@ -214,17 +305,22 @@ impl Form for FindDialog {
         if matches!(part, Part::Help | Part::Close) || !self.enabled(part) {
             return;
         }
-        if part == Part::Field && self.focus != Part::Field {
-            self.field.select_all();
+        if self.focus != part
+            && let Some(e) = match part {
+                Part::Field => Some(&mut self.field),
+                Part::With => Some(&mut self.with),
+                _ => None,
+            }
+        {
+            e.select_all();
         }
         self.focus = part;
     }
 
     fn tab_stops(&self) -> Vec<Part> {
-        let mut v = vec![Part::Field, Part::MatchCase, if self.down { Part::Down } else { Part::Up }];
-        if self.enabled(Part::FindNext) {
-            v.push(Part::FindNext);
-        }
+        let mut v = if self.replace { vec![Part::Field, Part::With, Part::MatchCase] } else { vec![Part::Field, Part::MatchCase, if self.down { Part::Down } else { Part::Up }] };
+        let buttons: &[Part] = if self.replace { &[Part::FindNext, Part::Replace, Part::ReplaceAll] } else { &[Part::FindNext] };
+        v.extend(buttons.iter().copied().filter(|&p| self.enabled(p)));
         v.push(Part::Cancel);
         v
     }
@@ -242,7 +338,10 @@ impl Form for FindDialog {
     }
 
     fn enter(&self) -> Part {
-        if self.focus == Part::Cancel { Part::Cancel } else { Part::FindNext }
+        match self.focus {
+            Part::Cancel | Part::Replace | Part::ReplaceAll => self.focus,
+            _ => Part::FindNext,
+        }
     }
 
     fn escape(&self) -> Part {
@@ -251,9 +350,12 @@ impl Form for FindDialog {
 
     fn key(&mut self, key: Key, mods: Mods) -> Option<Vec<Effect<Part>>> {
         match self.focus {
-            Part::Field => {
-                let done = kit::field_key::<Part>(&mut self.field, key, mods, &mut self.copy)?;
-                Some(done.effects)
+            Part::Field | Part::With => {
+                let mut copy = self.copy.take();
+                let e = self.edit_mut()?;
+                let done = kit::field_key::<Part>(e, key, mods, &mut copy);
+                self.copy = copy;
+                Some(done?.effects)
             }
             Part::Up | Part::Down if matches!(key, Key::Up | Key::Down | Key::Left | Key::Right) => {
                 self.down = !self.down;
@@ -265,9 +367,9 @@ impl Form for FindDialog {
     }
 
     fn typed(&mut self, ch: char) -> Vec<Effect<Part>> {
-        if self.focus == Part::Field {
+        if let Some(e) = self.edit_mut() {
             if !ch.is_control() {
-                self.field.type_char(ch);
+                e.type_char(ch);
             }
             return Vec::new();
         }
@@ -281,14 +383,17 @@ impl Form for FindDialog {
                 self.match_case = !self.match_case;
                 self.focus = Part::MatchCase;
             }
-            'u' => {
+            'u' if !self.replace => {
                 self.down = false;
                 self.focus = Part::Up;
             }
-            'd' => {
+            'd' if !self.replace => {
                 self.down = true;
                 self.focus = Part::Down;
             }
+            'p' if self.replace => self.set_focus(Part::With),
+            'r' if self.replace => return kit::activate(self, Part::Replace),
+            'a' if self.replace => return kit::activate(self, Part::ReplaceAll),
             'f' => return kit::activate(self, Part::FindNext),
             _ => {}
         }
@@ -301,7 +406,7 @@ impl Form for FindDialog {
                 self.match_case = !self.match_case;
                 Vec::new()
             }
-            Part::FindNext | Part::Cancel => kit::activate(self, self.focus),
+            Part::FindNext | Part::Replace | Part::ReplaceAll | Part::Cancel => kit::activate(self, self.focus),
             _ => Vec::new(),
         }
     }
@@ -309,12 +414,14 @@ impl Form for FindDialog {
     fn press(&mut self, part: Option<Part>, x: i32, _: i32) -> Press<Part> {
         let Some(part) = part else { return Press::Nothing };
         match part {
-            Part::Field => {
+            Part::Field | Part::With => {
                 let font = crate::text::ms_sans_serif();
-                let f = r(FIELD);
-                let at = self.field.index_at(&|_, c| font.glyph(c).advance, x - f.x - 3);
-                self.field.press(at, false);
-                self.focus = Part::Field;
+                let f = self.place(part).unwrap_or_default();
+                self.focus = part;
+                if let Some(e) = self.edit_mut() {
+                    let at = e.index_at(&|_, c| font.glyph(c).advance, x - f.x - 3);
+                    e.press(at, false);
+                }
                 Press::Done
             }
             Part::MatchCase => {
@@ -327,7 +434,7 @@ impl Form for FindDialog {
                 self.focus = part;
                 Press::Done
             }
-            Part::FindNext if !self.enabled(part) => Press::Done,
+            Part::FindNext | Part::Replace | Part::ReplaceAll if !self.enabled(part) => Press::Done,
             _ => {
                 self.set_focus(part);
                 Press::Hold(part)
@@ -336,8 +443,8 @@ impl Form for FindDialog {
     }
 
     fn paste(&mut self, text: &str) {
-        if self.focus == Part::Field {
-            self.field.paste(text);
+        if let Some(e) = self.edit_mut() {
+            e.paste(text);
         }
     }
 
@@ -346,7 +453,7 @@ impl Form for FindDialog {
     }
 
     fn has_caret(&self) -> bool {
-        self.focus == Part::Field && self.active
+        matches!(self.focus, Part::Field | Part::With) && self.active
     }
 
     fn blink(&mut self, on: bool) {
@@ -354,17 +461,29 @@ impl Form for FindDialog {
     }
 
     fn field_menu(&self, clipboard_has_text: bool) -> Option<crate::paint::Menu> {
-        (self.focus == Part::Field).then(|| self.field.menu(clipboard_has_text))
+        match self.focus {
+            Part::Field => Some(self.field.menu(clipboard_has_text)),
+            Part::With => Some(self.with.menu(clipboard_has_text)),
+            _ => None,
+        }
     }
 
     fn field_menu_chosen(&mut self, index: usize) -> Vec<Effect<Part>> {
-        kit::field_menu_chosen::<Part>(&mut self.field, index, &mut self.copy).effects
+        let mut copy = self.copy.take();
+        let effects = match self.edit_mut() {
+            Some(e) => kit::field_menu_chosen::<Part>(e, index, &mut copy).effects,
+            None => Vec::new(),
+        };
+        self.copy = copy;
+        effects
     }
 
     fn pointer(&self, x: i32, y: i32) -> kit::Pointer {
-        if r(FIELD).contains(x, y) { kit::Pointer::Text } else { kit::Pointer::Arrow }
+        let over = |p: Part| self.place(p).is_some_and(|f| f.contains(x, y));
+        if over(Part::Field) || over(Part::With) { kit::Pointer::Text } else { kit::Pointer::Arrow }
     }
 }
+
 
 #[cfg(test)]
 mod tests {

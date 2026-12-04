@@ -387,10 +387,62 @@ fn ctrl_s_saves_in_notepads_own_window_only() {
         assert!(ctrl(&mut w, Key::Other(u16::from(l))).is_empty(), "Ctrl+{} does nothing", l as char);
     }
     assert!(w.key(Key::Other(u16::from(b'S')), Mods { shift: true, ctrl: true }).unwrap_or_default().is_empty(), "Ctrl+Shift+S is no Save");
-    assert_eq!(Command::Save.label(), "&Save", "98's menu shows no shortcut beside Save");
+    assert_eq!(Command::Save.label(crate::notepad::Edition::Win98), "&Save", "98's menu shows no shortcut beside Save");
     // Embedded (Outlook Express's New Message), the edit box leaves Save to the embedding form.
     let mut e = window("text");
     e.embed(Rect::new(0, 0, 200, 100), Widths::Cells);
     let r = ctrl(&mut e, Key::Other(u16::from(b'S')));
     assert!(!r.contains(&Effect::Activate(Part::Ask(Command::Save))), "embedded: {r:?}");
+}
+
+/// The 2000 and XP looks' Notepad (2026-12-03): Lucida Console's 13-pixel rows, the keys their menus
+/// show (Ctrl+G Go To, Ctrl+H Replace, Ctrl+N, Ctrl+O, Ctrl+P), Go To and the status bar grey with
+/// Word Wrap, XP's Find grey on an empty text, 95's Print grey, Time/Date's whole year.
+#[test]
+fn each_looks_notepad_has_its_own_rows_keys_and_menus() {
+    let mut w = window("one\ntwo\nthree");
+    w.set_look(Era::Win2000, false);
+    assert_eq!((w.edition, w.layout_now().cell.1), (Edition::Win2000, 13));
+    assert_eq!(ctrl(&mut w, Key::Other(u16::from(b'G'))), vec![Effect::Activate(Part::Ask(Command::GoTo))]);
+    assert_eq!(ctrl(&mut w, Key::Other(u16::from(b'H'))), vec![Effect::Activate(Part::Ask(Command::Replace))]);
+    assert_eq!(ctrl(&mut w, Key::Other(u16::from(b'P'))), vec![Effect::Activate(Part::Ask(Command::Print))]);
+    assert!(w.go_to_line(3) && w.caret() == Pos::new(2, 0));
+    assert!(!w.go_to_line(4) && !w.go_to_line(0));
+    w.set_wrap(true);
+    assert!(!w.enabled(Command::GoTo));
+    w.set_wrap(false);
+    w.set_look(Era::Win2000, true);
+    assert_eq!(w.edition, Edition::WinXp);
+    assert!(!w.status_shown());
+    w.command(Command::StatusBar);
+    assert!(w.status_shown() && w.checked(Command::StatusBar));
+    assert_eq!(w.status_words(), "   Ln 3, Col 1  ");
+    w.set_wrap(true);
+    assert!(!w.status_shown() && !w.enabled(Command::StatusBar), "XP: no status bar with Word Wrap");
+    let mut empty = window("");
+    empty.set_look(Era::Win2000, true);
+    assert!(!empty.enabled(Command::Find) && !empty.enabled(Command::FindNext));
+    empty.set_look(Era::Win95, false);
+    assert!(!empty.enabled(Command::Print) && empty.enabled(Command::PageSetup));
+    assert_eq!(ctrl(&mut empty, Key::Other(u16::from(b'G'))), Vec::new(), "95 has no Ctrl+G");
+    let now = Now { hour: 20, minute: 39, day: 1, month: 12, year: 2026 };
+    assert_eq!(time_date_in(Edition::Win2000, now), "8:39 PM 12/1/2026");
+    assert_eq!(time_date_in(Edition::Win95, now), "8:39 PM 12/1/26");
+    assert_eq!(not_yet(Command::PageSetup, Edition::Win2000), "Page Setup is not available in Bevel95's Notepad yet.");
+}
+
+/// The Replace window's Replace and Replace All (2000 and XP).
+#[test]
+fn replace_and_replace_all() {
+    let mut w = window("a cat, a Cat, a dog");
+    w.set_look(Era::Win2000, false);
+    let s = Search { what: "cat".into(), match_case: false, down: true };
+    assert!(w.replace_next(&s, "cow"), "the first is found");
+    assert!(w.replace_next(&s, "cow"), "replaced, the second found");
+    assert_eq!(all(&w), "a cow, a Cat, a dog");
+    assert!(!w.replace_next(&s, "cow"), "nothing more");
+    assert_eq!(all(&w), "a cow, a cow, a dog");
+    let mut w = window("x x x");
+    assert_eq!(w.replace_all(&Search { what: "x".into(), match_case: true, down: true }, "yy"), 3);
+    assert_eq!(all(&w), "yy yy yy");
 }

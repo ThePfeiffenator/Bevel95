@@ -35,6 +35,23 @@ use picture::Picture;
 pub const FIRST_WINDOW: (i32, i32) = (275, 400);
 /// A new picture before any was made (98, 2000 and XP; 95 used the screen's size).
 pub const PICTURE_SIZE: (i32, i32) = (400, 300);
+
+/// 95's status bar pictures (`art/src/paint.rs`).
+const POSITION_95: &bevel_art::Rows = crate::art::rows("paint/status-position-95", crate::art::ANY);
+const SIZE_95: &bevel_art::Rows = crate::art::rows("paint/status-size-95", crate::art::ANY);
+
+/// The dark edge of Paint's own drawn parts (its tool buttons and color box): black in
+/// 2000 as in 98 (MFC draws them so: `win2000-truecolor-paint-first-start`), not 2000's 404040 dark
+/// shadow, which Windows' own scroll bars, frame and the workspace's client edge keep; XP's classic parts take XP's 716F64.
+fn mfc_dark(c: &crate::theme::Colors, era: Era) -> u32 {
+    if era == Era::Win2000 && !c.luna { 0xFF00_0000 } else { c.dark_shadow }
+}
+
+/// The first window in `edition` (the classic picture's size): 275 x 400; XP's whole window is 275 x 410
+/// (`winxp-truecolor-paint-first-start`), so 402 under the 8 rows XP's caption adds.
+pub fn first_window(edition: crate::notepad::Edition) -> (i32, i32) {
+    if edition == crate::notepad::Edition::WinXp { (275, 402) } else { FIRST_WINDOW }
+}
 /// The smallest the window can be made (Windows' minimum tracking size).
 pub const MIN_SIZE: (i32, i32) = (112, 27);
 
@@ -427,6 +444,8 @@ struct Stroke {
 
 pub struct PaintWindow {
     pub era: Era,
+    /// Which Windows' Paint this is (the look; XP's under the XP style: `set_look`).
+    pub edition: crate::notepad::Edition,
     pub picture: Picture,
     /// The file's name as the title shows it ("untitled" until saved).
     pub name: String,
@@ -505,6 +524,7 @@ impl PaintWindow {
     pub fn new(era: Era, picture_size: (i32, i32)) -> PaintWindow {
         let mut w = PaintWindow {
             era,
+            edition: crate::notepad::Edition::of(era, false),
             picture: Picture::new(picture_size.0, picture_size.1, 0xFFFFFF),
             name: "untitled".into(),
             tool: Tool::Pencil,
@@ -548,7 +568,7 @@ impl PaintWindow {
             text_drag: None,
             size_list: false,
             dirty: None,
-            icon: art::window_icon(16),
+            icon: art::window_icon_in(era, 16),
             title: String::new(),
         };
         w.relayout();
@@ -562,7 +582,24 @@ impl PaintWindow {
     }
 
     pub fn set_era(&mut self, era: Era) {
+        self.set_look(era, false);
+    }
+
+    /// The look `era`, `xp` under XP's style: which Windows' Paint shows (its menus, keys, pictures).
+    pub fn set_look(&mut self, era: Era, xp: bool) {
         self.era = era;
+        let edition = crate::notepad::Edition::of(era, xp);
+        if edition != self.edition {
+            self.edition = edition;
+            self.icon = art::window_icon_in(era, 16);
+            self.leave_menus();
+            self.relayout();
+        }
+    }
+
+    /// The menu bar's titles (each Windows' own).
+    pub fn titles(&self) -> &'static [&'static str] {
+        menus::titles(self.edition)
     }
 
     /// Whether the picture changed since it was new, opened or saved (Exit, New and Open ask then).
@@ -807,6 +844,9 @@ impl PaintWindow {
             ToolBox | ColorBox | StatusBar | NormalSize | LargeSize | Exit | About => true,
             New | Open | Save | SaveAs => true,
             Recent(i) => i < self.recent.len(),
+            // XP's From Scanner or Camera... is grey without a device, "Recent File" with no recent file.
+            Scanner | NoRecent => false,
+            PrintPreview | PageSetup | Print | Send | StretchSkew | ShowThumbnail | EditColors | GetColors | SaveColors | HelpTopics => true,
             ShowGrid => self.zoom >= 4,
             Cut | Copy | ClearSelection | CopyTo => self.selection.is_some(),
             // Paste: PROVISIONAL, always offered (98 grayed it when the clipboard held no picture;
@@ -954,7 +994,7 @@ impl PaintWindow {
 
     /// The rows of menu `title`.
     pub fn menu_rows(&self, title: usize) -> Vec<menus::Row> {
-        menus::rows(title, self.recent.len())
+        menus::rows_in(self.edition, title, self.recent.len())
     }
 
     /// Menu `title` as the painter draws it.
@@ -965,10 +1005,15 @@ impl PaintWindow {
     pub fn rows_menu(&self, rows: &[menus::Row]) -> Menu {
         let recent: Vec<String> = self.recent.iter().map(|p| short_name(p)).collect();
         let state = menus::State { enabled: &|c| self.enabled(c), checked: &|c| self.checked(c), recent: &recent };
-        let mut m = menus::menu(rows, &state);
+        let mut m = menus::menu_in(self.edition, rows, &state);
         m.show_keys = true;
         if self.titles.keyboard {
-            m.hover = (0..m.entries.len()).find(|&i| m.entries[i].choosable());
+            // Windows chooses the first entry, grey or not (95's, 2000's and XP's `menu-*`; 98's as first built).
+            m.hover = if self.edition == crate::notepad::Edition::Win98 {
+                (0..m.entries.len()).find(|&i| m.entries[i].choosable())
+            } else {
+                (0..m.entries.len()).find(|&i| m.entries[i].kind != crate::paint::EntryKind::Separator)
+            };
         }
         m
     }
@@ -1009,7 +1054,7 @@ impl PaintWindow {
     }
 
     fn title_looks(&self) -> Vec<TitleLook> {
-        (0..menus::TITLES.len())
+        (0..self.titles().len())
             .map(|i| match (self.titles.chosen, self.titles.hot) {
                 (Some(c), _) if c == i => TitleLook::Chosen,
                 (None, Some(h)) if h == i => TitleLook::Hot,
@@ -1940,7 +1985,7 @@ impl PaintWindow {
         let Some(t) = self.text_bar() else { return };
         let c = &theme.colors;
         fb.fill(t, c.face);
-        fb.frame(t, c.light, c.dark_shadow);
+        fb.frame(t, c.light, mfc_dark(c, self.era));
         fb.frame(t.inset(1, 1, 1, 1), c.highlight, c.shadow);
         let cap = Rect::new(t.x + 3, t.y + 3, t.w - 6, 13);
         fb.fill(cap, 0xFF80_8080);
@@ -1949,7 +1994,7 @@ impl PaintWindow {
         let field = |fb: &mut Framebuffer, r: Rect| {
             fb.fill(r, 0xFFFF_FFFF);
             fb.frame(r, c.shadow, c.highlight);
-            fb.frame(r.inset(1, 1, 1, 1), c.dark_shadow, c.light);
+            fb.frame(r.inset(1, 1, 1, 1), mfc_dark(c, self.era), c.light);
         };
         let face = Rect::new(t.x + 4, parts[0].y, 110, 21);
         field(fb, face);
@@ -1959,7 +2004,7 @@ impl PaintWindow {
         fonts.regular.draw(fb, size.x + 4, size.y + 4, &text_tool::SIZES[(self.text_style.size - 1) as usize].to_string(), c.text);
         let arrow = Rect::new(size.right() - 18, size.y + 2, 16, 17);
         fb.fill(arrow, c.face);
-        fb.frame(arrow, c.light, c.dark_shadow);
+        fb.frame(arrow, c.light, mfc_dark(c, self.era));
         fb.frame(arrow.inset(1, 1, 1, 1), c.highlight, c.shadow);
         for k in 0..4 {
             fb.hline(arrow.x + 4 + k, arrow.y + 7 + k, 7 - 2 * k, c.text);
@@ -2003,8 +2048,8 @@ impl PaintWindow {
             if down {
                 // Each button's checkerboard is counted from its own corner (98's tool buttons).
                 fb.checker(Rect::new(r.x + 2, r.y + 2, r.w - 4, r.h - 4), (r.x, r.y), c.highlight, c.face);
-                fb.hline(r.x, r.y, r.w - 1, c.dark_shadow);
-                fb.vline(r.x, r.y, r.h - 1, c.dark_shadow);
+                fb.hline(r.x, r.y, r.w - 1, mfc_dark(c, self.era));
+                fb.vline(r.x, r.y, r.h - 1, mfc_dark(c, self.era));
                 fb.hline(r.x + 1, r.y + 1, r.w - 3, c.shadow);
                 fb.vline(r.x + 1, r.y + 1, r.h - 3, c.shadow);
                 fb.hline(r.x, y1, r.w, c.highlight);
@@ -2014,8 +2059,8 @@ impl PaintWindow {
                 fb.vline(r.x, r.y, r.h - 1, c.highlight);
                 fb.hline(r.x + 1, y1 - 1, r.w - 2, c.shadow);
                 fb.vline(x1 - 1, r.y + 1, r.h - 2, c.shadow);
-                fb.hline(r.x, y1, r.w, c.dark_shadow);
-                fb.vline(x1, r.y, r.h, c.dark_shadow);
+                fb.hline(r.x, y1, r.w, mfc_dark(c, self.era));
+                fb.vline(x1, r.y, r.h, mfc_dark(c, self.era));
             }
             let s = i32::from(down);
             art::tool(fb, i, r.x + 4 + s, r.y + 4 + s);
@@ -2135,7 +2180,7 @@ impl PaintWindow {
         let c = &theme.colors;
         fb.fill(b, c.face);
         let cur = Rect::new(b.x, b.y + 7, 31, 32);
-        sunken2(fb, cur, c.shadow, c.highlight, c.dark_shadow, c.face);
+        sunken2(fb, cur, c.shadow, c.highlight, mfc_dark(c, self.era), c.face);
         let client = self.layout.client;
         fb.checker(cur.inset(2, 2, 2, 2), (client.x + 1, client.y), c.face, c.highlight);
         for (dx, dy, color) in [(11, 19, self.bg), (4, 12, self.fg)] {
@@ -2149,18 +2194,47 @@ impl PaintWindow {
         }
         for (i, &color) in PALETTE.iter().enumerate() {
             let Some(r) = self.layout.color(i) else { continue };
-            sunken2(fb, r, c.shadow, c.highlight, c.dark_shadow, c.face);
+            sunken2(fb, r, c.shadow, c.highlight, mfc_dark(c, self.era), c.face);
             fb.fill(r.inset(2, 2, 2, 2), 0xFF00_0000 | color);
+        }
+        // 95 draws a grey line right of and under the 28 wells (`win95-truecolor-paint-first-start`).
+        if self.edition == crate::notepad::Edition::Win95
+            && let (Some(first), Some(last)) = (self.layout.color(0), self.layout.color(27))
+        {
+            fb.vline(last.right(), first.y, last.bottom() - first.y + 1, c.shadow);
+            fb.hline(first.x + 1, last.bottom(), last.right() - first.x, c.shadow);
         }
         fb.hline(b.x, b.bottom() - 2, b.w, c.shadow);
         fb.hline(b.x, b.bottom() - 1, b.w, c.highlight);
+    }
+
+    /// The status bar's panes: 98's (`Layout::panes`); 95's first pane 4 further in, the others 2 further
+    /// right with no gap before the third, all cut before the size grip's room (`win95-truecolor-paint-first-start`).
+    fn status_panes(&self) -> Vec<Rect> {
+        let mut panes = self.layout.panes(self.screen_w);
+        if self.edition == crate::notepad::Edition::Win95
+            && let Some(s) = self.layout.status
+        {
+            let end = s.right() - if self.maximized { 0 } else { 18 };
+            for (k, r) in panes.iter_mut().enumerate() {
+                match k {
+                    0 => *r = Rect::new(r.x + 4, r.y, r.w - 2, r.h),
+                    1 => r.x += 2,
+                    _ => {}
+                }
+                r.w = r.w.min(end - r.x);
+            }
+            panes.retain(|r| r.w > 0);
+        }
+        panes
     }
 
     fn paint_status(&self, fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, s: Rect) {
         let c = &theme.colors;
         fb.fill(s, c.face);
         let texts = [self.help_text().to_string(), self.position_text(), self.size_text()];
-        for (pane, text) in self.layout.panes(self.screen_w).into_iter().zip(texts) {
+        let e95 = self.edition == crate::notepad::Edition::Win95;
+        for (k, (pane, text)) in self.status_panes().into_iter().zip(texts).enumerate() {
             fb.hline(pane.x, pane.y, pane.w - 1, c.shadow);
             fb.vline(pane.x, pane.y, pane.h - 1, c.shadow);
             fb.hline(pane.x, pane.bottom() - 1, pane.w, c.highlight);
@@ -2168,8 +2242,28 @@ impl PaintWindow {
             let inner = pane.inset(1, 1, 1, 1);
             if !text.is_empty() && inner.w > 0 {
                 let mut t = Framebuffer::new(inner.w, inner.h, c.face);
-                fonts.regular.draw(&mut t, 2, 3, &text, c.text);
+                // 2000's Tahoma stands a pixel left and up of 98's MS Sans Serif (`win2000-truecolor-paint-first-start`);
+                // 95's words 3 rows lower, and after the pane's picture (PROVISIONAL: 95's status bar letters differ).
+                let (tx, ty) = match (self.era, k) {
+                    (Era::Win2000, _) => (1, 2),
+                    (Era::Win95, 0) => (2, 6),
+                    (Era::Win95, _) => (18, 6),
+                    _ => (2, 3),
+                };
+                fonts.regular.draw(&mut t, tx, ty, &text, c.text);
                 fb.blit(&t, inner.x, inner.y);
+            }
+            // 95's pictures before the pointer's place and the size (bitmaps 3551, 3550).
+            if e95 && k > 0 {
+                let art = if k == 1 { POSITION_95 } else { SIZE_95 };
+                for (y, row) in art.rows.iter().enumerate() {
+                    for (x, b) in row.bytes().enumerate() {
+                        let (px, py) = (pane.x + 1 + x as i32, pane.y + 1 + y as i32);
+                        if b == b'#' && pane.contains(px, py) {
+                            fb.set(px, py, c.text);
+                        }
+                    }
+                }
             }
         }
         if !self.maximized {
@@ -2245,7 +2339,14 @@ impl PaintWindow {
         for at in [(0, 0), (1, 0), (2, 0), (0, 1), (2, 1), (0, 2), (1, 2), (2, 2)] {
             let r = self.handle_rect(at);
             let active = matches!(at, (2, 1) | (1, 2) | (2, 2));
-            let mut hb = Framebuffer::new(3, 3, 0xFF00_0080);
+            // The handles in the system's selection colour: 95's and 98's navy, 2000's 0A246A
+            // (`win2000-truecolor-paint-first-start`), XP's 316AC5.
+            let handle = match self.edition {
+                crate::notepad::Edition::Win2000 => 0xFF0A_246A,
+                crate::notepad::Edition::WinXp => 0xFF31_6AC5,
+                _ => 0xFF00_0080,
+            };
+            let mut hb = Framebuffer::new(3, 3, handle);
             if !active {
                 hb.fill(Rect::new(1, 1, 2, 2), 0xFFFF_FFFF);
             }
@@ -2399,10 +2500,26 @@ fn button_for(part: Part) -> Option<TitleButton> {
     }
 }
 
-/// The shortcut keys (98's ACCELERATOR table) of the commands the first version has.
-fn shortcut(key: Key, mods: Mods) -> Option<Command> {
+/// The shortcut keys (98's ACCELERATOR table) of the commands the first version has; 95's swap
+/// Ctrl+A and Ctrl+L (Select All Ctrl+L, Color Box Ctrl+A), 2000's and XP's Repeat is Ctrl+Y; the
+/// three add Ctrl+P (Print) and Ctrl+W (Stretch/Skew), shown in their menus.
+fn shortcut(edition: crate::notepad::Edition, key: Key, mods: Mods) -> Option<Command> {
+    use crate::notepad::Edition;
     let Key::Other(vk) = key else { return None };
     let letter = |c: u8| vk == u16::from(c);
+    if mods.ctrl && !mods.shift && edition != Edition::Win98 {
+        match vk {
+            v if v == u16::from(b'P') => return Some(Command::Print),
+            v if v == u16::from(b'W') => return Some(Command::StretchSkew),
+            v if v == u16::from(b'A') && edition == Edition::Win95 => return Some(Command::ColorBox),
+            v if v == u16::from(b'L') && edition == Edition::Win95 => return Some(Command::SelectAll),
+            v if v == u16::from(b'Y') && edition.lucida() => return Some(Command::Repeat),
+            _ => {}
+        }
+    }
+    if edition.lucida() && !mods.ctrl && vk == 0x73 {
+        return None;
+    }
     Some(match (mods.ctrl, mods.shift) {
         (true, false) if letter(b'N') => Command::New,
         (true, false) if letter(b'O') => Command::Open,
@@ -2439,7 +2556,7 @@ impl Form for PaintWindow {
 
     fn layout(&mut self, fonts: &Fonts) {
         let d = window::sizable_border(self.maximized) - window::FRAME;
-        self.titles.rects = window::menu_bar_layout(fonts, &menus::TITLES).into_iter().map(|r| Rect::new(r.x + d, r.y + d, r.w, r.h)).collect();
+        self.titles.rects = window::menu_bar_layout(fonts, self.titles()).into_iter().map(|r| Rect::new(r.x + d, r.y + d, r.w, r.h)).collect();
         self.relayout();
     }
 
@@ -2447,7 +2564,7 @@ impl Form for PaintWindow {
         let pressed = self.pressed.and_then(button_for);
         window::paint_sizable_frame(fb, theme, fonts, self.era, &self.title, &self.icon, self.active, pressed, self.maximized);
         let keys = self.era != Era::Win2000 || self.titles.keys;
-        window::paint_menu_bar(fb, theme, fonts, self.era, &menus::TITLES, &self.titles.rects, &self.title_looks(), keys, self.active);
+        window::paint_menu_bar(fb, theme, fonts, self.era, self.titles(), &self.titles.rects, &self.title_looks(), keys, self.active);
         if let Some(b) = self.layout.tool_box {
             self.paint_tool_box(fb, theme, b);
         }
@@ -2556,7 +2673,7 @@ impl Form for PaintWindow {
     fn key(&mut self, key: Key, mods: Mods) -> Option<Vec<Effect<Part>>> {
         self.dirty = None;
         if let Some(i) = self.titles.chosen.filter(|_| !self.titles.open) {
-            let n = menus::TITLES.len();
+            let n = self.titles().len();
             match key {
                 Key::Left => self.titles.chosen = Some((i + n - 1) % n),
                 Key::Right => self.titles.chosen = Some((i + 1) % n),
@@ -2584,7 +2701,7 @@ impl Form for PaintWindow {
         let c = match key {
             Key::Delete if !mods.ctrl && !mods.shift => Some(Command::ClearSelection),
             Key::F4 if !mods.ctrl && !mods.shift => Some(Command::Repeat),
-            _ => shortcut(key, mods),
+            _ => shortcut(self.edition, key, mods),
         };
         if let Some(c) = c {
             return Some(vec![Effect::Activate(Part::Ask(c))]);
@@ -2600,14 +2717,14 @@ impl Form for PaintWindow {
     }
 
     fn access(&mut self, ch: char) -> Vec<Effect<Part>> {
-        match ch.to_ascii_lowercase() {
-            'f' => self.open_by_key(0),
-            'e' => self.open_by_key(1),
-            'v' => self.open_by_key(2),
-            'i' => self.open_by_key(3),
-            'h' => self.open_by_key(4),
-            ' ' => vec![Effect::Activate(Part::KeyMenu)],
-            _ => Vec::new(),
+        if ch == ' ' {
+            return vec![Effect::Activate(Part::KeyMenu)];
+        }
+        // The title whose access key (the letter after "&") is `ch`.
+        let lower = ch.to_ascii_lowercase();
+        match self.titles().iter().position(|t| t.split('&').nth(1).and_then(|s| s.chars().next()).is_some_and(|k| k.to_ascii_lowercase() == lower)) {
+            Some(i) => self.open_by_key(i),
+            None => Vec::new(),
         }
     }
 

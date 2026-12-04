@@ -10946,9 +10946,8 @@ untitled?"), the title after a save, Exit's question; Open needs Bevel95's pictu
   `log::OWN_PROGRAMS` (the portable flag), `tools\install.ps1` and `tools\release.ps1` (seven companions now)
   carry paint.exe; `core::package` takes any number. Not under the XP and 7 styles (Bevel95's own programs are
   left out there).
-- Looks: offered under the 98 look; under 95 and 2000 Paint shows the 98 version for now (PROVISIONAL, as
-  Internet Explorer shows 98's under 95): the frame and controls follow the look, Paint's own art is 98's
-  (the survey found the tool strip and options pixel-identical in the four Paints).
+- Looks: since 2026-12-03 the 95 and 2000 looks show their own Paint ("Paint in the 95 and 2000 looks" below);
+  the tool strip and options are pixel-identical in the four Paints.
 - The save question breaks a long path after its backslashes (a saved picture's full path made the box as
   wide as the screen in the live try): lines of at most 400 pixels.
 - Live (installed build, `tools\dev\paint.ps1`, scratch data, files only in `private\scratch\paint-live\saved`):
@@ -11442,9 +11441,8 @@ show, and the good ones beside them). Built in steps, each a commit; this sectio
   `C:\Windows\notepad.exe` in a shortcut or a folder window stays Windows' own program with Windows' own picture,
   and Windows' search path never finds Bevel95's (its folder is on no PATH). `platform/win/tests/whole_paths.rs`
   knows notepad.exe among Bevel95's own files.
-- Looks: offered under the 98 look; under 95 and 2000 the 98 version shows for now (PROVISIONAL, as Paint): the
-  frame and controls follow the look, Fixedsys and the picture are 98's. 2000's Notepad (Lucida Console, Format
-  menu, Replace, Go To) and XP's come later.
+- Looks: since 2026-12-03 each look shows its own Windows' Notepad, and the XP style lists it: "Notepad in the
+  95, 2000 and XP looks" below.
 - **Folder windows and the desktop keep opening .txt files as they do today** (Windows' choice): the owner has
   not decided whether Bevel95's Notepad becomes the opener (three choices in private/todo.md).
 - Left out by design in this first version (departures): Page Setup, Print, Set Font, Help Topics; Ctrl+N and O
@@ -11557,6 +11555,114 @@ The reader's findings (`private/review/paint-notepad-review.md`); Paint's own on
   `edit::tests::cut_takes_the_text_away_only_once_it_is_on_the_clipboard`,
   `notepad::window::tests::cut_removes_the_selection_only_once_the_clipboard_holds_it` (the clipboard by seams only;
   the tests' builds never reach the real one).
+## Notepad in the 95, 2000 and XP looks (2026-12-03; the owner: "I care more about visual differences than additional settings... We can mark things done for an OS if we have most of it.")
+
+Until now the 95 and 2000 looks showed 98's Notepad and the XP style hid it. Now each look shows its own
+Windows' Notepad, compared with the Reference PCs' existing captures (`private/probes/notepad/notes.md`,
+section 8; no PC was started): `core::notepad::Edition` (95's NOTEPAD.EXE 4.00.950, 98's 4.10.1998, 2000's
+5.00.2140.1, XP's 5.1.2600.5512), chosen by the look (`Edition::of`: the 2000 look under the XP style is XP's;
+`NotepadWindow::set_look`, the Windows side passes `Colors::luna`).
+
+**What each Windows shows that 98's does not, and what was built** (98's own stays exactly as it was: its
+menus still leave out Page Setup, Print and Help Topics, so no golden picture changed; whether 98 should show
+them too is a question in private/todo.md):
+- **95**: measured equal to 98's (window, frame, menu bar with its titles rounded to 8 pixels, Fixedsys, the
+  scroll bars, the Edit menu, the Find window, the "Save changes?" question: 0 pixels differ, below) but for
+  **its own pictures** (built: art `notepad/program-95` the cyan notepad of icon group 1 for the Start menu,
+  Quick Search and About; `notepad/window-95` group 2's page of text for the caption and the taskbar, as 95's
+  caption shows it; `notepad::icon_in`, `window_icon_in`) and **its File and Help menus** (built: File gains Page
+  Setup... and Print, Print grey as 95 showed it with no printer; Help gains Help Topics and a line).
+- **2000**: **Lucida Console 10 pt** (8 x 13 cells, baseline 10: the new stored face
+  `letters/lucida-console-13px`, made by `BEVEL95_REGEN_FACE="Lucida Console" cargo regen-letters` from this PC's
+  lucon.ttf, which draws 2000's and XP's letters but the comma one pixel further right: `notepad::lucida_console`
+  moves the comma back, measured on `win2000-...-typed`); rows of 13 (`Edition::cell_h`); the menu bar **File Edit
+  Format Help** laid out as Windows' own (no rounding to 8); File with the shortcut keys shown (Ctrl+N, Ctrl+O,
+  Ctrl+S, Ctrl+P) and Page Set&up..., Print...; **Edit** with Find... Ctrl+F, Find Next F3, Replace... Ctrl+H, Go
+  To... Ctrl+G, Select All Ctrl+A; **Format** Word Wrap, Font...; Help Topics; the keys the menus show work
+  (`shortcut`: Ctrl+N, O, P, F, H, G; Ctrl+S and Ctrl+A were given already); **Time/Date with the whole year**
+  ("8:39 PM 12/1/2026", `time_date_in`); **Go To** (`notepad::goto::GoToDialog`, 2000's dialog 14: the number box,
+  OK, Cancel; the caret's line selected, digits only; grey with Word Wrap on, as 2000's; a line past the end says
+  XP's "Line number out of range"); **Replace** (`FindDialog::new_replace`, COMMDLG's template 1541 as Notepad opened
+  it: Find what, Replace with, Match case, Find Next, Replace, Replace All, Cancel; `NotepadWindow::replace_next`,
+  `replace_all`, each replacement one Undo step, PROVISIONAL).
+- **XP**: 2000's and **View > Status Bar** ("   Ln 3, Col 11  ", XP's string 37, the caret's line and column; the
+  status bar off and its entry grey while Word Wrap is on, as XP's; kept in notepad.txt as `status_bar = 1`);
+  Find and Find Next grey on an empty text (XP's menu); **XP's first window 600 x 404** (its taller taskbar leaves
+  Windows' default size smaller: `Edition::first_window`); **XP's themed parts**: the edit box's line of 7F9DB9
+  inside white, **scroll bars 17 wide** (`Layout::bar`; `luna_scroll`'s track drawn as usual when disabled, grey
+  arrows, no thumb), XP's size grip in their corner (six 2 x 2 dots, drawn by rule: `xp_grip`), the status bar
+  (`folder::xp_files::paint_status_parts`: luna's StatusBackground, the divider 151 pixels from the right edge, the
+  words 4 after it and 6 down, the grip at its end and none in the bars' corner then), XP's flat menus, frame and
+  dialogs from the kit as every Bevel95 window under XP, XP's notepad picture (`luna_controls::program_icon`).
+  Under the XP style Notepad is listed where XP kept it, All Programs > Accessories > Notepad
+  (`programs::later_place`); Quick Search finds it; under 7's style it stays out.
+
+**Shown but not built** (the brief's rule: shown as the original showed it, grey only where it was grey; the
+project had no "not available yet" message, so a plain one was added, Notepad's message box with
+`window::not_yet`: "Page Setup is not available in Bevel95's Notepad yet."): Page Setup... and Print (2000, XP; 95's
+Page Setup), Help Topics (95, 2000, XP), Format > Font... (2000, XP: one face and size per look, the owner's
+earlier decision; the Font dialog is not small). **Left out** (function only, nothing visible changed): 2000's and
+XP's Encoding box in Save As (Bevel95 already keeps each file's own encoding), XP's encoding-loss question, Help
+Topics' books, printing. 2000's Edit > Paste is grey while the clipboard holds no text in every look now (all four
+Notepads did; `clipboard_has_text`, set by the Windows side before a menu opens), and a menu opened by the
+keyboard chooses its first entry even when grey (as Windows did: `menu-edit-open`). The About box under XP stays
+the shell About of the 2000 look (XP's own banner and layout are a job for every program's About together).
+
+**Against the captures** (`core/tests/notepad_looks.rs`, ignored, `cargo test -p bevel-core --test notepad_looks --
+--ignored --nocapture`; whole windows at their place on the screen):
+- 95: `first-start-window` and `typed` **0 of 246,600** pixels differ; the four menus (`menu-*-open`) **0**; the
+  "Save changes?" question **0 of 33,516**; the Find window 1,534 of 45,360 (98's same PROVISIONAL places).
+- 2000: `first-start-window` **0 of 246,600**; `typed` 26 (the caret: the capture caught it blinked off); File,
+  Format and Help menus 0, Edit 4 of 29,040; Go To 246 of 21,513, Replace 1,834 of 62,478, Find 1,960 of 45,360
+  (the dialog title bar's gradient a step off along its length, the shared frame's known rule, and the default
+  button's frame while grey).
+- XP: the whole window (frame included, 600 x 404) 124 of 242,400 in `first-start-window`, `typed` and `status-bar`:
+  the 24 corner pixels round the frame (the desktop shows there), 74 in the caption's picture (one level of alpha
+  rounding) and 26 for the caret (blinked off in the captures); the edit box, scroll bars, size grip and status bar
+  0. Menus: File, Format, View, Help 0, Edit 2 of 29,040. Go To 526 of 34,500.
+- Golden pictures (`core/tests/looks_golden.rs`, written by its ignored `write_looks_goldens`): `win95-notepad`,
+  `win2000-notepad`, `win2000-notepad-replace`, `win2000-notepad-goto`, `winxp-notepad`, `winxp-notepad-status-bar`,
+  `winxp-notepad-goto`. Every other golden picture is byte-identical.
+- PROVISIONAL: the caret 2 pixels wide in 2000 and XP as in 98 (both captures show it blinked off); Replace All's
+  Undo steps; the Replace window's and Go To's last pixels; a tab counting as one column in XP's status bar.
+
+## Paint in the 95 and 2000 looks (2026-12-03; with "Notepad in the 95, 2000 and XP looks")
+
+Each classic look now shows its own Windows' Paint (`PaintWindow::edition`, the same `notepad::Edition`,
+`set_look`); compared with the existing captures (`private/probes/paint/notes.md` sections 10 to 12; no PC started).
+98's stays exactly as it was (its menus still leave out Colors and the rest: its golden pictures unchanged).
+- **95** (MSPAINT.EXE 4.00.950): **its own pictures** (art `paint/program-95`, the paint bucket with brushes, icon
+  group 1; `paint/document-95`, group 2's picture page, the caption: `art::icon_in`, `window_icon_in`); the menu bar
+  **File Edit View Image Options Help** (95's MENU 2: File with Print Preview, Page Setup..., Print... Ctrl+P and a
+  grey "Recent File" while there is none; Edit's Select All **Ctrl+L**; View's Color Box **Ctrl+A** and Text Toolbar
+  last; Image with Stretch/Skew... and without Draw Opaque; **Options**: Edit Colors..., Get Colors..., Save
+  Colors..., Draw Opaque; Help Topics), the keys swapped as 95's were; **the first picture the screen's size** (95's
+  first start: 800 x 600 on its screen; Bevel95's work area at 1x, PROVISIONAL); a grey line right of and under the
+  28 color wells; the status bar's panes as 95's (the first 4 further in, the others 2 further right, all cut before
+  the grip's room) with **95's two pictures** before the pointer's place and the size (bitmaps 3551 and 3550, art
+  `paint/status-position-95`, `-size-95`) and the words 3 rows lower.
+- **2000** (5.00.2195.6601): 2000's colors (the theme's) but **black** for the dark edge of Paint's own tool buttons and
+  color wells, as MFC drew them (`mfc_dark`; Windows' own scroll bars and the workspace's client edge keep 2000's
+  404040); the canvas handles in 2000's selection color 0A246A; the status bar's Tahoma a pixel left and up; the menu bar
+  **File Edit View Image Colors Help** (File with Print Preview, Page Set&up..., Print..., **Send...**, "Recent File";
+  Edit's Repeat **Ctrl+Y**; View as 98's; Image with Stretch/Skew... and Draw Opaque; **Colors**: Edit Colors...; Help
+  Topics). The Zoom submenu shows Show Thumbnail in both.
+- **Shown, not built** (a plain message, `menus::not_yet`: "Edit Colors is not available in Bevel95's Paint yet."):
+  Print Preview, Page Setup, Print (Ctrl+P), Send, Stretch/Skew (Ctrl+W), Show Thumbnail, Edit Colors, Get Colors,
+  Save Colors, Help Topics. **Left out**: 95's Attributes dialog (Pels, no file facts: Bevel95 shows 98's), 95's and 2000's
+  Open and Save As file kinds (Windows' own file windows), 2000's Places bar.
+- **Against the captures** (`core/tests/paint_looks.rs`, ignored; the whole first window at (0, 0)): 95 **825 of
+  110,000** pixels differ (95's status bar letters are not the stored MS Sans Serif, its grip is larger, two pixels of
+  the handles' corner where the 800 x 600 picture runs past the view: PROVISIONAL); 2000 **452 of 110,000** (the
+  status bar's words: 2000's Tahoma as stored differs in a few letters, and the grip) and maximized 464 of 457,600. 95's
+  maximized capture shows the window's frame on the screen (its maximized window is not Bevel95's): not compared.
+- Golden pictures `win95-paint-look`, `win2000-paint-look` (`core/tests/looks_golden.rs`).
+- **XP's Paint is not done** (it stays hidden under the XP style): its tool buttons are XP's flat toolbar buttons (the
+  chosen one in Luna's checked frame, no raised edges), no etched line under the menu bar, the tool box and workspace
+  one pixel further left, XP's scroll bars and status bar, File's From Scanner or Camera... and Set As Background (the
+  menus are in already, `menus::rows_in`), the first window 275 x 410 (`first_window`): 19,062 of 112,750 pixels
+  differ today (`paint_looks.rs`). The next step, in private/todo.md.
+
 ## Outlook Express (the look, over a play mailbox) (2026-12-01; the owner: "outlook (basics only; i have an idea about how to power the mail stuff)")
 
 Windows 98's Outlook Express 4.72 first, its look and its basic handling, over a mailbox reached only through a

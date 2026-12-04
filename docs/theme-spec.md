@@ -2104,6 +2104,31 @@ Drawn by `core::folder::xp_bar`; window rows (XP's, the frame's 30 included), 80
 - Caret: 2 x 15 at the cell's left edge, inverted. Selection: 000080 behind FFFFFF, whole cells (a tab's whole
   span), a line break not painted.
 
+## Paint, Windows 95 and 2000 (measured 2026-12-03 on the existing captures, `private/probes/paint/notes.md` sections 10, 11; `core/tests/paint_looks.rs`)
+
+- 95: the status bar's first pane from client x 4 (window x 8 in the first window), 2 narrower than 98's; the other
+  panes 2 further right, the third right after the second; all cut 18 pixels before the bar's right end (the grip's
+  room); the words 3 rows lower than 98's; bitmaps 3551 (before the pointer's place) and 3550 (before the size) at the
+  pane's corner + (1, 1), black. A 808080 line right of the last color well (from the wells' top to one below their
+  bottom) and under them (from the first well's x + 1).
+- 2000: Paint's own tool buttons and color wells have black dark edges (MFC's), the workspace's client edge and
+  Windows' scroll bars 2000's 404040; the canvas handles 0A246A; the status bar's words 1 left and 1 up of 98's.
+
+## Notepad, Windows 95, 2000 and XP (measured 2026-12-03 on the existing captures, `private/probes/notepad/notes.md` section 8; equal to them: `core/tests/notepad_looks.rs`)
+
+- 95: 98's window, menu bar, letters, scroll bars and Find exactly; the caption picture icon group 2's 16x16 4-bit
+  page of text, the program's picture group 1's cyan notepad.
+- 2000: Lucida Console 10 pt, cells 8 x 13, baseline 10, the text one pixel in from the edit box's corner as in
+  98; the menu bar's titles the label and 6 on both sides (no rounding to 8: File 28 wide from x 4 in Tahoma).
+  Go To 213 x 101 (dialog 14, 138 x 47 du), Replace 351 x 178 (template 1541, 230 x 94 du).
+- XP: the whole first window 600 x 404 (the classic picture 600 x 396 under XP's 8 taller caption rows); the
+  edit box a line of 7F9DB9 then a line of FFFFFF; scroll bars 17 wide; the bars' corner ECE9D8 with XP's size
+  grip: six dots of 2 x 2 at (13, 5), (9, 9), (13, 9), (5, 13), (9, 13), (13, 13) of the 17 x 17 corner, each
+  B8B4A3 B8B4A1 / B8B4A3 B8B5A1 with FFFFFF at (2, 1), (1, 2), (2, 2); the status bar 23 rows under the edit
+  box, luna's StatusBackground, the divider (StatusPane, 3 wide) 151 pixels left of the bar's right end, the words
+  ("   Ln 3, Col 11  ", Tahoma 8 black) 4 after the divider and 6 rows down, the grip at the bar's end (none in the
+  scroll bars' corner then). Go To 276 x 125 with XP's frame (dialog 14, 180 x 57 du: "Line Number:", the box,
+  OK and Cancel under it).
 ## Outlook Express 4, Windows 98 (measured 2026-12-01, `private/probes/outlook-express/notes.md`; equal to the capture: `core/tests/mail_pc.rs`)
 - Maximized on 800 x 600 (work area 800 x 572): caption 0..17, menu bar 18..37, the rebar 38..94 (57 rows: an
   etched frame, shadow then highlight on each edge), 3 face rows, the panes from 98 to 551, the status bar 552..571.
