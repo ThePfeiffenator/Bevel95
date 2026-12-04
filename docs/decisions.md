@@ -12897,3 +12897,8 @@ into the box its arrow opens, with a "Customize..." line and dragging between th
   `a_program_that_is_gone_is_told_from_one_not_running`, `a_file_that_is_not_the_list_is_kept_and_not_written`
   (also a file over the limit); `state_file::tests::what_reading_finds`; `notify_icons::tests::
   the_words_fit_the_window`; `private_log::the_tray_choice_names_are_refused_there_only`.
+  `cargo test --workspace` and Clippy clean, `tools\proofs.ps1` 54 of 54. Live (04:45, after the install): the
+  session was not locked, but the bar's log said its tick rests (the screen off), Windows' own taskbar window
+  again stood first among the "Shell_TrayWnd" windows, and the test icon reached Windows' instead of the
+  stand-in: the message found 0 test icons at each step, nothing was hidden or written (no
+  notification-icons.txt was created). Still not tried with the screen on.
