@@ -12259,6 +12259,42 @@ redraw its own programs: it took Windows 2000's and let Luna paint the frame, th
   XP until their XP versions (private/todo.md); under 7's style everything but Windows Explorer stays out. Test:
   `programs::tests::xp_lists_the_three_classic_programs_in_xps_places` (the Programs menu's table and `find::find`).
 
+### Calculator, Minesweeper and Solitaire are XP's own under the XP style (2026-12-04)
+
+The question was whether these three under the XP style were still 2000's programs in XP's frame. Compared whole
+(frame, menu bar, client) with the owner's XP captures (`core/tests/xp_programs.rs`, ignored; every capture existed,
+no PC was started) and with the survey's resources (`private/probes/xp-programs/notes.md`):
+- **What XP really changed** is only what Luna draws, plus a few details: XP's calc.exe, winmine.exe and sol.exe are
+  2000's programs rebuilt with a manifest. **The card faces are identical** to 2000's (cards.dll 1 to 52, 53, 67, 68:
+  0 pixels differ, `cmp-cards.txt`); only the twelve backs are new (in since 2026-12-02). Minesweeper's tiles, digits
+  and faces are identical (0 of 6 bitmaps differ); its Game menu is New, Beginner, Intermediate, Expert, Custom...,
+  Marks (?), Color, Sound, Best Times..., Exit, as 2000's. Calculator's strings, menus (Digit grouping in both) and
+  behaviour are 2000's. So nothing was redrawn from new art.
+- **The visible differences found and built today**: Solitaire's status line is MS Sans Serif 8 bold under XP, not
+  the System font (`solitaire::chrome::xp_text`; "Score: 0 Time: 0" 0 of 10,530 pixels differ); Select Card Back's
+  thumbnails are XP's photographs shrunk by NT's stretcher, every source pixel of a thumbnail pixel ANDed (as 2000's
+  drawings were), which is what made them look posterized (`solitaire::art::back_scaled`: 17,140 of 48,594 pixels
+  differed, now 18); the Options dialog's greyed "Cumulative" is Luna's A1A192 unetched while the static "Score"
+  under it is ACA899 over a white copy (the survey had them the other way round), and its focus box is one row
+  shorter (now 0 of 32,964); XP's push buttons put their caption half the spare rows down rounded down
+  (`luna_controls::push_button`: one row lower than before on an odd height, the usual 23 rows; every XP dialog's
+  buttons, golden pictures `winxp-controls-*`, `winxp-display-*`, `winxp-notepad-goto` redrawn; Display Properties'
+  button row 298 to 240 differing pixels, Go To 526 to 496); Calculator's "*" one row higher (XP's letters); XP's
+  flat menus' option bullet stays in the middle of its entry while the check mark is one row lower (see "Paint in the
+  XP look").
+- **Against the captures now**: Calculator Standard 114 of 67,600 and Scientific 66 of 152,160 pixels differ, all in
+  the caption (the picture's and the title's alpha rounding, as Notepad's and Paint's); Minesweeper Beginner 113,
+  Intermediate 118, Expert 117, all in the caption; Solitaire 100, all in the caption (the deal's cards left out: XP's
+  deal is its own); menus: Calculator's Edit 2 of 4,360, View (also with Digit grouping ticked) and Help 0,
+  Minesweeper's Game and Help 0, Solitaire's Game and Help 0. Dialogs: Custom Field 72 and Best Times 59 (the
+  keyboard focus and access keys of the capture), Options 0, Select Card Back 18 (the capture's own random back
+  chosen, as there).
+- **Golden pictures new**: `winxp-calculator-standard`, `winxp-calculator-scientific`, `winxp-minesweeper`,
+  `winxp-solitaire` (`looks_golden.rs`).
+- **Left out / not measured**: Calculator's Scientific behaviour sequences and Statistics Box on XP, Solitaire's win
+  animation, Minesweeper's chording and sounds on XP (all expected as 2000's); the About boxes (XP's shell About, a
+  later job for every program together); the caption's last alpha level.
+
 ## Repairs after the review of the hardening round, 2026-12-03
 
 A fresh reader reviewed the repair round 8928c16..3c2ee36 read-only (`private/review/hardening-review-20261202.md`). Two

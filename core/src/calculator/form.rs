@@ -814,7 +814,9 @@ impl CalculatorWindow {
                 crate::luna_controls::push_button_face(fb, r, self.pressed == Some(Part::Button(i)), !grayed);
                 let w = regular.measure(b.label);
                 let color = if grayed { c.shadow } else { b.color };
-                regular.draw(fb, r.x + (r.w - w) / 2, r.y + (r.h - regular.height) / 2, b.label, color);
+                // XP's letters draw "*" one row higher than 2000's (`winxp-truecolor-calc-std-fresh`).
+                let up = i32::from(b.label == "*");
+                regular.draw(fb, r.x + (r.w - w) / 2, r.y + (r.h - regular.height) / 2 - up, b.label, color);
                 continue;
             }
             let down = self.pressed == Some(Part::Button(i)) || self.flash.is_some_and(|(f, ..)| f == i);

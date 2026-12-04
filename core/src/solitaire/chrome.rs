@@ -96,7 +96,25 @@ fn text(fb: &mut Framebuffer, s: &str, mut x: i32, area: Rect, ink: u32) {
     }
 }
 
-fn status_line(fb: &mut Framebuffer, board: Rect, status: &Status) {
+/// XP's status line letters: MS Sans Serif 8 bold, not the System font (`winxp-truecolor-sol-dealt`:
+/// "Score: 0 Time: 0" equal to the stored letters at the strip's top, 4 from its right end).
+fn xp_measure(s: &str) -> i32 {
+    crate::text::ms_sans_serif_bold().measure(s)
+}
+
+fn xp_text(fb: &mut Framebuffer, s: &str, x: i32, area: Rect, ink: u32) {
+    if area.w <= 0 || area.h <= 0 {
+        return;
+    }
+    let mut t = Framebuffer::new(area.w, area.h, 0);
+    t.blit_part(fb, area, 0, 0);
+    crate::text::ms_sans_serif_bold().draw(&mut t, x - area.x, 0, s, ink);
+    fb.blit(&t, area.x, area.y);
+}
+
+fn status_line(fb: &mut Framebuffer, board: Rect, status: &Status, xp: bool) {
+    let measure = |s: &str| if xp { xp_measure(s) } else { measure(s) };
+    let text = |fb: &mut Framebuffer, s: &str, x: i32, area: Rect, ink: u32| if xp { xp_text(fb, s, x, area, ink) } else { text(fb, s, x, area, ink) };
     fb.hline(board.x, board.bottom(), board.w, rgb(0));
     let line = Rect::new(board.x, board.bottom() + 1, board.w, 16);
     fb.fill(line, rgb(0xffffff));
@@ -148,7 +166,7 @@ pub fn draw_chrome(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, view: &Ch
     }
     let board = board_rect(view.era, size, view.status.is_some(), view.maximized);
     if let Some(status) = view.status {
-        status_line(fb, board, status);
+        status_line(fb, board, status, c.luna);
     }
     board
 }

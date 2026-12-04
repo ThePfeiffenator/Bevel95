@@ -94,9 +94,14 @@ fn best_times() -> Framebuffer {
 }
 
 fn solitaire(deck: bool) -> Framebuffer {
+    solitaire_with(deck, 0)
+}
+
+/// Options or Select Card Back with the back `chosen` (XP's capture chose the astronaut, 9, at random).
+fn solitaire_with(deck: bool, chosen: u8) -> Framebuffer {
     use bevel_core::solitaire::choices::Choices;
     use bevel_core::solitaire::settings::Settings;
-    let s = Settings::default();
+    let s = Settings { deck: chosen, ..Settings::default() };
     let mut c = if deck { Choices::deck(Era::Win2000, &s) } else { Choices::options(Era::Win2000, &s) };
     // (the capture: opened from the keyboard, the access keys shown)
     c.show_keys();
@@ -311,7 +316,7 @@ fn xp_controls_match_the_owners_xp() {
     report("mine-custom", &custom_field(), 29, &[], &[]);
     report("mine-best-times", &best_times(), 29, &[], &[]);
     report("sol-options", &solitaire(false), 29, &[], &[]);
-    report("sol-deck", &solitaire(true), 29, &[], &[]);
+    report("sol-deck", &solitaire_with(true, 9), 29, &[], &[]);
     // XP's message box (`ctl-msgbox-error`: Run's "cannot find", 485 x 126) against Bevel95's message box
     // with the same words: the icon (XP's error there, Bevel95's warning here) counted apart.
     // (broken where XP broke it: the wrapping width is not what is compared here)

@@ -19,6 +19,12 @@ pub(crate) fn ms_sans_serif() -> &'static Font {
     &FONT
 }
 
+/// Its bold (XP's Solitaire's status line, `solitaire::chrome`).
+pub(crate) fn ms_sans_serif_bold() -> &'static Font {
+    static FONT: LazyLock<Font> = LazyLock::new(|| stored("MS Sans Serif", 11, true).expect("the stored MS Sans Serif letters"));
+    &FONT
+}
+
 /// The letters the programs draw with, stored as pixels (brief 89, 0.1.5: no program asks Windows
 /// for a font any more, so that step can never fail on anyone's PC): every face, size and weight
 /// Bevel95 uses, each with the letters of code page 1252 and of the other alphabets

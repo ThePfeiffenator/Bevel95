@@ -262,16 +262,19 @@ impl Choices {
         }
         let (tx, ty) = (x + 18 + dialog::label_dx(c), r.y + (r.h - font.height) / 2);
         let label = self.label(part);
-        // (XP's Solitaire etches its greyed "Cumulative Score" in ACA899 over white, the survey:
-        // unlike Luna's own grayed text)
+        // XP's greyed check box label is Luna's A1A192, not etched (`winxp-truecolor-sol-options`:
+        // "Cumulative"; the static "Score" under it is etched, `paint`).
         if !enabled && c.luna {
-            font.draw_label(fb, (tx + 1, ty + 1), label, r.w, 0xFFFF_FFFF, self.keys);
-        } else if !enabled {
-            font.draw_label(fb, (tx + 1, ty + 1), label, r.w, c.etch, self.keys);
+            font.draw_label(fb, (tx, ty), label, r.w, 0xFFA1_A192, self.keys);
+        } else {
+            if !enabled {
+                font.draw_label(fb, (tx + 1, ty + 1), label, r.w, c.etch, self.keys);
+            }
+            font.draw_label(fb, (tx, ty), label, r.w, if enabled { c.text } else { c.shadow }, self.keys);
         }
-        font.draw_label(fb, (tx, ty), label, r.w, if enabled { c.text } else { c.shadow }, self.keys);
         if self.active && self.keys && self.focus == part {
-            let r = Rect::new(tx - 1, ty - 1, font.measure_label(label) + 2, font.height + 3);
+            // (XP's focus box one row shorter: `winxp-truecolor-sol-options`, "Draw Three")
+            let r = Rect::new(tx - 1, ty - 1, font.measure_label(label) + 2, font.height + 3 - i32::from(c.luna));
             dialog::focus_dots(fb, r, (r.x + 1, r.y), c.text);
         }
     }
@@ -349,7 +352,8 @@ impl Form for Choices {
                 }
                 Part::ScoreLabel => {
                     if !self.enabled(part) {
-                        font.draw(fb, r.x + 1, r.y + 1, self.label(part), c.etch);
+                        // (XP's: ACA899 over a white copy, `winxp-truecolor-sol-options`)
+                        font.draw(fb, r.x + 1, r.y + 1, self.label(part), if c.luna { 0xFFFF_FFFF } else { c.etch });
                     }
                     font.draw(fb, r.x, r.y, self.label(part), if self.enabled(part) { c.text } else { c.shadow });
                 }

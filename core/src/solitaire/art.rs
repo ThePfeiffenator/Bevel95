@@ -154,14 +154,21 @@ pub fn back_scaled(fb: &mut Framebuffer, rect: Rect, era: Era, index: usize) {
     if (rect.w, rect.h) == (WIDTH, HEIGHT) {
         back(fb, rect.x, rect.y, era, index);
     } else if XP.with(std::cell::Cell::get) && index < BACK_COUNT {
-        // XP's photographs made smaller by taking the nearest pixel (PROVISIONAL: not measured
-        // against XP's Select Card Back; its corners leave what is under them).
+        // XP's photographs made smaller as 2000's drawings are: every source pixel a thumbnail pixel
+        // stands for ANDed (NT's stretcher, `samples`), which is what makes XP's Select Card Back
+        // look posterized (`winxp-truecolor-sol-deck`); the magenta corners leave what is under them.
         for y in 0..rect.h {
-            let sy = (2 * y + 1) * HEIGHT / (2 * rect.h);
+            let rows = samples(Era::Win2000, y, HEIGHT, rect.h, false);
             for x in 0..rect.w {
-                let p = xp_back_pixel(index, (2 * x + 1) * WIDTH / (2 * rect.w), sy);
-                if p != MAGENTA {
-                    fb.set(rect.x + x, rect.y + y, p);
+                let cols = samples(Era::Win2000, x, WIDTH, rect.w, true);
+                let mut color = 0xFFFF_FFFF;
+                for sy in rows.clone() {
+                    for sx in cols.clone() {
+                        color &= xp_back_pixel(index, sx, sy);
+                    }
+                }
+                if color != MAGENTA {
+                    fb.set(rect.x + x, rect.y + y, color);
                 }
             }
         }

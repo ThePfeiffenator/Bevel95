@@ -173,7 +173,12 @@ pub fn push_button(fb: &mut Framebuffer, font: &Font, r: Rect, label: &str, defa
         s => s as i32,
     };
     lay(fb, &PUSH_BUTTON, state, r);
-    crate::dialog::centered_label(fb, font, r, label, if enabled { TEXT } else { DISABLED_TEXT }, keys);
+    // XP's themed caption stands half the spare rows down, rounded down (one row lower than the
+    // classic rule on an odd height: Solitaire's 23-row OK and Cancel, `winxp-truecolor-sol-options`;
+    // Minesweeper's 26-row buttons the same as before).
+    let w = font.measure_label(label);
+    let at = (r.x + (r.w - w) / 2, r.y + (r.h - font.height) / 2);
+    font.draw_label(fb, at, label, i32::MAX, if enabled { TEXT } else { DISABLED_TEXT }, keys);
     if focused {
         crate::dialog::focus_dots(fb, r.inset(FOCUS_INSET, FOCUS_INSET, FOCUS_INSET, FOCUS_INSET), (r.x, r.y), TEXT);
     }

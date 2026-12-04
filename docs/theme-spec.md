@@ -2131,7 +2131,19 @@ Drawn by `core::folder::xp_bar`; window rows (XP's, the frame's 30 included), 80
   (maximized: at x 797); the first pane's words from x + 2, 6 rows down, Tahoma 8 black, cut 2 pixels into the
   divider ("Men" ends at x 208 in the first window).
 - XP's flat menus' check mark: its left 7 pixels from the menu's left edge, 6 rows down its 17-row entry (also
-  Minesweeper's Game menu); a greyed entry's check ACA899.
+  Minesweeper's Game menu); a greyed entry's check ACA899. The option bullet (6 x 6) stays centred: rows 5..10 of
+  the entry (Calculator's View menu).
+
+## Calculator, Minesweeper and Solitaire under XP (measured 2026-12-04, `winxp-truecolor-{calc,mine,sol}-*`; `core/tests/xp_programs.rs`)
+
+- Solitaire's status line: MS Sans Serif 8 bold, black, at the white strip's top, its right end 4 pixels from the
+  strip's right end (2000: the System font).
+- Select Card Back's thumbnails: the 71 x 96 photographs shrunk by ANDing every source pixel each thumbnail pixel
+  covers (NT's boundaries, as 2000's), magenta corners leaving the face under them.
+- Options: the greyed check box label A1A192, not etched; the greyed static "Score" ACA899 over a FFFFFF copy one
+  right and one down; the focus box one row shorter than 2000's (label height + 2).
+- Luna push buttons: the caption at the button's top + (height - 13) / 2, rounded down (23 rows: 5).
+- Calculator's "*": one row higher than 2000's.
 
 ## Notepad, Windows 95, 2000 and XP (measured 2026-12-03 on the existing captures, `private/probes/notepad/notes.md` section 8; equal to them: `core/tests/notepad_looks.rs`)
 

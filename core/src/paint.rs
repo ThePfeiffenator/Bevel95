@@ -1374,9 +1374,11 @@ fn paint_menu_with(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, menu: &Me
                 fb.fill(r, c.menu_highlight);
             }
             if let Some(mk) = e.mark {
-                // XP's flat menus put the mark one row lower than the middle, and grey it with its
-                // greyed entry (Paint's View > Text Toolbar, Minesweeper's Game menu on the owner's XP).
-                let (dy, ink) = if flat { (1, if e.disabled { XP_MENU_LINE } else { color }) } else { (0, color) };
+                // XP's flat menus put the check mark one row lower than the middle (the bullet stays
+                // in the middle: Calculator's View menu), and grey it with its greyed entry (Paint's
+                // View > Text Toolbar, Minesweeper's Game menu on the owner's XP).
+                let dy = i32::from(flat && mk == Mark::Check);
+                let ink = if flat && e.disabled { XP_MENU_LINE } else { color };
                 mark(fb, mk, Rect::new(r.x, r.y + dy, p.text_x, r.h), p.check_x, ink);
             }
             if let Some(g) = e.glyph {

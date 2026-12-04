@@ -132,6 +132,23 @@ fn goldens() -> Vec<(String, Framebuffer)> {
         ("win2000-paint-look".into(), paint(Era::Win2000, false, (400, 300))),
         ("winxp-paint-look".into(), paint(Era::Win2000, true, (400, 300))),
         ("winxp-paint-menu-view".into(), paint_xp_menu()),
+        // The three classic programs under the XP style, whole (compared by `xp_programs.rs`).
+        ("winxp-calculator-standard".into(), painted(&mut bevel_core::calculator::form::CalculatorWindow::new(Era::Win2000), Era::Win2000, true)),
+        ("winxp-calculator-scientific".into(), {
+            let mut c = bevel_core::calculator::form::CalculatorWindow::new(Era::Win2000);
+            c.command(bevel_core::calculator::form::Command::Scientific);
+            painted(&mut c, Era::Win2000, true)
+        }),
+        ("winxp-minesweeper".into(), {
+            use bevel_core::minefield::game::{Field, Level};
+            let mut m = bevel_core::minefield::form::MinefieldWindow::new(Era::Win2000, Level::Beginner, Field { width: 9, height: 9, mines: 10 }, true, 1);
+            painted(&mut m, Era::Win2000, true)
+        }),
+        ("winxp-solitaire".into(), {
+            use bevel_core::solitaire::game::{Game, Rules};
+            let mut s = bevel_core::solitaire::form::SolitaireWindow::new(Era::Win2000, Game::new(1, Rules::default()), 9, true, false);
+            painted(&mut s, Era::Win2000, true)
+        }),
     ]
 }
 
