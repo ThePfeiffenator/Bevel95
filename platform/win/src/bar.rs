@@ -256,6 +256,12 @@ const MONITOR_LINES_TEST_GAP_SECS: u64 = 60;
 /// Nothing is saved. Answers 1 if the lines' window was there or a pause was on, else 0.
 pub static WM_PAUSE_MONITOR_LINES: Private = Private::new("Bevel95.Bar.PauseMonitorLines");
 const MONITOR_LINES_PAUSE_SECS: u64 = 60;
+/// A live test's choice of notification icons (GitHub issue 13, `private\probes\tray-choice\live.ps1`):
+/// wParam 0 the look's own rule, 1 show, 2 hide, for the project's test icon ONLY
+/// (`tools\dev\testicon.ps1`: its tooltip is `TEST_ICON_TIP`); every other icon is left alone. Kept
+/// as any choice (`tray_choice::set`); 0 takes the test icon's line away again.
+pub static WM_TEST_ICON_CHOICE: Private = Private::new("Bevel95.Bar.TestIconChoice");
+const TEST_ICON_TIP: &str = "Bevel95 test icon";
 
 /// Every message of the bar registered by name, with the `WM_APP + n` it was before (the names
 /// `tools\dev\postbar.ps1` knows and decisions.md lists).
@@ -289,7 +295,29 @@ fn register_messages() {
     WM_BAR_MONITOR_LINES.id();
     WM_TEST_MONITOR_LINES.id();
     WM_PAUSE_MONITOR_LINES.id();
+    WM_TEST_ICON_CHOICE.id();
     bevel_winkit::on_top::WM_RAISE_LINES.id();
+}
+
+/// `WM_TEST_ICON_CHOICE`: the test icon's choice set; answers how many icons it was set for.
+fn test_icon_choice(wparam: usize) -> isize {
+    use bevel_core::tray_choice::Choice;
+    let choice = match wparam {
+        0 => Choice::Default,
+        1 => Choice::Show,
+        2 => Choice::Hide,
+        _ => return 0,
+    };
+    let changes: Vec<_> = tray::shown()
+        .iter()
+        .filter(|i| i.tip == TEST_ICON_TIP)
+        .filter_map(|i| crate::tray_choice::identity(i).map(|who| (who, "Bevel95 test icon".to_string(), choice)))
+        .collect();
+    if !changes.is_empty() {
+        crate::tray_choice::set(&changes);
+    }
+    log(&format!("test icon choice: {choice:?} for {} test icon(s)", changes.len()));
+    changes.len() as isize
 }
 /// The timer that slides an auto-hiding bar in and out, and its step.
 const SLIDE: usize = 2;
@@ -460,6 +488,9 @@ pub struct App {
     /// Under the 7 style, the icons in the box the arrow opens, in their order (brief 125:
     /// `seven::overflow::split`); empty under the other styles.
     tray_hidden: Vec<tray::Key>,
+    /// How many icons the person's choices and the look's rule hide now (GitHub issue 13): logged
+    /// when it changes (a count only).
+    tray_hidden_count: usize,
     /// Where the notification area's stand-in windows were last put (the bar, the well).
     stand_in: Option<(RECT, RECT)>,
     /// What the pointer is on, whether WM_MOUSELEAVE is armed, and whether a tooltip shows.
@@ -521,6 +552,16 @@ impl App {
     /// Whether the bar is drawn in Windows XP's style (brief 112).
     pub fn xp(&self) -> bool {
         self.bar_style.is_later()
+    }
+
+    /// What the bar style does with the person's choices of notification icons (GitHub issue 13).
+    pub fn tray_rule(&self) -> Option<bevel_core::tray_choice::Rule> {
+        use bevel_core::tray_choice::Rule;
+        match self.bar_style {
+            theme::BarStyle::Classic => Some(Rule::Classic),
+            theme::BarStyle::Seven => Some(Rule::Seven),
+            theme::BarStyle::Xp => None,
+        }
     }
 
     pub fn fonts(&self) -> Fonts<'_> {
@@ -1037,6 +1078,7 @@ pub fn run() -> u32 {
             clock_widest,
             tray_keys: Vec::new(),
             tray_hidden: Vec::new(),
+            tray_hidden_count: 0,
             stand_in: None,
             hover: None,
             tracking: false,
@@ -3021,6 +3063,12 @@ pub fn apply_properties(values: bevel_core::properties::Values) {
     if values.start_with_windows != autostart::is_on() {
         autostart::set(values.start_with_windows);
     }
+    // XP's Hide inactive icons (GitHub issue 13): written only when changed, as battery_percent.
+    if with_app(|app| app.options.hide_inactive != values.options.hide_inactive).unwrap_or(false) {
+        save_setting("hide_inactive", if values.options.hide_inactive { "yes" } else { "no" });
+        log(&format!("Hide inactive icons is now {}", if values.options.hide_inactive { "on" } else { "off" }));
+        repaint();
+    }
     let changed = with_app(|app| {
         let changed = app.options != values.options
             || app.start_options != values.start
@@ -3403,17 +3451,25 @@ fn paint_bar(bar: HWND) {
             }))
             .collect();
         let all_keys: Vec<tray::Key> = own.iter().map(|(key, _)| *key).chain(icons.iter().map(tray::TrayIcon::key)).collect();
-        // Under the 7 style (brief 125, Bevel95's own rule, PROVISIONAL): Bevel95's own speaker,
-        // network and battery stay on the bar, the other icons after the first
-        // `overflow::SHOWN_OTHERS` (in the order they came) go into the box the arrow opens. Under
-        // the other styles every icon is on the bar.
+        // Which icons are hidden (GitHub issue 13): each other program's icon by the person's
+        // choice (`tray_choice`) and the look's own rule. Bevel95's own speaker, network and
+        // battery, and Windows' volume icon drawn as the speaker, always show. In the 95, 98 and
+        // 2000 looks a hidden icon is simply not drawn and takes no room; under the 7 style it goes
+        // into the box the arrow opens (by default every program's icon, as a fresh Windows 7).
         let seven = app.bar_style == theme::BarStyle::Seven;
-        let (on_bar, hidden): (Vec<usize>, Vec<usize>) = if seven {
-            let own_flags: Vec<bool> = (0..all_keys.len()).map(|i| i < own.len() || icons[i - own.len()].is_volume()).collect();
-            bevel_core::seven::overflow::split(&own_flags, bevel_core::seven::overflow::SHOWN_OTHERS)
-        } else {
-            ((0..all_keys.len()).collect(), Vec::new())
-        };
+        let rule = app.tray_rule();
+        let hides: Vec<bool> = (0..all_keys.len())
+            .map(|i| {
+                let Some(icon) = i.checked_sub(own.len()).map(|k| &icons[k]) else { return false };
+                !icon.is_volume() && rule.is_some_and(|r| r.hides(crate::tray_choice::choice_of(icon), false))
+            })
+            .collect();
+        let (on_bar, hidden): (Vec<usize>, Vec<usize>) = (0..all_keys.len()).partition(|&i| !hides[i]);
+        if hidden.len() != app.tray_hidden_count {
+            app.tray_hidden_count = hidden.len();
+            log(&format!("notification area: {} icon(s) hidden by the choices and the look's rule", hidden.len()));
+        }
+        let hidden = if seven { hidden } else { Vec::new() };
         app.tray_hidden = hidden.iter().map(|&i| all_keys[i]).collect();
         let mut state = Bar {
             start_pressed,
@@ -3601,6 +3657,15 @@ pub fn tray_box_anchor() -> Option<(bevel_core::seven::Dpi, Vec<tray::Key>, i32,
         Some((dpi, app.tray_hidden.clone(), centre, app.bar_top_on_screen(), Rect::new(m.left, m.top, rect_w(&m), rect_h(&m))))
     })
     .flatten()
+}
+
+/// Paints the bar again (a choice of notification icons changed: GitHub issue 13).
+pub fn repaint() {
+    let bar = BAR_HWND.load(Ordering::SeqCst) as HWND;
+    if !bar.is_null() {
+        // SAFETY: our own window; only queues a repaint.
+        unsafe { InvalidateRect(bar, null(), 0) };
+    }
 }
 
 /// The icons hidden in the box now (brief 125).
@@ -4777,6 +4842,7 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
             crate::display_window::test_message(wparam, lparam);
             return 0;
         }
+        m if m == WM_TEST_ICON_CHOICE.id() => return test_icon_choice(wparam),
         // Paint's Set As Wallpaper wrote background.txt: read it again and show it.
         m if m == WM_WALLPAPER.id() => {
             crate::display_window::load();

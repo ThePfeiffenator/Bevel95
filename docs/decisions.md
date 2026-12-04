@@ -12701,3 +12701,55 @@ standing rule "looks first" (the rules file, 2026-12-03). `core::style_pictures`
   it show 7's picture (`style_pictures::seven_media_player`, `popup::is_media_player`). No taskbar pin, no
   desktop icon, nothing under the other styles. What a pinned area would need is in `private/todo.md`.
   Proof: `programs::tests::seven_lists_its_own_media_player_once`. Not tried live (the owner's style).
+
+## Which notification icons show (2026-12-04, GitHub issue 13; the owner: "I certainly like the idea of hiding certain icons if it were in a settings area rather than make the system tray menus less faithful")
+
+What each Windows did: 95, 98 and 2000 had no hiding at all; XP hid inactive icons behind a round arrow at
+the area's left (Taskbar Properties: "Hide inactive icons", ticked by default, and Customize... for XP's
+Customize Notifications: per icon Hide when inactive, Always hide, Always show); 7 put every program's icon
+into the box its arrow opens, with a "Customize..." line and dragging between the bar and the box.
+
+- **One remembered list for every look** (`core::tray_choice`, `platform/win/src/tray_choice.rs`):
+  `notification-icons.txt` in the data folder (docs/files.md; Setup's Remove list and `state_file::OWN_FILES`
+  hold it), written whole through `state_file` and never over a file that cannot be read or is not Bevel95's
+  list (its first line `Bevel95 notification icons 1`; read again before each save). Per icon one of three
+  choices: `Default` (the look's own rule; no line), `Show`, `Hide`. An icon is known by what it is
+  (`Identity`): its program's full path as Windows gives it (case aside; asked once per icon window,
+  `tray_choice::program_of`) and its own id, its GUID where the program gave one, else its number; never its
+  place or its tooltip. So a moved icon, a changed tooltip and a restarted program keep their choice, and two
+  icons of one program are two entries. The program's name as Windows gives it (its file's description,
+  else the file name) is kept beside it for the list of icons whose program is not running. Nothing of the
+  list is logged, only counts ("notification icons: N choices remembered / changed");
+  `platform/winkit/tests/private_log.rs` refuses `.who`, `.program`, `list.text()` in a log call.
+- **What a look does with a choice** (`tray_choice::Rule`): `Show` shows and `Hide` hides everywhere;
+  `Default` shows in the 95, 98 and 2000 looks, hides into the box under 7 (as before: a fresh Windows 7), and
+  under XP hides while the icon is inactive if Hide inactive icons is ticked. Bevel95's own speaker, network
+  and battery icons and Windows' volume icon (drawn as the speaker) always show and are not listed. The bar
+  works it out at every paint (`bar.rs`, `App::tray_rule`), so a choice applies at once, without a restart.
+- **95, 98, 2000**: the notification area is exactly the originals' (no arrow, nothing new on the bar or in
+  its menus). A hidden icon is not drawn and takes no room; its program runs on and gets everything from
+  Windows as before (the stand-in still registers it and forwards its messages); it gets no clicks (it has no
+  place on the bar), and a program asking where it is is told the well's place, as for an icon not shown.
+- **Where the choice is made**: Bevel95 Settings' Taskbar page, whose last group ("Battery" until now) is
+  "Notification area": the battery box, its words shortened to "Show the battery's percentage", and a
+  "&Customize..." button right of it on the same row (XP put its Customize... beside its check box so). A
+  seventh page did not fit the tab row (six tabs end 25 pixels before the page's edge) and would have
+  changed every Settings picture; so the button opens Bevel95's own **Notification Icons** window
+  (`core::notify_icons`, `platform/win/src/notify_window.rs`), built as Desktop Icons over Bevel95 Settings
+  (33 right of and 50 below its corner): two lines of words, a sunken white list of 10 rows (a scroll bar
+  past that; the wheel, Up, Down, Home, End, Page Up, Page Down), each row a tick box, the icon's picture and
+  its program's name (Windows' list view with check boxes, drawn as the Programs page's rows at the
+  outermost level), the icons present first, then the remembered ones whose program is not running, marked
+  "(not running)" with their program file's picture; OK, Cancel, Apply. A press on a box flips it at once,
+  Space flips the selected row. Ticked: shown; a box ticked back to the look's rule leaves no line
+  (`Rule::choice_for`). Layout and words Bevel95's own, PROVISIONAL.
+- **Balloons and notifications of a hidden icon**: Bevel95 never drew balloons; every Shell_NotifyIcon
+  message is forwarded to Windows' own taskbar, which shows today's notification for it as before. A hidden
+  icon's notifications so still show, in every look; left as it is.
+- **Golden pictures**: changed `win95-`, `win98-`, `win2000-bevel95-settings-taskbar` and
+  `winxp-controls-settings-2` (the group's title, the shorter words, the button); new `win95-`, `win98-`,
+  `win2000-notify-icons`. Tests: `tray_choice::tests` (the three choices under each look's rule, identity,
+  the file read back, a text that is not the list), `notify_icons::tests`, `properties::tests::
+  the_taskbar_page_switches_grouping` (the button's place and key), `config::tests::
+  hide_inactive_icons_is_ticked_unless_the_file_says_no`, the platform's `tray_choice::tests::
+  a_file_that_is_not_the_list_is_kept_and_not_written` (scratch data folder).

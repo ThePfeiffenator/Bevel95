@@ -121,6 +121,9 @@ pub enum Check {
     /// Bevel95 Settings, General page, in a portable copy only: the copy's two desktop shortcuts
     /// (brief 128).
     DesktopShortcuts,
+    /// Taskbar Properties under the XP style: Windows XP's "Hide inactive icons" (GitHub issue 13),
+    /// in the place of 2000's grayed Personalized Menus.
+    HideInactive,
 }
 
 /// The entries of Windows 2000's Start Menu Settings list (Advanced page).
@@ -277,6 +280,12 @@ pub enum Part {
     /// Bevel95 Settings, Desktop page: opens the Desktop Icons window (`core::own_icons`: which of
     /// Bevel95's own desktop icons show; GitHub issue 18).
     DesktopIcons,
+    /// Bevel95 Settings, Taskbar page, the Notification area group: opens the Notification Icons
+    /// window (`core::notify_icons`; under the XP style XP's Customize Notifications; GitHub issue 13).
+    NotifyIcons,
+    /// Taskbar Properties under the XP style: XP's Customize... beside Hide inactive icons, opening
+    /// XP's Customize Notifications (`core::xp_notify`).
+    Customize,
     Ok,
     Cancel,
     Apply,
@@ -293,6 +302,8 @@ impl Part {
                 | Part::Clear
                 | Part::UsePcTime
                 | Part::DesktopIcons
+                | Part::NotifyIcons
+                | Part::Customize
                 | Part::Ok
                 | Part::Cancel
                 | Part::Apply
@@ -343,8 +354,11 @@ fn check_label(check: Check) -> &'static str {
         Check::Group => "&Group similar taskbar buttons",
         // Ours (PROVISIONAL), under the group's title "Quick Search".
         Check::QuickSearchAll => "Also list &documents, web pages and uninstallers",
-        // Ours (PROVISIONAL), under the group's title "Battery".
-        Check::BatteryPercent => "Show the &battery's percentage beside its icon",
+        // Ours (PROVISIONAL), under the group's title "Notification area" (until GitHub issue 13
+        // "Battery", and the words "... beside its icon": shortened for the Customize... button).
+        Check::BatteryPercent => "Show the &battery's percentage",
+        // Windows XP's own words (its Taskbar Properties, Notification area).
+        Check::HideInactive => "&Hide inactive icons",
         // Ours (brief 125), under the group's title "New versions".
         Check::UpdateCheck => "Check for a &new version",
         // Ours (PROVISIONAL), in the Buttons group.
@@ -455,6 +469,9 @@ fn button_label(era: Era, part: Part) -> &'static str {
         (Part::Clear, _) => "&Clear",
         (Part::UsePcTime, _) => "&Use the PC's Time",
         (Part::DesktopIcons, _) => "Desktop &Icons...",
+        (Part::NotifyIcons, _) => "&Customize...",
+        // XP's "Customize..." (its C is Show clock's here, on 2000's page under XP).
+        (Part::Customize, _) => "Customi&ze...",
         (Part::Ok, _) => "OK",
         (Part::Cancel, _) => "Cancel",
         (Part::Apply, _) => "&Apply",
@@ -996,7 +1013,7 @@ impl Properties {
     /// (a group of option buttons is one stop: its chosen button), then OK, Cancel, Apply.
     pub fn tab_stops(&self) -> Vec<Part> {
         let mut stops = vec![Part::Tab(self.page)];
-        for part in controls(self.era, self.current_page()) {
+        for part in controls(self.era, self.xp(), self.current_page()) {
             let stop = match part {
                 Part::Look(_) | Part::LookXp | Part::LookSeven => look_part(&self.values),
                 Part::Colors(_) => Part::Colors(self.values.colors),
@@ -1017,7 +1034,7 @@ impl Properties {
     /// The control of the current page whose access key is `ch` (Apply too).
     pub fn access_key(&self, ch: char) -> Option<Part> {
         let ch = ch.to_ascii_lowercase();
-        let parts = controls(self.era, self.current_page()).into_iter().chain([Part::Apply]);
+        let parts = controls(self.era, self.xp(), self.current_page()).into_iter().chain([Part::Apply]);
         parts.filter(|&p| self.enabled(p)).find(|&p| {
             label_of(self.era, p).is_some_and(|label| {
                 let (text, key) = split_access_key(&label);
@@ -1138,6 +1155,7 @@ fn check_value(v: &mut Values, c: Check) -> &mut bool {
         Check::WindowsDisplay => &mut v.windows_display,
         Check::ThickLines => &mut v.seven_thick,
         Check::DesktopShortcuts => &mut v.desktop_shortcuts,
+        Check::HideInactive => &mut v.options.hide_inactive,
     }
 }
 
@@ -1166,9 +1184,12 @@ fn look_part(values: &Values) -> Part {
 }
 
 /// The controls of a page, in Tab order.
-fn controls(era: Era, page: Page) -> Vec<Part> {
+fn controls(era: Era, xp: bool, page: Page) -> Vec<Part> {
     match page {
-        Page::TaskbarOptions => option_checks(era).iter().map(|&(c, ..)| Part::Check(c)).collect(),
+        Page::TaskbarOptions => {
+            let checks = option_checks(era, xp).into_iter().map(|(c, ..)| Part::Check(c));
+            checks.chain(xp.then_some(Part::Customize)).collect()
+        }
         Page::StartMenuPrograms if is_2000(era) => {
             vec![Part::Add, Part::Remove, Part::Advanced, Part::ReSort, Part::Clear, Part::List]
         }
@@ -1194,6 +1215,7 @@ fn controls(era: Era, page: Page) -> Vec<Part> {
                     Part::Check(Check::QuickLaunch),
                     Part::Check(Check::QuickSearchAll),
                     Part::Check(Check::BatteryPercent),
+                    Part::NotifyIcons,
                 ])
                 .collect()
         }
@@ -1212,7 +1234,7 @@ fn first_control(era: Era, page: Page, values: &Values) -> Part {
         Page::Theme => look_part(values),
         Page::OwnTaskbar => Part::WinKey(values.windows_key),
         Page::Programs => Part::Shown(values.programs),
-        p => controls(era, p)[0],
+        p => controls(era, values.bar_style == BarStyle::Xp, p)[0],
     }
 }
 
@@ -1255,24 +1277,21 @@ const BUTTONS_Y: i32 = 367;
 
 /// Taskbar Options: the preview's frame, and the check boxes' top-left corners.
 const PREVIEW: Rect = Rect::new(34, 74, 276, 132);
-fn option_checks(era: Era) -> &'static [(Check, i32, i32)] {
+fn option_checks(era: Era, xp: bool) -> Vec<(Check, i32, i32)> {
     if is_2000(era) {
-        &[
-            (Check::AlwaysOnTop, 34, 226),
-            (Check::AutoHide, 34, 252),
-            (Check::SmallIcons, 34, 276),
-            (Check::ShowClock, 34, 301),
-            (Check::PersonalizedMenus, 34, 325),
-        ]
+        // Under the XP style (GitHub issue 13): XP's "Hide inactive icons" stands where 2000's
+        // grayed Personalized Menus stood (XP's own Start menu has no such thing), and XP's
+        // Customize... beside it (`CUSTOMIZE_BUTTON`), as XP had them side by side. The rest of
+        // XP's Taskbar Properties is not built: the page stays 2000's.
+        let last = if xp { Check::HideInactive } else { Check::PersonalizedMenus };
+        vec![(Check::AlwaysOnTop, 34, 226), (Check::AutoHide, 34, 252), (Check::SmallIcons, 34, 276), (Check::ShowClock, 34, 301), (last, 34, 325)]
     } else {
-        &[
-            (Check::AlwaysOnTop, 34, 226),
-            (Check::AutoHide, 34, 257),
-            (Check::SmallIcons, 34, 288),
-            (Check::ShowClock, 34, 319),
-        ]
+        vec![(Check::AlwaysOnTop, 34, 226), (Check::AutoHide, 34, 257), (Check::SmallIcons, 34, 288), (Check::ShowClock, 34, 319)]
     }
 }
+/// XP's Customize... on 2000's page under the XP style: right of Hide inactive icons, its middle on
+/// the box's row (Bevel95's own place, PROVISIONAL; XP's page is laid out otherwise).
+const CUSTOMIZE_BUTTON: Rect = Rect::new(236, 320, 75, 23);
 /// A check box's label starts this far right of the box.
 const CHECK_TEXT_X: i32 = 18;
 
@@ -1458,8 +1477,12 @@ const QUICK_LAUNCH_CHECK: (i32, i32) = (36, 204);
 /// its check box as Startup's.
 const SEARCH_GROUP: Rect = Rect::new(24, 242, 296, 47);
 const SEARCH_CHECK: (i32, i32) = (36, 259);
-/// 8 below the Quick Search group, the Battery group, as high, its check box as Startup's.
+/// 8 below the Quick Search group, the Notification area group (until GitHub issue 13 "Battery"), as
+/// high, its check box as Startup's, and the Customize... button right of it, its middle on the
+/// box's row, 12 in from the group's right (Bevel95's own, PROVISIONAL; XP put its Customize...
+/// beside Hide inactive icons so).
 const BATTERY_GROUP: Rect = Rect::new(24, 297, 296, 47);
+const NOTIFY_BUTTON: Rect = Rect::new(233, 309, 75, 23);
 const BATTERY_CHECK: (i32, i32) = (36, 314);
 
 /// Bevel95 Settings' Desktop page (ours): one group in the General page's manner, its check box
@@ -1580,8 +1603,11 @@ pub fn layout(p: &Properties, fonts: &Fonts) -> PropertiesLayout {
     let mut parts: Vec<(Part, Rect)> = Vec::new();
     match p.current_page() {
         Page::TaskbarOptions => {
-            for &(c, x, y) in option_checks(p.era) {
+            for (c, x, y) in option_checks(p.era, p.xp()) {
                 parts.push(check(Part::Check(c), x, y));
+            }
+            if p.xp() && is_2000(p.era) {
+                parts.push((Part::Customize, CUSTOMIZE_BUTTON));
             }
         }
         Page::StartMenuPrograms if is_2000(p.era) => {
@@ -1647,6 +1673,7 @@ pub fn layout(p: &Properties, fonts: &Fonts) -> PropertiesLayout {
             parts.push(check(Part::Check(Check::QuickLaunch), QUICK_LAUNCH_CHECK.0, QUICK_LAUNCH_CHECK.1));
             parts.push(check(Part::Check(Check::QuickSearchAll), SEARCH_CHECK.0, SEARCH_CHECK.1));
             parts.push(check(Part::Check(Check::BatteryPercent), BATTERY_CHECK.0, BATTERY_CHECK.1));
+            parts.push((Part::NotifyIcons, NOTIFY_BUTTON));
         }
         Page::Desktop => {
             parts.push(check(Part::Check(Check::Desktop), DESKTOP_CHECK.0, DESKTOP_CHECK.1));
@@ -2010,9 +2037,10 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, p: &Properties,
     match p.current_page() {
         Page::TaskbarOptions => {
             paint_preview(fb, theme, PREVIEW, p.values.options);
-            for &(ch, x, y) in option_checks(era) {
+            for (ch, x, y) in option_checks(era, p.xp()) {
                 check(fb, Part::Check(ch), x, y);
             }
+            button(fb, Part::Customize);
         }
         Page::StartMenuPrograms if is_2000(era) => {
             group_box(fb, c, font, ADVANCED_GROUP, "Customize Start menu", false);
@@ -2114,8 +2142,9 @@ pub fn paint(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, p: &Properties,
             check(fb, Part::Check(Check::QuickLaunch), QUICK_LAUNCH_CHECK.0, QUICK_LAUNCH_CHECK.1);
             group_box(fb, c, font, SEARCH_GROUP, "Quick Search", false);
             check(fb, Part::Check(Check::QuickSearchAll), SEARCH_CHECK.0, SEARCH_CHECK.1);
-            group_box(fb, c, font, BATTERY_GROUP, "Battery", false);
+            group_box(fb, c, font, BATTERY_GROUP, "Notification area", false);
             check(fb, Part::Check(Check::BatteryPercent), BATTERY_CHECK.0, BATTERY_CHECK.1);
+            button(fb, Part::NotifyIcons);
         }
         Page::Desktop => {
             group_box(fb, c, font, DESKTOP_GROUP, "Desktop", false);
@@ -2826,11 +2855,19 @@ mod tests {
             Part::Check(Check::QuickLaunch),
             Part::Check(Check::QuickSearchAll),
             Part::Check(Check::BatteryPercent),
+            Part::NotifyIcons,
             Part::Ok,
             Part::Cancel,
         ];
         assert_eq!(p.tab_stops(), stops);
         assert_eq!(p.access_key('g'), Some(Part::Check(Check::Group)));
+        // The Notification area group's Customize... (GitHub issue 13), laid out beside the box.
+        assert_eq!(p.access_key('c'), Some(Part::NotifyIcons));
+        let font = crate::text::ms_sans_serif();
+        let fonts = Fonts { regular: font, bold: font };
+        let l = layout(&p, &fonts);
+        let (button, check) = (l.rect(Part::NotifyIcons).unwrap(), l.rect(Part::Check(Check::BatteryPercent)).unwrap());
+        assert!(check.right() < button.x && BATTERY_GROUP.contains(button.x, button.y) && button.right() <= BATTERY_GROUP.right() - 12);
         // Quick Launch (PROVISIONAL words): shows what holds, Bevel95 Settings puts it into effect.
         assert_eq!(p.access_key('l'), Some(Part::Check(Check::QuickLaunch)));
         assert!(!p.is_checked(Check::QuickLaunch));

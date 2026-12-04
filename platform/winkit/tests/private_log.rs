@@ -46,6 +46,12 @@ const FORBIDDEN: &[(&str, &str)] = &[
     ("{class:", "a window's class (use window_list::kind_of)"),
     ("{front_class", "a window's class (use window_list::kind_of)"),
     ("_class}", "a window's class (use window_list::kind_of)"),
+    // The remembered choices of notification icons (GitHub issue 13): the person's programs' paths
+    // and names; only counts are logged.
+    (".who", "a notification icon's program (tray_choice)"),
+    (".program", "a program's path (tray_choice)"),
+    ("list.text()", "the list of notification icons' programs"),
+    ("entries:?", "the list of notification icons' programs"),
 ];
 
 /// The forbidden patterns `call` contains, with why.

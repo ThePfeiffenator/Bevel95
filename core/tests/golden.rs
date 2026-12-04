@@ -906,6 +906,27 @@ fn own_icons_window_scene(theme: &Theme, era: Era, fonts: &Fonts) -> Framebuffer
     fb
 }
 
+/// The Notification Icons window (GitHub issue 13): three test programs' icons, one unticked, and
+/// one remembered whose program is not running; the second row selected with the keyboard.
+fn notify_icons_scene(theme: &Theme, era: Era, fonts: &Fonts, seven: bool) -> Framebuffer {
+    use bevel_core::kit::{Form, Key, Mods};
+    use bevel_core::notify_icons::{NotifyIconsWindow, Row};
+    let row = |art: &[&str; 16], name: &str, running: bool| Row { picture: Some(icon(art, 1)), name: name.to_string(), running };
+    let rows = vec![
+        (row(&MAIL, "Mail Checker", true), !seven),
+        (row(&COMPUTER, "Disk Monitor", true), seven),
+        (row(&DOCUMENT, "Note Taker", true), true),
+        (row(&FOLDER, "Folder Sync", false), false),
+    ];
+    let mut window = NotifyIconsWindow::new(era, seven, rows, true);
+    window.key(Key::Down, Mods::default());
+    window.layout(fonts);
+    let (w, h) = window.size();
+    let mut fb = Framebuffer::new(w, h, 0);
+    window.paint(&mut fb, theme, fonts);
+    fb
+}
+
 /// The classic desktop with two of its own icons taken off (GitHub issue 18): the person's items
 /// keep their places, the free places wait.
 fn taken_off_desktop_scene(theme: &Theme, era: Era, fonts: &Fonts) -> Framebuffer {
@@ -2102,6 +2123,18 @@ fn scenes() -> Vec<Scene> {
             "Desktop Icons (Bevel95 Settings, Desktop page, Desktop Icons...; GitHub issue 18): one box per icon of Bevel95's own, the Recycle Bin unticked, Outlook Express grayed (its program missing)",
             own_icons_window_scene(theme, era, &fonts),
         );
+        add(
+            "notify-icons",
+            "Notification Icons (Bevel95 Settings, Taskbar page, Customize...; GitHub issue 13): a box per other program's icon, ticked shows; one unticked, one remembered whose program is not running; the second row selected",
+            notify_icons_scene(theme, era, &fonts, false),
+        );
+        if era == Era::Win2000 {
+            add(
+                "notify-icons-7",
+                "Notification Icons under the 7 style (the box's Customize... line): ticked stays on the taskbar, the others go into the box",
+                notify_icons_scene(theme, era, &fonts, true),
+            );
+        }
         if era == Era::Win98 {
             add(
                 "desktop-icons-taken-off",

@@ -244,11 +244,15 @@ pub struct TaskbarOptions {
     /// The Start menu with 16×16 icons and no banner.
     pub small_icons: bool,
     pub show_clock: bool,
+    /// Windows XP's "Hide inactive icons" (its Taskbar Properties, ticked by default): under the
+    /// XP style other programs' icons hide behind the round arrow while inactive
+    /// (`tray_choice::Rule::Xp`). The classic looks and 7 have no such thing and ignore it.
+    pub hide_inactive: bool,
 }
 
 impl Default for TaskbarOptions {
     fn default() -> TaskbarOptions {
-        TaskbarOptions { always_on_top: true, auto_hide: false, small_icons: false, show_clock: true }
+        TaskbarOptions { always_on_top: true, auto_hide: false, small_icons: false, show_clock: true, hide_inactive: true }
     }
 }
 
@@ -546,6 +550,13 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
                 "upscaled" => config.xp_upscaled = true,
                 "exact" => config.xp_upscaled = false,
                 _ => warn("xp_drawn must be exact or upscaled"),
+            },
+            // Windows XP's "Hide inactive icons" (Taskbar Properties under the XP style): not among
+            // the flags `flag_settings` writes; written only when it is changed.
+            "hide_inactive" => match value.as_str() {
+                "yes" | "true" | "on" | "1" => config.options.hide_inactive = true,
+                "no" | "false" | "off" | "0" => config.options.hide_inactive = false,
+                _ => warn("hide_inactive must be yes or no"),
             },
             // By hand only: nobody writes this line.
             "icon_style" => match crate::icon_style::IconStyle::from_setting(&value) {
@@ -907,9 +918,16 @@ mod tests {
     }
 
     #[test]
+    fn hide_inactive_icons_is_ticked_unless_the_file_says_no() {
+        assert!(parse(DEFAULT_FILE).0.options.hide_inactive, "XP's default: ticked");
+        assert!(!parse("hide_inactive = no\n").0.options.hide_inactive);
+        assert!(!flag_settings(&Config::default()).iter().any(|(k, _)| *k == "hide_inactive"), "written only when changed");
+    }
+
+    #[test]
     fn options_round_trip_through_the_file() {
         let config = Config {
-            options: TaskbarOptions { always_on_top: false, auto_hide: true, small_icons: true, show_clock: false },
+            options: TaskbarOptions { always_on_top: false, auto_hide: true, small_icons: true, show_clock: false, hide_inactive: true },
             start: StartOptions { favorites: true, log_off: false, scroll_programs: false },
             desktop: false,
             ..Config::default()

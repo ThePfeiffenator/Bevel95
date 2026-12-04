@@ -214,7 +214,7 @@ fn process_path(pid: u32) -> Option<String> {
 }
 
 /// The "File description" from a program file's version information ("Google Chrome").
-fn file_description(path: &str) -> Option<String> {
+pub fn file_description(path: &str) -> Option<String> {
     if path.is_empty() {
         return None;
     }

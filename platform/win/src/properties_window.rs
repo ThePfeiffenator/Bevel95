@@ -231,6 +231,7 @@ fn follow_era(p: &mut Properties, era: bevel_core::theme::Era) {
 pub fn look_changed() {
     crate::remove_window::look_changed();
     crate::own_icons_window::look_changed();
+    crate::notify_window::look_changed();
     follow_bar::<false>();
     follow_bar::<true>();
 }
@@ -330,6 +331,8 @@ fn activate<const OWN: bool>(part: Part) {
         Part::Remove => crate::remove_window::open(),
         // Which of Bevel95's own desktop icons show (GitHub issue 18), over this one.
         Part::DesktopIcons => crate::own_icons_window::open(),
+        // Which notification icons show (GitHub issue 13), over this one.
+        Part::NotifyIcons | Part::Customize => crate::notify_window::open::<OWN>(),
         Part::Advanced => match start_menu::start_menu_folder() {
             Some(dir) => launch(&dir.display().to_string()),
             None => log("Advanced...: the Start Menu folder was not found"),
