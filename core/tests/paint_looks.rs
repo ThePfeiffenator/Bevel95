@@ -140,7 +140,12 @@ fn menu_of(era: Era, xp: bool, title: usize) -> Framebuffer {
     let mut w = PaintWindow::new(era, (400, 300));
     w.set_look(era, xp);
     w.reached_by_keyboard(true);
-    w.clipboard_has_picture = false;
+    // (XP's captures with nothing on the clipboard, 98's with a picture there)
+    w.clipboard_has_picture = !xp;
+    if era == Era::Win98 {
+        // (98's PC had four recent files)
+        w.recent = ["c:\\qmono.bmp", "c:\\q16.bmp", "c:\\q256.bmp", "c:\\pmono.bmp"].map(String::from).to_vec();
+    }
     let m = w.rows_menu(&w.menu_rows(title));
     let theme: &Theme = match (era, xp) {
         (Era::Win95, _) => &WIN95,
@@ -175,12 +180,17 @@ fn best(ours: &Framebuffer, theirs: &Framebuffer, xs: std::ops::RangeInclusive<i
 #[ignore = "needs the private captures"]
 fn paint_menus_against_the_captures() {
     type Case<'a> = (&'a str, Era, bool, &'a [(usize, &'a str)], i32);
-    let cases: &[Case] = &[("winxp", Era::Win2000, true, &[(0, "menu-f"), (1, "menu-e"), (2, "menu-v"), (3, "menu-i"), (4, "menu-c"), (5, "menu-h")], 45)];
+    // (98's PC had four recent files and a picture on the clipboard; its captures are named one title
+    // on: `menu-image-at-start` shows Colors, `menu-colors-at-start` Help)
+    let cases: &[Case] = &[
+        ("winxp", Era::Win2000, true, &[(0, "menu-f"), (1, "menu-e"), (2, "menu-v"), (3, "menu-i"), (4, "menu-c"), (5, "menu-h")], 45),
+        ("win98", Era::Win98, false, &[(0, "menu-file-at-start"), (1, "menu-edit-at-start"), (2, "menu-view-at-start"), (3, "menu-image-at-start-2"), (4, "menu-image-at-start"), (5, "menu-colors-at-start")], 40),
+    ];
     for &(pc, era, xp, menus, y0) in cases {
         for &(title, name) in menus {
             let ours = menu_of(era, xp, title);
             let theirs = capture(pc, name);
-            let (at, bad) = best(&ours, &theirs, -4..=200, y0 - 6..=y0 + 6);
+            let (at, bad) = best(&ours, &theirs, -4..=260, y0 - 10..=y0 + 10);
             println!("{pc} {name}: {}x{} at {at:?}: {bad} of {} differ", ours.width, ours.height, ours.width * ours.height);
             if std::env::var("BEVEL95_WHERE").is_ok() || std::env::var("BEVEL95_KEEP").is_ok() {
                 report(&format!("{pc}-{name}"), &ours, &theirs, at);

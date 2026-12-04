@@ -11696,6 +11696,32 @@ Windows' own file windows are used), From Scanner or Camera (grey, as XP showed 
 Background behaves as Set As Wallpaper. PROVISIONAL: the options box's choices under XP (not captured), the words'
 place in the status bar's second and third panes (4 after the divider, as XP's Notepad).
 
+## 98's Notepad and Paint menus as 98 showed them; the Start menu's order (2026-12-04)
+
+The main session's decision on the question left by the two sections above: under the 98 look Notepad and Paint
+show every entry 98 showed, the ones whose function is not built opening the same plain "is not available in
+Bevel95's ... yet" message, grey only where 98 greyed them. Checked against 98's captures (`notepad_looks.rs`,
+`paint_looks.rs`: every menu 0 pixels differ, Notepad's Edit 270 in its last row, as before):
+- **Notepad 98**: File gains Page Setup... and Print (Print grey, as 98 showed it without a printer), Help gains Help
+  Topics and a line: the same rows as 95's (`notepad::menus::rows_of`).
+- **Paint 98**: the menu bar File Edit View Image **Colors** Help; File gains Print Preview, Page Setup..., Print...
+  Ctrl+P and the grey "Recent File" while there is none (no Send..., which 2000 added); Image gains Stretch/Skew...
+  Ctrl+W; Colors: Edit Colors...; Zoom gains Show Thumbnail (grey at the normal size, in every look, as 98's and XP's
+  captures show it); Help gains Help Topics. A menu opened by the keyboard chooses its first entry even when grey (98's
+  `menu-edit-at-start`; the first version chose the first black one). The 98 captures named `menu-image-at-start`
+  and `menu-colors-at-start` show Colors and Help (named one title on).
+- Golden pictures changed: `win98-paint` and `win98-paint-brush` (the menu bar's Colors title; the brush picture's
+  View menu). No 98 Notepad golden picture shows a menu; every other golden picture is byte-identical.
+- Format > Font... keeps the plain message (the main session's decision).
+
+**The Start menu's order** (the last builder saw Notepad after Windows Explorer under Accessories): every look's
+Start menu sorts each folder the same way, folders first, then the programs, each by name ignoring case
+(`programs::Folder::sort`, called by `start_menu::all_programs` after Bevel95's own programs are added); 98's
+`win98-truecolor-accessories` and XP's `winxp-truecolor-allprograms-accessories` show exactly that (95's and 2000's the
+same rule: their captures of Programs). The order Notepad-after-Windows-Explorer was the raw table of
+`programs::OWN_PROGRAMS` in a unit test, not what any menu showed; the test now sorts as the menu does. Not a fault
+in the live menu.
+
 ## Outlook Express (the look, over a play mailbox) (2026-12-01; the owner: "outlook (basics only; i have an idea about how to power the mail stuff)")
 
 Windows 98's Outlook Express 4.72 first, its look and its basic handling, over a mailbox reached only through a

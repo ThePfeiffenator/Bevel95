@@ -878,7 +878,9 @@ impl PaintWindow {
             Recent(i) => i < self.recent.len(),
             // XP's From Scanner or Camera... is grey without a device, "Recent File" with no recent file.
             Scanner | NoRecent => false,
-            PrintPreview | PageSetup | Print | Send | StretchSkew | ShowThumbnail | EditColors | GetColors | SaveColors | HelpTopics => true,
+            PrintPreview | PageSetup | Print | Send | StretchSkew | EditColors | GetColors | SaveColors | HelpTopics => true,
+            // Grey at the normal size (`win98-truecolor-paint-menu-view-zoom`, XP's the same).
+            ShowThumbnail => self.zoom > 1,
             ShowGrid => self.zoom >= 4,
             Cut | Copy | ClearSelection | CopyTo => self.selection.is_some(),
             // Paste: grey while the clipboard holds no picture (`winxp-truecolor-paint-menu-e`; 98 the same)
@@ -1042,12 +1044,9 @@ impl PaintWindow {
         let mut m = menus::menu_in(self.edition, rows, &state);
         m.show_keys = true;
         if self.titles.keyboard {
-            // Windows chooses the first entry, grey or not (95's, 2000's and XP's `menu-*`; 98's as first built).
-            m.hover = if self.edition == crate::notepad::Edition::Win98 {
-                (0..m.entries.len()).find(|&i| m.entries[i].choosable())
-            } else {
-                (0..m.entries.len()).find(|&i| m.entries[i].kind != crate::paint::EntryKind::Separator)
-            };
+            // Windows chooses the first entry, grey or not (every Paint's `menu-*`: 98's too,
+            // `win98-truecolor-paint-menu-edit-at-start`, where the first version chose the first black one).
+            m.hover = (0..m.entries.len()).find(|&i| m.entries[i].kind != crate::paint::EntryKind::Separator);
         }
         m
     }

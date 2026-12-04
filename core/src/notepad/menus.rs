@@ -118,11 +118,10 @@ pub enum Row {
 use Command::*;
 use Row::{Do, Line};
 
-const FILE: &[Row] = &[Do(New), Do(Open), Do(Save), Do(SaveAs), Line, Do(Exit)];
 const EDIT: &[Row] = &[Do(Undo), Line, Do(Cut), Do(Copy), Do(Paste), Do(Delete), Line, Do(SelectAll), Do(TimeDate), Line, Do(WordWrap)];
 const SEARCH: &[Row] = &[Do(Find), Do(FindNext)];
-const HELP: &[Row] = &[Do(About)];
-/// 95's, 2000's and XP's File and Help (Page Setup, Print, Help Topics shown).
+/// Every Notepad's File and Help (Page Setup, Print, Help Topics shown; 98's too since 2026-12-04,
+/// `win98-truecolor-notepad-menu-file-open`, `-help-open`: the first version had left them out).
 const FILE_ALL: &[Row] = &[Do(New), Do(Open), Do(Save), Do(SaveAs), Line, Do(PageSetup), Do(Print), Line, Do(Exit)];
 const HELP_ALL: &[Row] = &[Do(HelpTopics), Line, Do(About)];
 const EDIT_2000: &[Row] =
@@ -133,12 +132,9 @@ const VIEW: &[Row] = &[Do(StatusBar)];
 /// The rows of title `title`'s menu in `edition`.
 pub fn rows_of(edition: Edition, title: usize) -> &'static [Row] {
     match (edition, title) {
-        (Edition::Win98, 0) => FILE,
-        (Edition::Win98, 3) => HELP,
         (Edition::Win95 | Edition::Win98, 1) => EDIT,
         (Edition::Win95 | Edition::Win98, 2) => SEARCH,
-        (Edition::Win95, 0) => FILE_ALL,
-        (Edition::Win95, 3) => HELP_ALL,
+        (Edition::Win95 | Edition::Win98, 3) => HELP_ALL,
         (_, 0) => FILE_ALL,
         (_, 1) => EDIT_2000,
         (_, 2) => FORMAT,
@@ -190,7 +186,8 @@ mod tests {
     /// Each Windows' menus as its NOTEPAD.EXE has them (98's as the first version cut it).
     #[test]
     fn each_windows_menus() {
-        assert_eq!(labels(Edition::Win98, 0), ["&New", "&Open...", "&Save", "Save &As...", "-", "E&xit"]);
+        assert_eq!(labels(Edition::Win98, 0), labels(Edition::Win95, 0));
+        assert_eq!(labels(Edition::Win98, 3), labels(Edition::Win95, 3));
         assert_eq!(labels(Edition::Win95, 0), ["&New", "&Open...", "&Save", "Save &As...", "-", "Page Se&tup...", "&Print", "-", "E&xit"]);
         assert_eq!(labels(Edition::Win95, 1), labels(Edition::Win98, 1));
         assert_eq!(labels(Edition::Win95, 3), ["&Help Topics", "-", "&About Notepad"]);

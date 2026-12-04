@@ -117,8 +117,9 @@ fn paint_matches_the_owners_windows_98() {
         total += n;
         report.push(format!("{name}: {n} differ {}", first.join(" ")));
     };
-    // 98's menu bar has Colors before Help; the first version leaves Colors out (decisions.md,
-    // "Paint"), so from Colors' place on the two differ by design: counted apart.
+    // 98's menu bar has Colors before Help; the first version left Colors out (decisions.md,
+    // "Paint"), so from Colors' place on the two differed by design: still counted apart (0 since
+    // 2026-12-04, when 98's Colors menu came in).
     let (r, b) = fonts();
     let titles98 = bevel_core::window::menu_bar_layout(&Fonts { regular: &r, bold: &b }, &["&File", "&Edit", "&View", "&Image", "&Colors", "&Help"]);
     let colors_at = |d: i32| Rect::new(titles98[4].x + d, titles98[4].y + d, titles98[5].right() - titles98[4].x, titles98[4].h);

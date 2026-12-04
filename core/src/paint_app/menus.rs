@@ -1,24 +1,20 @@
-//! Paint's menus: Windows 98's MENU 2 of MSPAINT.EXE with the entries the first version leaves out
-//! taken away (decisions.md, "Paint": Colors, Print Preview, Page Setup, Print, Send, Stretch/Skew,
-//! Show Thumbnail, Help Topics), the labels, shortcuts and status bar texts as 98 had them.
-//!
-//! 95's, 2000's and XP's (2026-12-03; decisions.md, "Paint in the 95, 2000 and XP looks"): each one's MENU 2 in
-//! full (`private/probes/paint/files/<pc>/resources.txt`), the entries whose function is not built shown
-//! and opening a plain message (`Command::later`), grey where the original was grey (XP's From Scanner or
-//! Camera..., Recent File with none). 98's stays as the first version cut it (its golden pictures).
+//! Paint's menus: each Windows' MENU 2 of MSPAINT.EXE in full (95's, 2000's and XP's since 2026-12-03,
+//! 98's since 2026-12-04; `private/probes/paint/files/<pc>/resources.txt`, the captures
+//! `<pc>-truecolor-paint-menu-*`), the labels, shortcuts and status bar texts as each had them. The
+//! entries whose function is not built are shown and open a plain message (`Command::later`), grey
+//! where the original was grey (XP's From Scanner or Camera..., Recent File with none).
 
 use crate::notepad::Edition;
 use crate::paint::{Mark, Menu, MenuEntry};
 
-pub const TITLES: [&str; 5] = ["&File", "&Edit", "&View", "&Image", "&Help"];
 const TITLES_95: [&str; 6] = ["&File", "&Edit", "&View", "&Image", "&Options", "&Help"];
 const TITLES_LATER: [&str; 6] = ["&File", "&Edit", "&View", "&Image", "&Colors", "&Help"];
 
 /// The menu bar's titles of `edition`.
 pub fn titles(edition: Edition) -> &'static [&'static str] {
     match edition {
-        Edition::Win98 => &TITLES,
         Edition::Win95 => &TITLES_95,
+        // (98's too since 2026-12-04: `win98-truecolor-paint-menu-colors-at-start`)
         _ => &TITLES_LATER,
     }
 }
@@ -223,7 +219,6 @@ pub enum Row {
 use Command::*;
 use Row::{Do, Line};
 
-const FILE: &[Row] = &[Do(New), Do(Open), Do(Save), Do(SaveAs), Line, Do(WallpaperTiled), Do(WallpaperCentered), Line, Do(Exit)];
 const EDIT: &[Row] = &[
     Do(Undo),
     Do(Repeat),
@@ -238,11 +233,6 @@ const EDIT: &[Row] = &[
     Do(PasteFrom),
 ];
 const VIEW: &[Row] = &[Do(ToolBox), Do(ColorBox), Do(StatusBar), Do(TextToolbar), Line, Row::Zoom, Do(ViewBitmap)];
-const ZOOM: &[Row] = &[Do(NormalSize), Do(LargeSize), Do(CustomZoom), Line, Do(ShowGrid)];
-const IMAGE: &[Row] = &[Do(FlipRotate), Do(InvertColors), Do(Attributes), Do(ClearImage), Do(DrawOpaque)];
-const HELP: &[Row] = &[Do(About)];
-
-// 95's, 2000's and XP's.
 const FILE_95: &[Row] = &[Do(New), Do(Open), Do(Save), Do(SaveAs), Line, Do(PrintPreview), Do(PageSetup), Do(Print), Line, Do(WallpaperTiled), Do(WallpaperCentered), Line, Do(NoRecent), Line, Do(Exit)];
 const FILE_2000: &[Row] =
     &[Do(New), Do(Open), Do(Save), Do(SaveAs), Line, Do(PrintPreview), Do(PageSetup), Do(Print), Line, Do(Send), Line, Do(WallpaperTiled), Do(WallpaperCentered), Line, Do(NoRecent), Line, Do(Exit)];
@@ -260,11 +250,11 @@ const HELP_ALL: &[Row] = &[Do(HelpTopics), Line, Do(About)];
 /// The rows of menu `title` in `edition`, the recent files (`recent` of them) in their place (95's,
 /// 2000's and XP's show a grey "Recent File" while there are none).
 pub fn rows_in(edition: Edition, title: usize, recent: usize) -> Vec<Row> {
-    if edition == Edition::Win98 {
-        return rows(title, recent);
-    }
+    // 98's since 2026-12-04 as 98 showed them (`win98-truecolor-paint-menu-*-at-start`): File as 95's
+    // (Print Preview, Page Setup, Print; no Send), the rest as 2000's (Colors, Stretch/Skew, Show
+    // Thumbnail, Help Topics), Repeat F4.
     let pick: &[Row] = match (edition, title) {
-        (Edition::Win95, 0) => FILE_95,
+        (Edition::Win95 | Edition::Win98, 0) => FILE_95,
         (Edition::Win2000, 0) => FILE_2000,
         (_, 0) => FILE_XP,
         (_, 1) => EDIT,
@@ -286,33 +276,9 @@ pub fn rows_in(edition: Edition, title: usize, recent: usize) -> Vec<Row> {
     v
 }
 
-/// The Zoom submenu's rows in `edition` (95, 2000 and XP: Show Thumbnail too).
-pub fn zoom_rows_in(edition: Edition) -> &'static [Row] {
-    if edition == Edition::Win98 { ZOOM } else { ZOOM_ALL }
-}
-
-/// The rows of menu `title` (0..5), with the recent files (`recent` of them) before Exit.
-pub fn rows(title: usize, recent: usize) -> Vec<Row> {
-    match title {
-        0 => {
-            let mut v = FILE.to_vec();
-            if recent > 0 {
-                let exit = v.len() - 1;
-                v.splice(exit..exit, (0..recent).map(|i| Do(Recent(i))).chain([Line]));
-            }
-            v
-        }
-        1 => EDIT.to_vec(),
-        2 => VIEW.to_vec(),
-        3 => IMAGE.to_vec(),
-        4 => HELP.to_vec(),
-        _ => Vec::new(),
-    }
-}
-
-/// The Zoom submenu's rows.
-pub fn zoom_rows() -> &'static [Row] {
-    ZOOM
+/// The Zoom submenu's rows in `edition` (every Paint's: Show Thumbnail too).
+pub fn zoom_rows_in(_edition: Edition) -> &'static [Row] {
+    ZOOM_ALL
 }
 
 /// What a menu's entries show: each command's state.
@@ -366,12 +332,29 @@ mod tests {
 
     #[test]
     fn the_recent_files_come_before_exit_with_their_own_line() {
-        let r = rows(0, 2);
+        let r = rows_in(Edition::Win98, 0, 2);
         assert_eq!(&r[r.len() - 4..], &[Do(Recent(0)), Do(Recent(1)), Line, Do(Exit)]);
-        assert_eq!(rows(0, 0).last(), Some(&Do(Exit)));
+        assert_eq!(rows_in(Edition::Win98, 0, 0).last(), Some(&Do(Exit)));
     }
 
-    /// 95's, 2000's and XP's menus as their MSPAINT.EXE has them (98's unchanged).
+    /// 98's menus as 98 showed them (`win98-truecolor-paint-menu-*-at-start`): Colors, Print Preview,
+    /// Page Setup, Print, Stretch/Skew, Show Thumbnail, Help Topics; no Send; Repeat F4.
+    #[test]
+    fn ninety_eights_paint_menus() {
+        let labels = |t: usize| -> Vec<&'static str> { rows_in(Edition::Win98, t, 0).iter().map(|r| match r { Do(c) => c.label_in(Edition::Win98), Row::Zoom => "&Zoom", Line => "-" }).collect() };
+        assert_eq!(titles(Edition::Win98), ["&File", "&Edit", "&View", "&Image", "&Colors", "&Help"]);
+        assert_eq!(
+            labels(0),
+            ["&New\tCtrl+N", "&Open...\tCtrl+O", "&Save\tCtrl+S", "Save &As...", "-", "Print Pre&view", "Page Se&tup...", "&Print...\tCtrl+P", "-", "Set As &Wallpaper (Tiled)", "Set As Wa&llpaper (Centered)", "-", "Recent File", "-", "E&xit\tAlt+F4"]
+        );
+        assert!(labels(1).contains(&"&Repeat\tF4"));
+        assert_eq!(labels(3)[1], "&Stretch/Skew...\tCtrl+W");
+        assert_eq!(labels(4), ["&Edit Colors..."]);
+        assert_eq!(labels(5), ["&Help Topics", "-", "&About Paint"]);
+        assert!(zoom_rows_in(Edition::Win98).contains(&Do(ShowThumbnail)));
+    }
+
+    /// 95's, 2000's and XP's menus as their MSPAINT.EXE has them.
     #[test]
     fn each_windows_paint_menus() {
         let labels = |e: Edition, t: usize, recent: usize| -> Vec<&'static str> { rows_in(e, t, recent).iter().map(|r| match r { Do(c) => c.label_in(e), Row::Zoom => "&Zoom", Line => "-" }).collect() };
@@ -385,7 +368,6 @@ mod tests {
         assert!(labels(Edition::WinXp, 0, 0).contains(&"Set As &Background (Tiled)"));
         assert!(rows_in(Edition::Win2000, 0, 0).contains(&Do(NoRecent)) && !rows_in(Edition::Win2000, 0, 2).contains(&Do(NoRecent)));
         assert!(rows_in(Edition::Win2000, 0, 2).contains(&Do(Recent(1))));
-        assert_eq!(rows_in(Edition::Win98, 0, 0), rows(0, 0));
         assert_eq!(not_yet(Command::EditColors, Edition::Win2000), "Edit Colors is not available in Bevel95's Paint yet.");
     }
 }

@@ -166,6 +166,7 @@ fn menu_of(era: Era, xp: bool, title: usize) -> Framebuffer {
     let m = w.rows_menu(w.menu_rows(title));
     let theme: &Theme = match (era, xp) {
         (Era::Win95, _) => &WIN95,
+        (Era::Win98, _) => &bevel_core::theme::WIN98,
         (_, true) => &bevel_core::theme::WINXP_MENUS,
         _ => &WIN2000,
     };
@@ -183,6 +184,8 @@ fn notepad_menus_in_95_2000_and_xp() {
     type Case<'a> = (&'a str, Era, bool, &'a [(usize, &'a str)], (i32, i32));
     let cases: &[Case] = &[
         ("win95", Era::Win95, false, &[(0, "file"), (1, "edit"), (2, "search"), (3, "help")], (48, 85)),
+        // (98's since 2026-12-04, its File and Help as 95's)
+        ("win98", Era::Win98, false, &[(0, "file"), (1, "edit"), (2, "search"), (3, "help")], (10, 42)),
         ("win2000", Era::Win2000, false, &[(0, "file"), (1, "edit"), (2, "format"), (3, "help")], (114, 151)),
         ("winxp", Era::Win2000, true, &[(0, "file"), (1, "edit"), (2, "format"), (3, "view"), (4, "help")], (26, 78)),
     ];

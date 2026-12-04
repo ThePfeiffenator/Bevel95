@@ -998,8 +998,8 @@ impl NotepadWindow {
             GoTo => !self.reading && !self.wrap,
             // XP's status bar is off and grey while Word Wrap is on.
             StatusBar => !self.reading && !self.wrap,
-            // 95 greyed Print (`menu-file-open`: no printer on the PC, and Bevel95 prints nothing).
-            Print if self.edition == Edition::Win95 => false,
+            // 95 and 98 greyed Print (`menu-file-open`: no printer on the PC, and Bevel95 prints nothing).
+            Print if matches!(self.edition, Edition::Win95 | Edition::Win98) => false,
             New | Open | Save | SaveAs | Exit | SelectAll | WordWrap | Find | FindNext | About | PageSetup | Print | HelpTopics | Font => !self.reading,
         }
     }
