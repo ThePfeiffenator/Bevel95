@@ -20,7 +20,6 @@ use windows_sys::Win32::Security::{
     AdjustTokenPrivileges, LUID_AND_ATTRIBUTES, LookupPrivilegeValueW, SE_PRIVILEGE_ENABLED, SE_SHUTDOWN_NAME,
     TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES, TOKEN_QUERY,
 };
-use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Power::SetSuspendState;
 use windows_sys::Win32::System::Shutdown::{EWX_LOGOFF, ExitWindowsEx, SHTDN_REASON_FLAG_PLANNED};
@@ -29,7 +28,7 @@ use windows_sys::Win32::UI::Controls::Dialogs::{
     GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OPENFILENAMEW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, MB_OK, SW_HIDE, SW_SHOWNA, ShowWindow, WM_ERASEBKGND, WM_PAINT,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, SW_HIDE, SW_SHOWNA, ShowWindow, WM_ERASEBKGND, WM_PAINT,
     WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
@@ -220,8 +219,11 @@ fn activate(part: Part) {
                 remember(&d.text);
                 close();
             } else {
-                // SAFETY: a plain beep.
-                unsafe { MessageBeep(MB_OK) };
+                // Each Windows' own message (titled with what was typed; nothing of it goes into the
+                // log), and the Run box stays open with its text selected, as Windows left it.
+                let (title, text) = dialog::run_not_found(d.xp, d.text.trim());
+                kit::update::<DialogHost>(|h| h.form.select_command());
+                crate::confirm_window::message(&title, &text);
             }
         }
         (DialogKind::Run, Part::Browse) => browse(),

@@ -786,6 +786,20 @@ fn paint_xp_window(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, dialog: &
     }
 }
 
+/// What Run says when what was typed (`typed`, as typed) cannot be started: each Windows' own message
+/// box, titled with what was typed (the Reference PCs, `<era>-truecolor-msgbox-not-found`,
+/// `winxp-truecolor-ctl-msgbox-error`): (title, text). 95, 98 and 2000 said the same; XP its own.
+/// Shown with the error picture and OK (`disk_box::DiskBox::message`); the Run box stays open with
+/// the text selected.
+pub fn run_not_found(xp: bool, typed: &str) -> (String, String) {
+    let text = if xp {
+        format!("Windows cannot find '{typed}'. Make sure you typed the name correctly, and then try again. To search for a file, click the Start button, and then click Search.")
+    } else {
+        format!("Cannot find the file '{typed}' (or one of its components). Make sure the path and filename are correct and that all required libraries are available.")
+    };
+    (typed.to_string(), text)
+}
+
 /// The access key of a part (the underlined letter of its label), for Alt+letter.
 pub fn access_key(dialog: &Dialog, part: Part) -> Option<char> {
     let label = match part {
@@ -861,6 +875,16 @@ impl DialogWindow {
             copied: None,
             shift: false,
         }
+    }
+
+    /// Run's command field gets the keyboard with its whole text selected (after Windows' message
+    /// that what was typed cannot be found, as Windows left it).
+    pub fn select_command(&mut self) {
+        self.dialog.focus = Part::Command;
+        self.pull();
+        self.edit.anchor = 0;
+        self.edit.caret = self.edit.len();
+        self.push(false);
     }
 
     /// The command field takes in a command put into `dialog.text` from outside (an earlier

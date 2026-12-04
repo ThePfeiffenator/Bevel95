@@ -66,6 +66,24 @@ fn paint(dialog: Dialog) -> Framebuffer {
     out
 }
 
+/// Run's message under the XP style for `typed` on a screen `screen_w` wide: XP's words in the
+/// message box, XP's frame and error picture.
+fn run_message(typed: &str, screen_w: i32) -> Framebuffer {
+    let (regular, bold) = fonts();
+    let f = Fonts { regular: &regular, bold: &bold };
+    let (title, text) = bevel_core::dialog::run_not_found(true, typed);
+    let mut w = bevel_core::disk_box::DiskBox::message(bevel_core::theme::Era::Win2000, &title, &text, screen_w, &regular);
+    w.layout(&f);
+    let (width, height) = w.size();
+    let mut fb = Framebuffer::new(width, height, 0);
+    let ((), recs) = luna::record(|| w.paint(&mut fb, &WINXP_DIALOGS, &f));
+    let Some(rec) = luna::window_frame(recs, (width, height)) else { return fb };
+    let mut out = Framebuffer::new(width, height + rec.taller(), 0);
+    out.blit(&fb, 0, rec.taller());
+    luna::paint(&mut out, &rec, None, &regular);
+    out
+}
+
 fn with_keys(kind: DialogKind, focus: Part) -> Dialog {
     let mut d = Dialog::new_xp(kind);
     d.show_keys = true;
@@ -85,6 +103,7 @@ fn goldens() -> Vec<(&'static str, Framebuffer)> {
         })),
         ("winxp-dialog-log-off", paint(Dialog::new_xp(DialogKind::LogOff))),
         ("winxp-dialog-log-off-keys", paint(with_keys(DialogKind::LogOff, Part::Option(1)))),
+        ("winxp-dialog-run-not-found", run_message("nosuchprogram", 800)),
     ]
 }
 
@@ -236,6 +255,44 @@ fn xp_dialogs_match_the_owners_xp() {
         ("field", Rect::new(57, 89, 275, 21)),
         ("buttons", Rect::new(96, 143, 240, 23)),
     ]);
+}
+
+/// Run's message when what was typed cannot be started, against each Windows' own (the classic
+/// looks: `<era>-truecolor-msgbox-not-found`, "winmine" typed, the box at 155, 249 on an 800-wide
+/// screen; XP: `ctl-msgbox-error`, "nosuchprogram", the window cut alone by the controls survey).
+#[test]
+#[ignore = "needs the private captures of the Reference PCs"]
+fn run_messages_match_the_reference_pcs() {
+    use bevel_core::theme::{Depth, Era};
+    let dir = captures().expect("private/reference/refs/vm");
+    for era in [Era::Win95, Era::Win98] {
+        let theme = bevel_core::theme::theme_in(era, Depth::TrueColor);
+        let (regular, bold) = (bevel_core::text::stored(theme.font_face, theme.font_px, false).unwrap(), bevel_core::text::stored(theme.font_face, theme.font_px, true).unwrap());
+        let f = Fonts { regular: &regular, bold: &bold };
+        let (title, text) = bevel_core::dialog::run_not_found(false, "winmine");
+        let mut w = bevel_core::disk_box::DiskBox::message(era, &title, &text, 800, &regular);
+        w.layout(&f);
+        let (width, height) = w.size();
+        let mut ours = Framebuffer::new(width, height, 0);
+        w.paint(&mut ours, theme, &f);
+        let name = format!("{}-truecolor-msgbox-not-found", if era == Era::Win95 { "win95" } else { "win98" });
+        let theirs = cut(&read_png(&dir.join(format!("{name}.png"))), Rect::new(155, 249, width, height));
+        let c = count(&ours, &theirs, Rect::new(0, 0, width, height));
+        println!("{name}: ours {width}x{height}; {}/{} differ (max {})", c.1, c.0, c.2);
+        if std::env::var("BEVEL95_KEEP").is_ok() {
+            write_png(&std::env::temp_dir().join(format!("ours-{name}.png")), &ours);
+            write_png(&std::env::temp_dir().join(format!("xp-{name}.png")), &theirs);
+        }
+    }
+    let whole = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().map(|a| a.join("private").join("probes").join("xp-programs").join("whole").join("ctl-msgbox-error.png")).find(|p| p.exists());
+    if let Some(path) = whole {
+        let theirs = read_png(&path);
+        let ours = run_message("nosuchprogram", 800);
+        let c = count(&ours, &theirs, Rect::new(0, 0, theirs.width, theirs.height));
+        println!("winxp ctl-msgbox-error: ours {}x{}, XP {}x{}; {}/{} differ (max {})", ours.width, ours.height, theirs.width, theirs.height, c.1, c.0, c.2);
+        let client = count(&ours, &theirs, Rect::new(3, 29, theirs.width - 6, theirs.height - 32));
+        println!("  inside the frame: {}/{} differ (max {})", client.1, client.0, client.2);
+    }
 }
 
 /// Where the Run window's corner stands in `winxp-truecolor-ctl-run` (measured).

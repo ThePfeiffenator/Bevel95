@@ -1567,6 +1567,19 @@ fn setup_scene(theme: &Theme, era: Era, fonts: &Fonts, which: &str) -> Framebuff
     fb
 }
 
+/// Run's message when what was typed cannot be started (2026-12-04): the look's own message box,
+/// titled with what was typed, on an 800-pixel-wide screen as the Reference PCs' captures.
+fn run_message_scene(theme: &Theme, era: Era, fonts: &Fonts) -> Framebuffer {
+    use bevel_core::kit::Form;
+    let (title, text) = bevel_core::dialog::run_not_found(false, "winmine");
+    let mut w = bevel_core::disk_box::DiskBox::message(era, &title, &text, 800, fonts.regular);
+    w.layout(fonts);
+    let (width, height) = w.size();
+    let mut fb = Framebuffer::new(width, height, 0);
+    w.paint(&mut fb, theme, fonts);
+    fb
+}
+
 /// The first-launch welcome (2026-12-04) as it opens over a bar in `era`'s look (under `style`): the
 /// owner's defaults, the size 2×, that look chosen.
 fn welcome_scene(theme: &Theme, era: Era, fonts: &Fonts, style: bevel_core::theme::BarStyle) -> Framebuffer {
@@ -2272,6 +2285,7 @@ fn scenes() -> Vec<Scene> {
         );
         add("setup-first-run", "Bevel95 Setup on a PC without Bevel95 (the one file started): install it (a portable copy is the portable zip since 2026-12-03)", setup_scene(theme, era, &fonts, "first-run"));
         add("welcome", "The first-launch welcome over the bar in this look (2026-12-04: the first-run questions left the installer): the look, the size, the classic desktop, the Windows key, Start with Windows, the check for a new version; the owner's defaults (words and layout provisional)", welcome_scene(theme, era, &fonts, bevel_core::theme::BarStyle::Classic));
+        add("run-not-found", "Run, when what was typed cannot be started: the look's own message, titled with what was typed (the Run box stays open, its text selected)", run_message_scene(theme, era, &fonts));
         if era == Era::Win2000 {
             add("welcome-7", "The first-launch welcome over a bar in Windows 7's style (its windows in the 2000 look): 7 chosen, the classic desktop grayed with its tick kept", welcome_scene(theme, era, &fonts, bevel_core::theme::BarStyle::Seven));
         }
@@ -2675,6 +2689,7 @@ fn reduced_color_scenes(depth: Depth) -> Vec<Scene> {
         add("run", "16 Colors: Run (98 and 2000: a plain title bar)", dialog_scene(theme, &fonts, DialogKind::Run, era));
         add("about", "16 Colors: About Bevel95", about_scene(theme, era, &fonts));
         add("setup-first-run", "16 Colors: Bevel95 Setup, first page", setup_scene(theme, era, &fonts, "first-run"));
+        add("run-not-found", "16 Colors: Run's message when what was typed cannot be started", run_message_scene(theme, era, &fonts));
         add("welcome", "16 Colors: the first-launch welcome over the bar", welcome_scene(theme, era, &fonts, bevel_core::theme::BarStyle::Classic));
         add("setup-update", "16 Colors: Bevel95 Setup over an installed Bevel95", setup_scene(theme, era, &fonts, "update"));
         add("setup-update-one-file", "16 Colors: Bevel95 Setup over an installed Bevel95, from the one file", setup_scene(theme, era, &fonts, "update-one-file"));

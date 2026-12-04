@@ -13201,3 +13201,22 @@ whenever the bar style is XP's):
   rounded corners where the capture shows the desktop; the client 186 of 52,514: the picture 0, the text 4, the
   buttons 0, the field 182, the blinking caret and its frame). Golden pictures `winxp-dialog-run`, `-turn-off`,
   `-turn-off-keys`, `-turn-off-cancel-held`, `-log-off`, `-log-off-keys`. Tests: `xp_turn_off_and_log_off_act_as_xp_did`.
+
+## Run says when it cannot start something (2026-12-04, for 0.1.12; a person: "on win 98 run dialogbox, typing and hitting enter doesnt work")
+Bevel95's Run only beeped when Windows could not start what was typed (`cmd` worked, a name that is no program did
+nothing). Now (`dialogs::activate`, `dialog::run_not_found`): each Windows' own message box, through the project's
+message window (`confirm_window::message`, `disk_box::DiskBox::message`: the error picture, the text from 62, OK
+centred), titled with what was typed, as typed (trimmed); nothing of it goes into the log (only its kind, as before).
+95, 98 and 2000: "Cannot find the file '<typed>' (or one of its components). Make sure the path and filename are
+correct and that all required libraries are available." (the Reference PCs' `<era>-*-msgbox-not-found`, the same
+words in all three); XP: "Windows cannot find '<typed>'. Make sure you typed the name correctly, and then try
+again. To search for a file, click the Start button, and then click Search." (`ctl-msgbox-error`), with XP's own
+error picture (user32's; `DiskBox` now draws XP's under the XP style everywhere it shows the error picture). The
+Run box stays open with its text selected (`DialogWindow::select_command`). An empty box keeps OK grayed.
+- Compared (`core/tests/xp_dialogs.rs`, `run_messages_match_the_reference_pcs`, ignored; the same size as each
+  capture): 95 1,988 of 59,143 pixels differ, 98 4,822 of 59,143 (Windows grayed the box's X, and 98's title
+  gradient), XP 3,319 of 61,110 (XP broke the lines after "and", Bevel95 at 5/8 of the screen).
+- PROVISIONAL / left out: every failure shows the not-found words (Windows had others for a file without a program,
+  access denied and the like); the message is not modal over the Run box.
+- Golden pictures: `<look>-run-not-found` (95, 98, 2000 in True Color, 256 and 16 colors: 9) and
+  `winxp-dialog-run-not-found`.

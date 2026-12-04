@@ -140,6 +140,8 @@ impl Form for DiskBox {
         };
         match &self.picture {
             Some(p) if self.era == Era::Win2000 => fb.draw_icon(p, icon_at.0, icon_at.1),
+            // Under the XP style XP's own error picture (user32's).
+            _ if theme.colors.luna => fb.draw_icon(&crate::luna_controls::message_icon(crate::luna_controls::MessageIcon::Error), icon_at.0, icon_at.1),
             _ => fb.draw_icon(&ERROR.icon(), icon_at.0, icon_at.1),
         }
         for (n, line) in self.lines.iter().enumerate() {
