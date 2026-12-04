@@ -96,6 +96,11 @@ foreach ($file in $files) {
 }
 $inputs = @(@($files) + $art)
 $built = @($inputs | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash })
+# The installer's own icon: Bevel95's silver B, made from the project's own picture (never one of
+# Windows'), as an .ico beside the programs.
+$icon = Join-Path $release "bevel95-setup.ico"
+& $cargo run --quiet --release --manifest-path $manifest -p bevel-core --example setup_icon -- $icon
+if ($LASTEXITCODE -ne 0) { throw "The installer's icon could not be made; no release was made." }
 
 # The installer (Inno Setup; docs/decisions.md, "The installer is Inno Setup"), compiled from
 # exactly these files under a temporary name, which becomes the real one only once the files are
@@ -104,7 +109,7 @@ New-Item -ItemType Directory -Force $dist | Out-Null
 $partialBase = "Bevel95-$version.partial"
 $partialExe = Join-Path $dist "$partialBase.exe"
 Remove-Item -LiteralPath $partialExe -ErrorAction SilentlyContinue
-& $iscc /Q "/DAppVersion=$version" "/DSourceDir=$release" "/DOutputDir=$dist" "/DOutputBase=$partialBase" $iss
+& $iscc /Q "/DAppVersion=$version" "/DSourceDir=$release" "/DOutputDir=$dist" "/DOutputBase=$partialBase" "/DSetupIcon=$icon" $iss
 if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $partialExe)) {
     Remove-Item -LiteralPath $partialExe -ErrorAction SilentlyContinue
     throw "Inno Setup could not compile the installer; no release was made."
@@ -113,6 +118,14 @@ $after = @($inputs | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm S
 if (($built -join '|') -ne ($after -join '|')) {
     Remove-Item -LiteralPath $partialExe -ErrorAction SilentlyContinue
     throw "Refused: a program in the build folder changed while the installer was made (another build?); it was taken away. Run the release again."
+}
+# The script and everything else ISCC read are still the commit's (the review of 2026-12-04, S6:
+# the tree was checked only before ISCC ran).
+if (-not $Rehearsal) {
+    if ((& git -C $root rev-parse HEAD).Trim() -ne $head -or (Get-Differences).Count -gt 0) {
+        Remove-Item -LiteralPath $partialExe -ErrorAction SilentlyContinue
+        throw "Refused: the working tree or HEAD changed while the installer was made; it was taken away. Run the release again."
+    }
 }
 Move-Item -LiteralPath $partialExe -Destination $out
 
@@ -175,13 +188,20 @@ try {
             $s = $check.Entries[$i].Open(); $ms = New-Object IO.MemoryStream; $s.CopyTo($ms); $s.Dispose()
             $bytes = $ms.ToArray()
             if ($entries[$i][0] -eq 'settings.txt') {
-                if (-not [Text.Encoding]::UTF8.GetString($bytes).StartsWith('# Bevel95 settings')) { throw "The zip's settings.txt has no mark." }
+                $text = [Text.Encoding]::UTF8.GetString($bytes)
+                if (-not $text.StartsWith('# Bevel95 settings')) { throw "The zip's settings.txt has no mark." }
+                # A new portable copy shows the first-launch welcome once (`welcome::portable_file`).
+                if ($text -notmatch '(?m)^welcome = show$') { throw "The zip's settings.txt does not ask for the welcome." }
                 continue
             }
             $digest = -join ($sha.ComputeHash($bytes) | ForEach-Object { $_.ToString('X2') })
             if ($digest -ne $entries[$i][2]) { throw "The zip's $($entries[$i][0]) is not the installer's input." }
         }
     } finally { $check.Dispose() }
+    # Still the commit's tree after the zip too (S6).
+    if (-not $Rehearsal -and ((& git -C $root rev-parse HEAD).Trim() -ne $head -or (Get-Differences).Count -gt 0)) {
+        throw "the working tree or HEAD changed while the zip was made; run the release again."
+    }
     Move-Item -LiteralPath $partial -Destination $zip
 } catch {
     Remove-Item -LiteralPath $partial -ErrorAction SilentlyContinue

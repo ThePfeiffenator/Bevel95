@@ -78,7 +78,14 @@ pub const EXPECTED: Expected = Expected { fingerprint: FINGERPRINT, len: LEN, co
 /// build (the review of 2026-12-03, finding 5). `None`: no such text (a program built before it).
 pub fn expected_in(program: &[u8]) -> Option<Expected> {
     let start = format!("\0{}", format::MARK_START);
-    let at = program.windows(start.len()).position(|w| w == start.as_bytes())? + start.len();
+    // Every place the mark stands, the first that reads as one: the mark's own words, kept by the
+    // program's reading code, may stand earlier with a zero byte before them (a build of 2026-12-04
+    // laid its strings out so, and the art file's maker found no text).
+    program.windows(start.len()).enumerate().filter(|(_, w)| *w == start.as_bytes()).find_map(|(i, _)| expected_at(program, i + start.len()))
+}
+
+/// The expected art file written at `at` (just after the mark), if the text there reads as one.
+fn expected_at(program: &[u8], at: usize) -> Option<Expected> {
     let end = at + program[at..].iter().take(80).position(|&b| b == 0)?;
     let text = std::str::from_utf8(&program[at..end]).ok()?;
     let mut fields = text.split(' ');
@@ -440,6 +447,13 @@ mod tests {
         program.extend_from_slice(b"more bytes");
         assert_eq!(expected_in(&program), Some(EXPECTED));
         assert_eq!(expected_in(b"MZ a program built before the mark"), None);
+        // The mark's own words, kept by the reading code, standing earlier after a zero byte: the
+        // place that reads as one counts (a release build of 2026-12-04).
+        let mut laid_out = b"MZ\0".to_vec();
+        laid_out.extend_from_slice(format::MARK_START.as_bytes());
+        laid_out.extend_from_slice(b"\0other words\0");
+        laid_out.extend_from_slice(&program);
+        assert_eq!(expected_in(&laid_out), Some(EXPECTED));
         let good = build("x");
         assert!(check_for(&good, &EXPECTED).is_ok());
         let other = Expected { fingerprint: FINGERPRINT ^ 1, ..EXPECTED };

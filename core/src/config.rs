@@ -572,6 +572,9 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
             // 0.1.8 they are always offered, so the line means nothing now. Kept quiet on
             // purpose (no warning); the file is never rewritten for it.
             "later_looks" => {}
+            // A fresh portable copy's request for the first-launch welcome (`welcome::wanted` reads
+            // it; OK takes the line away).
+            "welcome" => {}
             "scale" | "scale_xp" | "scale_7" => {
                 let style = match key.as_str() {
                     "scale_xp" => crate::theme::BarStyle::Xp,

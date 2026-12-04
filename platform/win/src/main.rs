@@ -5,6 +5,7 @@
 //! - (none)                  the bar (a copy not yet set up shows Bevel95 Setup first: install.rs)
 //! - `--setup`               Bevel95 Setup even for the installed copy (to remove Bevel95)
 //! - `--uninstall`           Setup's Remove, with its question (Windows' list of installed apps)
+//! - `--welcome`             the running bar shows its first-launch welcome as a trial (saved only at OK)
 //! - `--restore`             emergency: close a running bar and restore the Windows taskbar
 //! - `--prepare-install <folder> <answer file> [--silent]`  the installer: before it copies the files
 //! - `--finish-install first|update [--silent] [--bar-was-running]`  the installer: after
@@ -64,6 +65,7 @@ mod update_check;
 mod volume_popup;
 mod wallpaper_browse;
 mod watchdog;
+mod welcome_window;
 mod window_list;
 mod zones;
 
@@ -182,6 +184,9 @@ fn main() {
             install::uninstall();
             0
         }
+        // The owner's way to see the first-launch welcome again over the running bar, without
+        // losing a setting: nothing is saved unless its OK is pressed (`welcome_window`).
+        Some("--welcome") => show_welcome(),
         // The installer's two jobs (decisions.md, "The installer is Inno Setup"): before it copies
         // the files (run with the new bar from its temporary folder) and after.
         Some("--prepare-install") => install::prepare_install(&args),
@@ -270,6 +275,23 @@ fn main() {
         }
     };
     std::process::exit(code as i32);
+}
+
+/// `bevel95 --welcome`: asks the running bar to show its welcome as the owner's trial
+/// (`bar::WM_BAR_WELCOME` 1). 0 when a bar was asked, 1 when none runs.
+fn show_welcome() -> u32 {
+    let class = util::wide(bar::BAR_CLASS);
+    // SAFETY: plain Win32 calls; a stale handle is harmless to PostMessageW.
+    unsafe {
+        let running = FindWindowW(class.as_ptr(), null());
+        if running.is_null() {
+            log::log("--welcome: no bar runs, so no welcome was shown");
+            return 1;
+        }
+        PostMessageW(running, bar::WM_BAR_WELCOME.id(), 1, 0);
+    }
+    log::log("--welcome: the running bar was asked to show its welcome (the owner's trial)");
+    0
 }
 
 /// What a job of this program needs of the shared art file (decisions.md, "The shared art file").

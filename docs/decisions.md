@@ -13025,6 +13025,12 @@ doing everything else, in its own tested code.**
   "Bevel95 was not installed completely. Run this installer again to repair it. Your settings are
   kept." (`[Messages] SetupAborted`), and when the bar had been closed, `DeinitializeSetup` starts the
   installed bar again (through Explorer; directly in Setup's test mode).
+- **Changed the same day** ("The first-launch welcome" below): `--finish-install` asks nothing and writes no
+  settings.txt; it starts the bar again only when the install closed it; Bevel95's own closing page is gone and
+  Inno's Finished page, with "Start Bevel95" ticked, is the only one; the review of 2026-12-04's repairs (a failed
+  finish step, the exit code, an elevated start, /SILENT with /SUPPRESSMSGBOXES, a crashed prepare step, the answer
+  file, a redirected folder, the art file and the bar's start, the release's last check, the README) are listed
+  there. What the next bullet says of the questions and the closing page is the first day's.
 - **After the files: `bevel95.exe --finish-install first|update [--silent] [--bar-was-running]`** (Inno's
   `ssPostInstall`, the installed bar, waited for): Setup's Install's and Update's second half. The
   first-run questions **only when the folder has no settings.txt** (a settings.txt already there is
@@ -13087,3 +13093,87 @@ doing everything else, in its own tested code.**
   tests: `setup::tests::the_questions_after_the_installer_have_ok_only`,
   `install::tests::the_installer_script_carries_every_program` (the script's files, order, flags and
   exit codes against the code), `preparing_the_install_takes_only_the_installed_folder`.
+
+## The first-launch welcome (2026-12-04, for 0.1.12; the owner's design)
+The owner: choosing a look while installing "can feel a little bit like they are choosing what look to
+install"; "we could have the settings window and the whole bar up as well. That way they could see it change as
+they change the radio selection immediately. And we could force the window to be up / on top until they click ok".
+- **When**: the bar starts and finds no settings.txt of its own (a fresh install), or one with the line
+  `welcome = show` (a fresh portable copy: the zip's settings.txt is `config::DEFAULT_FILE`, whose first line is
+  the mark that makes a folder portable, as before, plus that line: `welcome::portable_file`, written by `pack
+  --settings`; `tools\release.ps1` checks it). A file that cannot be read is never a first start. Never again
+  after OK (the file is there, without the line). An update keeps its settings.txt and so shows nothing; older
+  portable copies (DEFAULT_FILE without the line) show nothing.
+- **What shows** (`core::welcome`, `platform/win/src/welcome_window.rs`): the bar starts at once in the 98 look,
+  classic style, the classic desktop on (`welcome::START_ERA`; `Config::default()` keeps 95 for a file without an
+  `era` line), and the welcome opens over it once the bar's loop runs (`Bevel95.Bar.Welcome` 0, posted to itself):
+  one of the bar's own windows (`kit::open`, `Kind::Tool`: above other windows, no taskbar button, not modal), in
+  the bar's look, in the middle of the bar's screen. Its choices, Setup's old questions page moved here (its words
+  where they fit): Look (95, 98, 2000, XP, 7, two rows), Size (1x to 4x: the Size menu's whole sizes), Show the
+  classic desktop (grayed under 7, tick kept), The Windows key opens, Start Bevel95 when Windows starts, Check for
+  a new version, and the note "You can change all of this later in Bevel95 Settings. Ctrl+Win+T switches back to
+  Windows' taskbar at any time." PROVISIONAL: words and layout (no Windows had it).
+- **Live preview through the menus' own paths**: a look posts `WM_BAR_THEME` with the Theme menu's index, a size
+  `WM_BAR_SIZE` as the Size menu, the desktop `WM_BAR_COMMAND` with `DesktopOn`/`DesktopOff` (`welcome::Change`;
+  the test `each_click_maps_to_the_menus_command` checks them against `bar_menu::theme_at`, `MENU_SCALES` and the
+  Bevel95 menu's desktop entry). The bar's `set_era`, `size_changed`, `set_colors` and `set_desktop` tell the
+  window (`welcome_window::look_changed`), which follows the bar (`Welcome::follow`) and re-dresses itself
+  (`kit::retheme`: under XP XP's frame). A change made from the bar's own menus while it is open shows in it too.
+- **Nothing saved before OK (the hold)**: from the first start until OK every save of settings.txt the bar makes
+  goes through `bar::change_settings`, which while held changes a text in memory instead
+  (`welcome_window::hold_change`); the held text starts as the defaults in the 98 look (`welcome::starting_text`).
+  OK writes once, through `state_file::change_settings`: `welcome::settings_text` (the held text, i.e. the look,
+  bar style and size lines the bar's own saves made, with `Answers::settings`' lines, exactly what Setup's
+  questions page wrote, and without the `welcome` line). The title's X, Esc and Alt+F4 do what OK does. Start
+  with Windows' Run entry (`autostart::set`) and the Windows key and update check take effect only at OK. A bar
+  that ends before OK has written no settings.txt (the log and other state files are written as ever), so the
+  welcome shows again (`welcome_window::tests::ending_before_ok_writes_nothing`). If its window cannot open, the
+  settings are written as they stand (never stuck holding). Bevel95's other programs read the look from
+  settings.txt, so while the welcome is open they show the defaults' look (95); told at OK
+  (`tell_programs_look_changed`).
+- **A style that fails**: a panic under XP or 7 during the welcome leaves the failsafe mark as before; the next
+  start finds no settings.txt, starts classic (98), shows the welcome again and the look's message about the
+  style that failed (`failsafe`); choosing a look in the welcome takes the mark away as the Theme menu does.
+- **The owner's way to see it again**: `bevel95.exe --welcome` posts `Bevel95.Bar.Welcome` 1 to the running bar:
+  the same window over the settings in force (the hold starts from the file as it is); OK saves as at a first
+  start; the title's X and Esc put the look, size and desktop back (`bar::put_back_look`, the same paths, their
+  saves still held) and drop the held text: nothing is saved.
+- **Setup and the installer**: Setup's questions page is gone (`core::setup`: the first run's page says
+  "To install it, click Install. Bevel95 then starts and asks how it should look."; Install writes no settings.txt
+  and sets no Run entry; no closing page after Install, kept after Setup's own Update). `--finish-install` asks
+  nothing, writes no settings.txt, makes the shortcuts and the entry, and starts the bar again (through Explorer)
+  only when the install closed it and the art file fits; otherwise Inno's Finished page offers "Start Bevel95"
+  (ticked; `[Run]` through `{win}\explorer.exe`, directly in Setup's test mode; not under /SILENT or /VERYSILENT,
+  not when the finish step restarted the bar or failed). The installer wears the silver B
+  (`core/examples/setup_icon.rs` writes `bevel95-setup.ico` from `bevel_icon`; `release.ps1` passes
+  `/DSetupIcon`).
+- **The review of the Inno installer (2026-12-04, `private/review/inno-installer-review-20261204.md`)**, repaired:
+  M1, any non-zero code of `--finish-install` (Bevel95's own `FINISH_FAILED` = 4, which said what; anything else,
+  such as an old bevel95.exe left by Skip answering 2, gets the installer's message), or a finish step that could
+  not be run, is a failure: the bar is started again if the install closed it and none runs, and the Finished page
+  says "Bevel95 was not installed completely" (tried: the test seam `BEVEL95_TEST_FINISH_FAILS`, Setup's test mode
+  only). M2, `GetCustomSetupExitCode` returns 9 then (tried: /VERYSILENT ended with 9). M3, an elevated start is
+  refused in `InitializeSetup` by `IsAdmin` (Inno's help: IsAdmin "Returns True if Setup/Uninstall is running with
+  administrative privileges"; `IsAdminInstallMode` is never true with `PrivilegesRequired=lowest`); not tried (it
+  needs an elevation prompt); on a PC with UAC switched off, or the built-in Administrator account, it refuses
+  every start. S1, /SILENT with /SUPPRESSMSGBOXES passes `--silent` too. S2, a prepare step that crashed or was
+  ended: no "Nothing was changed", and a bar that ran before and runs no more is started again. S3, the folder is
+  checked before anything is written; a refused folder writes nothing (`PREPARE_REFUSED` = 3, the installer's own
+  words), and the answer file is made new (`create_new`). S4, a redirected installed or programs folder (junction,
+  link) is refused (`folder_refused`, `plain_dir`). S5, no bar is started when the art file does not fit, and after
+  asking Explorer the finish step waits up to 10 s for a bar window (`bar_showed`: only a window of the bar's class
+  can be seen; in Setup's test mode beside the person's own bar it cannot tell the two apart). S6, `release.ps1`
+  checks HEAD and the working tree again after ISCC and after the zip. S7, the README's sentence.
+- **Found on the way**: `art_file::expected_in` took the first "\0Bevel95 art file expected " in a program, and a
+  release build of this day laid out the mark's own words (kept by the reading code) after a zero byte earlier in
+  the file: the art file's maker found "no text". It now takes the first place that reads as one (test added).
+- **Trials** (`private/probes/inno/live.ps1`, cases w1 to w5, scratch LOCALAPPDATA, TEMP and registry key; the
+  owner's bar running, so every scratch bar met its place taken and ended): /VERYSILENT first install (no
+  settings.txt, the two shortcuts, the scratch entry 0.1.12, no bar, code 0); interactive first install (Ready,
+  then Finished with "Start Bevel95" ticked and the B in the title; Finish started the scratch bar, which ended at
+  the place; no settings.txt); 0.1.11 (`private/dist/84831eb`) installed by its own one file with 98, then updated
+  interactively: data files byte-identical, entry 0.1.12, the bar's start found settings.txt (no welcome); the
+  finish step failing (/VERYSILENT: code 9; interactive: Bevel95's message, then "Bevel95 was not installed
+  completely", no Start box). Not tried: the welcome itself on screen (a scratch bar cannot run beside the
+  owner's; its pixels are the golden pictures `<look>-welcome`, `win2000-welcome-7`, `winxp-controls-welcome`), an
+  elevated start, Skip on a held bevel95.exe with a running scratch bar.

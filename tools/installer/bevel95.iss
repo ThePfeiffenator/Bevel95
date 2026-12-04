@@ -5,21 +5,22 @@
 ;     its bevel95.dat) runs `--prepare-install`: it closes the installed copy's open programs after
 ;     asking, closes the running bar (Windows' taskbar given back) and sets the art file aside;
 ;     its exit code decides whether the install goes on;
-;   - after every file is in place, the installed bevel95.exe runs `--finish-install`: the
-;     first-run questions, the desktop shortcuts, the installed-apps entry (Bevel95's own,
-;     `...\Uninstall\Bevel95`, whose Uninstall runs `bevel95.exe --uninstall`), Start with Windows,
-;     and the bar started through Explorer.
-; Inno writes no registry value and no uninstaller of its own, closes no program (Windows' Restart
-; Manager would end the bar without giving Windows' taskbar back), and never touches settings.txt
-; or any other data file: they are not in its list.
+;   - after every file is in place, the installed bevel95.exe runs `--finish-install`: the desktop
+;     shortcuts, the installed-apps entry (Bevel95's own, `...\Uninstall\Bevel95`, whose Uninstall
+;     runs `bevel95.exe --uninstall`), and the bar started again through Explorer when the install
+;     closed it. It asks nothing: since 2026-12-04 the bar's first start shows its welcome window.
+; Inno's Finished page is the only closing page, with "Start Bevel95" ticked (through Explorer,
+; never as the installer's child). Inno writes no registry value and no uninstaller of its own,
+; closes no program (Windows' Restart Manager would end the bar without giving Windows' taskbar
+; back), and never touches settings.txt or any other data file: they are not in its list.
 ;
 ; Built by tools\release.ps1:
 ;   ISCC.exe /DAppVersion=<version> /DSourceDir=<folder of the built programs> /DOutputDir=<folder>
-;            /DOutputBase=<file name without .exe> tools\installer\bevel95.iss
+;            /DOutputBase=<file name without .exe> /DSetupIcon=<bevel95-setup.ico> tools\installer\bevel95.iss
 ; Trials on a scratch place (never the person's own copy): BEVEL95_SETUP_TEST and a scratch
 ; LOCALAPPDATA in the environment, then
 ;   Bevel95-<version>.exe /VERYSILENT /SUPPRESSMSGBOXES /DIR="<scratch LOCALAPPDATA>\Bevel95"
-; (/SILENT instead of /VERYSILENT shows Bevel95's own questions; /VERYSILENT asks nothing.)
+; (/VERYSILENT, or /SILENT with /SUPPRESSMSGBOXES, makes Bevel95's own steps silent too.)
 
 #ifndef AppVersion
   #error Pass the version: ISCC /DAppVersion=0.1.12 bevel95.iss (tools\release.ps1 does)
@@ -48,7 +49,12 @@ VersionInfoDescription=Bevel95 Setup
 SourceDir={#SourceDir}
 OutputDir={#OutputDir}
 OutputBaseFilename={#OutputBase}
-; For the person's own account only, never as administrator.
+#ifdef SetupIcon
+; Bevel95's own silver B (core/examples/setup_icon.rs, from the project's own picture).
+SetupIconFile={#SetupIcon}
+#endif
+; For the person's own account only, never as administrator (an elevated start is refused:
+; InitializeSetup).
 PrivilegesRequired=lowest
 ; Always Bevel95's own folder: %LOCALAPPDATA%\Bevel95 as Bevel95's programs find it (the
 ; environment's LOCALAPPDATA, else Windows' own folder for it).
@@ -89,6 +95,12 @@ Source: "paint.exe"; DestDir: "{app}\programs"; Flags: ignoreversion uninsneveru
 Source: "notepad.exe"; DestDir: "{app}\programs"; Flags: ignoreversion uninsneveruninstall; Check: NotLeftOpen('notepad.exe'); BeforeInstall: WaitForFile('programs\notepad.exe')
 Source: "mail.exe"; DestDir: "{app}\programs"; Flags: ignoreversion uninsneveruninstall; Check: NotLeftOpen('mail.exe'); BeforeInstall: WaitForFile('programs\mail.exe')
 
+[Run]
+; The Finished page's "Start Bevel95", ticked: through Explorer, so the bar is an ordinary program of
+; the person's and not the installer's child (directly in Bevel95's test mode, which keeps its scratch
+; place). Not offered when the finish step started the bar again or failed.
+Filename: "{code:StartFile}"; Parameters: "{code:StartParams}"; WorkingDir: "{app}"; Description: "Start Bevel95"; Flags: postinstall nowait skipifsilent; Check: StartOffered
+
 [Messages]
 ; A file that could not be replaced and the install given up: nothing of the person's is lost (the
 ; settings are not in the list), and every program left old still finds its own pictures
@@ -97,28 +109,74 @@ SetupAborted=Bevel95 was not installed completely.%n%nRun this installer again t
 
 [Code]
 const
-  { --prepare-install's exit codes (platform/win/src/install.rs: PREPARED and the others) }
+  { --prepare-install's and --finish-install's exit codes (platform/win/src/install.rs: PREPARED and
+    the others) }
   Prepared = 0;
   PreparedBarClosed = 10;
   PrepareCancelled = 1;
   PrepareCannot = 2;
+  PrepareRefused = 3;
+  FinishFailedCode = 4;
+  { The installer's own exit code when the finish step failed (GetCustomSetupExitCode). }
+  ExitFinishFailed = 9;
+  { The bar's window class (platform/win/src/bar.rs: BAR_CLASS). }
+  BarClass = 'Bevel95Bar';
 
 var
   Answer: TArrayOfString;
   WasInstalled: Boolean;
   BarWasClosed: Boolean;
   FinishRan: Boolean;
+  FinishFailed: Boolean;
 
-{ /VERYSILENT: Bevel95 asks nothing (a first install takes the defaults; open programs are left
-  open). /SILENT still shows Bevel95's own questions. }
-function VerySilent: Boolean;
+function HasParam(Name: String): Boolean;
 var
   I: Integer;
 begin
   Result := False;
   for I := 1 to ParamCount do
-    if CompareText(ParamStr(I), '/VERYSILENT') = 0 then
+    if CompareText(ParamStr(I), Name) = 0 then
       Result := True;
+end;
+
+{ Bevel95's own steps ask nothing and show nothing under /VERYSILENT, and under /SILENT with
+  /SUPPRESSMSGBOXES (the review of 2026-12-04, S1: an unattended install waited for a person). A
+  first install then takes the defaults; open programs are left open. /SILENT alone still shows
+  Bevel95's own question about open programs. }
+function BevelSilent: Boolean;
+begin
+  Result := HasParam('/VERYSILENT') or (HasParam('/SILENT') and HasParam('/SUPPRESSMSGBOXES'));
+end;
+
+{ Started elevated ("Run as administrator", or by an elevated program): refused (the review of
+  2026-12-04, M3). Bevel95 installs for the signed-in person only, into their own folder, and an
+  elevated taskbar would break dragging into other programs. IsAdmin, not IsAdminInstallMode: with
+  PrivilegesRequired=lowest the install mode is never administrative, whatever the token is. }
+function InitializeSetup: Boolean;
+begin
+  Result := True;
+  if IsAdmin then
+  begin
+    SuppressibleMsgBox('Bevel95 installs for the signed-in person only, and this installer was started as administrator.' + #13#10#13#10 + 'Start it again the usual way (a double-click, not "Run as administrator"). Nothing was changed.', mbError, MB_OK, IDOK);
+    Result := False;
+  end;
+end;
+
+{ Starts the installed bar through Explorer, as the desktop shortcut starts it (directly in
+  Bevel95's test mode, so that its scratch place is kept). }
+procedure StartBar;
+var
+  Code: Integer;
+begin
+  if GetEnv('BEVEL95_SETUP_TEST') <> '' then
+    Exec(ExpandConstant('{app}\bevel95.exe'), '', ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, Code)
+  else
+    Exec(ExpandConstant('{win}\explorer.exe'), '"' + ExpandConstant('{app}\bevel95.exe') + '"', '', SW_SHOWNORMAL, ewNoWait, Code);
+end;
+
+function BarRuns: Boolean;
+begin
+  Result := FindWindowByClassName(BarClass) <> 0;
 end;
 
 { A file to be replaced that something holds for a moment (an antivirus scan) is waited for, up to
@@ -182,18 +240,21 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Bar, AnswerFile, Params: String;
   Code: Integer;
+  BarRanBefore: Boolean;
 begin
   Result := '';
   SetArrayLength(Answer, 0);
   BarWasClosed := False;
   WasInstalled := FileExists(ExpandConstant('{app}\bevel95.exe'));
+  { (Whether a bar ran before: a prepare step that crashed after closing it starts it again, S2.) }
+  BarRanBefore := BarRuns;
   ExtractTemporaryFile('bevel95.exe');
   ExtractTemporaryFile('bevel95.dat');
   Bar := ExpandConstant('{tmp}\bevel95.exe');
   AnswerFile := ExpandConstant('{tmp}\prepare-answer.txt');
   DeleteFile(AnswerFile);
   Params := '--prepare-install "' + ExpandConstant('{app}') + '" "' + AnswerFile + '"';
-  if VerySilent then
+  if BevelSilent then
     Params := Params + ' --silent';
   if not Exec(Bar, Params, ExpandConstant('{tmp}'), SW_SHOWNORMAL, ewWaitUntilTerminated, Code) then
   begin
@@ -211,8 +272,17 @@ begin
         if Result = '' then
           Result := 'Bevel95 cannot be installed just now. Nothing was changed.';
       end;
+    PrepareRefused:
+      Result := 'Bevel95 installs only into its own folder,' + #13#10 + ExpandConstant('{app}') + #13#10 + 'which must be a plain folder, not a link to another place.' + #13#10#13#10 + 'Nothing was changed.';
   else
-    Result := 'Bevel95 could not prepare the installation (it ended with code ' + IntToStr(Code) + '). Nothing was changed.';
+    begin
+      { It crashed or was ended: it may have closed the bar and set the art file aside already, so
+        nothing is claimed about what changed; a bar that ran before and runs no more is started
+        again (S2). }
+      if WasInstalled and BarRanBefore and not BarRuns then
+        StartBar;
+      Result := 'Bevel95 could not prepare the installation (it ended with code ' + IntToStr(Code) + ').' + #13#10#13#10 + 'Run this installer again. Your settings are kept.';
+    end;
   end;
 end;
 
@@ -227,33 +297,81 @@ begin
     Params := '--finish-install update'
   else
     Params := '--finish-install first';
-  if VerySilent then
+  if BevelSilent then
     Params := Params + ' --silent';
   if BarWasClosed then
     Params := Params + ' --bar-was-running';
+  { Any code but 0 is a failure (the review of 2026-12-04, M1): FinishFailedCode is Bevel95's own,
+    which said what failed; any other comes from a program that did not carry the step out at all
+    (an old bevel95.exe left in place by Skip answers an argument it does not know with 2, a crash). }
   if Exec(ExpandConstant('{app}\bevel95.exe'), Params, ExpandConstant('{app}'), SW_SHOWNORMAL, ewWaitUntilTerminated, Code) then
   begin
-    { Bevel95 said what failed, if anything did. }
     FinishRan := True;
     if Code <> 0 then
+    begin
+      FinishFailed := True;
       Log('bevel95.exe --finish-install ended with code ' + IntToStr(Code));
+      if Code <> FinishFailedCode then
+        SuppressibleMsgBox('Bevel95''s files were copied, but its last installation step did not finish (code ' + IntToStr(Code) + ').' + #13#10#13#10 + 'Run this installer again to repair it. Your settings are kept.', mbError, MB_OK, IDOK);
+    end;
   end
   else
-    SuppressibleMsgBox('Bevel95''s files were installed, but its last step could not be run (' + SysErrorMessage(Code) + ').' + #13#10#13#10 + 'Run this installer again to finish it.', mbError, MB_OK, IDOK);
+  begin
+    FinishRan := True;
+    FinishFailed := True;
+    SuppressibleMsgBox('Bevel95''s files were copied, but its last installation step could not be run (' + SysErrorMessage(Code) + ').' + #13#10#13#10 + 'Run this installer again to repair it. Your settings are kept.', mbError, MB_OK, IDOK);
+  end;
+  { The bar the install closed comes back whatever failed. }
+  if FinishFailed and BarWasClosed and not BarRuns then
+    StartBar;
+end;
+
+{ The Finished page never says it installed when the last step failed (M1). }
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (CurPageID = wpFinished) and FinishFailed then
+  begin
+    WizardForm.FinishedHeadingLabel.Caption := 'Bevel95 was not installed completely';
+    WizardForm.FinishedLabel.Caption := 'Its files were copied, but its last installation step failed.' + #13#10#13#10 + 'Run this installer again to repair it. Your settings are kept.';
+  end;
+end;
+
+{ The installer's exit code is not 0 when the finish step failed (M2). }
+function GetCustomSetupExitCode: Integer;
+begin
+  if FinishFailed then
+    Result := ExitFinishFailed
+  else
+    Result := 0;
+end;
+
+{ "Start Bevel95" on the Finished page: offered unless the finish step already started the bar again
+  (the install had closed it) or failed. }
+function StartOffered: Boolean;
+begin
+  Result := not FinishFailed and not BarWasClosed;
+end;
+
+function StartFile(Param: String): String;
+begin
+  if GetEnv('BEVEL95_SETUP_TEST') <> '' then
+    Result := ExpandConstant('{app}\bevel95.exe')
+  else
+    Result := ExpandConstant('{win}\explorer.exe');
+end;
+
+function StartParams(Param: String): String;
+begin
+  if GetEnv('BEVEL95_SETUP_TEST') <> '' then
+    Result := ''
+  else
+    Result := '"' + ExpandConstant('{app}\bevel95.exe') + '"';
 end;
 
 { The bar was closed for the install, which then did not get as far as --finish-install (it was
-  cancelled or failed while copying): the installed bar is started again, through Explorer as the
-  desktop shortcut starts it (directly in Bevel95's test mode, so that its scratch place is kept). }
+  cancelled or failed while copying): the installed bar is started again. }
 procedure DeinitializeSetup;
-var
-  Code: Integer;
 begin
   if BarWasClosed and not FinishRan then
-  begin
-    if GetEnv('BEVEL95_SETUP_TEST') <> '' then
-      Exec(ExpandConstant('{app}\bevel95.exe'), '', ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, Code)
-    else
-      Exec(ExpandConstant('{win}\explorer.exe'), '"' + ExpandConstant('{app}\bevel95.exe') + '"', '', SW_SHOWNORMAL, ewNoWait, Code);
-  end;
+    StartBar;
 end;

@@ -7,7 +7,8 @@
 //!   cargo run --release -p bevel-winkit --example pack -- --settings <settings.txt>
 //!
 //! `--settings` writes a new portable copy's settings.txt (Bevel95's defaults, with its mark:
-//! `config::DEFAULT_FILE`), for the release's portable zip. `--check` prints the art file's
+//! `config::DEFAULT_FILE`, and the line that asks for the first-launch welcome:
+//! `welcome::portable_file`), for the release's portable zip. `--check` prints the art file's
 //! length and SHA-256 once unpacked (the file Setup installs), and its packed form beside them.
 
 use std::path::Path;
@@ -21,7 +22,7 @@ fn main() -> ExitCode {
     let result = match args.as_slice() {
         [check, file] if check == "--check" => check_file(Path::new(file)),
         [settings, out] if settings == "--settings" => {
-            std::fs::write(out, bevel_core::config::DEFAULT_FILE).map_err(|e| format!("cannot write {out}: {e}"))
+            std::fs::write(out, bevel_core::welcome::portable_file()).map_err(|e| format!("cannot write {out}: {e}"))
         }
         [out, bar, programs @ ..] if !out.starts_with("--") && !programs.is_empty() => make(Path::new(out), bar, programs),
         _ => Err("usage: pack <out.exe> <bevel95.exe> <companion.exe>... | pack --check <file.exe>".into()),

@@ -1554,18 +1554,26 @@ fn setup_scene(theme: &Theme, era: Era, fonts: &Fonts, which: &str) -> Framebuff
     use bevel_core::setup::{Age, Setup, SetupKind, SetupWindow};
     let setup = match which {
         "first-run" => Setup::in_look(SetupKind::FirstRun, era),
-        "questions" => {
-            let mut s = Setup::in_look(SetupKind::FirstRun, era);
-            assert!(!s.ok());
-            s
-        }
         "update" => Setup::in_look(SetupKind::OtherCopy { age: Age::Newer, can_run: true }, era),
         "update-one-file" => Setup::in_look(SetupKind::OtherCopy { age: Age::Newer, can_run: false }, era),
-        "installed" => Setup::finished(bevel_core::setup::Finished::Installed, era),
         "updated" => Setup::finished(bevel_core::setup::Finished::Updated, era),
         _ => unreachable!("{which}"),
     };
     let mut w = SetupWindow::new(setup, fonts.regular);
+    w.layout(fonts);
+    let (width, height) = w.size();
+    let mut fb = Framebuffer::new(width, height, 0);
+    w.paint(&mut fb, theme, fonts);
+    fb
+}
+
+/// The first-launch welcome (2026-12-04) as it opens over a bar in `era`'s look (under `style`): the
+/// owner's defaults, the size 2×, that look chosen.
+fn welcome_scene(theme: &Theme, era: Era, fonts: &Fonts, style: bevel_core::theme::BarStyle) -> Framebuffer {
+    use bevel_core::kit::Form;
+    use bevel_core::welcome::{Answers, Welcome, WelcomeWindow};
+    let answers = Answers { era: if style.is_later() { bevel_core::welcome::START_ERA } else { era }, style, ..Answers::default() };
+    let mut w = WelcomeWindow::new(Welcome::new(answers, bevel_core::scale::Scale::whole(2)), fonts.regular);
     w.layout(fonts);
     let (width, height) = w.size();
     let mut fb = Framebuffer::new(width, height, 0);
@@ -2263,12 +2271,14 @@ fn scenes() -> Vec<Scene> {
             own_icon_menu_image(theme, era, &fonts),
         );
         add("setup-first-run", "Bevel95 Setup on a PC without Bevel95 (the one file started): install it (a portable copy is the portable zip since 2026-12-03)", setup_scene(theme, era, &fonts, "first-run"));
-        add("setup-questions", "Bevel95 Setup's second page when installing: the look (the window is drawn in the one chosen), the classic desktop, the Windows key, Start with Windows; the owner's defaults ticked", setup_scene(theme, era, &fonts, "questions"));
+        add("welcome", "The first-launch welcome over the bar in this look (2026-12-04: the first-run questions left the installer): the look, the size, the classic desktop, the Windows key, Start with Windows, the check for a new version; the owner's defaults (words and layout provisional)", welcome_scene(theme, era, &fonts, bevel_core::theme::BarStyle::Classic));
+        if era == Era::Win2000 {
+            add("welcome-7", "The first-launch welcome over a bar in Windows 7's style (its windows in the 2000 look): 7 chosen, the classic desktop grayed with its tick kept", welcome_scene(theme, era, &fonts, bevel_core::theme::BarStyle::Seven));
+        }
         add("setup-update", "Bevel95 Setup over an installed Bevel95 (drawn in its look): update, just run this copy, or remove", setup_scene(theme, era, &fonts, "update"));
         add("setup-update-one-file", "Bevel95 Setup over an installed Bevel95, started from the one file: update or remove (its programs are only inside the file, so it cannot just run)", setup_scene(theme, era, &fonts, "update-one-file"));
         add("about-newer", "About Bevel95 while the check for a new version knows a newer one: \"Version 0.1.9 is available.\" beside Check for updates (brief 125)", about_scene_with(theme, era, &fonts, Some("0.1.9")));
         add("context-menu-newer", "The taskbar's right-click menu while a newer version is known: \"Updated version available!\" first, in bold, then a line (brief 125)", context_menu_scene_with(theme, era, &fonts, true));
-        add("setup-installed", "Bevel95 Setup's closing page after a finished Install: what was done, the support line, Support Bevel95... and Close (brief 125, wording for the owner)", setup_scene(theme, era, &fonts, "installed"));
         add("setup-updated", "Bevel95 Setup's closing page after a finished Update (brief 125)", setup_scene(theme, era, &fonts, "updated"));
         add("setup-close-programs", "Bevel95 Setup before an Update with two of the copy's programs open: which, that Setup closes them, save first; OK or Cancel (2026-12-03, wording provisional)", setup_close_scene(theme, era, &fonts, "ask"));
         add("setup-closing-programs", "Bevel95 Setup waiting for the programs it asked to close; a program's own save question is answered there; Stop Waiting (2026-12-03, wording provisional)", setup_close_scene(theme, era, &fonts, "waiting"));
@@ -2665,7 +2675,7 @@ fn reduced_color_scenes(depth: Depth) -> Vec<Scene> {
         add("run", "16 Colors: Run (98 and 2000: a plain title bar)", dialog_scene(theme, &fonts, DialogKind::Run, era));
         add("about", "16 Colors: About Bevel95", about_scene(theme, era, &fonts));
         add("setup-first-run", "16 Colors: Bevel95 Setup, first page", setup_scene(theme, era, &fonts, "first-run"));
-        add("setup-questions", "16 Colors: Bevel95 Setup's questions", setup_scene(theme, era, &fonts, "questions"));
+        add("welcome", "16 Colors: the first-launch welcome over the bar", welcome_scene(theme, era, &fonts, bevel_core::theme::BarStyle::Classic));
         add("setup-update", "16 Colors: Bevel95 Setup over an installed Bevel95", setup_scene(theme, era, &fonts, "update"));
         add("setup-update-one-file", "16 Colors: Bevel95 Setup over an installed Bevel95, from the one file", setup_scene(theme, era, &fonts, "update-one-file"));
         add("setup-close-programs", "16 Colors: Bevel95 Setup asking to close the copy's open programs", setup_close_scene(theme, era, &fonts, "ask"));
@@ -3500,6 +3510,25 @@ fn the_preview_links_every_golden_picture() {
     }
     assert_eq!(sources.len(), all.len(), "one picture each");
     assert_eq!(page, preview_html(&scenes, &other_golden_names(&scenes)), "the page is stale; `cargo regen-golden` rewrites it");
+}
+
+/// Writes only the golden pictures that are not there yet, and those whose names are listed (whole
+/// names, comma-separated) in BEVEL95_GOLDEN_REWRITE, then docs/preview.html: for a job that adds
+/// scenes or changes a few on request, leaving every other picture byte for byte as it is.
+#[test]
+#[ignore = "writes missing golden pictures (and those named in BEVEL95_GOLDEN_REWRITE) and docs/preview.html; run it on request"]
+fn write_new_golden_images() {
+    let dir = test_dir("golden");
+    let named: Vec<String> = std::env::var("BEVEL95_GOLDEN_REWRITE").unwrap_or_default().split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+    let scenes = scenes();
+    for scene in &scenes {
+        let path = dir.join(format!("{}.png", scene.name));
+        if !path.exists() || named.contains(&scene.name) {
+            std::fs::write(&path, png_bytes(&scene.image)).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            println!("wrote {}", path.display());
+        }
+    }
+    std::fs::write(preview_path(), preview_html(&scenes, &other_golden_names(&scenes))).unwrap();
 }
 
 /// Rewrites docs/preview.html alone (no golden picture is touched): for a job that added golden

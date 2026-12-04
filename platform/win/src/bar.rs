@@ -263,6 +263,11 @@ const MONITOR_LINES_PAUSE_SECS: u64 = 60;
 /// is no other PowerShell-hosted icon's); every other icon is left alone. Kept as any choice
 /// (`tray_choice::set`); 0 takes the test icon's line away again.
 pub static WM_TEST_ICON_CHOICE: Private = Private::new("Bevel95.Bar.TestIconChoice");
+/// The first-launch welcome (`welcome_window`): wParam 0 opens it at a first start (the bar posts
+/// it to itself; it does nothing when no first start is held), 1 opens the owner's trial over the
+/// settings in force (`bevel95.exe --welcome`: nothing is saved unless its OK is pressed). It had
+/// no `WM_APP` number.
+pub static WM_BAR_WELCOME: Private = Private::new("Bevel95.Bar.Welcome");
 const TEST_ICON_TIP: &str = "Bevel95 test icon";
 /// 0xBE95_7E57 ("Bevel95 test"), set by `tools\dev\testicon.ps1`.
 const TEST_ICON_NUMBER: u32 = 0xBE95_7E57;
@@ -307,6 +312,7 @@ fn register_messages() {
     WM_TEST_MONITOR_LINES.id();
     WM_PAUSE_MONITOR_LINES.id();
     WM_TEST_ICON_CHOICE.id();
+    WM_BAR_WELCOME.id();
     bevel_winkit::on_top::WM_RAISE_LINES.id();
 }
 
@@ -950,6 +956,7 @@ pub fn run() -> u32 {
         kit::register::<crate::remove_window::RemoveHost>();
         kit::register::<datetime_window::DateTimeHost>();
         kit::register::<find_window::FindHost>();
+        kit::register::<crate::welcome_window::WelcomeHost>();
         other(register_class(instance, tray::TRAY_CLASS, Some(tray::tray_proc)));
         other(register_class(instance, tray::NOTIFY_CLASS, Some(tray::tray_proc)));
         other(register_class(instance, tip::TIP_CLASS, Some(tip::tip_proc)));
@@ -1196,6 +1203,11 @@ pub fn run() -> u32 {
         log("the last bar stopped with an error in a later Windows' style: this run is classic (settings.txt is as it was)");
         crate::confirm_window::message("Bevel95", &crate::failsafe::message());
     }
+    // The first-launch welcome, once the bar's loop runs.
+    if crate::welcome_window::held() {
+        // SAFETY: posting to our own window.
+        unsafe { PostMessageW(bar, WM_BAR_WELCOME.id(), 0, 0) };
+    }
 
     let mut msg = MSG::default();
     // SAFETY: the standard message loop.
@@ -1236,7 +1248,17 @@ unsafe fn register_class(instance: *mut core::ffi::c_void, name: &str, proc_: WN
 /// that is there but cannot be read is kept as it is: the bar runs on the defaults, and each
 /// later save of a setting is skipped while it cannot be read (`state_file`).
 fn load_settings() -> Config {
-    settings_at(&data_dir().join("settings.txt"))
+    let path = data_dir().join("settings.txt");
+    // The first start (no settings.txt of Bevel95's, or a fresh portable copy's): the welcome
+    // shows over the bar, and nothing is written before its OK (decisions.md, "The first-launch
+    // welcome"); the bar starts in the welcome's look.
+    if let Some(held) = crate::welcome_window::first_start(&path) {
+        log("first start: the welcome shows; settings.txt is written at its OK");
+        let (settings, _) = config::parse(&held);
+        bevel_core::icon_style::set_style(settings.icon_style);
+        return settings;
+    }
+    settings_at(&path)
 }
 
 fn settings_at(path: &std::path::Path) -> Config {
@@ -1509,6 +1531,32 @@ fn set_desktop(on: bool) {
     log(if on { "desktop: switched on" } else { "desktop: switched off (the bar's Bevel95 menu, its key or Bevel95 Settings brings it back)" });
     sync_desktop();
     properties_window::desktop_changed(on);
+    crate::welcome_window::look_changed();
+}
+
+/// The owner's trial of the welcome closed without OK (`welcome_window`): the look, the size and
+/// the desktop put back as they were, through the same paths (their saves are still held, and then
+/// dropped).
+pub fn put_back_look(era: Era, style: theme::BarStyle, scale: Scale, desktop: bool) {
+    let bar = BAR_HWND.load(Ordering::SeqCst) as HWND;
+    if with_app(|app| (app.era, app.bar_style) != (era, style)).unwrap_or(false) {
+        set_era(bar, era, style);
+    }
+    if with_app(|app| app.scale.quarters() != scale.quarters()).unwrap_or(false) {
+        set_size(bar, scale);
+    }
+    set_desktop(desktop);
+}
+
+/// The welcome's OK: what the Windows key opens, in effect at once (its line goes into the file
+/// the welcome writes).
+pub fn set_windows_key(key: bevel_core::config::WindowsKey) {
+    with_app(|app| app.windows_key = key);
+}
+
+/// The look, the bar style, the size and whether the classic desktop is on, as the bar shows them.
+pub fn shown_look() -> Option<(Era, theme::BarStyle, Scale, bool)> {
+    with_app(|app| (app.era, app.bar_style, app.scale, app.desktop))
 }
 
 /// Whether `bar_menu::DESKTOP_KEY` is the bar's (the menus show it then).
@@ -3909,6 +3957,11 @@ fn open_find() {
 /// says so on screen, in the look's own message window (the fourth safety review of 2026-11-18,
 /// C1), at its next tick (`show_settings_notice`), not in the middle of what saved.
 fn change_settings(path: &std::path::Path, f: impl FnOnce(&str) -> String) -> std::io::Result<()> {
+    // While the welcome is open every save is held in memory (`crate::welcome_window::Hold`):
+    // nothing is written before its OK.
+    let Some(f) = crate::welcome_window::hold_change(f) else {
+        return Ok(());
+    };
     let result = state_file::change_settings(path, f);
     if let Err(e) = &result
         && state_file::is_not_ours(e)
@@ -4079,6 +4132,7 @@ fn size_changed(bar: HWND) {
     find_window::look_changed();
     about_window::look_changed();
     crate::display_window::look_changed();
+    crate::welcome_window::look_changed();
 }
 
 /// Theme menu: switches to another look at once (its colors, sizes and font) and remembers
@@ -4169,6 +4223,7 @@ fn set_era(bar: HWND, era: Era, style: theme::BarStyle) {
     find_window::look_changed();
     about_window::look_changed();
     crate::display_window::look_changed();
+    crate::welcome_window::look_changed();
 }
 
 /// Colors menu: switches between True Color, 256 Colors and 16 Colors at once (the look's colors, patterns
@@ -4201,6 +4256,7 @@ fn set_colors(bar: HWND, depth: Depth) {
     find_window::look_changed();
     about_window::look_changed();
     crate::display_window::look_changed();
+    crate::welcome_window::look_changed();
 }
 
 /// Monitor Lines as they should be now (brief 102): shown while the bar is Bevel95's and showing
@@ -4938,6 +4994,10 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
                     }
                 }
             }
+            return 0;
+        }
+        m if m == WM_BAR_WELCOME.id() => {
+            crate::welcome_window::open(wparam == 1);
             return 0;
         }
         m if m == WM_BAR_THEME.id() => {

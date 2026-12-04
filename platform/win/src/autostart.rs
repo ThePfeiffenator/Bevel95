@@ -111,15 +111,6 @@ fn command_for(exe: &std::path::Path) -> String {
     format!("\"{}\"", exe.display())
 }
 
-/// Turns starting with Windows on for another copy of the program (Bevel95 Setup installing
-/// one). Logs what happened.
-pub fn set_on_for(exe: &std::path::Path) {
-    match switch_on_with(command_for(exe)) {
-        Ok(()) => log(&format!("start with Windows: on, for {}", crate::log::path_kind(exe))),
-        Err(e) => log(&format!("start with Windows: could not switch it on: {e}")),
-    }
-}
-
 /// Reads our value of `key` (under HKEY_CURRENT_USER) as raw bytes, if it exists with that type.
 fn read(key: &str, flags: u32) -> Option<Vec<u8>> {
     read_value(key, VALUE, flags)

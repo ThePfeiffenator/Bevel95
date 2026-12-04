@@ -25,17 +25,11 @@ fn setup_and_its_messages_draw_without_the_art_file() {
                 let fonts = Fonts { regular: &regular, bold: &bold };
                 let pages = [
                     Setup::in_look(SetupKind::FirstRun, era),
-                    {
-                        let mut s = Setup::in_look(SetupKind::FirstRun, era);
-                        s.ok();
-                        s
-                    },
                     Setup::in_look(SetupKind::OtherCopy { age: Age::Newer, can_run: false }, era),
                     Setup::in_look(SetupKind::OtherCopy { age: Age::Older, can_run: true }, era),
                     // The repair of an installed copy whose art file is missing (finding 8).
                     Setup::in_look(SetupKind::OtherCopy { age: Age::Same, can_run: false }, era),
                     Setup::in_look(SetupKind::Installed, era),
-                    Setup::finished(Finished::Installed, era),
                     Setup::finished(Finished::Updated, era),
                 ];
                 for page in pages {
@@ -55,7 +49,7 @@ fn setup_and_its_messages_draw_without_the_art_file() {
             });
         }
     }
-    assert_eq!(drawn, 3 * 3 * 9);
+    assert_eq!(drawn, 3 * 3 * 7);
     assert!(available(), "outside, the file's pictures are there (a build for the tests)");
 }
 

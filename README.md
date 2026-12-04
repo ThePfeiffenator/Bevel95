@@ -110,8 +110,8 @@ A portable copy is removed by exiting it and deleting its folder.
 
 **The installer** is one file, `Bevel95-<version>.exe`, an ordinary installer (made with Inno Setup) that holds all of Bevel95's programs. Double-click it and click **Install**:
 
-- **The first time**, it copies the programs to `%LOCALAPPDATA%\Bevel95`, then asks for the theme, whether to show the classic desktop, what the Win key opens, whether Bevel95 starts with Windows and whether to check for new versions. It puts two shortcuts on your desktop (**Bevel95** and **Exit Bevel95 - Return to Windows 11**) and adds Bevel95 to Windows' list of installed apps.
-- **Over an installed copy**, it updates it and keeps your settings. If any of Bevel95's programs are open, it asks before it closes them.
+- **The first time**, it copies the programs to `%LOCALAPPDATA%\Bevel95`, puts two shortcuts on your desktop (**Bevel95** and **Exit Bevel95 - Return to Windows 11**) and adds Bevel95 to Windows' list of installed apps. When Bevel95 first starts, a welcome window over the taskbar asks for the look, the size, whether to show the classic desktop, what the Win key opens, whether Bevel95 starts with Windows and whether to check for new versions; the taskbar changes as you choose, and **OK** keeps your choices.
+- **Over an installed copy**, it updates it and keeps your settings. It closes the running Bevel95 taskbar (your Windows taskbar comes back meanwhile) and starts it again afterwards, and it asks before it closes any other Bevel95 program that is open.
 
 **The portable zip**, `Bevel95-<version>-portable.zip`, is Bevel95 as a portable copy that runs from its own folder and keeps its settings and log there, such as on a USB stick. Unzip it into a folder of its own and start `bevel95.exe`. To update it, exit Bevel95 and unzip the new portable zip over the same folder; when Windows asks, keep your own settings.txt.
 

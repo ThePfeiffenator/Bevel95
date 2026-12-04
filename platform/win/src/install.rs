@@ -3,8 +3,8 @@
 //! a portable one shows the Bevel95 Setup window (`bevel_core::setup`, on the control kit):
 //! - on a PC where nothing is set up: install it (copy to %LOCALAPPDATA%\Bevel95 with its
 //!   programs in programs\, the two desktop shortcuts that tools\install.ps1 makes on the
-//!   owner's PC, the entry in Windows' list of installed apps; the second page asks the look,
-//!   the classic desktop, the Windows key and Start with Windows). A portable copy is the portable
+//!   owner's PC, the entry in Windows' list of installed apps; since 2026-12-04 the installed bar's
+//!   welcome window asks the look and the rest at its first start). A portable copy is the portable
 //!   zip, unzipped (since 2026-12-03 Setup no longer makes one); the one file started in a portable
 //!   copy's folder changes nothing there and says how a portable copy is updated;
 //! - where Bevel95 is installed: update the installed copy with this one, just run this one (a
@@ -45,7 +45,7 @@ use std::ptr::null_mut;
 use bevel_core::about::{NAME, VERSION};
 use bevel_core::package;
 use bevel_core::scale::scale_for_dpi;
-use bevel_core::setup::{Age, Answers, Finished, Part, Setup, SetupChoice, SetupKind, SetupWindow};
+use bevel_core::setup::{Age, Finished, Part, Setup, SetupChoice, SetupKind, SetupWindow};
 use bevel_core::theme::{Depth, Era};
 use windows_sys::Win32::Security::Cryptography::CryptHashCertificate2;
 use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
@@ -177,8 +177,8 @@ pub struct SetupHost {
 }
 
 thread_local! {
-    /// What OK chose (with the second page's answers), once the window is closed.
-    static ANSWER: Cell<Option<(SetupChoice, Answers)>> = const { Cell::new(None) };
+    /// What OK chose, once the window is closed.
+    static ANSWER: Cell<Option<SetupChoice>> = const { Cell::new(None) };
     /// The colors the window is drawn in (the installed copy's, or True Color).
     static DEPTH: Cell<Depth> = const { Cell::new(Depth::TrueColor) };
 }
@@ -197,31 +197,14 @@ impl Hosted for SetupHost {
                 let done = Cell::new(false);
                 kit::update::<SetupHost>(|h| done.set(h.form.setup.ok()));
                 if done.get() {
-                    let answer = kit::with::<SetupHost, _>(|h| (h.form.setup.chosen(), h.form.setup.answers));
+                    let answer = kit::with::<SetupHost, _>(|h| h.form.setup.chosen());
                     ANSWER.with(|a| a.set(answer));
                     kit::close::<SetupHost>();
                 }
             }
-            Part::Back => kit::update::<SetupHost>(|h| h.form.setup.back()),
             // The closing page's "Support Bevel95...": the Patreon page in the person's own
             // browser, the window stays (brief 125).
             Part::Support => crate::about_window::open_page(bevel_core::about::Part::Support),
-            // A look was chosen: the window is drawn in it from now on, where it was.
-            Part::Look(_) => {
-                let (Some(era), Some(old)) = (kit::with::<SetupHost, _>(|h| h.form.setup.era()), kit::look_of::<SetupHost>())
-                else {
-                    return;
-                };
-                let look = bevel_winkit::look::for_look(era, DEPTH.with(Cell::get), old.scale);
-                kit::retheme_with::<SetupHost>(look, |w, h, now| ((now.left + now.right - w) / 2, (now.top + now.bottom - h) / 2));
-            }
-            // The questions after the installer (`finish_install`): the title's X takes the answers
-            // as they stand, as OK does (the files are installed already; nothing is cancelled).
-            Part::TitleClose | Part::Cancel if kit::with::<SetupHost, _>(|h| h.form.setup.after_install) == Some(true) => {
-                let answer = kit::with::<SetupHost, _>(|h| (h.form.setup.chosen(), h.form.setup.answers));
-                ANSWER.with(|a| a.set(answer));
-                kit::close::<SetupHost>();
-            }
             _ => kit::close::<SetupHost>(),
         }
     }
@@ -360,7 +343,7 @@ pub fn setup(forced: bool) -> bool {
         }
     };
     // (A first run logs only once it has a place: nothing is left behind by Cancel.)
-    let Some((choice, answers)) = answer else {
+    let Some(choice) = answer else {
         bevel_winkit::log::drop_held();
         if kind != SetupKind::FirstRun {
             log("setup: cancelled");
@@ -373,7 +356,7 @@ pub fn setup(forced: bool) -> bool {
         log(&format!("setup: {choice:?} (from {kind:?})"));
     }
     match choice {
-        SetupChoice::Install => install(&exe, &bundle, &dir, &answers),
+        SetupChoice::Install => install(&exe, &bundle, &dir),
         SetupChoice::Update => update(&bundle, &dir),
         // Offered only to a copy as built (`other_copy`); the one file never runs as a bar here.
         SetupChoice::RunThisCopy => !bundle.packed,
@@ -540,6 +523,13 @@ pub const PREPARE_CANCELLED: u32 = 1;
 /// The installer cannot go on (the answer file says why, in `say` lines). Also `--finish-install`'s
 /// answer when a step failed (it said what).
 pub const PREPARE_CANNOT: u32 = 2;
+/// The folder the installer named is not Bevel95's own plain folder (`folder_refused`): nothing was
+/// written anywhere, the answer file included; the installer says why in its own words.
+pub const PREPARE_REFUSED: u32 = 3;
+/// `--finish-install`'s answer when a step failed: it said what (unless silent), and running the
+/// installer again repairs it. (Any other code that is not 0 came from a program that did not
+/// carry the step out at all, such as an old bar the installer could not replace.)
+pub const FINISH_FAILED: u32 = 4;
 
 /// What `--prepare-install` tells the installer besides its exit code, in the answer file the
 /// installer names (UTF-8 with a byte-order mark, which Inno's LoadStringsFromFile reads as such):
@@ -585,26 +575,44 @@ pub fn prepare_install(args: &[String]) -> u32 {
     let plain: Vec<&String> = args.iter().skip(1).filter(|a| !a.starts_with("--")).collect();
     let (Some(target), Some(answer)) = (plain.first(), plain.get(1)) else { return PREPARE_CANNOT };
     let answer = Path::new(answer.as_str());
-    // The answer file can be written, before anything is closed (else the installer would not know
-    // which programs were left open).
-    if PrepareAnswer::default().write(answer).is_err() {
+    let (target, dir) = (Path::new(target.as_str()), installed_dir());
+    // A folder that is not Bevel95's own is refused before anything is written anywhere, the answer
+    // file included (the review of 2026-12-04, S3): the installer says why in its own words.
+    if folder_refused(target, &dir) {
+        return PREPARE_REFUSED;
+    }
+    // The answer file is made new, before anything is closed (else the installer would not know
+    // which programs were left open); the installer deleted any old one, and a file that is there
+    // is never written over (S3).
+    if fs::OpenOptions::new().write(true).create_new(true).open(answer).is_err() {
         return PREPARE_CANNOT;
     }
     let mut said = PrepareAnswer::default();
-    let code = prepare_in(Path::new(target.as_str()), &installed_dir(), silent, &mut said);
+    let code = prepare_in(target, &dir, silent, &mut said);
     if said.write(answer).is_err() {
         log("setup: the installer's answer file could not be written");
     }
     code
 }
 
+/// Whether the folder the installer named (`target`) is refused: it must be the installed folder
+/// Bevel95 knows (`dir`), and that folder and its `programs` must be plain folders where they are
+/// there, never a junction or link to another place (the review of 2026-12-04, S4: as Setup's own
+/// `stage` refused a redirected folder; a junction to a portable copy's folder would have had its
+/// programs replaced).
+fn folder_refused(target: &Path, dir: &Path) -> bool {
+    if !same_file(target, dir) {
+        return true;
+    }
+    [dir.to_path_buf(), dir.join("programs")].iter().any(|d| fs::symlink_metadata(d).is_ok() && !plain_dir(d))
+}
+
 /// `prepare_install` for the folder the installer named (`target`), which must be the installed
 /// folder Bevel95 knows (`dir`: `log::installed_dir`, %LOCALAPPDATA%\Bevel95); any other is refused.
 fn prepare_in(target: &Path, dir: &Path, silent: bool, said: &mut PrepareAnswer) -> u32 {
     let dir = dir.to_path_buf();
-    if !same_file(target, &dir) {
-        said.say(&format!("{NAME} installs only into its own folder,\n{}\nand this installer was told another one.\n\nNothing was changed.", dir.display()));
-        return PREPARE_CANNOT;
+    if folder_refused(target, &dir) {
+        return PREPARE_REFUSED;
     }
     let installed = dir.join(package::BAR);
     if !installed.is_file() {
@@ -680,17 +688,18 @@ fn prepare_in(target: &Path, dir: &Path, silent: bool, said: &mut PrepareAnswer)
 
 /// `bevel95.exe --finish-install first|update [--silent] [--bar-was-running]`, run by the installer
 /// with the installed bar once every file is in place: the rest of what Setup's Install and Update
-/// did. The first-run questions when the folder has no settings.txt yet (Setup's second page alone,
-/// OK only; a silent install takes the defaults), the desktop shortcuts (an earlier exit shortcut's
-/// name replaced), Start with Windows if ticked, the installed-apps entry, the old art files taken
-/// away when no program was left open, then the bar started through Explorer (a silent install starts
-/// it only when it was running before) and the closing page. A settings.txt already there is never
-/// changed. `first`/`update` only words the closing page. 0, or `PREPARE_CANNOT` when a step failed
-/// (said in a message; running the installer again repairs it).
+/// did. No question and no settings.txt (since 2026-12-04 the bar's first start shows its welcome,
+/// which writes it; a settings.txt already there is the person's and is never changed): an install
+/// from before `programs\` loses its old game, the desktop shortcuts (an earlier exit shortcut's
+/// name replaced), the installed-apps entry, the old art files taken away when no program was left
+/// open, and the bar started again through Explorer when the install closed it (`--bar-was-running`)
+/// and its art file fits (the review of 2026-12-04, S5). Otherwise the installer's Finished page
+/// offers "Start Bevel95". 0, or `FINISH_FAILED` when a step failed (said in a message unless
+/// silent; running the installer again repairs it).
 pub fn finish_install(args: &[String]) -> u32 {
     autostart::test_key();
     let silent = args.iter().any(|a| a == "--silent");
-    let restart = !silent || args.iter().any(|a| a == "--bar-was-running");
+    let restart = args.iter().any(|a| a == "--bar-was-running");
     let update = args.get(1).is_some_and(|a| a == "update");
     let tell = |text: &str| {
         if !silent {
@@ -701,35 +710,21 @@ pub fn finish_install(args: &[String]) -> u32 {
     let installed = dir.join(package::BAR);
     if !std::env::current_exe().is_ok_and(|exe| same_file(&exe, &installed)) {
         tell(&format!("This step of {NAME}'s installer belongs to the installed copy in\n{}\n\nNothing was changed.", dir.display()));
-        return PREPARE_CANNOT;
+        return FINISH_FAILED;
+    }
+    // The test seam of the trials (Setup's test mode only): this step fails as a broken one would,
+    // so that the installer's handling of it can be tried (the review of 2026-12-04, M1).
+    if autostart::test_key().is_some() && std::env::var_os("BEVEL95_TEST_FINISH_FAILS").is_some() {
+        log("setup: the finish step fails on purpose (Setup's test mode, BEVEL95_TEST_FINISH_FAILS)");
+        tell(&format!("{NAME}'s last installation step failed on purpose (a trial).\n\nRun this installer again to repair it."));
+        return FINISH_FAILED;
     }
     let mut ok = true;
-    // The first-run questions, only where nothing is set yet: a settings.txt already there (an update,
-    // or a copy set up before) is the person's and is kept as it is.
-    let settings = dir.join("settings.txt");
-    let answers = if fs::symlink_metadata(&settings).is_err() {
-        let answers = if silent { Answers::default() } else { ask_after_install(Answers::default().era).unwrap_or_default() };
-        match state_file::change_settings(&settings, |text| answers.settings(text)) {
-            Ok(_) => log(&format!(
-                "setup: the installer's first-run answers written (look {}, style {}, desktop {}, Windows key {}{})",
-                answers.era.setting(),
-                answers.style.setting(),
-                if answers.desktop { "yes" } else { "no" },
-                answers.windows_key.setting(),
-                if silent { ", the defaults of a silent install" } else { "" }
-            )),
-            Err(e) => {
-                if !state_file::already_logged(&e) {
-                    log(&format!("setup: could not write settings.txt ({e})"));
-                }
-                tell(&format!("{NAME} was installed, but your answers could not be saved in its settings.txt.\n\nBevel95 Settings can set them later."));
-            }
-        }
-        Some(answers)
-    } else {
+    if fs::symlink_metadata(dir.join("settings.txt")).is_ok() {
         log("setup: settings.txt is there already; the installer keeps it as it is");
-        None
-    };
+    } else {
+        log("setup: no settings.txt yet: the bar's first start shows its welcome, which writes it");
+    }
     // An install from before the programs had their own folder: its old game and files go (only
     // Bevel95's own, by their fingerprints), as Setup's placing did.
     let mut lines = Vec::new();
@@ -739,9 +734,6 @@ pub fn finish_install(args: &[String]) -> u32 {
     }
     lines.iter().for_each(|line| log(line));
     make_shortcuts(&installed, &dir);
-    if answers.is_some_and(|a| a.start_with_windows) {
-        autostart::set_on_for(&installed);
-    }
     if !write_entry(&dir) {
         ok = false;
         tell(&format!(
@@ -758,7 +750,7 @@ pub fn finish_install(args: &[String]) -> u32 {
     }) == Some(bevel_core::art_file::EXPECTED.fingerprint);
     if !art_fits {
         ok = false;
-        log("setup: after the installer, bevel95.dat is not the one this bar was built for; the old art files are kept");
+        log("setup: after the installer, bevel95.dat is not the one this bar was built for; the old art files are kept and the bar is not started");
         tell(&format!("{NAME}'s pictures (bevel95.dat) were not installed completely in\n{}\n\nRun this installer again to repair it.", dir.display()));
     }
     // Programs left open by the person, or whose file the installer could not replace, keep their
@@ -777,24 +769,34 @@ pub fn finish_install(args: &[String]) -> u32 {
     if !silent {
         tell_left(if update { "updated" } else { "installed" }, &left);
     }
-    if restart {
-        if start_bar(&installed, &dir) {
-            if !silent {
-                match answers {
-                    Some(a) => closing_page(if update { Finished::Updated } else { Finished::Installed }, a.shown_era(), Depth::TrueColor),
-                    None => {
-                        let s = bevel_core::config::parse(&state_file::read(&settings).text().unwrap_or_default()).0;
-                        SETUP_STYLE.with(|style| style.set(s.bar_style));
-                        closing_page(if update { Finished::Updated } else { Finished::Installed }, s.era, s.colors);
-                    }
-                }
-            }
+    // The bar the install closed comes back (never one whose pictures do not fit: it would only show
+    // its own message about them).
+    if restart && art_fits {
+        if start_bar(&installed, &dir) && bar_showed() {
+            log("setup: the bar was started again through Explorer");
         } else {
             ok = false;
             tell(&format!("{NAME} was installed in\n{}\nbut could not be started.\n\nStart it with the {NAME} shortcut on your desktop.", dir.display()));
         }
     }
-    if ok { 0 } else { PREPARE_CANNOT }
+    if ok { 0 } else { FINISH_FAILED }
+}
+
+/// After the bar was asked to start (`start_bar`): whether a bar window shows within 10 s. What can
+/// be checked from here is only that a window of the bar's class is there (the review of 2026-12-04,
+/// S5: Explorer starting is not the bar starting); in Setup's test mode beside the person's own bar
+/// that window may be theirs, so the trials cannot tell the two apart.
+fn bar_showed() -> bool {
+    let class = wide(bar::BAR_CLASS);
+    for _ in 0..100 {
+        // SAFETY: a plain query with a null-terminated class name.
+        if !unsafe { FindWindowW(class.as_ptr(), std::ptr::null()) }.is_null() {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    log("setup: Explorer was asked to start the bar, but no bar window showed within 10 s");
+    false
 }
 
 /// The copy's programs in `dir\programs` built for another art file than this bar (their file was
@@ -882,7 +884,7 @@ fn close_open_programs(dir: &Path, job: bevel_core::setup_close::Job) -> crate::
 }
 
 /// Shows Bevel95 Setup and waits for it. `Err`: it could not be shown; `Ok(None)`: cancelled.
-fn ask(kind: SetupKind, era: Era, depth: Depth) -> Result<Option<(SetupChoice, Answers)>, Unshown> {
+fn ask(kind: SetupKind, era: Era, depth: Depth) -> Result<Option<SetupChoice>, Unshown> {
     bevel_winkit::look::dpi_aware();
     let (screen, dpi) = bevel_winkit::look::main_screen();
     let look = setup_look(era, depth, bevel_core::scale::Scale::whole(scale_for_dpi(dpi)));
@@ -897,36 +899,7 @@ fn ask(kind: SetupKind, era: Era, depth: Depth) -> Result<Option<(SetupChoice, A
     Ok(ANSWER.with(Cell::take))
 }
 
-/// The first-run questions alone, after the installer put the files in place (`finish_install`),
-/// drawn in `era`, True Color. The answers as they stand however the window is closed; `None`: it
-/// could not be shown (the caller takes the defaults).
-#[cfg(not(test))]
-fn ask_after_install(era: Era) -> Option<Answers> {
-    bevel_winkit::look::dpi_aware();
-    let (screen, dpi) = bevel_winkit::look::main_screen();
-    let look = setup_look(era, Depth::TrueColor, bevel_core::scale::Scale::whole(scale_for_dpi(dpi)));
-    DEPTH.with(|d| d.set(Depth::TrueColor));
-    let form = SetupWindow::new(Setup::after_install(era), &look.regular);
-    ANSWER.with(|a| a.set(None));
-    if kit::open_with(SetupHost { form }, look.theme, look.regular, look.bold, look.scale, |w, h| {
-        (screen.left + (screen.right - screen.left - w) / 2, screen.top + (screen.bottom - screen.top - h) / 2)
-    })
-    .is_none()
-    {
-        log("setup: the installer's first-run questions could not be shown; the defaults are taken");
-        return None;
-    }
-    kit::run_until_closed::<SetupHost>();
-    ANSWER.with(Cell::take).map(|(_, answers)| answers)
-}
-
-/// The tests show no window: the defaults.
-#[cfg(test)]
-fn ask_after_install(_era: Era) -> Option<Answers> {
-    None
-}
-
-/// The closing page after a finished Install or Update, once the installed bar has started
+/// The closing page after a finished Update (Setup's own, not the installer's), once the installed bar has started
 /// (brief 125): Setup's own window once more, in the installed copy's look, saying what was done,
 /// the support line and "Support Bevel95..." beside Close. No question, no extra window; nothing
 /// shows at a later start. A window that cannot be shown is left out quietly (logged).
@@ -976,7 +949,7 @@ fn log_place() -> String {
 /// the second page's defaults; another copy over an installed one: "Update?"). Every question is Yes or No with No as the default, and a No
 /// or a closed box does nothing. `None`: nothing was chosen (or could be offered); else the choice
 /// with the defaults.
-fn ask_plainly(kind: SetupKind, ask: impl Fn(&str, MESSAGEBOX_STYLE) -> i32) -> Option<(SetupChoice, Answers)> {
+fn ask_plainly(kind: SetupKind, ask: impl Fn(&str, MESSAGEBOX_STYLE) -> i32) -> Option<SetupChoice> {
     // No is the button Enter presses in every question here, and closing a box is a No: only a
     // Yes ever does something (the review before 0.1.5, B1).
     use windows_sys::Win32::UI::WindowsAndMessaging::{MB_DEFBUTTON2, MB_ICONQUESTION};
@@ -985,23 +958,23 @@ fn ask_plainly(kind: SetupKind, ask: impl Fn(&str, MESSAGEBOX_STYLE) -> i32) -> 
     match kind {
         SetupKind::FirstRun => {
             let install = ask(
-                &format!("{NAME} Setup's own window could not be shown (the reason is in the log:\n{place}).\n\nInstall {NAME} for you on this PC?\n\nYes: install it into your user folder and start it (the classic desktop on, the Windows key opens Quick Search, not started with Windows: Bevel95 Settings changes these later).\nNo: nothing is installed."),
+                &format!("{NAME} Setup's own window could not be shown (the reason is in the log:\n{place}).\n\nInstall {NAME} for you on this PC?\n\nYes: install it into your user folder and start it (it then asks how it should look).\nNo: nothing is installed."),
                 MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2,
             );
             // (A portable copy is the portable zip since 2026-12-03: nothing else is offered.)
-            (install == IDYES).then(|| (SetupChoice::Install, Answers::default()))
+            (install == IDYES).then_some(SetupChoice::Install)
         }
         SetupKind::OtherCopy { age: Age::Newer, .. } => (ask(
             &format!("{NAME} Setup's own window could not be shown (the reason is in the log:\n{place}).\n\nUpdate the installed {NAME} with this copy?\n\nYes: update it and start it (its settings are kept).\nNo: nothing is changed."),
             MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2,
         ) == IDYES)
-            .then(|| (SetupChoice::Update, Answers::default())),
+            .then_some(SetupChoice::Update),
         // The same build over an installed copy that is not whole: offered as the repair it is.
         SetupKind::OtherCopy { age: Age::Same, .. } => (ask(
             &format!("{NAME} Setup's own window could not be shown (the reason is in the log:\n{place}).\n\nRepair the installed {NAME} from this copy?\n\nYes: repair it and start it (its settings are kept).\nNo: nothing is changed."),
             MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2,
         ) == IDYES)
-            .then(|| (SetupChoice::Update, Answers::default())),
+            .then_some(SetupChoice::Update),
         _ => {
             ask(&format!("{NAME} Setup could not be shown.\n\nNothing was changed. The reason is in the log:\n{place}"), MB_OK | MB_ICONWARNING);
             None
@@ -1369,11 +1342,10 @@ fn tell_left(done: &str, left: &[&str]) {
     }
 }
 
-/// Install: this copy goes to `dir` with its programs, the settings with the answers, the
-/// desktop shortcuts that are missing, the installed-apps entry and, if asked, Start with
-/// Windows; then the installed copy starts. True if this copy should run instead (copying
-/// failed).
-fn install(exe: &Path, bundle: &Bundle, dir: &Path, answers: &Answers) -> bool {
+/// Install: this copy goes to `dir` with its programs, the desktop shortcuts that are missing and
+/// the installed-apps entry; then the installed copy starts (and shows its welcome). True if this
+/// copy should run instead (copying failed).
+fn install(exe: &Path, bundle: &Bundle, dir: &Path) -> bool {
     let installed = dir.join(package::BAR);
     // A failed copy: a copy as built runs from where it is (its programs are beside it); the one
     // file says nothing was changed and does not run (an outside review of 2026-11-18).
@@ -1402,43 +1374,15 @@ fn install(exe: &Path, bundle: &Bundle, dir: &Path, answers: &Answers) -> bool {
             return failed(&e);
         }
     };
-    let settings = dir.join("settings.txt");
-    // In the installed folder settings.txt is Bevel95's own and is written (its mark put back if
-    // it was removed); one that cannot be read, or is read-only, is kept, and then Setup says the
-    // answers were not saved instead of reporting them as written (the fourth safety review of
-    // 2026-11-18, C1).
-    let written = state_file::change_settings(&settings, |text| answers.settings(text));
-    if let Err(e) = &written
-        && !state_file::already_logged(e)
-    {
-        log(&format!("setup: could not write settings.txt ({e})"));
-    }
+    // No settings.txt is written (since 2026-12-04): the installed bar's first start shows its
+    // welcome, which writes it at its OK (`welcome_window`).
     let from = if bundle.packed { "from the one file, fingerprints checked" } else { "from the files beside it" };
-    if written.is_ok() {
-        log(&format!(
-            "setup: installed as {} (look {}, style {}, desktop {}, Windows key {}, {from})",
-            path_kind(&installed),
-            answers.era.setting(),
-            answers.style.setting(),
-            if answers.desktop { "yes" } else { "no" },
-            answers.windows_key.setting(),
-        ));
-    } else {
-        log(&format!("setup: installed as {} ({from}); the answers were NOT written into settings.txt", path_kind(&installed)));
-        message(
-            &format!("{NAME} was installed, but your answers could not be saved in its settings.txt, which was kept as it was.\n\nBevel95 Settings can set them later."),
-            MB_OK | MB_ICONWARNING,
-        );
-    }
+    log(&format!("setup: installed as {} ({from}); the welcome asks the rest at the bar's first start", path_kind(&installed)));
     placed.lines.iter().for_each(|line| log(line));
     make_shortcuts(&installed, dir);
-    if answers.start_with_windows {
-        autostart::set_on_for(&installed);
-    }
     write_entry(dir);
     tell_left("installed", &placed.left);
     if start(&installed, dir) {
-        closing_page(Finished::Installed, answers.shown_era(), Depth::TrueColor);
         return false;
     }
     not_started_here(bundle, &format!("{NAME} was installed in\n{}\nbut could not be started.\n\nStart it with the {NAME} shortcut on your desktop.", dir.display()))
@@ -2415,7 +2359,7 @@ mod tests {
         let run = |kind: SetupKind, ids: &'static [i32]| {
             asked.borrow_mut().clear();
             let chosen = ask_plainly(kind, answering(ids));
-            (chosen.map(|c| c.0), asked.borrow().len())
+            (chosen, asked.borrow().len())
         };
         let first = SetupKind::FirstRun;
         assert_eq!(run(first, &[IDYES]), (Some(SetupChoice::Install), 1), "Yes to Install: installed, nothing more asked");
@@ -2533,7 +2477,7 @@ mod tests {
             for packed in [true, false] {
                 let bundle = Bundle { bar: b"MZ bar".to_vec(), programs: start_menu::companions().map(|(_, f)| program(f)).collect(), art: None, packed };
                 SAID.with(|s| s.borrow_mut().clear());
-                let runs = install(&one, &bundle, &dir, &Answers::default());
+                let runs = install(&one, &bundle, &dir);
                 results.push((packed, runs, SAID.with(|s| s.borrow().clone()), fs::read_dir(&dir).map(|d| d.count()).unwrap_or(99)));
             }
         }
@@ -3481,11 +3425,31 @@ mod tests {
         ] {
             assert!(iss.lines().any(|l| l == setting), "{setting}");
         }
-        assert!(!iss.contains("\n[Registry]") && !iss.contains("\n[Run]") && !iss.contains("\n[Icons]") && !iss.contains("\n[InstallDelete]"));
-        for (name, code) in [("Prepared", PREPARED), ("PreparedBarClosed", PREPARED_BAR_CLOSED), ("PrepareCancelled", PREPARE_CANCELLED), ("PrepareCannot", PREPARE_CANNOT)] {
+        assert!(!iss.contains("\n[Registry]") && !iss.contains("\n[Icons]") && !iss.contains("\n[InstallDelete]"));
+        // One [Run] entry: the Finished page's "Start Bevel95", never as the installer's child
+        // (Explorer starts it), never under a silent install.
+        let run: Vec<&str> = iss.split("\n[Run]\n").nth(1).unwrap().split("\n[").next().unwrap().lines().filter(|l| !l.starts_with(';') && !l.trim().is_empty()).collect();
+        assert_eq!(run, [r#"Filename: "{code:StartFile}"; Parameters: "{code:StartParams}"; WorkingDir: "{app}"; Description: "Start Bevel95"; Flags: postinstall nowait skipifsilent; Check: StartOffered"#]);
+        assert!(iss.contains("Result := ExpandConstant('{win}\\explorer.exe');"));
+        for (name, code) in [
+            ("Prepared", PREPARED),
+            ("PreparedBarClosed", PREPARED_BAR_CLOSED),
+            ("PrepareCancelled", PREPARE_CANCELLED),
+            ("PrepareCannot", PREPARE_CANNOT),
+            ("PrepareRefused", PREPARE_REFUSED),
+            ("FinishFailedCode", FINISH_FAILED),
+        ] {
             assert!(iss.contains(&format!("  {name} = {code};")), "{name}");
         }
+        assert!(iss.contains(&format!("BarClass = '{}';", bar::BAR_CLASS)));
         assert!(iss.contains("'--prepare-install \"'") && iss.contains("'--finish-install update'") && iss.contains("'--finish-install first'"));
+        // The review of 2026-12-04: an elevated start refused (M3); a finish that failed is never
+        // reported as installed and gives a non-zero exit code (M1, M2); /SILENT with
+        // /SUPPRESSMSGBOXES is silent for Bevel95's own steps too (S1).
+        assert!(iss.contains("function InitializeSetup: Boolean;") && iss.contains("  if IsAdmin then"));
+        assert!(iss.contains("function GetCustomSetupExitCode: Integer;") && iss.contains("    if Code <> 0 then\n    begin\n      FinishFailed := True;"));
+        assert!(iss.contains("HasParam('/VERYSILENT') or (HasParam('/SILENT') and HasParam('/SUPPRESSMSGBOXES'))"));
+        assert!(iss.contains("#ifdef SetupIcon\n"));
     }
 
     /// `--prepare-install` takes only the installed folder it knows; on a first install it does
@@ -3496,11 +3460,18 @@ mod tests {
     fn preparing_the_install_takes_only_the_installed_folder() {
         let base = std::env::current_exe().unwrap().with_file_name(format!("bevel95-prepare-install-test-{}", std::process::id()));
         let dir = base.join("Bevel95");
-        // Another folder: refused, with words for the installer.
+        // Another folder: refused, nothing written anywhere (the installer has its own words for it;
+        // the review of 2026-12-04, S3), the answer file neither.
         let mut said = PrepareAnswer::default();
-        assert_eq!(prepare_in(&base.join("Elsewhere"), &dir, false, &mut said), PREPARE_CANNOT);
-        assert!(said.lines.iter().any(|l| l == "say Nothing was changed."), "{:?}", said.lines);
+        assert_eq!(prepare_in(&base.join("Elsewhere"), &dir, false, &mut said), PREPARE_REFUSED);
+        assert!(said.lines.is_empty(), "{:?}", said.lines);
         assert!(!base.exists(), "nothing written");
+        let answer = std::env::temp_dir().join(format!("bevel95-prepare-answer-test-{}", std::process::id()));
+        fs::write(&answer, b"someone's file").unwrap();
+        let args: Vec<String> = ["--prepare-install", &base.join("Elsewhere").display().to_string(), &answer.display().to_string()].map(String::from).to_vec();
+        assert_eq!(prepare_install(&args), PREPARE_REFUSED);
+        assert_eq!(fs::read(&answer).unwrap(), b"someone's file", "a refused call writes nothing, not the answer file either");
+        let _ = fs::remove_file(&answer);
         // A first install (%LOCALAPPDATA% is there, Bevel95's folder not yet): nothing to do, nothing written.
         fs::create_dir_all(&base).unwrap();
         let mut said = PrepareAnswer::default();
@@ -3525,6 +3496,23 @@ mod tests {
         let file = base.join("prepare-answer");
         said.write(&file).unwrap();
         assert_eq!(fs::read(&file).unwrap(), "\u{feff}left calculator.exe\r\nsay One.\r\nsay \r\nsay Two.\r\n".as_bytes());
+        // A redirected folder (a junction to another place, such as a portable copy's) is refused,
+        // as Setup's own `stage` refused it (S4); so is a redirected programs folder.
+        let other = base.join("Portable copy");
+        fs::create_dir_all(&other).unwrap();
+        let link = base.join("Linked");
+        let made = bevel_winkit::quiet::command("cmd.exe").args(["/c", "mklink", "/J"]).arg(&link).arg(&other).stdout(std::process::Stdio::null()).status();
+        assert!(made.is_ok_and(|s| s.success()), "a junction made");
+        assert!(folder_refused(&link, &link), "the folder itself redirected");
+        assert!(!folder_refused(&dir, &dir), "a plain folder");
+        fs::remove_dir_all(dir.join("programs")).unwrap();
+        let made = bevel_winkit::quiet::command("cmd.exe").args(["/c", "mklink", "/J"]).arg(dir.join("programs")).arg(&other).stdout(std::process::Stdio::null()).status();
+        assert!(made.is_ok_and(|s| s.success()));
+        assert!(folder_refused(&dir, &dir), "its programs folder redirected");
+        let mut said = PrepareAnswer::default();
+        assert_eq!(prepare_in(&dir, &dir, true, &mut said), PREPARE_REFUSED);
+        fs::remove_dir(dir.join("programs")).unwrap();
+        fs::remove_dir(&link).unwrap();
         fs::remove_dir_all(&base).unwrap();
     }
 }

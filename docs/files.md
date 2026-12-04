@@ -26,7 +26,9 @@ so does the folder then.
   fingerprint before it says so; nothing else reads them. The next update that leaves no program
   behind takes them away, and so does Remove.
 - `settings.txt`: the look, the size and every other setting (Bevel95 Settings and Taskbar
-  Properties change it; it explains each line). Edit it in Notepad if you like and save it as UTF-8. A
+  Properties change it; it explains each line). It is first written when the welcome window of the
+  first start is closed with OK (until then Bevel95 shows the welcome at every start); a new portable
+  copy's has the line `welcome = show`, which that OK takes away. Edit it in Notepad if you like and save it as UTF-8. A
   file Bevel95 cannot read (UTF-16, say) is left exactly as it is: Bevel95 runs on its defaults
   until it can read it again, and saves no setting into it. Two lines are yours only, written by
   no window: `icon_style = modern` shows today's programs' icons as Windows draws them instead of

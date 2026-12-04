@@ -112,6 +112,14 @@ fn about() -> Framebuffer {
     xp(&mut bevel_core::about::AboutWindow::new(Era::Win2000, "1a2b3c4"), None)
 }
 
+/// The first-launch welcome over a bar in XP's style (2026-12-04): XP chosen, size 2×.
+fn welcome() -> Framebuffer {
+    use bevel_core::welcome::{Answers, Welcome, WelcomeWindow};
+    let (regular, _) = fonts();
+    let answers = Answers { style: bevel_core::theme::BarStyle::Xp, ..Answers::default() };
+    xp(&mut WelcomeWindow::new(Welcome::new(answers, bevel_core::scale::Scale::whole(2)), &regular), None)
+}
+
 fn question() -> Framebuffer {
     use bevel_core::paint_app::question::SaveQuestion;
     xp(&mut SaveQuestion::new(Era::Win2000, "The text in the Untitled file has changed.\n\nDo you want to save the changes?", false).titled("Notepad"), None)
@@ -202,6 +210,7 @@ fn goldens() -> Vec<(String, Framebuffer)> {
         ("winxp-controls-sol-deck".into(), solitaire(true)),
         ("winxp-controls-about".into(), about()),
         ("winxp-controls-question".into(), question()),
+        ("winxp-controls-welcome".into(), welcome()),
     ];
     for page in 0..6 {
         v.push((format!("winxp-controls-settings-{page}"), settings(page)));
