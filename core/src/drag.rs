@@ -233,29 +233,66 @@ pub struct Made {
 /// outside audit of 2026-12-03). `None`: a step from an `undo.txt` written before proofs were kept
 /// (format 2), or an item that could not be read right after: such a step cannot be proven and
 /// Undo refuses it (`undo_failed`), as an impossible step.
+///
+/// Since the same day's second step, also the item's identity where the volume gives stable ones
+/// (`identity`: NTFS and ReFS, the volume's serial number and the file's ID). With one, the item is
+/// the same whatever its size and time (a file renamed, then edited and saved, is still renamed
+/// back); without (FAT, exFAT, a network drive, an older list) the proof decides as before.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Moved {
     pub now: String,
     pub was: String,
     pub proof: Option<Proof>,
+    pub identity: Option<Identity>,
+}
+
+/// A file's or folder's identity on a volume that keeps it stable (NTFS, ReFS): the volume's serial
+/// number and the file's 128-bit ID, as Windows gives them for an open handle (FILE_ID_INFO).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Identity {
+    pub volume: u64,
+    pub file: u128,
+}
+
+impl Identity {
+    /// As `undo.txt` keeps it: the volume and the file ID in hexadecimal, a colon between.
+    fn to_field(self) -> String {
+        format!("{:016x}:{:032x}", self.volume, self.file)
+    }
+
+    fn from_field(s: &str) -> Option<Identity> {
+        let (v, f) = s.split_once(':')?;
+        Some(Identity { volume: u64::from_str_radix(v, 16).ok()?, file: u128::from_str_radix(f, 16).ok()? })
+    }
 }
 
 impl Moved {
-    /// `now` and `was` with the proof `proof_of` reads of `now` (right after the operation).
-    pub fn proven(now: String, was: String, proof_of: impl Fn(&str) -> Option<Proof>) -> Moved {
-        let proof = proof_of(&now);
-        Moved { now, was, proof }
+    /// `now` and `was` with the proof `proof_of` and the identity `identity_of` read of `now` (right
+    /// after the operation).
+    pub fn proven(
+        now: String,
+        was: String,
+        proof_of: impl Fn(&str) -> Option<Proof>,
+        identity_of: impl Fn(&str) -> Option<Identity>,
+    ) -> Moved {
+        let (proof, identity) = (proof_of(&now), identity_of(&now));
+        Moved { now, was, proof, identity }
     }
 
     /// `now` and `was` without a proof (an older list's step; the tests' steps that are only shown).
     pub fn unproven(now: impl Into<String>, was: impl Into<String>) -> Moved {
-        Moved { now: now.into(), was: was.into(), proof: None }
+        Moved { now: now.into(), was: was.into(), proof: None, identity: None }
     }
 
-    /// Whether the item at `now` is still the one the operation left there: its proof as it is now
-    /// (`now_proof`) equals the one read right after. Without a recorded proof: never.
-    pub fn still_there(&self, now_proof: Option<Proof>) -> bool {
-        self.proof.is_some() && now_proof == self.proof
+    /// Whether the item at `now` is still the one the operation left there: with a recorded
+    /// identity, the item there now has the same (`identity_of`; its size and time do not matter);
+    /// else its proof as it is now (`proof_of`) equals the one read right after. Without either:
+    /// never.
+    pub fn still_there(&self, proof_of: impl Fn(&str) -> Option<Proof>, identity_of: impl Fn(&str) -> Option<Identity>) -> bool {
+        match self.identity {
+            Some(id) => identity_of(&self.now) == Some(id),
+            None => self.proof.is_some() && proof_of(&self.now) == self.proof,
+        }
     }
 }
 
@@ -271,12 +308,12 @@ impl Step {
     }
 
     /// Whether every moved or renamed item of the step is still the one the operation left there
-    /// (`proof_of` reads each as it is now; see `Moved`). Copy and Delete have their own checks:
-    /// true.
-    pub fn items_unchanged(&self, proof_of: impl Fn(&str) -> Option<Proof>) -> bool {
+    /// (`proof_of` and `identity_of` read each as it is now; see `Moved`). Copy and Delete have
+    /// their own checks: true.
+    pub fn items_unchanged(&self, proof_of: impl Fn(&str) -> Option<Proof>, identity_of: impl Fn(&str) -> Option<Identity>) -> bool {
         match self {
-            Step::Move(moved) => moved.iter().all(|m| m.still_there(proof_of(&m.now))),
-            Step::Rename(m) => m.still_there(proof_of(&m.now)),
+            Step::Move(moved) => moved.iter().all(|m| m.still_there(&proof_of, &identity_of)),
+            Step::Rename(m) => m.still_there(&proof_of, &identity_of),
             Step::Copy(_) | Step::Delete(..) => true,
         }
     }
@@ -469,17 +506,22 @@ impl Step {
 
     /// One line of `undo.txt`: the kind, then the fields, tab-separated (no Windows file name holds
     /// a tab). A copy: per copy its path, "file" or "folder", items, bytes and newest change. A move
-    /// (per item) and a rename: now, was, then the proof the same way ("none" 0 0 0 without one).
+    /// (per item) and a rename: now, was, then the proof the same way ("none" 0 0 0 without one),
+    /// then the identity (`Identity::to_field`, or "none"; format 4).
     fn to_line(&self) -> String {
-        let proof = |p: &Option<Proof>| match p {
-            Some(p) => format!("{}\t{}\t{}\t{}", if p.folder { "folder" } else { "file" }, p.items, p.bytes, p.newest),
-            None => String::from("none\t0\t0\t0"),
+        let proof = |m: &Moved| {
+            let p = match &m.proof {
+                Some(p) => format!("{}\t{}\t{}\t{}", if p.folder { "folder" } else { "file" }, p.items, p.bytes, p.newest),
+                None => String::from("none\t0\t0\t0"),
+            };
+            let id = m.identity.map_or_else(|| String::from("none"), Identity::to_field);
+            format!("{p}\t{id}")
         };
         match self {
             Step::Move(moved) => {
                 let mut s = String::from("move");
                 for m in moved {
-                    s.push_str(&format!("\t{}\t{}\t{}", m.now, m.was, proof(&m.proof)));
+                    s.push_str(&format!("\t{}\t{}\t{}", m.now, m.was, proof(m)));
                 }
                 s
             }
@@ -492,15 +534,15 @@ impl Step {
                 }
                 s
             }
-            Step::Rename(m) => format!("rename\t{}\t{}\t{}", m.now, m.was, proof(&m.proof)),
+            Step::Rename(m) => format!("rename\t{}\t{}\t{}", m.now, m.was, proof(m)),
             Step::Delete(was, from, until) => {
                 std::iter::once(format!("delete\t{from}\t{until}")).chain(was.iter().cloned()).collect::<Vec<_>>().join("\t")
             }
         }
     }
 
-    /// A step of a line in format `version` (2: moves and renames without proofs; 3: with them).
-    /// `None`: a line that is not one (the list then leaves it out).
+    /// A step of a line in format `version` (2: moves and renames without proofs; 3: with them; 4:
+    /// with their identity too). `None`: a line that is not one (the list then leaves it out).
     fn from_line(line: &str, version: u32) -> Option<Step> {
         let mut f = line.split('\t');
         let kind = f.next()?;
@@ -515,11 +557,20 @@ impl Step {
             };
             Some(Some(Proof { folder, items: c[1].parse().ok()?, bytes: c[2].parse().ok()?, newest: c[3].parse().ok()? }))
         };
-        // Fields per moved item: now and was, then the proof's four from format 3 on.
-        let per = if version >= 3 { 6 } else { 2 };
+        // Fields per moved item: now and was, then the proof's four from format 3 on, the identity
+        // from format 4 on.
+        let per = match version {
+            4.. => 7,
+            3 => 6,
+            _ => 2,
+        };
         let moved = |c: &[String]| -> Option<Moved> {
             let proof = if version >= 3 { proof_of(&c[2..6])? } else { None };
-            Some(Moved { now: c[0].clone(), was: c[1].clone(), proof })
+            let identity = match (version >= 4).then(|| c[6].as_str()) {
+                None | Some("none") => None,
+                Some(field) => Some(Identity::from_field(field)?),
+            };
+            Some(Moved { now: c[0].clone(), was: c[1].clone(), proof, identity })
         };
         let step = match kind {
             "move" if !rest.is_empty() && rest.len().is_multiple_of(per) => {
@@ -546,7 +597,10 @@ impl Step {
 /// its moves and renames come without a proof, stay on the list in their place (so Undo never
 /// reaches past them to an older step), and are refused when Undo comes to them. A file with
 /// neither header is of the oldest format, whose steps cannot be proven: they are dropped.
-const UNDO_HEADER: &str = "bevel95 undo 3";
+/// Format 4 (the same day's second step) adds each moved or renamed item's identity (`Identity`); a
+/// format-3 file still loads, its steps without one, proven by size and time as before.
+const UNDO_HEADER: &str = "bevel95 undo 4";
+const UNDO_HEADER_3: &str = "bevel95 undo 3";
 const UNDO_HEADER_2: &str = "bevel95 undo 2";
 
 /// What Undo can take back, the newest last. Shared by the desktop and every folder window (the
@@ -561,7 +615,8 @@ impl UndoList {
     pub fn parse(text: &str) -> UndoList {
         let mut lines = text.lines();
         let version = match lines.next().map(str::trim_end) {
-            Some(UNDO_HEADER) => 3,
+            Some(UNDO_HEADER) => 4,
+            Some(UNDO_HEADER_3) => 3,
             Some(UNDO_HEADER_2) => 2,
             _ => return UndoList::default(),
         };
@@ -875,33 +930,60 @@ mod tests {
     fn moves_and_renames_carry_their_proof() {
         let file = Proof { folder: false, items: 1, bytes: 12, newest: 1_800_000_000_000 };
         let folder = Proof { folder: true, items: 3, bytes: 40, newest: 7 };
-        let rn = Step::Rename(Moved { now: "C:\\t\\b.txt".into(), was: "C:\\t\\a.txt".into(), proof: Some(file) });
+        let no_id = |_: &str| None;
+        let rn = Step::Rename(Moved { now: "C:\\t\\b.txt".into(), was: "C:\\t\\a.txt".into(), proof: Some(file), identity: None });
         let mv = Step::Move(vec![
-            Moved { now: "D:\\d\\F".into(), was: "C:\\t\\F".into(), proof: Some(folder) },
-            Moved { now: "D:\\d\\a.txt".into(), was: "C:\\t\\a.txt".into(), proof: None },
+            Moved { now: "D:\\d\\F".into(), was: "C:\\t\\F".into(), proof: Some(folder), identity: None },
+            Moved { now: "D:\\d\\a.txt".into(), was: "C:\\t\\a.txt".into(), proof: None, identity: None },
         ]);
         let list = UndoList { steps: vec![rn.clone(), mv.clone()] };
         let text = list.to_text();
-        assert!(text.starts_with("bevel95 undo 3\n"), "{text}");
-        assert!(text.contains("rename\tC:\\t\\b.txt\tC:\\t\\a.txt\tfile\t1\t12\t1800000000000\n"), "{text}");
-        assert!(text.contains("\tnone\t0\t0\t0"), "{text}");
+        assert!(text.starts_with("bevel95 undo 4\n"), "{text}");
+        assert!(text.contains("rename\tC:\\t\\b.txt\tC:\\t\\a.txt\tfile\t1\t12\t1800000000000\tnone\n"), "{text}");
+        assert!(text.contains("\tnone\t0\t0\t0\tnone"), "{text}");
         assert_eq!(UndoList::parse(&text), list, "read back with the proofs");
         // As it was: undone. Another file put in its place (another size or time): refused.
-        assert!(rn.items_unchanged(|_| Some(file)));
-        assert!(!rn.items_unchanged(|_| Some(Proof { bytes: 13, ..file })), "a replacement of another size");
-        assert!(!rn.items_unchanged(|_| Some(Proof { newest: file.newest + 1, ..file })), "a replacement of another time");
-        assert!(!rn.items_unchanged(|_| None), "gone or unreadable");
+        assert!(rn.items_unchanged(|_| Some(file), no_id));
+        assert!(!rn.items_unchanged(|_| Some(Proof { bytes: 13, ..file }), no_id), "a replacement of another size");
+        assert!(!rn.items_unchanged(|_| Some(Proof { newest: file.newest + 1, ..file }), no_id), "a replacement of another time");
+        assert!(!rn.items_unchanged(|_| None, no_id), "gone or unreadable");
         // A move with one item without a proof: never wholly proven.
-        assert!(!mv.items_unchanged(|p| if p.ends_with('F') { Some(folder) } else { Some(file) }));
+        assert!(!mv.items_unchanged(|p| if p.ends_with('F') { Some(folder) } else { Some(file) }, no_id));
         // Format 2: moves and renames load without proofs, in their place.
         let old = UndoList::parse("bevel95 undo 2\nrename\tC:\\t\\b\tC:\\t\\a\nmove\tC:\\B\\a\tC:\\A\\a\ncopy\tC:\\t\\a - Copy.txt\tfile\t1\t5\t9\n");
         assert_eq!(old.steps.len(), 3);
         assert_eq!(old.steps[0], Step::renamed_unproven("C:\\t\\b".into(), "C:\\t\\a".into()));
         assert_eq!(old.steps[1], Step::moved_unproven(vec![("C:\\B\\a".into(), "C:\\A\\a".into())]));
-        assert!(!old.steps[0].items_unchanged(|_| Some(file)) && !old.steps[1].items_unchanged(|_| Some(file)), "refused: no proof");
-        assert!(old.steps[2].items_unchanged(|_| None), "a copy has its own check");
+        assert!(!old.steps[0].items_unchanged(|_| Some(file), no_id) && !old.steps[1].items_unchanged(|_| Some(file), no_id), "refused: no proof");
+        assert!(old.steps[2].items_unchanged(|_| None, no_id), "a copy has its own check");
         // A format-3 rename of two fields only is not one.
         assert_eq!(UndoList::parse("bevel95 undo 3\nrename\tC:\\t\\b\tC:\\t\\a\n").steps, Vec::new());
+    }
+
+    /// The same day's second step: where the volume gives stable identities the item's is kept, and
+    /// Undo takes back the same item whatever its size and time (renamed, then edited and saved);
+    /// another item put in its place (another identity) is refused although its size and time fit.
+    /// A format-3 list still loads: its steps have no identity and are proven by size and time.
+    #[test]
+    fn moves_and_renames_carry_their_identity() {
+        let file = Proof { folder: false, items: 1, bytes: 12, newest: 1_800_000_000_000 };
+        let id = Identity { volume: 0x1234_ABCD, file: 0x00FF_0000_0000_0000_0000_0000_0000_0042 };
+        let rn = Step::Rename(Moved { now: "C:\\t\\b.txt".into(), was: "C:\\t\\a.txt".into(), proof: Some(file), identity: Some(id) });
+        let list = UndoList { steps: vec![rn.clone()] };
+        let text = list.to_text();
+        assert!(text.contains("\t000000001234abcd:00ff0000000000000000000000000042\n"), "{text}");
+        assert_eq!(UndoList::parse(&text), list, "read back with the identity");
+        let edited = Proof { bytes: 40, newest: file.newest + 9, ..file };
+        assert!(rn.items_unchanged(|_| Some(edited), |_| Some(id)), "edited since: the same file");
+        assert!(!rn.items_unchanged(|_| Some(file), |_| Some(Identity { file: 7, ..id })), "another file of the same size and time");
+        assert!(!rn.items_unchanged(|_| Some(file), |_| None), "gone, or its identity cannot be read");
+        // Format 3: no identity, the proof decides.
+        let three = UndoList::parse("bevel95 undo 3\nrename\tC:\\t\\b.txt\tC:\\t\\a.txt\tfile\t1\t12\t1800000000000\n");
+        assert_eq!(three.steps, vec![Step::Rename(Moved { now: "C:\\t\\b.txt".into(), was: "C:\\t\\a.txt".into(), proof: Some(file), identity: None })]);
+        assert!(three.steps[0].items_unchanged(|_| Some(file), |_| Some(id)));
+        assert!(!three.steps[0].items_unchanged(|_| Some(edited), |_| Some(id)), "format 3: an edited file is refused, as before");
+        // A malformed identity makes the line not one.
+        assert_eq!(UndoList::parse("bevel95 undo 4\nrename\tC:\\t\\b\tC:\\t\\a\tfile\t1\t1\t1\tzz:1\n").steps, Vec::new());
     }
 
     /// A folder `C:\t` holding `a.txt` and the folder `F`; `D:\d` holding `F` (another `F`).

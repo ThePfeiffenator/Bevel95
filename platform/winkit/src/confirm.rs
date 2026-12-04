@@ -31,7 +31,7 @@ enum Pending {
     EmptyRecycleBin,
     /// Undo Copy: the copies still as they were made go to the Recycle Bin; then the look's
     /// message names those changed since (left), where the question was.
-    UndoCopy(Vec<bevel_core::drag::Made>, Vec<String>, Option<Box<Place>>, crate::undo::Asking),
+    UndoCopy(Vec<bevel_core::drag::Made>, Vec<String>, Option<Box<Place>>, Box<crate::undo::Asking>),
     /// The asker's own action (`ask_then`), carried out on this thread after Yes.
     Then(Box<dyn FnOnce()>),
     /// The asker's two actions (`ask_choice`): the first after Yes, the second after any other
@@ -75,7 +75,7 @@ impl Hosted for ConfirmHost {
             Some(Pending::Delete(targets)) => file_ops::delete(targets),
             Some(Pending::EmptyRecycleBin) => file_ops::empty_recycle_bin(),
             Some(Pending::UndoCopy(take, left, place, asking)) => {
-                crate::undo::delete_copies(take, !left.is_empty(), asking);
+                crate::undo::delete_copies(take, !left.is_empty(), *asking);
                 if let Some(place) = place.filter(|_| !left.is_empty()).map(|p| *p) {
                     let (title, text) = bevel_core::drag::copies_left(place.era, &left);
                     show_message(place, &title, &text);
@@ -394,7 +394,7 @@ fn undo_known(place: Place, plan: Option<crate::undo::Plan>) {
                 several => Question::EmptySeveral(several.len()),
             };
             let again = place.again().map(Box::new);
-            ask(place, question, Pending::UndoCopy(take, left, again, asking), false);
+            ask(place, question, Pending::UndoCopy(take, left, again, Box::new(asking)), false);
         }
         Some(crate::undo::Plan::Failed(step)) => {
             let (title, text) = bevel_core::drag::undo_failed(place.era, &step);

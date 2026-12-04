@@ -318,7 +318,9 @@ mod tests {
     #[test]
     fn the_finishing_mark_is_seen_by_process() {
         let me = std::process::id();
-        assert!(!is_finishing(me), "no mark before it is put up");
+        // (Not "no mark before it is put up" for this process: a file job another test runs at the
+        // same time in this process holds the same mark while it runs, so that check raced.)
+        assert!(!is_finishing(me ^ 0x80), "no mark for a process that put none up");
         mark_finishing();
         assert!(is_finishing(me));
         assert!(!is_finishing(me ^ 0x40), "another process's number");

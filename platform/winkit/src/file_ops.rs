@@ -396,7 +396,8 @@ fn move_recorded_with(from: &[&Path], dir: &Path, op: impl FnOnce() -> Result<bo
     }
     // Each with what it is like now, right after the move: Undo takes back only the same item
     // (an outside audit of 2026-12-03).
-    let moved: Vec<Moved> = pairs.into_iter().map(|(now, was)| Moved::proven(now, was, crate::undo::proof_of)).collect();
+    let moved: Vec<Moved> =
+        pairs.into_iter().map(|(now, was)| Moved::proven(now, was, crate::undo::proof_of, crate::undo::identity_of)).collect();
     (r, recorded(&plan, (!moved.is_empty()).then_some(Step::Move(moved))))
 }
 
@@ -542,7 +543,7 @@ fn rename_recorded(old: &Path, new: &Path, op: impl FnOnce() -> Result<bool, i32
     let file_name = |p: &Path| p.file_name().map(|x| x.to_string_lossy().into_owned());
     // The step with what the item is like right after the rename: Undo renames back only the same
     // item (an outside audit of 2026-12-03).
-    let step = |n: String, o: String| Recorded::Step(Step::Rename(Moved::proven(n, o, crate::undo::proof_of)));
+    let step = |n: String, o: String| Recorded::Step(Step::Rename(Moved::proven(n, o, crate::undo::proof_of, crate::undo::identity_of)));
     let left = if o == n {
         Recorded::Nothing
     } else if case_only {
@@ -1492,7 +1493,12 @@ mod tests {
             Err(FAILED)
         });
         // With the proof of the renamed file, read right after (an outside audit of 2026-12-03).
-        let proven = |now: &Path, was: &Path| Moved { now: s(now), was: s(was), proof: crate::undo::proof_of(&s(now)) };
+        let proven = |now: &Path, was: &Path| Moved {
+            now: s(now),
+            was: s(was),
+            proof: crate::undo::proof_of(&s(now)),
+            identity: crate::undo::identity_of(&s(now)),
+        };
         assert_eq!(left, Recorded::Step(Step::Rename(proven(&new, &old))));
         assert!(proven(&new, &old).proof.is_some_and(|p| !p.folder && p.bytes == "Bevel95 test ren a.txt".len() as u64));
         let (_, left) = rename_recorded(&new, &old, || Err(FAILED));

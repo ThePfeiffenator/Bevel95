@@ -23,7 +23,7 @@ use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 
-use bevel_core::drag::{Made, Proof, Recorded, Step, UndoList};
+use bevel_core::drag::{Identity, Made, Proof, Recorded, Step, UndoList};
 use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, WAIT_ABANDONED, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::System::Threading::{
@@ -589,16 +589,58 @@ pub fn proof_of(path: &str) -> Option<Proof> {
     Some(proof)
 }
 
-/// Whether `step` can be taken back as things are on the disk now (Delete is checked against
-/// the Recycle Bin when it is carried out). A moved or renamed item must still be the one the
-/// operation left there (its proof, read right after, equals what is there now: an outside audit of
-/// 2026-12-03); a step without a proof (an `undo.txt` of format 2) cannot be proven and is refused.
-pub fn possible(step: &Step) -> bool {
-    possible_with(step, proof_of)
+/// The identity of the item at `path` (`bevel_core::drag::Identity`) where its volume keeps it
+/// stable: on NTFS and ReFS the volume's serial number and the file's ID (FILE_ID_INFO), which a
+/// rename, a move within the volume and an edit keep. `None` on any other file system (FAT, exFAT,
+/// a network drive's), when nothing is there, or when it cannot be opened: Undo then proves the
+/// item by its size and time (`proof_of`). The item is opened for its attributes only, with every
+/// sharing flag, and closed at once; a link is not followed.
+pub fn identity_of(path: &str) -> Option<Identity> {
+    use windows_sys::Win32::Storage::FileSystem::{
+        CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE,
+        FILE_SHARE_READ, FILE_SHARE_WRITE, FileIdInfo, GetFileInformationByHandleEx, GetVolumeInformationByHandleW, OPEN_EXISTING,
+    };
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    let w = crate::util::wide(path);
+    // SAFETY: a null-terminated path; the handle is checked and closed before returning; the
+    // buffers are ours and their sizes are given.
+    unsafe {
+        let h = CreateFileW(
+            w.as_ptr(),
+            FILE_READ_ATTRIBUTES,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            null(),
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+            null_mut(),
+        );
+        if h == INVALID_HANDLE_VALUE || h.is_null() {
+            return None;
+        }
+        let mut fs = [0u16; 32];
+        let named = GetVolumeInformationByHandleW(h, null_mut(), 0, null_mut(), null_mut(), null_mut(), fs.as_mut_ptr(), fs.len() as u32) != 0;
+        let fs_name = String::from_utf16_lossy(&fs[..fs.iter().position(|&c| c == 0).unwrap_or(fs.len())]);
+        let stable = named && (fs_name.eq_ignore_ascii_case("NTFS") || fs_name.eq_ignore_ascii_case("ReFS"));
+        let mut info: FILE_ID_INFO = std::mem::zeroed();
+        let read = stable
+            && GetFileInformationByHandleEx(h, FileIdInfo, (&raw mut info).cast::<c_void>(), size_of::<FILE_ID_INFO>() as u32) != 0;
+        CloseHandle(h);
+        let file = u128::from_le_bytes(info.FileId.Identifier);
+        (read && file != 0).then_some(Identity { volume: info.VolumeSerialNumber, file })
+    }
 }
 
-/// `possible`, with `proof` reading what an item is like now.
-fn possible_with(step: &Step, proof: impl Fn(&str) -> Option<Proof>) -> bool {
+/// Whether `step` can be taken back as things are on the disk now (Delete is checked against
+/// the Recycle Bin when it is carried out). A moved or renamed item must still be the one the
+/// operation left there (its identity, or else its proof, read right after, equals what is there
+/// now: an outside audit of 2026-12-03); a step without either (an `undo.txt` of format 2) cannot
+/// be proven and is refused.
+pub fn possible(step: &Step) -> bool {
+    possible_with(step, proof_of, identity_of)
+}
+
+/// `possible`, with `proof` and `identity` reading what an item is like now.
+fn possible_with(step: &Step, proof: impl Fn(&str) -> Option<Proof>, identity: impl Fn(&str) -> Option<Identity>) -> bool {
     let places = match step {
         Step::Move(moved) => !moved.is_empty() && moved.iter().all(|m| exists(&m.now) && !exists(&m.was)),
         Step::Rename(m) => exists(&m.now) && (!exists(&m.was) || m.now.eq_ignore_ascii_case(&m.was)),
@@ -608,7 +650,7 @@ fn possible_with(step: &Step, proof: impl Fn(&str) -> Option<Proof>) -> bool {
     if !places {
         return false;
     }
-    if !step.items_unchanged(proof) {
+    if !step.items_unchanged(proof, identity) {
         log(&format!("Undo {}: an item there now is not the one the operation left (changed or put there since, or no proof kept)", step.word()));
         return false;
     }
@@ -738,7 +780,7 @@ fn undo_at(path: &Path, mark: &str, proof: impl Fn(&str) -> Option<Proof>, only_
         // The list could not be saved without the step: it is not carried out.
         Taken::NotSaved(step) => return step.map(Plan::Failed),
     };
-    if !possible_with(&step, &proof) {
+    if !possible_with(&step, &proof, identity_of) {
         log(&format!("Undo {}: cannot be done (an item is gone or its old place is taken)", step.word()));
         return Some(Plan::Failed(step));
     }
@@ -1053,32 +1095,75 @@ pub(crate) mod tests {
         let (was, now) = (dir.join("Bevel95 test swap a.txt"), dir.join("Bevel95 test swap b.txt"));
         std::fs::write(&was, b"the person's own words").unwrap();
         std::fs::rename(&was, &now).unwrap();
-        let step = Step::Rename(Moved::proven(s(&now), s(&was), proof_of));
+        let step = Step::Rename(Moved::proven(s(&now), s(&was), proof_of, identity_of));
         assert!(possible(&step), "as the rename left it");
         assert!(!possible(&Step::renamed_unproven(s(&now), s(&was))), "no proof: refused");
         // Another program puts another file under the new name.
         std::fs::remove_file(&now).unwrap();
         std::fs::write(&now, b"something else entirely, longer").unwrap();
         assert!(!possible(&step), "a replacement is never renamed back");
-        // A move the same way: the folder moved, then one file inside it changed.
+        // The same by size and time alone (a volume without identities): refused too.
+        let by_size = Step::Rename(Moved { identity: None, ..Moved::proven(s(&now), s(&was), proof_of, |_| None) });
+        std::fs::remove_file(&now).unwrap();
+        std::fs::write(&now, b"another one again, of another length").unwrap();
+        assert!(!possible(&by_size), "a replacement is never renamed back by size and time either");
+        // A move the same way: the folder moved, then replaced by another folder of the same name.
         let (from, into) = (dir.join("Bevel95 test swap folder"), dir.join("Bevel95 test swap into"));
         std::fs::create_dir_all(&from).unwrap();
         std::fs::create_dir_all(&into).unwrap();
         std::fs::write(from.join("Bevel95 test inside.txt"), b"x").unwrap();
         let moved_to = into.join("Bevel95 test swap folder");
         std::fs::rename(&from, &moved_to).unwrap();
-        let mv = Step::Move(vec![Moved::proven(s(&moved_to), s(&from), proof_of)]);
+        let mv = Step::Move(vec![Moved::proven(s(&moved_to), s(&from), proof_of, identity_of)]);
         assert!(possible(&mv));
+        // Its contents changed: the same folder (its identity), still taken back.
         std::fs::write(moved_to.join("Bevel95 test inside.txt"), b"xyz").unwrap();
-        assert!(!possible(&mv), "changed since the move: refused");
+        assert!(possible(&mv), "the same folder, edited inside: taken back");
+        std::fs::remove_dir_all(&moved_to).unwrap();
+        std::fs::create_dir_all(&moved_to).unwrap();
+        std::fs::write(moved_to.join("Bevel95 test inside.txt"), b"xyz").unwrap();
+        assert!(!possible(&mv), "another folder put there: refused");
         // Unswapped: carried out, renamed back.
         let (was2, now2) = (dir.join("Bevel95 test keep a.txt"), dir.join("Bevel95 test keep b.txt"));
         std::fs::write(&was2, b"kept").unwrap();
         std::fs::rename(&was2, &now2).unwrap();
-        let step = Step::Rename(Moved::proven(s(&now2), s(&was2), proof_of));
+        let step = Step::Rename(Moved::proven(s(&now2), s(&was2), proof_of, identity_of));
         assert!(possible(&step));
         carry_out(&dir.join("undo.txt"), step);
         assert!(was2.exists() && !now2.exists(), "renamed back");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The same day's second step: on a volume with stable identities (the test folder is on NTFS)
+    /// a file renamed, then edited and saved, is still renamed back (its size and time changed, its
+    /// identity did not); a file put in its place from outside, even of the same size, is refused.
+    #[test]
+    fn undo_follows_the_identity_where_the_volume_keeps_it() {
+        let dir = scratch3("identity");
+        let s = |p: &Path| p.to_string_lossy().into_owned();
+        let (was, now) = (dir.join("Bevel95 test id a.txt"), dir.join("Bevel95 test id b.txt"));
+        std::fs::write(&was, b"first words").unwrap();
+        std::fs::rename(&was, &now).unwrap();
+        let step = Step::Rename(Moved::proven(s(&now), s(&was), proof_of, identity_of));
+        let Step::Rename(m) = &step else { unreachable!() };
+        assert!(m.identity.is_some(), "the test folder's volume keeps identities (NTFS)");
+        // Edited and saved in place: another size and time.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&now, b"first words, and many more written later").unwrap();
+        assert_ne!(proof_of(&s(&now)), m.proof, "the size and time changed");
+        assert!(possible(&step), "the same file: Undo works");
+        carry_out(&dir.join("undo.txt"), step);
+        assert!(was.exists() && !now.exists(), "renamed back");
+        // Renamed again, then swapped from outside for a file of the same size.
+        std::fs::rename(&was, &now).unwrap();
+        let step = Step::Rename(Moved::proven(s(&now), s(&was), proof_of, identity_of));
+        let len = std::fs::metadata(&now).unwrap().len() as usize;
+        let other = dir.join("Bevel95 test id other.txt");
+        std::fs::write(&other, vec![b'z'; len]).unwrap();
+        std::fs::remove_file(&now).unwrap();
+        std::fs::rename(&other, &now).unwrap();
+        assert!(!possible(&step), "swapped from outside: refused");
+        assert!(now.exists() && !was.exists(), "nothing was renamed");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1421,7 +1506,7 @@ pub(crate) mod tests {
         a.join().unwrap();
         b.join().unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.starts_with("bevel95 undo 3\n"), "a whole file");
+        assert!(text.starts_with("bevel95 undo 4\n"), "a whole file");
         let list = UndoList::parse(&text);
         assert_eq!(list.steps.len(), 40, "all 40 steps are in the list");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no temporary file is left");
