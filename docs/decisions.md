@@ -11193,6 +11193,14 @@ file window, the panic rule) are described under "Notepad", "Repairs after the r
   ending and an existing bitmap are written as before (`files::not_a_bitmap`, read on the Save As window's own
   thread; test `files::tests::save_as_writes_only_over_a_bitmap`). Finding 2 (shared with Notepad): see
   "Notepad", the repairs of 2026-12-02.
+- **A bitmap keeps its print size (2026-12-03, an outside audit)**: Save always wrote 3780 pixels per meter (96
+  dpi), so a 300 dpi scan saved by Paint changed its print size. Now a picture opened from a bitmap keeps that
+  file's own header fields (`bmp::resolution_of`: biXPelsPerMeter and biYPelsPerMeter of any BITMAPINFOHEADER or
+  later, kept exactly, 0 included; read in `files::read_as`, `PaintWindow::resolution`), and Save and Save As write
+  them back (`bmp::write24_at`); a new picture, File > New, or a picture opened from a JPEG, PNG, GIF or an OS/2
+  bitmap gets 96 dpi as before; the clipboard's copy and Copy To stay at 96 dpi. Attributes shows no resolution (its
+  Inches and Cm are grayed: not built), so nothing there changes. Tests: `bmp::tests::a_bitmaps_print_size_is_kept`,
+  `paint_app::tests::the_print_size_follows_the_picture`. Paint's Cut: see "Notepad", the Cut repair of 2026-12-03.
 ## Notepad (2026-12-01; the owner: "we should get agents tracing basic notepad (single font / size, single format)")
 
 Windows 98's NOTEPAD.EXE 4.10.1998 first, with one font at one size (the look's own) and one file format. The
@@ -11510,6 +11518,20 @@ The reader's findings (`private/review/paint-notepad-review.md`); Paint's own on
     a stamp that cannot be read before saving refuses with a plain message ("cannot tell whether another program
     changed it ... has not been changed"); one that cannot be read back after saving is tried five more times and
     then said ("will not notice if another program changes it before the next Save").
+- **Cut takes the text away only once the clipboard holds it (2026-12-03, an outside audit)**: Notepad's Cut
+  removed the selection before the host had tried to write the clipboard, so a write that failed (another program
+  holding the clipboard) lost the text. The same order was in every one-line field of the core (`edit::Edit`: the
+  rename boxes, the address bars, Quick Search, Run, Help's fields, the dialogs) and in Paint's Cut. Now the host
+  installs a clipboard writer for its thread (`edit::set_clipboard_writer`, `edit::write_clipboard`; the kit's
+  `kit_proc` for every kit window taking input, with the program window as the clipboard's owner, `kit::cut_for`
+  for the classic desktop's rename box), and a Cut writes FIRST: written, the text goes (`Done::Changed`, no
+  `Effect::Copy` left: the clipboard holds it already); not written, nothing is taken away and nothing is said
+  (the original Notepad's behaviour then is not known; nothing to undo). Copy is unchanged. A thread without a
+  writer (the core's tests) hands the text over as before. Paint (`programs/paint/src/main.rs`) runs Cut only after
+  `clipboard::set_dib` said the picture is there; otherwise the picture is as it was (logged). Tests:
+  `edit::tests::cut_takes_the_text_away_only_once_it_is_on_the_clipboard`,
+  `notepad::window::tests::cut_removes_the_selection_only_once_the_clipboard_holds_it` (the clipboard by seams only;
+  the tests' builds never reach the real one).
 ## Outlook Express (the look, over a play mailbox) (2026-12-01; the owner: "outlook (basics only; i have an idea about how to power the mail stuff)")
 
 Windows 98's Outlook Express 4.72 first, its look and its basic handling, over a mailbox reached only through a
@@ -11796,6 +11818,16 @@ menu entry does); its menu holds only Open. The picture is MSIMN.EXE's 32 x 32 4
   - Finding 14: a message file over 4 MB is not read (`MAX_MESSAGE`); folder counts count only what the list shows;
     temporary files a killed Outlook Express left (`<n>.mail.<pid>.<k>.tmp`, made more than a day ago) are cleared
     when the mailbox opens. Test: `play::tests::nothing_is_written_over_and_only_what_is_listed_counts`.
+- **A message too large is never written (2026-12-03, an outside audit)**: reading refused a message file above
+  `MAX_MESSAGE` (4 MB), but writing never checked, so Save of a huge draft wrote it, deleted the old draft, and the
+  new one could not be opened. Now `PlayStore::text_within` measures the message's text before anything is written
+  or deleted, on every write path (`add_in`: a draft and the Outbox; `write`: a read mark), and refuses with "This
+  message is too large for the play mailbox, which keeps messages of up to 4 MB. Nothing was saved; shorten the
+  message and try again." (PROVISIONAL, Bevel95's own; shown by the compose window as its other save and send
+  failures; a read mark's refusal is only logged, as the store's other refused changes). Save Draft deletes the
+  old draft only after the new one is in place, as before, so the old draft stays and opens. Test:
+  `play::tests::a_message_too_large_is_never_written_and_the_old_draft_stays` (no temporary file left; one just
+  within the limit is kept and opens).
 ## When Bevel95 cannot start (2026-12-02, GitHub issue 16: "nothing opens at all")
 
 A user on Windows 11 Home, Insider 26H2 build 26300.9974, double-clicked both the installer and the

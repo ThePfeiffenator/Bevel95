@@ -1868,6 +1868,7 @@ fn rename_menu(hwnd: HWND, keyboard: bool) {
         return;
     }
     if let bevel_winkit::menu::Outcome::Chosen(i) = outcome {
+        bevel_winkit::kit::cut_for(hwnd);
         let effects = with_state_value(hwnd, |st, font| st.view.update(font, |v| v.rename_menu_chosen::<()>(i))).unwrap_or_default();
         rename_effects(hwnd, &effects);
     }
@@ -2160,6 +2161,9 @@ fn rename_key(hwnd: HWND, msg: u32, wparam: WPARAM) -> bool {
         // Windows' edit box: caret keys, words, Cut, Copy, Paste, Undo, Ctrl+A (brief 95).
         (WM_KEYDOWN, vk) => {
             let mods = bevel_core::kit::Mods { shift, ctrl };
+            // A Cut writes the clipboard first and takes the text away only then (an outside audit
+            // of 2026-12-03).
+            bevel_winkit::kit::cut_for(hwnd);
             let effects = with_state_value(hwnd, |st, font| {
                 st.view.update(font, |v| v.rename_edit_key::<()>(bevel_core::kit::Key::Other(vk), mods).unwrap_or_default())
             })

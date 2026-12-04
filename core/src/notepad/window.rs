@@ -577,12 +577,27 @@ impl NotepadWindow {
         true
     }
 
-    /// Cut or Copy: the selection for the clipboard (Cut takes it away).
+    /// Cut or Copy: the selection for the clipboard. Cut takes it away only once the clipboard holds
+    /// it (an outside audit of 2026-12-03): it writes through the host's writer first
+    /// (`edit::write_clipboard`); not written, nothing is taken away and nothing is said (the
+    /// original Notepad's behaviour then is not known). Without a writer (the tests) the text is
+    /// handed over as before (`Effect::Copy`).
     fn selection_to_clipboard(&mut self, cut: bool) -> Vec<Effect<Part>> {
         if !self.has_selection() || (cut && !self.editable()) {
             return Vec::new();
         }
-        self.copy = Some(self.selected_text());
+        let text = self.selected_text();
+        if cut {
+            match crate::edit::write_clipboard(&text) {
+                Some(true) => {
+                    self.put(vec![String::new()], Kind::Other);
+                    return Vec::new();
+                }
+                Some(false) => return Vec::new(),
+                None => {}
+            }
+        }
+        self.copy = Some(text);
         if cut {
             self.put(vec![String::new()], Kind::Other);
         }

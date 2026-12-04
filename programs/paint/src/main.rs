@@ -249,8 +249,16 @@ fn run(command: Command) {
     // programs (CF_DIB, 24 bits), only when the person asked for it.
     if matches!(command, Command::Cut | Command::Copy) {
         let dib = kit::with::<Paint, _>(|p| p.form.selection_content().map(|s| bevel_core::paint_app::bmp::dib24(&s))).flatten();
-        if let (Some(dib), Some(hwnd)) = (dib, kit::hwnd::<Paint>()) {
-            bevel_winkit::clipboard::set_dib(hwnd, &dib);
+        let written = match (dib, kit::hwnd::<Paint>()) {
+            (Some(dib), Some(hwnd)) => bevel_winkit::clipboard::set_dib(hwnd, &dib),
+            _ => false,
+        };
+        // Cut takes the selection away only once the clipboard holds it (an outside audit of
+        // 2026-12-03): a write that failed (logged by the clipboard) leaves the picture as it was,
+        // without a word, as Notepad's Cut.
+        if command == Command::Cut && !written {
+            log("Paint: Cut left the picture as it was (the clipboard was not written)");
+            return;
         }
     }
     kit::update::<Paint>(|p| {

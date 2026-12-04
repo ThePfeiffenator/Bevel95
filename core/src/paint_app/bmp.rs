@@ -6,8 +6,38 @@
 
 use super::picture::Picture;
 
-/// The file's bytes for `p`.
+/// A bitmap's print size: its header's pixels per meter, across and down (biXPelsPerMeter,
+/// biYPelsPerMeter), kept exactly as read (0 included).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Resolution {
+    pub x: i32,
+    pub y: i32,
+}
+
+impl Resolution {
+    /// 96 dpi, as 98's Paint wrote a new picture: 3780 pixels per meter both ways.
+    pub const DEFAULT: Resolution = Resolution { x: 3780, y: 3780 };
+}
+
+/// The print size in a bitmap file's header (`BM`, then a BITMAPINFOHEADER or a later one: 40
+/// bytes or more), or `None` for any other file (an OS/2 core header has none; a JPEG, PNG or GIF
+/// is no bitmap): then a saved picture gets `Resolution::DEFAULT` (an outside audit of 2026-12-03).
+pub fn resolution_of(bytes: &[u8]) -> Option<Resolution> {
+    let i32_at = |i: usize| bytes.get(i..i + 4).map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    if bytes.get(0..2) != Some(b"BM") || i32_at(14)? < 40 {
+        return None;
+    }
+    Some(Resolution { x: i32_at(38)?, y: i32_at(42)? })
+}
+
+/// The file's bytes for `p`, at 96 dpi (a new picture; the clipboard's copy).
 pub fn write24(p: &Picture) -> Vec<u8> {
+    write24_at(p, Resolution::DEFAULT)
+}
+
+/// The file's bytes for `p` with the print size `r` in its header (a picture opened from a bitmap
+/// keeps its file's own on Save and Save As).
+pub fn write24_at(p: &Picture, r: Resolution) -> Vec<u8> {
     let stride = (p.w as usize * 3).div_ceil(4) * 4;
     let image = stride * p.h as usize;
     let mut out = Vec::with_capacity(54 + image);
@@ -22,8 +52,8 @@ pub fn write24(p: &Picture) -> Vec<u8> {
     out.extend_from_slice(&24u16.to_le_bytes());
     out.extend_from_slice(&0u32.to_le_bytes());
     out.extend_from_slice(&(image as u32).to_le_bytes());
-    out.extend_from_slice(&3780u32.to_le_bytes());
-    out.extend_from_slice(&3780u32.to_le_bytes());
+    out.extend_from_slice(&r.x.to_le_bytes());
+    out.extend_from_slice(&r.y.to_le_bytes());
     out.extend_from_slice(&[0; 8]);
     for y in (0..p.h).rev() {
         let row = out.len();
@@ -247,5 +277,31 @@ mod tests {
         assert_eq!(&b[54 + 18..54 + 24], &[0xFF, 0x80, 0x00, 0, 0, 0]);
         assert_eq!(&b[54 + 48..54 + 51], &[0x00, 0x00, 0xFF], "the top row's first pixel, red");
         assert_eq!(read24(&b), Some(p));
+    }
+
+    /// An outside audit of 2026-12-03: a bitmap's print size is read from its header and written
+    /// back as it was (300 dpi stays 300 dpi; 0 stays 0); a new picture is 96 dpi; a file with an
+    /// OS/2 core header, or no bitmap at all, has none to keep.
+    #[test]
+    fn a_bitmaps_print_size_is_kept() {
+        let p = Picture::new(2, 2, 0xFFFFFF);
+        assert_eq!(resolution_of(&write24(&p)), Some(Resolution::DEFAULT));
+        let dpi300 = Resolution { x: 11811, y: 11811 };
+        let b = write24_at(&p, dpi300);
+        assert_eq!(resolution_of(&b), Some(dpi300));
+        assert_eq!(read24(&b), Some(p.clone()), "the pixels as before");
+        let odd = Resolution { x: 0, y: 2835 };
+        assert_eq!(resolution_of(&write24_at(&p, odd)), Some(odd));
+        // Only the two fields differ from a 96 dpi file.
+        let (a, c) = (write24(&p), write24_at(&p, dpi300));
+        assert!(a.iter().zip(&c).enumerate().all(|(i, (x, y))| x == y || (38..46).contains(&i)));
+        // An OS/2 bitmap (a 12-byte core header) and a JPEG have none.
+        let mut core = b"BM".to_vec();
+        core.extend_from_slice(&[0; 12]);
+        core.extend_from_slice(&12u32.to_le_bytes());
+        core.extend_from_slice(&[0; 32]);
+        assert_eq!(resolution_of(&core), None);
+        assert_eq!(resolution_of(b"\xFF\xD8\xFF\xE0 jpeg"), None);
+        assert_eq!(resolution_of(b"BM"), None, "too short");
     }
 }

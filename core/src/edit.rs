@@ -89,6 +89,29 @@ impl Done {
     }
 }
 
+/// The host's way to put text on the person's clipboard: true when the clipboard holds it.
+pub type ClipboardWriter = fn(&str) -> bool;
+
+thread_local! {
+    /// The host's way to put text on the person's clipboard, for Cut (`set_clipboard_writer`).
+    static WRITER: std::cell::Cell<Option<ClipboardWriter>> = const { std::cell::Cell::new(None) };
+}
+
+/// Installs, for this thread, the host's clipboard writer (true: the clipboard holds the text). A
+/// Cut (a field's, Notepad's) writes through it FIRST and takes the text away only when it was
+/// written (an outside audit of 2026-12-03: the text went before the write was known to have
+/// worked). The control kit's host installs it for every thread with windows of its own.
+pub fn set_clipboard_writer(writer: Option<ClipboardWriter>) {
+    WRITER.with(|w| w.set(writer));
+}
+
+/// Puts `text` on the clipboard through the host's writer: `Some(written)`, or `None` on a thread
+/// without one (the tests): then the caller hands the text over as before (`Done::Copy`,
+/// `Effect::Copy`).
+pub fn write_clipboard(text: &str) -> Option<bool> {
+    WRITER.with(|w| w.get()).map(|write| write(text))
+}
+
 // Windows' virtual keys, as numbers (the core has no Windows types).
 const VK_BACK: u16 = 0x08;
 const VK_END: u16 = 0x23;
@@ -392,9 +415,15 @@ impl Edit {
                     return Done::Nothing;
                 }
                 let text = self.selected_text();
+                // The text goes only once the clipboard holds it (an outside audit of 2026-12-03):
+                // written by the host's writer first; not written, nothing is taken away.
+                let written = write_clipboard(&text);
+                if written == Some(false) {
+                    return Done::Nothing;
+                }
                 self.remember(false);
                 self.remove(s, e);
-                return Done::Copy(text);
+                return if written == Some(true) { Done::Changed } else { Done::Copy(text) };
             }
             Op::Paste => return Done::Paste,
         }
@@ -683,6 +712,39 @@ mod tests {
         // Nothing selected: Copy and Cut do nothing.
         assert_eq!(press(&mut other, b'C', false, true), Done::Nothing);
         assert_eq!(press(&mut other, b'X', false, true), Done::Nothing);
+    }
+
+    /// An outside audit of 2026-12-03: with the host's clipboard writer installed, Cut writes FIRST
+    /// and takes the text away only when the write worked; when it failed, nothing is taken away
+    /// and nothing is reported as changed.
+    #[test]
+    fn cut_takes_the_text_away_only_once_it_is_on_the_clipboard() {
+        thread_local! { static GOT: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) }; }
+        fn refuses(text: &str) -> bool {
+            GOT.with(|g| g.borrow_mut().push(text.to_string()));
+            false
+        }
+        fn takes(text: &str) -> bool {
+            GOT.with(|g| g.borrow_mut().push(text.to_string()));
+            true
+        }
+        let mut e = Edit::new("C:\\WINDOWS");
+        e.select_all();
+        set_clipboard_writer(Some(refuses));
+        assert_eq!(press(&mut e, b'X', false, true), Done::Nothing, "not written: nothing done");
+        assert_eq!(e.text, "C:\\WINDOWS", "the text stays");
+        assert_eq!(e.apply(Op::Cut, false), Done::Nothing, "the menu's Cut too");
+        assert_eq!(e.text, "C:\\WINDOWS");
+        set_clipboard_writer(Some(takes));
+        assert_eq!(press(&mut e, b'X', false, true), Done::Changed, "written by the writer: no Copy for the host");
+        assert_eq!(e.text, "");
+        assert_eq!(GOT.with(|g| g.borrow().clone()), ["C:\\WINDOWS", "C:\\WINDOWS", "C:\\WINDOWS"]);
+        // Copy still goes through the host (`Done::Copy`), never through the writer.
+        let mut c = Edit::new("abc");
+        c.select_all();
+        assert_eq!(press(&mut c, b'C', false, true), Done::Copy("abc".into()));
+        assert_eq!(GOT.with(|g| g.borrow().len()), 3);
+        set_clipboard_writer(None);
     }
 
     #[test]

@@ -259,12 +259,14 @@ fn read_as(path: String, paste: bool) {
             // refused by its size before it is decoded.
             let bytes = picture_file::load_file(Path::new(&reading))?;
             let plain = picture_file::is_plain_bmp24(&bytes);
-            picture_file::read_owned_within(std::borrow::Cow::Owned(bytes), bevel_core::paint_app::settings::MAX_SIDE).map(|p| (p, plain))
+            // A bitmap's own print size, kept on Save and Save As (an outside audit of 2026-12-03).
+            let resolution = bmp::resolution_of(&bytes).unwrap_or(bmp::Resolution::DEFAULT);
+            picture_file::read_owned_within(std::borrow::Cow::Owned(bytes), bevel_core::paint_app::settings::MAX_SIDE).map(|p| (p, plain, resolution))
         },
         move |result| {
             hold(false);
             let refused = match result {
-                Ok((picture, plain)) => match file::canvas_of(picture.width, picture.height, &picture.pixels) {
+                Ok((picture, plain, resolution)) => match file::canvas_of(picture.width, picture.height, &picture.pixels) {
                     Some(canvas) if paste => {
                         kit::update::<Paint>(|p| {
                             p.form.paste_picture(canvas);
@@ -275,6 +277,7 @@ fn read_as(path: String, paste: bool) {
                     Some(canvas) => {
                         kit::update::<Paint>(|p| {
                             p.form.opened(canvas, &path, plain);
+                            p.form.resolution = resolution;
                             p.settings.folder = file::folder_of(&path);
                         });
                         show_title();
@@ -376,9 +379,10 @@ fn other_kind_words(path: &str) -> String {
 fn write(path: String, after: Option<After>) {
     // Everything unfinished is ended first (a Polygon, a Curve, a floating selection, a text box):
     // the file has what the window shows.
+    // With the picture's own print size: an opened bitmap's as its file had it, else 96 dpi.
     let Some(bytes) = kit::with::<Paint, _>(|p| {
         p.form.finish_all();
-        bmp::write24(&p.form.picture)
+        bmp::write24_at(&p.form.picture, p.form.resolution)
     }) else {
         return;
     };

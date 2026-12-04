@@ -453,6 +453,11 @@ pub struct PaintWindow {
     saved_changes: u64,
     /// Save may write into `path` (a 24-bit bitmap, or a file Paint saved itself).
     writable: bool,
+    /// The print size Save writes into the bitmap's header (pixels per meter): a picture opened
+    /// from a bitmap keeps that file's own (`files.rs` sets it after `opened`); a new picture, or
+    /// one opened from another kind of file, gets 96 dpi (an outside audit of 2026-12-03: Save
+    /// always wrote 96 dpi and so changed a bitmap's print size).
+    pub resolution: bmp::Resolution,
     size: (i32, i32),
     maximized: bool,
     active: bool,
@@ -519,6 +524,7 @@ impl PaintWindow {
             path: None,
             saved_changes: 0,
             writable: false,
+            resolution: bmp::Resolution::DEFAULT,
             size: FIRST_WINDOW,
             maximized: false,
             active: true,
@@ -608,6 +614,7 @@ impl PaintWindow {
         self.text_drag = None;
         self.size_list = false;
         self.picture = picture;
+        self.resolution = bmp::Resolution::DEFAULT;
         self.history.clear();
         self.saved_changes = self.history.changes();
         self.name = path.as_deref().map_or_else(|| file::UNTITLED.to_string(), file::title_name);
@@ -2971,6 +2978,26 @@ impl Intersect for Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An outside audit of 2026-12-03: the print size Save writes is the picture's own: 96 dpi for
+    /// a new picture and after File > New or another opened picture; an opened bitmap's own is set
+    /// by the Windows side after `opened` and kept through drawing and Save As.
+    #[test]
+    fn the_print_size_follows_the_picture() {
+        let mut w = PaintWindow::new(Era::Win98, (10, 8));
+        assert_eq!(w.resolution, bmp::Resolution::DEFAULT);
+        let dpi300 = bmp::Resolution { x: 11811, y: 11811 };
+        w.opened(Picture::new(4, 4, 0xFFFFFF), "C:\\x\\photo.bmp", true);
+        w.resolution = dpi300;
+        w.saved_as("C:\\x\\copy.bmp");
+        assert_eq!(w.resolution, dpi300, "kept through Save As");
+        assert_eq!(bmp::resolution_of(&bmp::write24_at(&w.picture, w.resolution)), Some(dpi300));
+        w.new_picture();
+        assert_eq!(w.resolution, bmp::Resolution::DEFAULT, "a new picture: 96 dpi");
+        w.resolution = dpi300;
+        w.opened(Picture::new(4, 4, 0xFFFFFF), "C:\\x\\holiday.jpg", false);
+        assert_eq!(w.resolution, bmp::Resolution::DEFAULT, "another picture opened starts at 96 dpi");
+    }
 
     /// The Polygon closes at a double click into one Undo step (style 2: the inside in the other
     /// color); the Curve ends at its second bend; Esc takes an unfinished one away; the Airbrush

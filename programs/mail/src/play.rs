@@ -21,8 +21,11 @@ pub struct PlayStore {
 }
 
 const EXT: &str = ".mail";
-/// The largest message file the play mailbox reads (finding 14 of the review of 2026-12-02).
+/// The largest message file the play mailbox reads (finding 14 of the review of 2026-12-02), and
+/// since 2026-12-03 also the largest it writes (`text_within`).
 const MAX_MESSAGE: u64 = 4 * 1024 * 1024;
+/// What the play mailbox says of a message too large to keep (PROVISIONAL: Bevel95's own words).
+const TOO_LARGE: &str = "This message is too large for the play mailbox, which keeps messages of up to 4 MB. Nothing was saved; shorten the message and try again.";
 /// How many numbers a new message tries when others take them meanwhile.
 const TRIES: usize = 20;
 static SERIAL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -112,9 +115,22 @@ impl PlayStore {
         StoredMessage::parse(&text).ok_or_else(|| StoreError::new("The message's file is not one the play mailbox can read."))
     }
 
+    /// A message's text, refused before anything is written or deleted when its file would be larger
+    /// than the play mailbox reads back (`MAX_MESSAGE`): a message saved that could not be opened
+    /// again would be lost, and Save Draft deleted the old draft after writing the new (an outside
+    /// audit of 2026-12-03).
+    fn text_within(m: &StoredMessage) -> Result<String, StoreError> {
+        let text = m.to_text();
+        if text.len() as u64 > MAX_MESSAGE {
+            return Err(StoreError::new(TOO_LARGE));
+        }
+        Ok(text)
+    }
+
     /// Writes an existing message's own file again (a read mark): whole or not at all.
     fn write(path: &Path, m: &StoredMessage) -> Result<(), StoreError> {
-        state_file::write_whole(path, m.to_text().as_bytes()).map_err(|e| plain(&e))
+        let text = Self::text_within(m)?;
+        state_file::write_whole(path, text.as_bytes()).map_err(|e| plain(&e))
     }
 
     /// A free name in `dir`: one more than the highest.
@@ -141,11 +157,13 @@ impl PlayStore {
     /// A new message's file in `dir`: written whole under a temporary name, then put in place under
     /// a free number (`place`).
     fn add_in(dir: &Path, m: &StoredMessage) -> Result<String, StoreError> {
+        // The size first: nothing is written for a message the mailbox could not read back.
+        let text = Self::text_within(m)?;
         let temp = dir.join(format!("0{EXT}.{}.{}.tmp", std::process::id(), SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
         let written = (|| {
             use std::io::Write;
             let mut f = std::fs::File::create_new(&temp)?;
-            f.write_all(m.to_text().as_bytes())?;
+            f.write_all(text.as_bytes())?;
             f.sync_all()
         })();
         let placed = written.map_err(|e| plain(&e)).and_then(|()| Self::place(&temp, dir));
@@ -338,6 +356,40 @@ mod tests {
         let listed = s.envelopes(&FolderId("Drafts".into())).unwrap().len();
         assert_eq!(s.folders().unwrap()[4].total, listed);
         assert!(is_leftover("7.mail.1234.5.tmp") && !is_leftover("7.mail.tmp") && !is_leftover("notes.tmp") && !is_leftover("x.mail.1.2.tmp"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// An outside audit of 2026-12-03: a message larger than the mailbox reads back is refused
+    /// before anything is written or deleted, on every path (a draft saved over an older one, the
+    /// Outbox, a read mark), with a plain message; the old draft stays and still opens; no temporary
+    /// file is left. One just within the limit is kept and opens.
+    #[test]
+    fn a_message_too_large_is_never_written_and_the_old_draft_stays() {
+        let root = scratch("too large");
+        let mut s = PlayStore::open(root.clone(), now).unwrap();
+        let small = Draft { to: "a@b".into(), subject: "Hi".into(), body: "the old draft".into(), ..Default::default() };
+        let old = s.save_draft(&small, None).unwrap();
+        let huge = Draft { body: "x".repeat(MAX_MESSAGE as usize + 1), ..small.clone() };
+        let refused = s.save_draft(&huge, Some(&old)).unwrap_err();
+        assert!(refused.0.contains("too large for the play mailbox"), "{}", refused.0);
+        assert_eq!(s.body(&old).unwrap(), "the old draft", "the old draft stays and opens");
+        assert_eq!(s.folders().unwrap()[4].total, 1, "nothing new in Drafts");
+        assert!(s.queue(&huge).is_err(), "the Outbox refuses it too");
+        assert_eq!(s.envelopes(&FolderId("Outbox".into())).unwrap().len(), 0);
+        let leftovers = FolderKind::FIVE.iter().flat_map(|k| std::fs::read_dir(root.join(k.name())).unwrap().flatten()).filter(|e| e.file_name().to_string_lossy().ends_with(".tmp")).count();
+        assert_eq!(leftovers, 0, "no temporary file");
+        // A read mark that would make a file too large is refused too (the file as it was).
+        let path = s.path_of(&old).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let mut m = PlayStore::read(&path).unwrap();
+        m.body = "y".repeat(MAX_MESSAGE as usize);
+        assert!(PlayStore::write(&path, &m).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        // Within the limit: kept, and it opens.
+        let header = s.message_of_draft(&Draft { body: String::new(), ..small.clone() }, true).to_text().len();
+        let fits = Draft { body: "z".repeat(MAX_MESSAGE as usize - header - 64), ..small.clone() };
+        let kept = s.save_draft(&fits, Some(&old)).unwrap();
+        assert_eq!(s.body(&kept).unwrap().len(), fits.body.len());
         let _ = std::fs::remove_dir_all(&root);
     }
 

@@ -1663,6 +1663,27 @@ fn rest_timers<H: Hosted>(hwnd: HWND) {
     }
 }
 
+thread_local! {
+    /// The program window of this thread that last took the person's input (`kit_proc`): the
+    /// clipboard's owner for a Cut.
+    static CUT_OWNER: Cell<usize> = const { Cell::new(0) };
+}
+
+/// The core's clipboard writer for Cut (`bevel_core::edit::set_clipboard_writer`): the text on the
+/// clipboard for the window that took the input, true when it is there. A Cut takes its text away
+/// only then (an outside audit of 2026-12-03). The text is never logged.
+fn cut_writer(text: &str) -> bool {
+    let owner = CUT_OWNER.with(Cell::get);
+    owner != 0 && crate::clipboard::set_text(owner as HWND, text)
+}
+
+/// For a window outside the kit with a field of the core's (the classic desktop's rename box):
+/// a Cut that follows writes the clipboard for `owner` first and takes the text away only then.
+pub fn cut_for(owner: HWND) {
+    CUT_OWNER.with(|o| o.set(owner as usize));
+    bevel_core::edit::set_clipboard_writer(Some(cut_writer));
+}
+
 /// The window procedure of every kit window.
 ///
 /// # Safety
@@ -1680,6 +1701,17 @@ pub unsafe extern "system" fn kit_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpa
         crate::on_top::pos_changed(lparam);
     }
     let kind = WINDOWS.with(|w| w.borrow().iter().find(|s| s.hwnd == hwnd).map(|s| s.kind));
+    // The person's input reaches one of this thread's windows: a Cut it leads to puts its text on
+    // the clipboard for that window's program window (`cut_writer`).
+    if kind.is_some()
+        && matches!(msg, WM_KEYDOWN | WM_SYSKEYDOWN | WM_CHAR | WM_SYSCHAR | WM_LBUTTONDOWN | WM_RBUTTONDOWN | windows_sys::Win32::UI::WindowsAndMessaging::WM_COMMAND)
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GA_ROOTOWNER, GetAncestor};
+        // SAFETY: a plain query of the window Windows is calling about.
+        let root = unsafe { GetAncestor(hwnd, GA_ROOTOWNER) };
+        CUT_OWNER.with(|o| o.set(if root.is_null() { hwnd } else { root } as usize));
+        bevel_core::edit::set_clipboard_writer(Some(cut_writer));
+    }
     let known = kind.and_then(|id| {
         KINDS.with(|k| k.borrow().iter().find(|kind| kind.id == id).map(|kind| (kind.message, kind.look_changed)))
     });

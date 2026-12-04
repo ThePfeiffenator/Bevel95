@@ -35,6 +35,31 @@ fn ctrl(w: &mut NotepadWindow, k: Key) -> Vec<Effect<Part>> {
     w.key(k, Mods { shift: false, ctrl: true }).unwrap_or_default()
 }
 
+/// An outside audit of 2026-12-03: Cut takes the selection away only once the clipboard holds it.
+/// The host's writer refusing: nothing is removed, nothing is said, nothing to undo; accepting: the
+/// selection goes, and no Copy is left for the host (it was written already).
+#[test]
+fn cut_removes_the_selection_only_once_the_clipboard_holds_it() {
+    fn refuses(_: &str) -> bool {
+        false
+    }
+    fn takes(_: &str) -> bool {
+        true
+    }
+    let mut w = window("one two");
+    w.select(Pos::default(), Pos { line: 0, byte: 3 });
+    crate::edit::set_clipboard_writer(Some(refuses));
+    assert!(ctrl(&mut w, Key::Other(u16::from(b'X'))).is_empty());
+    assert_eq!(all(&w), "one two", "not written: the text stays");
+    assert!(w.command(Command::Cut).is_empty(), "the menu's Cut too");
+    assert_eq!(all(&w), "one two");
+    assert!(w.take_copy().is_none());
+    crate::edit::set_clipboard_writer(Some(takes));
+    assert!(w.command(Command::Cut).is_empty(), "written already: no Copy for the host");
+    assert_eq!(all(&w), " two");
+    crate::edit::set_clipboard_writer(None);
+}
+
 fn typ(w: &mut NotepadWindow, s: &str) {
     for c in s.chars() {
         w.typed(c);
