@@ -57,6 +57,25 @@ pub fn read(path: &Path) -> Read {
     }
 }
 
+/// `read`, for a file that must stay small: one larger than `max` bytes is `Unreadable` (and only
+/// `max` + 1 bytes of it are ever read). Logs nothing.
+pub fn read_at_most(path: &Path, max: u64) -> Read {
+    use std::io::Read as _;
+    let file = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Read::Missing,
+        Err(e) => return Read::Unreadable(format!("it could not be opened ({e})")),
+    };
+    let mut bytes = Vec::new();
+    if let Err(e) = file.take(max.saturating_add(1)).read_to_end(&mut bytes) {
+        return Read::Unreadable(format!("it could not be read ({e})"));
+    }
+    if bytes.len() as u64 > max {
+        return Read::Unreadable(format!("it is larger than {max} bytes"));
+    }
+    decode(bytes)
+}
+
 /// A state file's bytes as text: UTF-8, with or without a byte-order mark.
 pub(crate) fn decode(mut bytes: Vec<u8>) -> Read {
     if bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]) {
@@ -95,7 +114,16 @@ fn set_unread(path: &Path, on: bool) {
 /// picture whole with `save`). An unreadable file is logged and marked: the program runs on its
 /// defaults, and its saves are skipped while the file is there.
 pub fn load(path: &Path) -> Read {
-    let read = read(path);
+    marked(path, read(path))
+}
+
+/// `load` for a file that must stay small (`read_at_most`): a larger one is logged and marked as
+/// one that cannot be read.
+pub fn load_at_most(path: &Path, max: u64) -> Read {
+    marked(path, read_at_most(path, max))
+}
+
+fn marked(path: &Path, read: Read) -> Read {
     match &read {
         Read::Unreadable(why) => {
             if !unread(path) {
@@ -678,6 +706,11 @@ mod tests {
         assert!(matches!(read(&path), Read::Unreadable(_)), "UTF-16 without a mark");
         fs::write(&path, b"# caf\xE9\nera = win98\n").unwrap(); // ANSI
         assert!(matches!(read(&path), Read::Unreadable(_)));
+        // A file that must stay small: up to the limit read, beyond it not.
+        fs::write(&path, b"era = win98\n").unwrap();
+        assert_eq!(read_at_most(&path, 12), Read::Text("era = win98\n".into()));
+        assert!(matches!(read_at_most(&path, 11), Read::Unreadable(_)));
+        assert_eq!(read_at_most(&dir.join("no-such-file"), 11), Read::Missing);
         fs::remove_dir_all(dir).unwrap();
     }
 

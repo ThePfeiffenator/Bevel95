@@ -79,13 +79,13 @@ pub fn open<const OWN: bool>() {
         return;
     };
     let rule = rule.unwrap_or(Rule::Classic);
-    let listed = crate::tray_choice::listed(era);
+    let (listed, unlisted) = crate::tray_choice::listed(era);
     if matches!(rule, Rule::Xp { .. }) {
         // XP named each icon by its tooltip (Bevel95's list keeps the program's name for the file).
         let rows: Vec<(XpRow, Choice)> = listed
             .iter()
             .map(|l| {
-                let name = if l.tip.trim().is_empty() { l.name.clone() } else { l.tip.lines().next().unwrap_or("").to_string() };
+                let name = if l.tip.trim().is_empty() { l.shown_name() } else { l.tip.lines().next().unwrap_or("").to_string() };
                 (XpRow { picture: l.picture.clone(), name, current: l.running }, l.choice)
             })
             .collect();
@@ -99,11 +99,12 @@ pub fn open<const OWN: bool>() {
     }
     let rows: Vec<(Row, bool)> = listed
         .iter()
-        .map(|l| (Row { picture: l.picture.clone(), name: l.name.clone(), running: l.running }, rule.ticked(l.choice)))
+        .map(|l| (Row { picture: l.picture.clone(), name: l.shown_name(), running: l.running }, rule.ticked(l.choice)))
         .collect();
     let who = listed.into_iter().map(|l| (l.who, l.name)).collect();
     let count = rows.len();
-    let form = NotifyIconsWindow::new(era, rule == Rule::Seven, rows, false);
+    let mut form = NotifyIconsWindow::new(era, rule == Rule::Seven, rows, false);
+    form.unlisted = unlisted;
     if kit::open_dialog(owner, NotifyHost { form, who, rule }, |w, h| place(owner, w, h)).is_some() {
         log(&format!("opened Notification Icons ({count} icons)"));
     }

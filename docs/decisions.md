@@ -12715,16 +12715,18 @@ into the box its arrow opens, with a "Customize..." line and dragging between th
   hold it), written whole through `state_file` and never over a file that cannot be read or is not Bevel95's
   list (its first line `Bevel95 notification icons 1`; read again before each save). Per icon one of three
   choices: `Default` (the look's own rule; no line), `Show`, `Hide`. An icon is known by what it is
-  (`Identity`): its program's full path as Windows gives it (case aside; asked once per icon window,
-  `tray_choice::program_of`) and its own id, its GUID where the program gave one, else its number; never its
-  place or its tooltip. So a moved icon, a changed tooltip and a restarted program keep their choice, and two
-  icons of one program are two entries. The program's name as Windows gives it (its file's description,
+  (`Identity`): its GUID where the program gave one, else its program's path in a normal form that
+  survives updates (`tray_choice::program_key`, "Repairs after the review" below; asked once per icon
+  window, `tray_choice::program_of`) and its number; never its place or its tooltip. So a moved icon, a
+  changed tooltip, a restarted or updated program keep their choice, and two icons of one program are two
+  entries. The program's name as Windows gives it (its file's description,
   else the file name) is kept beside it for the list of icons whose program is not running. Nothing of the
   list is logged, only counts ("notification icons: N choices remembered / changed");
   `platform/winkit/tests/private_log.rs` refuses `.who`, `.program`, `list.text()` in a log call.
 - **What a look does with a choice** (`tray_choice::Rule`): `Show` shows and `Hide` hides everywhere;
   `Default` shows in the 95, 98 and 2000 looks, hides into the box under 7 (as before: a fresh Windows 7), and
-  under XP hides while the icon is inactive if Hide inactive icons is ticked. Bevel95's own speaker, network
+  under XP hides while the icon is inactive if Hide inactive icons is ticked. Under XP with Hide inactive
+  icons unticked nothing hides, "Always hide" icons neither, and no arrow shows (XP's way). Bevel95's own speaker, network
   and battery icons and Windows' volume icon (drawn as the speaker) always show and are not listed. The bar
   works it out at every paint (`bar.rs`, `App::tray_rule`), so a choice applies at once, without a restart.
 - **95, 98, 2000**: the notification area is exactly the originals' (no arrow, nothing new on the bar or in
@@ -12757,7 +12759,8 @@ into the box its arrow opens, with a "Customize..." line and dragging between th
   `an_icon_keeps_its_identity_across_a_restart_and_a_new_tooltip` (two windows of the test's own
   process: a restart and a new tooltip keep the identity, a second icon is another).
 - **Live**: a test message for the project's test icon only, `Bevel95.Bar.TestIconChoice` (wParam 0
-  the rule, 1 show, 2 hide; it acts only on icons whose tooltip is the test icon's), and
+  the rule, 1 show, 2 hide; it acts only on the test icon: its tooltip, its number 0xBE957E57 and its
+  PowerShell host, "Repairs after the review" below), and
   `private/probes/tray-choice/live.ps1` (shows the test icon, hides and shows it, reports only counts
   from the bar's log lines, leaves notification-icons.txt as it was). Tried on 2026-12-04 at night: the
   test icon never reached Bevel95's stand-in: Windows' own taskbar window stood first among the
@@ -12782,7 +12785,7 @@ into the box its arrow opens, with a "Customize..." line and dragging between th
   (`tray::active_since`, `touch`: kept per icon while it is there); then, with Hide inactive icons ticked, it
   goes behind the arrow, and comes back at its next change or press. The bar is painted again at the moment
   an icon goes inactive (`App::xp_tray_wake`), not on a timer of its own. A tooltip-only change repaints the
-  bar under the XP style only.
+  bar only under the XP style and only for an icon hidden at the last paint (`bar::tooltip_shows_again`).
 - **Taskbar Properties under XP** is still 2000's General page in Luna's controls (XP's own Taskbar
   Properties is not built); in the place of 2000's grayed "Use Personalized Menus" (XP's Start menu has no
   such thing) stands XP's "&Hide inactive icons" (settings.txt `hide_inactive`, yes by default, written only
@@ -12818,8 +12821,10 @@ into the box its arrow opens, with a "Customize..." line and dragging between th
   `Rule::Seven`, which replaced `overflow::split` and its count in the bar's paint). Windows 7's own
   ways to choose: **dragging** an icon of the box out onto the bar's notification area sets it to show
   (`tray_box::DRAGGED`, `take_drag`: the left button pressed on an icon in the box and let go over the
-  bar's well; the bar's release asks), and dragging an icon of the bar onto the arrow sets it to hide
-  (`bar::release_tray`: pressed on the icon, let go on the arrow; its program hears no release then).
+  bar's well; the bar's release asks), and dragging an icon of the bar onto the arrow puts it back into
+  the box as unticking it in the list does (`Rule::Seven.choice_for(false)`: the look's rule, no line; so
+  it is not hidden in the other looks) (`bar::release_tray`: pressed on the icon, let go on the arrow; its
+  program hears no release then).
   Bevel95's own speaker, network and battery and Windows' volume icon are not dragged. No picture
   follows the pointer while dragging and the box does not open when an icon is held over the arrow
   (Windows 7 did both: PROVISIONAL, not built). The **"Customize..." line** under the box's icons as
@@ -12836,3 +12841,59 @@ into the box its arrow opens, with a "Customize..." line and dragging between th
   (ClearType's coloured fringes: the stored letters keep one coverage per pixel); in the `-hot` capture
   Windows' tooltip lies over the box's bottom (reported). Golden pictures new: `win7-tray-box` (the box
   open with three icons and the line), `win2000-notify-icons-7`.
+- **Repairs after the review of 2026-12-04** (`private/review/tray-choice-review-20261204.md`, nine findings):
+  1. A drag onto 7's arrow keeps what unticking the icon in 7's list keeps (see "The 7 style"), no more
+     `Hide`. 2. Under XP with Hide inactive icons unticked nothing is hidden (`Rule::hides`), no arrow; the
+     choices stay for when it is ticked again; Taskbar Properties' Customize... stays greyed then, as XP's.
+  3. **Identity across updates** (`tray_choice::program_key`): a Store app is keyed by its package family
+     name (`package:<Name>_<Publisher>\<file in the package>`, worked out from the versioned folder
+     `...\WindowsApps\<Name>_<Version>_<Arch>_<Resource>_<Publisher>`; any drive); in any other path a
+     FOLDER whose whole name is a version (digits with at least one dot, alone or after `app-` or `v`:
+     Squirrel's `app-1.0.9010`, `120.0.6099.71`, `v2.3`) counts as `*`; lower case, `\` only. Deliberately
+     not covered: a version inside a longer folder name (`jdk-17.0.2`, `Python311`, `Office16`), one in the
+     file's own name, a program that moves elsewhere at an update (it starts again from the look's rule;
+     its old row goes when its file does); two versions side by side are one program. An icon with a GUID
+     is its GUID alone (a GUID is one of a kind; Windows knows such an icon by it too), whatever path.
+     The file's format is unchanged (the path last seen is written; the key is worked out when read), so
+     a line of the first build would still be read and find the updated program; none exists on the
+     owner's PC (the file was never written there: checked 2026-12-04). **Past rows** go when the list
+     window opens or the file is saved (`Choices::prune`, `tray_choice::still_there`): a row whose
+     program is not there now and whose file is gone, unless a Store app's family is still installed
+     (`GetPackagesByPackageFamily`, windows-sys feature `Win32_Storage_Packaging_Appx`) or another
+     version's folder holds the same file; never a row whose program merely is not running, a network
+     path, a drive that is away, or a GUID row whose program was never named. A row whose program runs
+     takes its present path.
+  4. The test message acts only on the project's test icon: tooltip "Bevel95 test icon", no GUID, number
+     0xBE957E57 (set by `tools/dev/testicon.ps1` through WinForms' private `id`; WinForms numbers icons
+     1, 2, ..., which any PowerShell-hosted icon shares) and a `powershell.exe` or `pwsh.exe` host;
+     `private/probes/tray-choice/live.ps1` puts back a line it found for that identity at the start.
+  5. `notification-icons.txt` over `tray_choice::MAX_FILE_BYTES` (1 MiB) is not read
+     (`state_file::read_at_most`, `load_at_most`): treated as unreadable, kept, never written, nothing
+     hidden. Reading is one pass (`Choices`' index by program key and id); the paint's lookup
+     (`tray_choice::choice_of`, `Choices::choice_by`) copies and lowers nothing: each icon window's
+     program and key are kept (`with_known`).
+  6. An icon whose program Windows will not name (a protected process) is asked again after 10 s
+     (`ASK_AGAIN_AFTER`), not cached as nameless for good. With a GUID it is listed and can be chosen
+     (named by its tooltip, else "Unknown program"); without one it cannot be keyed soundly (window
+     classes and tooltips are not identities): it is not listed and always shows, in every look (also
+     outside 7's box). When the list is empty only because of such icons it says so: "The icons there now
+     cannot be chosen: Windows / does not say which program shows them." (`notify_icons::UNNAMED`,
+     PROVISIONAL words).
+  7. Scripts of one host (AutoHotkey's icons, pythonw, javaw, PowerShell's WinForms icons) share one
+     identity and one row: left so, Windows' own icon settings are keyed the same way; one tick sets
+     them all and none is lost.
+  8. Under XP a tooltip-only change repaints the bar only for an icon hidden at the last paint
+     (`App::tray_hidden_by_rule`, also while the area is opened out); a shown icon's new tooltip only
+     moves its going-inactive time, worked out at the next paint.
+  9. `platform/winkit/tests/private_log.rs` also refuses, in the log calls of `tray_choice.rs`,
+     `notify_window.rs` and `tray_box.rs` only, the local names `program`, `who` and `name` in any form
+     (a format capture `{program}`, `{who:?}`, `{name:>8}`, an argument, a field `.program`): it reads the
+     call's identifiers and its format captures, not its words (`names_used`).
+  Golden pictures unchanged (no scene shows an empty list with unnamed icons, nor XP's arrow with Hide
+  inactive icons off). Tests: `tray_choice::tests::a_store_app_is_known_by_its_package_family_across_updates`,
+  `a_version_folder_does_not_make_a_new_program`, `past_rows_go_only_when_their_program_file_is_gone`,
+  `a_huge_list_is_read_in_one_pass`, `the_three_choices_under_each_looks_rule`; the platform's
+  `an_icon_whose_program_is_not_named_is_asked_again_and_known_by_its_guid`,
+  `a_program_that_is_gone_is_told_from_one_not_running`, `a_file_that_is_not_the_list_is_kept_and_not_written`
+  (also a file over the limit); `state_file::tests::what_reading_finds`; `notify_icons::tests::
+  the_words_fit_the_window`; `private_log::the_tray_choice_names_are_refused_there_only`.

@@ -42,6 +42,9 @@ const BUTTON_GAP: i32 = 6;
 const CLASSIC_TEXT: [&str; 2] = ["Ticked icons show in the notification area. An", "unticked icon is not drawn; its program keeps running."];
 const SEVEN_TEXT: [&str; 2] = ["Ticked icons show on the taskbar. The others are", "in the box that the arrow beside the icons opens."];
 const EMPTY: &str = "No other program shows an icon now.";
+/// The list is empty, but icons are there whose program Windows will not name (they cannot be
+/// chosen and always show).
+const UNNAMED: [&str; 2] = ["The icons there now cannot be chosen: Windows", "does not say which program shows them."];
 const NOT_RUNNING: &str = " (not running)";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,6 +83,8 @@ pub struct NotifyIconsWindow {
     pub ticked: Vec<bool>,
     /// What was last applied (Apply is grayed while the boxes show it).
     pub applied: Vec<bool>,
+    /// Icons there now that are not listed: Windows did not say whose they are (they always show).
+    pub unlisted: usize,
     sel: usize,
     top: usize,
     focus: Part,
@@ -100,6 +105,7 @@ impl NotifyIconsWindow {
             seven,
             applied: ticked.clone(),
             ticked,
+            unlisted: 0,
             rows,
             sel: 0,
             top: 0,
@@ -114,6 +120,12 @@ impl NotifyIconsWindow {
     /// Row `i`'s label: the program's name, and that it is not running when it is not.
     pub fn label(&self, i: usize) -> String {
         self.rows.get(i).map_or_else(String::new, |r| if r.running { r.name.clone() } else { format!("{}{NOT_RUNNING}", r.name) })
+    }
+
+    /// What an empty list says: that no other program shows an icon, unless icons are there that
+    /// cannot be listed.
+    pub fn empty_text(&self) -> &'static [&'static str] {
+        if self.unlisted > 0 { &UNNAMED } else { std::slice::from_ref(&EMPTY) }
     }
 
     fn text(&self) -> [&'static str; 2] {
@@ -210,7 +222,9 @@ impl Form for NotifyIconsWindow {
         let w = self.rows_width();
         let mut rows = Framebuffer::new(w, inside.h, rgb(0xFFFFFF));
         if self.rows.is_empty() {
-            font.draw(&mut rows, 4, 2, EMPTY, c.shadow);
+            for (k, line) in self.empty_text().iter().enumerate() {
+                font.draw(&mut rows, 4, 2 + LINE_H * k as i32, line, c.shadow);
+            }
         }
         let focused = self.focus == Part::List && self.active;
         let style = TreeStyle::of(self.era);
@@ -459,8 +473,17 @@ mod tests {
                 assert!(font.measure(line) <= WIDTH - 2 * MARGIN, "{line}");
             }
         }
-        let empty = NotifyIconsWindow::new(Era::Win98, false, Vec::new(), false);
+        let mut empty = NotifyIconsWindow::new(Era::Win98, false, Vec::new(), false);
         assert_eq!(empty.focus(), Part::Ok);
         assert_eq!(empty.tab_stops(), vec![Part::Ok, Part::Cancel]);
+        assert_eq!(empty.empty_text(), [EMPTY]);
+        // Icons whose program Windows will not name: the list does not claim there are none.
+        empty.unlisted = 2;
+        assert_eq!(empty.empty_text(), UNNAMED);
+        for font in [crate::text::ms_sans_serif(), &tahoma] {
+            for line in UNNAMED.iter().chain([&EMPTY]) {
+                assert!(font.measure(line) <= empty.rows_width() - 8, "{line}");
+            }
+        }
     }
 }

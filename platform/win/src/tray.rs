@@ -774,8 +774,10 @@ fn on_notify(d: &NotifyData) -> bool {
         touch(*key);
     }
     let bar = ON_CHANGE.load(Ordering::SeqCst) as HWND;
-    // (A new tooltip alone matters to the bar only under the XP style: an inactive icon comes back.)
-    let woke = after != before && after.is_some() && crate::bar::with_app(|app| app.bar_style == bevel_core::theme::BarStyle::Xp).unwrap_or(false);
+    // (A new tooltip alone matters to the bar only under the XP style, and only for an icon hidden
+    // at the last paint: it becomes active and may come back. An icon on the bar keeps its place;
+    // the moment it goes inactive is worked out at the next paint.)
+    let woke = after != before && after.as_ref().is_some_and(|(key, ..)| crate::bar::tooltip_shows_again(*key));
     if applied.changed || woke {
         // SAFETY: our own window; only queues a repaint.
         unsafe { windows_sys::Win32::Graphics::Gdi::InvalidateRect(bar, null(), 0) };

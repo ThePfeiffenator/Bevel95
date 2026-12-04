@@ -4,6 +4,10 @@
 param([string]$log, [int]$seconds = 120)
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $icon = New-Object System.Windows.Forms.NotifyIcon
+# Its number (Shell_NotifyIcon's uID) is 0xBE957E57 ("Bevel95 test"), which no other icon uses:
+# WinForms numbers a process's icons 1, 2, ..., so without this the test icon would share its
+# identity with any other PowerShell-hosted icon (Bevel95.Bar.TestIconChoice acts on this number).
+[System.Windows.Forms.NotifyIcon].GetField('id', [Reflection.BindingFlags]'NonPublic,Instance').SetValue($icon, [BitConverter]::ToInt32([BitConverter]::GetBytes([uint32]3197468247), 0))
 $icon.Icon = [System.Drawing.SystemIcons]::Information
 $icon.Text = "Bevel95 test icon"
 $write = { param($what) Add-Content -Path $log -Value ("{0:HH:mm:ss.fff} {1}" -f (Get-Date), $what) }

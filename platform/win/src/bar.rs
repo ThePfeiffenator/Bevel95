@@ -258,10 +258,21 @@ pub static WM_PAUSE_MONITOR_LINES: Private = Private::new("Bevel95.Bar.PauseMoni
 const MONITOR_LINES_PAUSE_SECS: u64 = 60;
 /// A live test's choice of notification icons (GitHub issue 13, `private\probes\tray-choice\live.ps1`):
 /// wParam 0 the look's own rule, 1 show, 2 hide, for the project's test icon ONLY
-/// (`tools\dev\testicon.ps1`: its tooltip is `TEST_ICON_TIP`); every other icon is left alone. Kept
-/// as any choice (`tray_choice::set`); 0 takes the test icon's line away again.
+/// (`tools\dev\testicon.ps1`: shown by PowerShell, its tooltip `TEST_ICON_TIP`, no GUID, and its
+/// number `TEST_ICON_NUMBER`, which the script gives it and nothing else would use; so its identity
+/// is no other PowerShell-hosted icon's); every other icon is left alone. Kept as any choice
+/// (`tray_choice::set`); 0 takes the test icon's line away again.
 pub static WM_TEST_ICON_CHOICE: Private = Private::new("Bevel95.Bar.TestIconChoice");
 const TEST_ICON_TIP: &str = "Bevel95 test icon";
+/// 0xBE95_7E57 ("Bevel95 test"), set by `tools\dev\testicon.ps1`.
+const TEST_ICON_NUMBER: u32 = 0xBE95_7E57;
+
+/// Whether `icon` is the project's test icon (`WM_TEST_ICON_CHOICE`).
+fn is_test_icon(icon: &tray::TrayIcon) -> bool {
+    let program = crate::tray_choice::program_of(icon.hwnd);
+    let host = std::path::Path::new(&program).file_name().and_then(|f| f.to_str()).unwrap_or("").to_ascii_lowercase();
+    icon.tip == TEST_ICON_TIP && icon.uid == TEST_ICON_NUMBER && icon.guid == [0; 16] && (host == "powershell.exe" || host == "pwsh.exe")
+}
 
 /// Every message of the bar registered by name, with the `WM_APP + n` it was before (the names
 /// `tools\dev\postbar.ps1` knows and decisions.md lists).
@@ -310,7 +321,7 @@ fn test_icon_choice(wparam: usize) -> isize {
     };
     let changes: Vec<_> = tray::shown()
         .iter()
-        .filter(|i| i.tip == TEST_ICON_TIP)
+        .filter(|i| is_test_icon(i))
         .filter_map(|i| crate::tray_choice::identity(i).map(|who| (who, "Bevel95 test icon".to_string(), choice)))
         .collect();
     if !changes.is_empty() {
@@ -491,6 +502,10 @@ pub struct App {
     /// How many icons the person's choices and the look's rule hide now (GitHub issue 13): logged
     /// when it changes (a count only).
     tray_hidden_count: usize,
+    /// Every icon the choices and the look's rule hide at the last paint, also while XP's area is
+    /// opened out (a new tooltip of one of these is worth a paint under the XP style: finding 8 of
+    /// the review of 2026-12-04).
+    tray_hidden_by_rule: Vec<tray::Key>,
     /// Under the XP style (GitHub issue 13): the notification area opened out by its round arrow,
     /// when the pointer was last over the area (it closes `XP_OPEN_FOR_MS` after), and when the bar
     /// must look again (an icon going inactive, the opened area closing).
@@ -1085,6 +1100,7 @@ pub fn run() -> u32 {
             tray_keys: Vec::new(),
             tray_hidden: Vec::new(),
             tray_hidden_count: 0,
+            tray_hidden_by_rule: Vec::new(),
             xp_tray_open: false,
             xp_tray_seen: Instant::now(),
             xp_tray_wake: None,
@@ -2278,10 +2294,11 @@ fn release_tray(bar: HWND, button: tray::Button, x: i32, y: i32) -> bool {
         return false;
     };
     // Under the 7 style, another program's icon dragged from the bar onto the arrow goes into the
-    // box (GitHub issue 13, Windows 7's own way): kept as "hide"; its program hears no release.
+    // box (GitHub issue 13, Windows 7's own way): kept as unticking it in 7's list keeps it (the
+    // look's rule, so not hidden in the other looks); its program hears no release.
     let seven = with_app(|app| app.bar_style == theme::BarStyle::Seven).unwrap_or(false);
     if seven && button == tray::Button::Left && key != NETWORK_KEY && key != POWER_KEY && on_tray_arrow(x, y) {
-        if crate::tray_choice::set_for_key(key, bevel_core::tray_choice::Choice::Hide) {
+        if crate::tray_choice::set_for_key(key, bevel_core::tray_choice::Rule::Seven.choice_for(false)) {
             log("notification area: an icon was dragged into the box");
         }
         return true;
@@ -3494,7 +3511,8 @@ fn paint_bar(bar: HWND) {
             .map(|i| {
                 let Some(icon) = i.checked_sub(own.len()).map(|k| &icons[k]) else { return false };
                 let Some(rule) = rule.filter(|_| !icon.is_volume()) else { return false };
-                let choice = crate::tray_choice::choice_of(icon);
+                // An icon that cannot be chosen (Windows does not say whose it is) always shows.
+                let Some(choice) = crate::tray_choice::choice_of(icon) else { return false };
                 let goes = tray::active_since(icon.key()) + inactive_after;
                 let hides = rule.hides(choice, now >= goes);
                 // An icon that will go inactive later: the bar looks again then.
@@ -3505,6 +3523,8 @@ fn paint_bar(bar: HWND) {
             })
             .collect();
         let (mut on_bar, hidden): (Vec<usize>, Vec<usize>) = (0..all_keys.len()).partition(|&i| !hides[i]);
+        app.tray_hidden_by_rule.clear();
+        app.tray_hidden_by_rule.extend(hidden.iter().map(|&i| all_keys[i]));
         if hidden.len() != app.tray_hidden_count {
             app.tray_hidden_count = hidden.len();
             log(&format!("notification area: {} icon(s) hidden by the choices and the look's rule", hidden.len()));
@@ -3718,6 +3738,13 @@ pub fn repaint() {
         // SAFETY: our own window; only queues a repaint.
         unsafe { InvalidateRect(bar, null(), 0) };
     }
+}
+
+/// Whether a new tooltip of the icon with `key` changes what the bar draws: only under the XP style,
+/// and only for an icon hidden at the last paint (it becomes active again and may come back, or
+/// take the round arrow away). Under the other styles, and for an icon on the bar, nothing.
+pub fn tooltip_shows_again(key: tray::Key) -> bool {
+    with_app(|app| app.bar_style == theme::BarStyle::Xp && app.tray_hidden_by_rule.contains(&key)).unwrap_or(false)
 }
 
 /// The icons hidden in the box now (brief 125).

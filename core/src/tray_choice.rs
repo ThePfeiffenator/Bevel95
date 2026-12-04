@@ -8,16 +8,21 @@
 //! inactive icons", ticked by default); a fresh Windows 7 put every program's icon into the box its
 //! arrow opens.
 //!
-//! An icon is known by what it is, never by where it is: its program's file and the icon's own id
-//! (its GUID where the program gave one, else its number), not its place or its tooltip
-//! (`Identity`). The list is kept in `FILE` in the data folder, written whole and never replaced
-//! unread (the platform's `state_file`); it holds the names of the person's programs, so nothing
-//! of it is ever logged.
+//! An icon is known by what it is, never by where it is: its GUID where the program gave one, else
+//! its program's file (in a normal form that survives an update: `program_key`) and its number;
+//! not its place or its tooltip (`Identity`). The list is kept in `FILE` in the data folder,
+//! written whole and never replaced unread (the platform's `state_file`); it holds the names of
+//! the person's programs, so nothing of it is ever logged.
+
+use std::collections::HashMap;
 
 /// The state file's name in Bevel95's data folder.
 pub const FILE: &str = "notification-icons.txt";
 /// Its first line (a file without it is not Bevel95's: kept as it is, never written).
 pub const HEADER: &str = "Bevel95 notification icons 1";
+/// A file larger than this is not read at all: treated as one that cannot be read (kept as it is,
+/// never written, nothing hidden). A line is about 100 to 300 bytes: room for thousands of icons.
+pub const MAX_FILE_BYTES: u64 = 1 << 20;
 
 /// Under the XP style, an icon counts as inactive once it has had no click and no change of its
 /// picture or tooltip for this long (PROVISIONAL: XP's own time was not measured; Microsoft's
@@ -58,25 +63,111 @@ pub enum IconId {
     Number(u32),
 }
 
-/// What an icon is: its program's file and its own id.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// What an icon is. An icon with a GUID is that GUID, whatever program shows it (a GUID is made to
+/// be one of a kind in the world; Windows itself knows such an icon by it): so it stays the same
+/// icon across updates and moves, and can be chosen even when Windows will not say whose it is.
+/// An icon without one is its program's file, in `program_key`'s normal form, and its number.
+/// Two identities are equal when their `key` and `id` are; `program` is only the path last seen
+/// (for the program's name and picture, and the file).
+#[derive(Clone, Debug)]
 pub struct Identity {
-    /// The program's full path as Windows gives it (compared without regard to case).
+    /// The program's full path as Windows gave it last ("" when it would not say).
     pub program: String,
+    /// `program_key(program)`, or "" for an icon with a GUID.
+    key: String,
     pub id: IconId,
+}
+
+impl PartialEq for Identity {
+    fn eq(&self, other: &Identity) -> bool {
+        self.id == other.id && self.key == other.key
+    }
+}
+
+impl Eq for Identity {}
+
+impl std::hash::Hash for Identity {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.key.hash(state);
+        self.id.hash(state);
+    }
 }
 
 impl Identity {
     /// The identity of an icon of `program` with `guid` (all zeros: none) and `number`.
     pub fn new(program: &str, guid: [u8; 16], number: u32) -> Identity {
-        let id = if guid == [0; 16] { IconId::Number(number) } else { IconId::Guid(guid) };
-        Identity { program: program.trim().to_string(), id }
+        let program = program.trim().to_string();
+        let (id, key) = if guid == [0; 16] { (IconId::Number(number), program_key(&program)) } else { (IconId::Guid(guid), String::new()) };
+        Identity { program, key, id }
     }
 
-    /// The same icon (the path's case does not count, as on Windows' disks).
-    pub fn same(&self, other: &Identity) -> bool {
-        self.id == other.id && self.program.to_lowercase() == other.program.to_lowercase()
+    /// The program's part of the identity: `program_key` of its path, "" for an icon with a GUID.
+    pub fn key(&self) -> &str {
+        &self.key
     }
+
+    /// Whether an icon of `program` with `guid` and `number` could be chosen: one with a GUID
+    /// always, one without only when Windows said whose it is.
+    pub fn possible(program: &str, guid: [u8; 16]) -> bool {
+        guid != [0; 16] || !program.trim().is_empty()
+    }
+
+    /// The same icon.
+    pub fn same(&self, other: &Identity) -> bool {
+        self == other
+    }
+}
+
+/// A program's path in the normal form that identifies it across updates (lower case, `\` only):
+///
+/// - A Store (MSIX) app, `...\WindowsApps\<Name>_<Version>_<Arch>_<Resource>_<Publisher>\rest`,
+///   is `package:<Name>_<Publisher>\rest`: its package family name (what Windows calls the app
+///   by, whatever its version and wherever its packages are kept) and the file within it.
+/// - Any other path has each FOLDER whose name is a version, digits with at least one dot,
+///   alone or after `app-` or `v` (`app-1.0.9010` of Squirrel's installs: Discord, Slack,
+///   GitHub Desktop; `120.0.6099.71`; `v2.3`), written `*`.
+///
+/// Deliberately not covered: a version inside a longer folder name (`jdk-17.0.2`, `Python311`,
+/// `Office16`), a version in the file's own name, and a program that moves to another folder
+/// entirely at an update; such an icon starts again from the look's rule after the update, and
+/// its old row goes when its file is gone (`Choices::prune`). Two versions of one program
+/// installed side by side are one program here.
+pub fn program_key(program: &str) -> String {
+    let lower = program.trim().to_lowercase().replace('/', "\\");
+    let parts: Vec<&str> = lower.split('\\').collect();
+    if let Some(at) = parts.iter().position(|p| *p == "windowsapps")
+        && at + 2 < parts.len()
+        && let Some(family) = package_family(parts[at + 1])
+    {
+        return format!("package:{family}\\{}", parts[at + 2..].join("\\"));
+    }
+    let last = parts.len().saturating_sub(1);
+    let parts: Vec<&str> = parts.iter().enumerate().map(|(k, p)| if k < last && is_version_folder(p) { "*" } else { p }).collect();
+    parts.join("\\")
+}
+
+/// A package's full name (`Name_Version_Arch_Resource_Publisher`, the resource often empty) as its
+/// family name (`Name_Publisher`); `None` for anything else.
+pub fn package_family(full_name: &str) -> Option<String> {
+    let f: Vec<&str> = full_name.split('_').collect();
+    let [name, version, arch, _resource, publisher] = f[..] else { return None };
+    let version_ok = version.split('.').count() >= 2 && version.split('.').all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    let arch_ok = matches!(arch, "x86" | "x64" | "arm" | "arm64" | "neutral");
+    let publisher_ok = publisher.len() == 13 && publisher.bytes().all(|b| b.is_ascii_alphanumeric());
+    (!name.is_empty() && version_ok && arch_ok && publisher_ok).then(|| format!("{name}_{publisher}"))
+}
+
+/// A folder name that is a version (see `program_key`; any case).
+pub fn is_version_folder(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    let rest = lower.strip_prefix("app-").or_else(|| lower.strip_prefix('v')).unwrap_or(&lower);
+    rest.split('.').count() >= 2 && rest.split('.').all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Whether `program` is a path `program_key` changed (a Store app's or one with a version folder):
+/// such a program's file may be gone after an update while the program itself is still there.
+pub fn has_version(program: &str) -> bool {
+    program_key(program) != program.trim().to_lowercase().replace('/', "\\")
 }
 
 /// One remembered choice, with the program's name as it was last seen (for the list of icons whose
@@ -88,10 +179,13 @@ pub struct Entry {
     pub name: String,
 }
 
-/// The remembered list. Only `Show` and `Hide` are kept: `Default` is no line at all.
+/// The remembered list. Only `Show` and `Hide` are kept: `Default` is no line at all. Looked up
+/// through an index by the program's key and the icon's id, so that the paint asks it without
+/// copying or lowering any text (the review of 2026-12-04, finding 5).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Choices {
-    pub entries: Vec<Entry>,
+    entries: Vec<Entry>,
+    index: HashMap<String, HashMap<IconId, usize>>,
 }
 
 /// A GUID in its usual written form (as `tray::guid_text`).
@@ -129,7 +223,9 @@ fn clean(text: &str) -> String {
 impl Choices {
     /// Reads the file's text. `None`: a text that is not Bevel95's list (no header): it is kept as
     /// it is and never written over. An empty text is an empty list. Lines it does not know are
-    /// skipped.
+    /// skipped; of two lines for one icon the later one counts. Lines written before identities
+    /// had a normal form (the first build of 2026-12-04) hold a full path and are read the same
+    /// way: their key is worked out from it here.
     pub fn parse(text: &str) -> Option<Choices> {
         let mut lines = text.lines();
         match lines.next().map(str::trim) {
@@ -137,7 +233,7 @@ impl Choices {
             Some(HEADER) => {}
             _ => return None,
         }
-        let mut entries: Vec<Entry> = Vec::new();
+        let mut list = Choices::default();
         for line in lines {
             let mut f = line.split('\t');
             let (Some(word), Some(id), Some(program)) = (f.next(), f.next(), f.next()) else { continue };
@@ -160,14 +256,51 @@ impl Choices {
             } else {
                 continue;
             };
-            if program.trim().is_empty() {
-                continue;
-            }
-            let who = Identity { program: program.to_string(), id };
-            entries.retain(|e| !e.who.same(&who));
-            entries.push(Entry { who, choice, name });
+            let who = match id {
+                IconId::Guid(g) => Identity::new(program, g, 0),
+                IconId::Number(n) if !program.trim().is_empty() => Identity::new(program, [0; 16], n),
+                IconId::Number(_) => continue,
+            };
+            list.put(Entry { who, choice, name });
         }
-        Some(Choices { entries })
+        Some(list)
+    }
+
+    /// The remembered choices, in the order they were first made.
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+
+    /// How many choices are remembered.
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// No choice is remembered.
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    fn at(&self, key: &str, id: IconId) -> Option<usize> {
+        self.index.get(key).and_then(|ids| ids.get(&id)).copied()
+    }
+
+    /// Adds `e`, or puts it in the place of the one entry for the same icon.
+    fn put(&mut self, e: Entry) {
+        match self.at(e.who.key(), e.who.id) {
+            Some(i) => self.entries[i] = e,
+            None => {
+                self.index.entry(e.who.key().to_string()).or_default().insert(e.who.id, self.entries.len());
+                self.entries.push(e);
+            }
+        }
+    }
+
+    fn reindex(&mut self) {
+        self.index.clear();
+        for (i, e) in self.entries.iter().enumerate() {
+            self.index.entry(e.who.key().to_string()).or_default().insert(e.who.id, i);
+        }
     }
 
     /// The file's text.
@@ -185,25 +318,58 @@ impl Choices {
 
     /// The choice for an icon (`Default` when the list does not name it).
     pub fn choice(&self, who: &Identity) -> Choice {
-        self.entries.iter().find(|e| e.who.same(who)).map_or(Choice::Default, |e| e.choice)
+        self.choice_by(who.key(), who.id)
+    }
+
+    /// The choice for the icon with the program's `key` (`Identity::key`) and `id`: two lookups,
+    /// nothing copied (what the bar's paint asks for every icon).
+    pub fn choice_by(&self, key: &str, id: IconId) -> Choice {
+        self.at(key, id).map_or(Choice::Default, |i| self.entries[i].choice)
     }
 
     /// Sets an icon's choice (`Default` takes its line away); `name` is its program's name now.
     pub fn set(&mut self, who: &Identity, name: &str, choice: Choice) {
-        self.entries.retain(|e| !e.who.same(who));
         if choice != Choice::Default {
-            self.entries.push(Entry { who: who.clone(), choice, name: name.to_string() });
+            self.put(Entry { who: who.clone(), choice, name: name.to_string() });
+        } else if let Some(i) = self.at(who.key(), who.id) {
+            self.entries.remove(i);
+            self.reindex();
         }
     }
 
     /// XP's Restore Defaults: every icon back to the look's own rule.
     pub fn restore_defaults(&mut self) {
         self.entries.clear();
+        self.index.clear();
     }
 
     /// The remembered icons that are not among `present` (their program is not running now).
     pub fn past<'a>(&'a self, present: &'a [Identity]) -> impl Iterator<Item = &'a Entry> + 'a {
-        self.entries.iter().filter(move |e| !present.iter().any(|p| p.same(&e.who)))
+        let present: std::collections::HashSet<&Identity> = present.iter().collect();
+        self.entries.iter().filter(move |e| !present.contains(&e.who))
+    }
+
+    /// Before the list is shown or saved: a remembered icon now `present` takes the path its
+    /// program has now (an updated program's new folder); one not present whose program file is
+    /// gone (`still_there` false: uninstalled, or an old version's folder) is dropped. Never one
+    /// whose program merely is not running, nor one whose program Windows did not name. Answers
+    /// how many were dropped.
+    pub fn prune(&mut self, present: &[Identity], still_there: impl Fn(&str) -> bool) -> usize {
+        let present: HashMap<&Identity, &Identity> = present.iter().map(|p| (p, p)).collect();
+        let before = self.entries.len();
+        for e in &mut self.entries {
+            if let Some(now) = present.get(&e.who)
+                && !now.program.is_empty()
+            {
+                e.who.program.clone_from(&now.program);
+            }
+        }
+        self.entries.retain(|e| present.contains_key(&e.who) || e.who.program.is_empty() || still_there(&e.who.program));
+        let dropped = before - self.entries.len();
+        if dropped > 0 {
+            self.reindex();
+        }
+        dropped
     }
 }
 
@@ -221,13 +387,16 @@ pub enum Rule {
 
 impl Rule {
     /// Whether an icon with `choice` is hidden (not on the bar), `inactive` saying whether it has
-    /// been inactive for long enough (XP's rule only).
+    /// been inactive for long enough (XP's rule only). Under XP with Hide inactive icons unticked
+    /// nothing is hidden, "Always hide" icons neither (XP showed every icon then and greyed
+    /// Customize...); the choices stay remembered for when it is ticked again.
     pub fn hides(self, choice: Choice, inactive: bool) -> bool {
         match (choice, self) {
+            (_, Rule::Xp { hide_inactive: false }) => false,
             (Choice::Show, _) => false,
             (Choice::Hide, _) => true,
             (Choice::Default, Rule::Classic) => false,
-            (Choice::Default, Rule::Xp { hide_inactive }) => hide_inactive && inactive,
+            (Choice::Default, Rule::Xp { .. }) => inactive,
             (Choice::Default, Rule::Seven) => true,
         }
     }
@@ -263,13 +432,15 @@ mod tests {
         let xp = Rule::Xp { hide_inactive: true };
         let xp_off = Rule::Xp { hide_inactive: false };
         for inactive in [false, true] {
-            for rule in [Rule::Classic, xp, xp_off, Rule::Seven] {
+            for rule in [Rule::Classic, xp, Rule::Seven] {
                 assert!(!rule.hides(Choice::Show, inactive), "{rule:?}: shown is shown");
                 assert!(rule.hides(Choice::Hide, inactive), "{rule:?}: hidden is hidden");
             }
             assert!(!Rule::Classic.hides(Choice::Default, inactive), "95, 98, 2000: every icon shows");
             assert!(Rule::Seven.hides(Choice::Default, inactive), "7: every program's icon in the box");
-            assert!(!xp_off.hides(Choice::Default, inactive), "XP without Hide inactive icons: shown");
+            for choice in [Choice::Default, Choice::Show, Choice::Hide] {
+                assert!(!xp_off.hides(choice, inactive), "XP without Hide inactive icons: every icon shown, {choice:?} too");
+            }
         }
         assert!(!xp.hides(Choice::Default, false) && xp.hides(Choice::Default, true), "XP: hidden while inactive");
     }
@@ -301,7 +472,87 @@ mod tests {
         assert_eq!(c.choice(&Identity::new(r"C:\Windows\explorer.exe", [0; 16], 100)), Choice::Default);
         // Back to the rule: the line goes.
         c.set(&a, "Chat", Choice::Default);
-        assert_eq!(c.entries.len(), 1);
+        assert_eq!(c.len(), 1);
+        // A GUID is the icon whatever program Windows names, none included.
+        assert_eq!(c.choice(&Identity::new("", GUID, 1)), Choice::Show);
+        assert_eq!(c.choice(&Identity::new(r"C:\Other\other.exe", GUID, 1)), Choice::Show);
+        assert!(Identity::possible("", GUID) && !Identity::possible("  ", [0; 16]));
+    }
+
+    #[test]
+    fn a_store_app_is_known_by_its_package_family_across_updates() {
+        let old = r"C:\Program Files\WindowsApps\Microsoft.Chat_1.2.3.0_x64__8wekyb3d8bbwe\App\Chat.exe";
+        let new = r"C:\Program Files\WindowsApps\Microsoft.Chat_1.3.0.0_x64__8wekyb3d8bbwe\App\Chat.exe";
+        assert_eq!(program_key(old), r"package:microsoft.chat_8wekyb3d8bbwe\app\chat.exe");
+        assert_eq!(Identity::new(old, [0; 16], 1), Identity::new(new, [0; 16], 1));
+        // Kept on another drive, as a neutral package, with a resource id: the same family.
+        assert_eq!(program_key(r"D:\WindowsApps\Microsoft.Chat_1.4.0.0_neutral_split.scale-100_8wekyb3d8bbwe\App\Chat.exe"), program_key(old));
+        // Another publisher, another file in the package: another program.
+        assert_ne!(program_key(r"C:\Program Files\WindowsApps\Microsoft.Chat_1.2.3.0_x64__0000000000000\App\Chat.exe"), program_key(old));
+        assert_ne!(program_key(r"C:\Program Files\WindowsApps\Microsoft.Chat_1.2.3.0_x64__8wekyb3d8bbwe\App\Helper.exe"), program_key(old));
+        // A folder called WindowsApps that does not hold a package: an ordinary path.
+        assert_eq!(program_key(r"C:\Users\A\AppData\Local\Microsoft\WindowsApps\winget.exe"), r"c:\users\a\appdata\local\microsoft\windowsapps\winget.exe");
+        assert!(has_version(old) && !has_version(r"C:\Programs\Chat\chat.exe"));
+        assert_eq!(package_family("Microsoft.Chat_1.2.3.0_x64__8wekyb3d8bbwe").as_deref(), Some("Microsoft.Chat_8wekyb3d8bbwe"));
+        assert_eq!(package_family("Microsoft.Chat_x64__8wekyb3d8bbwe"), None);
+    }
+
+    #[test]
+    fn a_version_folder_does_not_make_a_new_program() {
+        // Squirrel's installs (Discord, Slack, GitHub Desktop) and version folders like Chrome's.
+        let a = r"C:\Users\A\AppData\Local\Discord\app-1.0.9010\Discord.exe";
+        let b = r"C:\Users\A\AppData\Local\Discord\app-1.0.9011\Discord.exe";
+        assert_eq!(program_key(a), r"c:\users\a\appdata\local\discord\*\discord.exe");
+        assert_eq!(Identity::new(a, [0; 16], 1), Identity::new(b, [0; 16], 1));
+        assert_eq!(program_key(r"C:\Apps\Tool\120.0.6099.71\tool.exe"), r"c:\apps\tool\*\tool.exe");
+        assert_eq!(program_key(r"C:\Apps\Tool\v2.3\tool.exe"), r"c:\apps\tool\*\tool.exe");
+        // Not versions: a single number, a version inside a longer name, the file's own name.
+        for path in [r"C:\Apps\Office16\word.exe", r"C:\Apps\2\tool.exe", r"C:\Apps\jdk-17.0.2\bin\java.exe", r"C:\Apps\Tool\tool-1.2.exe", r"C:\Apps\app-\x.exe"] {
+            assert!(!has_version(path), "{path}");
+        }
+        // A line written by the first build (a full path) still finds the updated program.
+        let text = format!("{HEADER}\nhide\tid:1\t{a}\tDiscord\n");
+        assert_eq!(Choices::parse(&text).unwrap().choice(&Identity::new(b, [0; 16], 1)), Choice::Hide);
+    }
+
+    #[test]
+    fn past_rows_go_only_when_their_program_file_is_gone() {
+        let old = r"C:\Users\A\AppData\Local\Discord\app-1.0.9010\Discord.exe";
+        let new = r"C:\Users\A\AppData\Local\Discord\app-1.0.9011\Discord.exe";
+        let mut c = Choices::default();
+        c.set(&Identity::new(old, [0; 16], 1), "Discord", Choice::Show);
+        c.set(&Identity::new(r"C:\Gone\gone.exe", [0; 16], 1), "Gone", Choice::Hide);
+        c.set(&Identity::new(r"C:\Asleep\asleep.exe", [0; 16], 1), "Asleep", Choice::Hide);
+        c.set(&Identity::new("", GUID, 1), "", Choice::Hide);
+        let there = |p: &str| p.eq_ignore_ascii_case(r"C:\Asleep\asleep.exe") || p.eq_ignore_ascii_case(new);
+        // Discord runs updated: its row takes the new path; the old folder being gone does not count.
+        let present = [Identity::new(new, [0; 16], 1)];
+        assert_eq!(c.prune(&present, there), 1, "only the uninstalled program's row");
+        let names: Vec<&str> = c.entries().iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, ["Discord", "Asleep", ""]);
+        assert_eq!(c.entries()[0].who.program, new);
+        assert_eq!(c.choice(&Identity::new(r"C:\Asleep\asleep.exe", [0; 16], 1)), Choice::Hide, "the index follows");
+        // Not running and its folder gone: its row goes too (the platform's `still_there` looks
+        // for another version's folder first).
+        assert_eq!(c.prune(&[], |_| false), 2);
+        assert_eq!(c.len(), 1, "the GUID row whose program was never named stays");
+    }
+
+    #[test]
+    fn a_huge_list_is_read_in_one_pass() {
+        // The review's case: many lines of number 1 with different paths (each compared with every
+        // earlier one before: billions of comparisons).
+        let mut text = format!("{HEADER}\n");
+        for k in 0..50_000 {
+            text.push_str(&format!("hide\tid:1\tC:\\P{k}\\p.exe\tP\n"));
+        }
+        text.push_str("show\tid:1\tC:\\P7\\p.exe\tP\n");
+        let started = std::time::Instant::now();
+        let c = Choices::parse(&text).unwrap();
+        assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
+        assert_eq!(c.len(), 50_000);
+        assert_eq!(c.choice(&Identity::new(r"c:\p7\P.EXE", [0; 16], 1)), Choice::Show, "the later line counts");
+        assert_eq!(c.choice_by(r"c:\p9\p.exe", IconId::Number(1)), Choice::Hide);
     }
 
     #[test]
@@ -314,7 +565,7 @@ mod tests {
         let back = Choices::parse(&text).unwrap();
         assert_eq!(back.choice(&Identity::new(r"C:\A\a.exe", [0; 16], 3)), Choice::Hide);
         assert_eq!(back.choice(&Identity::new(r"C:\B\b.exe", GUID, 9)), Choice::Show);
-        assert_eq!(back.entries[0].name, "A program", "a tab in a name becomes a space");
+        assert_eq!(back.entries()[0].name, "A program", "a tab in a name becomes a space");
         assert_eq!(Choices::parse("").unwrap(), Choices::default());
         assert_eq!(Choices::parse(&format!("{HEADER}\r\nhide\tid:x\tC:\\a.exe\tA\r\nodd line\r\n")).unwrap(), Choices::default());
     }

@@ -59,6 +59,71 @@ fn forbidden_in(call: &str) -> Vec<(&'static str, &'static str)> {
     FORBIDDEN.iter().copied().filter(|(pattern, _)| call.contains(pattern)).collect()
 }
 
+/// The files of the notification icons' choices (GitHub issue 13), whose local names `program`,
+/// `who` and `name` hold another program's path or name: in their log calls these names are refused
+/// however they are written (`{program}`, `{who:?}`, `{name}`, an argument `name`, `x.program`);
+/// counts only. Elsewhere these words are common and mean other things, so only here (the review
+/// of 2026-12-04, finding 9).
+const TRAY_CHOICE_FILES: &[&str] = &["tray_choice.rs", "notify_window.rs", "tray_box.rs"];
+const TRAY_CHOICE_NAMES: &[&str] = &["program", "who", "name"];
+
+/// The names a log call uses as code: every identifier outside its string literals, and the
+/// names inside a format string's `{...}` (before a `:`), not the words of its text.
+fn names_used(call: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut word = String::new();
+    let mut in_string = false;
+    let mut in_braces = false;
+    let mut chars = call.chars().peekable();
+    fn flush(word: &mut String, names: &mut Vec<String>) {
+        if !word.is_empty() && !word.starts_with(|c: char| c.is_ascii_digit()) {
+            names.push(std::mem::take(word));
+        }
+        word.clear();
+    }
+    while let Some(c) = chars.next() {
+        if in_string {
+            if c == '\\' {
+                chars.next();
+                flush(&mut word, &mut names);
+            } else if c == '"' {
+                in_string = false;
+                in_braces = false;
+                flush(&mut word, &mut names);
+            } else if c == '{' && chars.peek() == Some(&'{') {
+                chars.next();
+            } else if c == '{' {
+                in_braces = true;
+            } else if in_braces && (c.is_alphanumeric() || c == '_') {
+                word.push(c);
+            } else {
+                // `}` or `:` ends the name; the text between braces is never a name.
+                flush(&mut word, &mut names);
+                if c == '}' || c == ':' {
+                    in_braces = false;
+                }
+            }
+        } else if c == '"' {
+            flush(&mut word, &mut names);
+            in_string = true;
+        } else if c.is_alphanumeric() || c == '_' {
+            word.push(c);
+        } else {
+            flush(&mut word, &mut names);
+        }
+    }
+    flush(&mut word, &mut names);
+    names
+}
+
+/// The tray-choice names a log call of `file` uses.
+fn tray_choice_names_in(file: &Path, call: &str) -> Vec<String> {
+    if !file.file_name().and_then(|f| f.to_str()).is_some_and(|f| TRAY_CHOICE_FILES.contains(&f)) {
+        return Vec::new();
+    }
+    names_used(call).into_iter().filter(|n| TRAY_CHOICE_NAMES.contains(&n.as_str())).collect()
+}
+
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
@@ -143,6 +208,9 @@ fn log_calls_carry_no_private_text() {
             for (pattern, what) in forbidden_in(&call) {
                 found.push(format!("{}:{line}: {what} (`{pattern}`) in {call}", file.display()));
             }
+            for name in tray_choice_names_in(file, &call) {
+                found.push(format!("{}:{line}: another program's path or name (`{name}`, tray_choice) in {call}", file.display()));
+            }
         }
     }
     assert!(calls > 300, "the log calls were found ({calls})");
@@ -172,6 +240,40 @@ fn an_items_id_is_refused() {
     }
     let calls = log_calls("        log(&format!(\"desktop: opening {} in a folder window\", item_kind(id)));\n");
     assert!(forbidden_in(&calls[0].1).is_empty());
+}
+
+/// In the tray-choice files the local names of other programs' paths and names are refused in
+/// every form (the review of 2026-12-04, finding 9); counts, the file's name and words of the text
+/// pass, and the same names in another file are not looked at.
+#[test]
+fn the_tray_choice_names_are_refused_there_only() {
+    let here = Path::new("platform/win/src/tray_choice.rs");
+    for line in [
+        "        log(&format!(\"notification icons: {program}\"));\n",
+        "        log(&format!(\"notification icons: {program:?} hidden\"));\n",
+        "        log(&format!(\"notification icons: {who:?}\"));\n",
+        "        log(&format!(\"notification icons: {name}\"));\n",
+        "        log(&format!(\"notification icons: {name:>8}\"));\n",
+        "        log(&format!(\"notification icons: {}\", name));\n",
+        "        log(&format!(\"notification icons: {} of {}\", n, program));\n",
+        "        log(&format!(\"notification icons: {}\", e.who.program));\n",
+        "        log(&format!(\"notification icons: {x}\", x = who));\n",
+    ] {
+        let calls = log_calls(line);
+        assert_eq!(calls.len(), 1, "{line}");
+        assert!(!tray_choice_names_in(here, &calls[0].1).is_empty(), "not refused: {line}");
+    }
+    for line in [
+        "        log(&format!(\"notification icons: {} choices changed for a program's name\", changes.len()));\n",
+        "        log(&format!(\"{FILE} is not Bevel95's list: who knows {{name}}\"));\n",
+        "        log(&format!(\"notification icons: {dropped} of programs no longer there dropped\"));\n",
+        "        log(&format!(\"notification icons: {}\", name_of_count));\n",
+    ] {
+        let calls = log_calls(line);
+        assert!(tray_choice_names_in(here, &calls[0].1).is_empty(), "refused: {line}");
+    }
+    let calls = log_calls("        log(&format!(\"setting {name} changed\"));\n");
+    assert!(tray_choice_names_in(Path::new("platform/win/src/bar.rs"), &calls[0].1).is_empty(), "another file");
 }
 
 /// A window's class is refused in every kind of log call, counted ones too (the review of brief 90,
