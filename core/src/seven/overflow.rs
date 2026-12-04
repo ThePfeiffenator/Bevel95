@@ -10,12 +10,15 @@
 //! The box, measured on the owner's Windows 7 at 100% (`win7-truecolor-tray-arrow-open`, two
 //! icons): a one-pixel frame 646464 round a white face, the icons 16x16 in cells of 32, the cells
 //! 15 columns in from the face's left and 18 from its right, 7 rows from its top; the box centred
-//! on the arrow's picture, its bottom row on the row above the bar. Windows put a "Customize..."
-//! line under the icons; Bevel95 leaves it out (nothing to customize), so the frame closes 7 rows
-//! under the last row of cells (PROVISIONAL). Other scales: the icons at the scale's notification
-//! icon size (`Dpi::tray_icon`), cells twice that, the margins scaled, the frame one pixel
-//! (Windows 7's rule for its lines; no capture of the box above 100%: PROVISIONAL). More icons:
-//! as many columns as the square root rounded up, then rows (PROVISIONAL: the capture holds two).
+//! on the arrow's picture, its bottom row on the row above the bar. Under the icons, 7 white rows
+//! below the cells, Windows' "Customize..." band (GitHub issue 13, measured on the same capture):
+//! 43 rows to the bottom frame, its first five a light blue fading (CCD9EA, D9E3F0, E8EEF7, EDF2F9,
+//! F0F4FA), then F1F5FB; the link "Customize..." in 0066CC, Segoe UI with ClearType, its ink 17
+//! columns in and 17 rows down the band. Other scales: the icons at the scale's notification icon
+//! size (`Dpi::tray_icon`), cells twice that, the margins and the band scaled, the five rows of fading
+//! as they are, the frame one pixel (Windows 7's rule for its lines; no capture of the box above
+//! 100%: PROVISIONAL). More icons: as many columns as the square root rounded up, then rows
+//! (PROVISIONAL: the capture holds two).
 
 use super::Dpi;
 use crate::fb::{Framebuffer, Icon, Rect};
@@ -28,6 +31,15 @@ pub const SHOWN_OTHERS: usize = 0;
 /// The frame and the face (the owner's capture at 100%).
 pub const FRAME: u32 = 0xFF64_6464;
 pub const FACE: u32 = 0xFFFF_FFFF;
+/// The Customize band: its fading first rows, its colour, the link's colour and words.
+const BAND_FADE: [u32; 5] = [0xFFCC_D9EA, 0xFFD9_E3F0, 0xFFE8_EEF7, 0xFFED_F2F9, 0xFFF0_F4FA];
+pub const BAND: u32 = 0xFFF1_F5FB;
+pub const LINK: u32 = 0xFF00_66CC;
+pub const CUSTOMIZE: &str = "Customize...";
+/// The band's rows at 100%, and where the link's ink begins in it.
+const BAND_H: i32 = 43;
+const LINK_X: i32 = 17;
+const LINK_Y: i32 = 17;
 
 /// The notification icons that stay on the bar and those that go into the box, as indices into
 /// the icons in their order on the bar (`own[i]`: Bevel95's own speaker, network or battery,
@@ -59,6 +71,12 @@ pub struct BoxLayout {
     pub icons: Vec<Rect>,
     pub columns: usize,
     pub rows: usize,
+    /// The Customize band (inside the frame) and its link's words (where a click opens the choice).
+    pub band: Rect,
+    pub customize: Rect,
+    /// Where the link's letters are drawn from (their cell's top-left corner), and their size.
+    pub customize_at: (i32, i32),
+    pub letters_px: i32,
 }
 
 /// A 100% length at the scale, rounded.
@@ -84,12 +102,31 @@ pub fn layout(dpi: Dpi, n: usize) -> BoxLayout {
     let rows = n.div_ceil(columns).max(1);
     let (left, right, top, bottom) = (scaled(dpi, 15), scaled(dpi, 18), scaled(dpi, 7), scaled(dpi, 7));
     let width = 2 + left + columns as i32 * cell + right;
-    let height = 2 + top + rows as i32 * cell + bottom;
+    let band_y = 1 + top + rows as i32 * cell + bottom;
+    let band = Rect::new(1, band_y, width - 2, scaled(dpi, BAND_H));
+    let height = band.bottom() + 1;
     let cells: Vec<Rect> = (0..n)
         .map(|i| Rect::new(1 + left + (i % columns) as i32 * cell, 1 + top + (i / columns) as i32 * cell, cell, cell))
         .collect();
     let icons = cells.iter().map(|c| Rect::new(c.x + (cell - icon) / 2, c.y + (cell - icon) / 2, icon, icon)).collect();
-    BoxLayout { width, height, cells, icons, columns, rows }
+    // The link: its ink 17 in and 17 down at 100%; the letters' cell starts above the ink by the
+    // font's own space over its capitals.
+    let font = dpi.letters(false);
+    let (ink_x, ink_y) = (scaled(dpi, LINK_X), band.y + scaled(dpi, LINK_Y));
+    let (dx, dy) = ink_offset(font, CUSTOMIZE);
+    let customize_at = (ink_x - dx, ink_y - dy);
+    let customize = Rect::new(customize_at.0, customize_at.1, font.measure(CUSTOMIZE), font.height);
+    BoxLayout { width, height, cells, icons, columns, rows, band, customize, customize_at, letters_px: dpi.segoe_px() }
+}
+
+/// Where the first ink of `text` drawn at (0, 0) is: its leftmost column and its top row.
+fn ink_offset(font: &crate::text::Font, text: &str) -> (i32, i32) {
+    let mut fb = Framebuffer::new(font.measure(text) + 4, font.height + 4, 0);
+    font.draw(&mut fb, 0, 0, text, LINK);
+    let ink = |x: i32, y: i32| fb.get(x, y) != 0;
+    let left = (0..fb.width).find(|&x| (0..fb.height).any(|y| ink(x, y))).unwrap_or(0);
+    let top = (0..fb.height).find(|&y| (0..fb.width).any(|x| ink(x, y))).unwrap_or(0);
+    (left, top)
 }
 
 /// Where the box (`w` x `h`) stands on the screen: centred on the column `centre` (the arrow's
@@ -109,6 +146,13 @@ pub fn icon_at(l: &BoxLayout, x: i32, y: i32) -> Option<usize> {
 /// scale's size (a picture of another size shrunk or enlarged by averaging, as on the bar).
 pub fn paint(fb: &mut Framebuffer, l: &BoxLayout, icons: &[Option<Icon>]) {
     fb.fill(Rect::new(0, 0, l.width, l.height), FACE);
+    fb.fill(l.band, BAND);
+    for (k, &c) in BAND_FADE.iter().enumerate() {
+        fb.fill(Rect::new(l.band.x, l.band.y + k as i32, l.band.w, 1), c);
+    }
+    // The link's letters: Windows 7's Segoe UI at the box's scale.
+    let font = crate::text::segoe(l.letters_px, false);
+    font.draw(fb, l.customize_at.0, l.customize_at.1, CUSTOMIZE, LINK);
     fb.frame(Rect::new(0, 0, l.width, l.height), FRAME, FRAME);
     for (icon, r) in icons.iter().zip(&l.icons) {
         let Some(icon) = icon else { continue };
@@ -140,25 +184,33 @@ mod tests {
         assert_eq!(SHOWN_OTHERS, 0);
     }
 
-    /// The box at 100% as the owner's capture (two icons: 99 wide, the icons at 24 and 56 from its
-    /// left, 16 from its top; with the Customize line left out 48 high), and at 150% and 200% by
-    /// the rule; the grid of more icons.
+    /// The box at 100% as the owner's capture (two icons: 99 wide, 91 high with the Customize band
+    /// from row 47, the icons at 24 and 56 from its left, 16 from its top, the link's ink at 17, 64),
+    /// and at 150% and 200% by the rule; the grid of more icons.
     #[test]
     fn the_box_is_laid_out_at_every_scale() {
         let l = layout(Dpi::P100, 2);
-        assert_eq!((l.width, l.height, l.columns, l.rows), (99, 48, 2, 1));
+        assert_eq!((l.width, l.height, l.columns, l.rows), (99, 91, 2, 1));
+        assert_eq!(l.band, Rect::new(1, 47, 97, 43));
         assert_eq!(l.icons, [Rect::new(24, 16, 16, 16), Rect::new(56, 16, 16, 16)]);
         assert_eq!(l.cells[1], Rect::new(48, 8, 32, 32));
+        let mut fb = Framebuffer::new(l.width, l.height, 0);
+        paint(&mut fb, &l, &[None, None]);
+        let ink = |x: i32, y: i32| fb.get(x, y) != BAND;
+        let band = (64..73).flat_map(|y| (2..97).map(move |x| (x, y)));
+        assert_eq!(band.clone().filter(|&(x, y)| ink(x, y)).map(|(x, _)| x).min(), Some(17), "the link's ink from column 17");
+        assert!((2..97).any(|x| ink(x, 64)) && !(2..97).any(|x| ink(x, 63)), "from row 64");
+        assert!(l.customize.contains(30, 68), "a click on the words reaches the link");
         let l = layout(Dpi::P150, 2);
-        assert_eq!((l.width, l.height), (2 + 23 + 96 + 27, 2 + 11 + 48 + 11));
+        assert_eq!((l.width, l.height), (2 + 23 + 96 + 27, 1 + 11 + 48 + 11 + 65 + 1));
         assert_eq!(l.icons[0], Rect::new(1 + 23 + 12, 1 + 11 + 12, 24, 24));
         let l = layout(Dpi::P200, 2);
-        assert_eq!((l.width, l.height), (2 + 30 + 128 + 36, 2 + 14 + 64 + 14));
+        assert_eq!((l.width, l.height), (2 + 30 + 128 + 36, 1 + 14 + 64 + 14 + 86 + 1));
         assert_eq!(l.icons[1], Rect::new(1 + 30 + 64 + 16, 1 + 14 + 16, 32, 32));
         // One icon: one cell; five: three columns, two rows.
         assert_eq!((layout(Dpi::P100, 1).width, layout(Dpi::P100, 1).columns), (67, 1));
         let five = layout(Dpi::P100, 5);
-        assert_eq!((five.columns, five.rows, five.height), (3, 2, 2 + 7 + 64 + 7));
+        assert_eq!((five.columns, five.rows, five.height), (3, 2, 1 + 7 + 64 + 7 + 43 + 1));
         assert_eq!(five.icons[3], Rect::new(24, 16 + 32, 16, 16));
         assert_eq!(icon_at(&five, 50, 50), Some(4));
         assert_eq!(icon_at(&five, 2, 2), None);

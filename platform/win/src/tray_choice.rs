@@ -130,6 +130,16 @@ pub fn set(changes: &[(Identity, String, Choice)]) -> bool {
     saved
 }
 
+/// The icon with `key` (one of other programs, now present) set to `choice`: Windows 7's dragging
+/// between the bar and the box (GitHub issue 13). Windows' volume icon is not among them.
+pub fn set_for_key(key: crate::tray::Key, choice: Choice) -> bool {
+    let Some(who) = crate::tray::shown().iter().find(|i| i.key() == key && !i.is_volume()).and_then(identity) else {
+        return false;
+    };
+    let name = name_of(&who.program);
+    set(&[(who, name, choice)])
+}
+
 /// One row of a list of icons: its identity, picture, program's name, whether its program runs
 /// now, and its choice.
 pub struct Listed {

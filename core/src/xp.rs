@@ -132,11 +132,12 @@ const TASK_LABEL_X: i32 = 30;
 /// Room kept right of a label (PROVISIONAL: no screenshot shows a cut label's end exactly).
 const TASK_LABEL_RIGHT: i32 = 6;
 
-/// XP's round arrow (GitHub issue 13): Luna's TrayNotifyHoriz::Button, 19x20 (TrueSize), at the
-/// background's content margin (19 from its left, so 10 right of the area's dark line) and
-/// centred on the bar's height; the icons follow it, one column further (PROVISIONAL: no capture
-/// of the owner's XP shows the arrow; the content margin is luna.msstyles' own).
-pub const CHEVRON_X: i32 = 10;
+/// XP's round arrow (GitHub issue 13): Luna's TrayNotifyHoriz::Button, 19x20 (TrueSize), laid over
+/// the background's own left edge (its see-through first 9 columns, so 9 left of the area's dark
+/// line), 5 rows down; the area keeps its width and the icons their places (measured on the owner's
+/// XP: `winxp-truecolor-tray-arrow-collapsed` and `-open`, the dark line at 707 and 689 as without
+/// the arrow, the arrow from 698 and 680).
+pub const CHEVRON_X: i32 = -TRAY_LEFT;
 pub const CHEVRON_Y: i32 = 5;
 pub const CHEVRON_W: i32 = 19;
 pub const CHEVRON_H: i32 = 20;
@@ -154,7 +155,7 @@ fn tray(fonts: &Fonts, width: i32, icons: usize, number: Option<usize>, clock: &
     let number_w = number.map_or(0, |_| layout::number_part_width(fonts));
     // Without a clock, 6 after the icons (PROVISIONAL: not seen).
     let clock_w = if clock.is_empty() { 6 } else { fonts.regular.measure(widest).max(fonts.regular.measure(clock)) + CLOCK_EXTRA };
-    let first = TRAY_ICON_X + if arrow { CHEVRON_W } else { 0 };
+    let first = TRAY_ICON_X;
     let w = first + icons as i32 * TRAY_STEP + number_w + clock_w;
     let x = width - w;
     let after_number = |i: usize| if number.is_some_and(|k| i > k) { number_w } else { 0 };
@@ -377,21 +378,23 @@ mod tests {
         Bar { tasks: vec![task; tasks], tray: vec![None; icons], clock: "10:58 AM".into(), clock_widest: "12:00 AM".into(), ..Bar::default() }
     }
 
-    /// XP's round arrow (GitHub issue 13): only while an icon is hidden; it widens the area by its
-    /// own width at the left, the icons and the clock keep their places from the right.
+    /// XP's round arrow (GitHub issue 13): only while an icon is hidden; it lies over the area's
+    /// left edge (the owner's XP: from 698 with the dark line at 707), the area, the icons and the
+    /// clock keep their places.
     #[test]
     fn the_round_arrow_stands_left_of_the_icons_only_when_asked() {
         fonts_and(|fonts| {
-            let plain = bar_layout(&WINXP, fonts, 800, &bar(1, 2));
+            let plain = bar_layout(&WINXP, fonts, 800, &bar(1, 1));
             assert_eq!(plain.tray_arrow, None);
-            let with = bar_layout(&WINXP, fonts, 800, &Bar { xp_arrow: Some(false), ..bar(1, 2) });
-            assert_eq!(with.well, Rect::new(plain.well.x - CHEVRON_W, 0, plain.well.w + CHEVRON_W, 30));
-            assert_eq!(with.tray_arrow, Some(Rect::new(with.well.x + 10, 5, 19, 20)));
+            let with = bar_layout(&WINXP, fonts, 800, &Bar { xp_arrow: Some(false), ..bar(1, 1) });
+            assert_eq!(with.well, plain.well);
+            assert_eq!(with.well.x, 707, "one icon, as the capture");
+            assert_eq!(with.tray_arrow, Some(Rect::new(698, 5, 19, 20)));
             assert_eq!((&with.tray, with.clock), (&plain.tray, plain.clock));
             assert!(with.tray_arrow.unwrap().right() <= with.tray[0].x);
-            // Nothing but the arrow (every icon hidden, no clock): the area still holds it.
+            // Nothing but the arrow (every icon hidden, no clock): the area is there for it.
             let alone = bar_layout(&WINXP, fonts, 800, &Bar { xp_arrow: Some(false), clock: String::new(), ..bar(0, 0) });
-            assert!(alone.tray_arrow.is_some_and(|r| alone.well.contains(r.x, r.y)));
+            assert!(alone.tray_arrow.is_some() && alone.well.w > 0);
         });
     }
 

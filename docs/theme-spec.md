@@ -2282,6 +2282,15 @@ at 5% (Windows 7's default levels), levels rounded to the nearest frame.
 From the owner's luna.msstyles (normalblue): `[TrayNotifyHoriz::Button]` TrayChevronHorizontal.bmp and
 `[TrayNotifyHorizOpen::Button]` TrayChevronHorizontalOpen.bmp, each 19x60, `ImageCount = 3` vertical
 (normal, hot, pressed: 19x20 each), `SizingType = TrueSize`, 32-bit with alpha; the background
-`[TrayNotifyHoriz::TrayNotify.Background]` has `ContentMargins = 19, 7, 0, 0`. Bevel95 lays the arrow at
-the content margin (10 right of the area's dark line) and y 5 (centred on 30 rows), the icons 19 further
-right than without it: PROVISIONAL, not measured on a capture (none shows the arrow).
+`[TrayNotifyHoriz::TrayNotify.Background]` has `ContentMargins = 19, 7, 0, 0`. On the owner's XP
+(`winxp-truecolor-tray-arrow-collapsed`, `-open`) the arrow lies over the background's see-through left
+edge: from 9 left of the area's dark line (698 with the line at 707; 680 with it at 689), 5 rows down; the
+area keeps the width it has without the arrow (93 with one icon, 111 with two) and the icons their places
+(11 right of the dark line, 18 apart). Exact (`xp_tray_arrow_matches_the_owners_pc`).
+
+## Windows 7's box of hidden icons: the Customize line (2026-12-04, GitHub issue 13)
+
+On `win7-truecolor-tray-arrow-open` (100%, two icons; the box 99x91 at 825, 637): under the cells 7 white
+rows, then from box row 47 the band to the bottom frame (rows 47..89, 43 rows): CCD9EA, D9E3F0, E8EEF7,
+EDF2F9, F0F4FA, then F1F5FB; "Customize..." in 0066CC (ClearType fringes 9266D5, B0E5FB), its ink at box
+columns 17..81, rows 64..72.

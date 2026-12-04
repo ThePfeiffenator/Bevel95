@@ -2277,6 +2277,15 @@ fn release_tray(bar: HWND, button: tray::Button, x: i32, y: i32) -> bool {
     let Some((key, _)) = with_app(|app| app.tray_pressed.take_if(|p| p.1 == button)).flatten() else {
         return false;
     };
+    // Under the 7 style, another program's icon dragged from the bar onto the arrow goes into the
+    // box (GitHub issue 13, Windows 7's own way): kept as "hide"; its program hears no release.
+    let seven = with_app(|app| app.bar_style == theme::BarStyle::Seven).unwrap_or(false);
+    if seven && button == tray::Button::Left && key != NETWORK_KEY && key != POWER_KEY && on_tray_arrow(x, y) {
+        if crate::tray_choice::set_for_key(key, bevel_core::tray_choice::Choice::Hide) {
+            log("notification area: an icon was dragged into the box");
+        }
+        return true;
+    }
     if tray_icon_at(x, y) == Some(key) {
         if tray::is_volume(key) {
             speaker_click(bar, button);
@@ -4481,6 +4490,7 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
         }
         WM_LBUTTONDOWN => {
             forget_tray_press();
+            crate::tray_box::forget_drag();
             set_pointer_down(bar, true);
             // The window in front at the press, read before anything closes (closing Quick
             // Search, a flyout, a menu or the volume control hands the front to the program under
@@ -4678,6 +4688,22 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
         WM_LBUTTONUP => {
             let (x, y) = point(lparam);
             set_pointer_down(bar, false);
+            // Under the 7 style, an icon held in the box and let go over the notification area
+            // comes out of the box onto the bar (GitHub issue 13): kept as "show".
+            if let Some(key) = crate::tray_box::take_drag() {
+                let over_well = with_app(|app| {
+                    let (ox, oy) = (app.bar_scale().old(x), app.bar_scale().old(y));
+                    app.bar_style == theme::BarStyle::Seven && app.layout.as_ref().is_some_and(|l| l.well.contains(ox, oy))
+                })
+                .unwrap_or(false);
+                if over_well {
+                    crate::tray_box::close(false);
+                    if crate::tray_choice::set_for_key(key, bevel_core::tray_choice::Choice::Show) {
+                        log("notification area: an icon was dragged out of the box onto the bar");
+                    }
+                    return 0;
+                }
+            }
             // A pinned program of Windows 7's bar: started only at the release over its own slot,
             // and once for a double click (the review of brief 114, finding 4).
             if let Some(link) = PINNED_PRESS.with(|p| p.borrow_mut().take()) {

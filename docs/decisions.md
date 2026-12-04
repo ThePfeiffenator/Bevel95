@@ -9076,9 +9076,10 @@ graphics are right".
   captures hold none): a one-pixel frame 646464 round a white face, the icons 16x16 in cells of 32,
   the cells 15 columns in from the face's left, 18 from its right, 7 rows from its top; centred on
   the arrow's picture (the zone + 10 at 100%), its bottom row the row above the bar, kept inside the
-  screen. Windows put "Customize..." under the icons; it is left out (there is nothing to
-  customize), so the frame closes 7 rows under the cells (48 rows for one row of icons;
-  PROVISIONAL). More icons: as many columns as the square root rounded up, then rows (PROVISIONAL:
+  screen. Windows put "Customize..." under the icons; it was left out (there was nothing to
+  customize), so the frame closed 7 rows under the cells (48 rows for one row of icons). Since
+  GitHub issue 13 (2026-12-04, "Which notification icons show") the line is drawn as Windows 7
+  drew it, and the box is 91 rows for one row of icons, as the capture. More icons: as many columns as the square root rounded up, then rows (PROVISIONAL:
   the capture holds two). Other scales: the icons at the scale's notification size, the cells twice
   that, the margins scaled, the frame one pixel (Windows 7's rule for its lines; PROVISIONAL).
   Against the capture (`seven_tray_box_matches_the_owners_pc`): the place and width equal, and from
@@ -12756,11 +12757,9 @@ into the box its arrow opens, with a "Customize..." line and dragging between th
 - **The XP style: XP's own way.** XP's round arrow (Luna's TrayNotifyHoriz::Button and
   TrayNotifyHorizOpen::Button from the owner's luna.msstyles, 19x20, three states each: normal, under the
   pointer, pressed; art `xp/tray-chevron`, cut by `xp_pc.rs`'s ignored `cut_xp_tray_chevron`) stands at the
-  notification area's left while at least one icon is hidden (`Bar::xp_arrow`, `xp::tray`: the area grows
-  by the arrow's 19 columns to the left; the icons and the clock keep their places from the right). Its place
-  is the background's content margin from luna.msstyles (19 from the background's left, so 10 right of the
-  area's dark line), centred on the bar's 30 rows (y 5): PROVISIONAL, no capture of the owner's XP shows the
-  arrow. A click on it opens the area out (every icon shown, the arrow pointing right) and a second click
+  notification area's left while at least one icon is hidden (`Bar::xp_arrow`, `xp::tray`): laid over the
+  background's see-through left edge, 9 left of the area's dark line, 5 rows down; the area, the icons and
+  the clock keep their places (measured: "The arrow measured" below). A click on it opens the area out (every icon shown, the arrow pointing right) and a second click
   closes it; it also closes by itself `tray_choice::XP_OPEN_FOR_MS` (5 s, PROVISIONAL) after the pointer was
   last over the area (`App::xp_tray_open`, `xp_tray_seen`; the tick looks again at `xp_tray_wake`). A hidden
   icon gets no clicks; a program asking where it is is told the arrow (as 7's).
@@ -12785,8 +12784,42 @@ into the box its arrow opens, with a "Customize..." line and dragging between th
   (a click, F4 or Alt+Down opens it; Up, Down, Enter); Restore Defaults puts every row back to Hide when
   inactive; OK keeps the changed rows, Cancel forgets them. Sizes and places from memory of XP's window,
   PROVISIONAL (no capture from the owner's XP); the header is drawn as XP's light header items, not cut.
+- **The arrow measured** (after the first draft, which put it inside the area by luna.msstyles'
+  content margin): the owner's XP captures `winxp-truecolor-tray-arrow-collapsed`, `-hot`, `-open`,
+  `-open-hot` show it laid over the background's own left edge, 9 left of the dark line, 5 rows down,
+  the area as wide as without it and the icons where they were (`xp::CHEVRON_X`). `xp_pc.rs`'s ignored
+  `xp_tray_arrow_matches_the_owners_pc`: the notification area from 9 left of its dark line, icons and
+  the clock's letters masked, closed 0 of 1,012 pixels differ, under the pointer 0 of 723 (the
+  pointer's picture and shadow masked), open 0 of 1,266 with one column masked (column 735, between
+  the second icon and the clock, 1 to 3 levels off in 9 rows: not explained); open under the pointer
+  reported only (Windows' tooltip lies over the area: 759 differ). How long XP kept the area open
+  and when it called an icon inactive were not measured (the captures are still pictures).
 - **Golden pictures**: new `winxp-bar-arrow`, `-arrow-hot`, `-arrow-open` (no existing XP bar picture
   changed: their scenes hide nothing), `winxp-controls-taskbar-properties`,
   `winxp-controls-customize-notifications`, `-open`. Tests: `xp::tests::
   the_round_arrow_stands_left_of_the_icons_only_when_asked`, `xp_notify::tests`, `tray_choice::tests::
-  the_three_choices_under_each_looks_rule` (XP with and without Hide inactive icons).
+  the_three_choices_under_each_looks_rule` (XP with and without Hide inactive icons). XP's own
+  Taskbar Properties capture (`winxp-truecolor-taskbar-properties`) is not compared: that page is not
+  built.
+- **The 7 style**: the default stays (every other program's icon in the box, as a fresh Windows 7;
+  `Rule::Seven`, which replaced `overflow::split` and its count in the bar's paint). Windows 7's own
+  ways to choose: **dragging** an icon of the box out onto the bar's notification area sets it to show
+  (`tray_box::DRAGGED`, `take_drag`: the left button pressed on an icon in the box and let go over the
+  bar's well; the bar's release asks), and dragging an icon of the bar onto the arrow sets it to hide
+  (`bar::release_tray`: pressed on the icon, let go on the arrow; its program hears no release then).
+  Bevel95's own speaker, network and battery and Windows' volume icon are not dragged. No picture
+  follows the pointer while dragging and the box does not open when an icon is held over the arrow
+  (Windows 7 did both: PROVISIONAL, not built). The **"Customize..." line** under the box's icons as
+  the owner's capture shows it (`overflow::layout`'s `band` and `customize`, `paint`): 7 white rows
+  under the cells, a band of 43 rows (five rows fading from CCD9EA to F0F4FA, then F1F5FB), the link
+  in 0066CC Segoe UI (the stored ClearType letters), its ink 17 in and 17 down; the box is now 91 rows
+  for one row of icons, as Windows' (99x91 at 825, 637 on the capture: the PROVISIONAL height is gone).
+  A click on the words closes the box and opens Bevel95 Settings on its Taskbar page with the
+  Notification Icons window over it (Windows 7's Notification Area Icons control panel is not built:
+  Bevel95's windows wear the 2000 frame under 7), whose words there say "on the taskbar" and "in the
+  box" (`notify_icons::SEVEN_TEXT`). Against the capture (`seven_pc.rs`'s ignored
+  `seven_tray_box_matches_the_owners_pc`, now the whole box): the frame 376 and the band 3,196 pixels,
+  0 differing, the face round the grid 3,950, 0 differing; the link's 975 pixels reported: 117 differ
+  (ClearType's coloured fringes: the stored letters keep one coverage per pixel); in the `-hot` capture
+  Windows' tooltip lies over the box's bottom (reported). Golden pictures new: `win7-tray-box` (the box
+  open with three icons and the line), `win2000-notify-icons-7`.

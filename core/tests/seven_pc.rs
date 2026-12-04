@@ -288,24 +288,42 @@ fn seven_tray_box_matches_the_owners_pc() {
     let mut fb = Framebuffer::new(l.width, l.height, 0);
     overflow::paint(&mut fb, &l, &[None, None]);
     let (x, y) = overflow::place(seven::overflow_centre(seven::Dpi::P100, zone), 728, l.width, l.height, Rect::new(0, 0, 1024, 768));
-    // Windows' box (measured): columns 825..923, rows 637..727, its Customize band from row 684.
-    let (top, band) = (637, 684);
-    println!("the box: {}x{} at {x},{y} (Windows' at 825,{top}, 99 wide, its bottom row 727; Bevel95's bottom row {})", l.width, l.height, y + l.height - 1);
-    if (x, l.width, y + l.height) != (825, 99, 728) {
-        wrong.push(format!("the box's place or size: {x}, {} wide, bottom {}", l.width, y + l.height - 1));
+    // Windows' box (measured): columns 825..923, rows 637..727, its Customize band from row 684
+    // (since GitHub issue 13 Bevel95's box has it too: the whole box is compared, the link's
+    // letters reported apart).
+    let top = 637;
+    println!("the box: {}x{} at {x},{y} (Windows' at 825,{top}, 99x91)", l.width, l.height);
+    if (x, y, l.width, l.height) != (825, top, 99, 91) {
+        wrong.push(format!("the box's place or size: {x},{y}, {}x{}", l.width, l.height));
     }
+    let mut letters = Vec::new();
     for name in ["tray-arrow-open", "tray-arrow-open-hot"] {
         let shot = capture(name);
         let mut rows = Counts::new();
-        for yy in 0..(band - top).min(l.height - 1) {
+        let mut link = Counts::new();
+        for yy in 0..l.height {
             for xx in 0..l.width {
                 let icon = l.icons.iter().any(|r| r.contains(xx, yy));
-                let part = if yy == 0 || xx == 0 || xx == l.width - 1 { "box: frame" } else { "box: face round the grid" };
-                count(&mut rows, part, icon, rgb(fb.get(xx, yy)) == rgb(shot.get(x + xx, top + yy)));
+                let same = rgb(fb.get(xx, yy)) == rgb(shot.get(x + xx, top + yy));
+                if l.customize.contains(xx, yy) {
+                    count(&mut link, "box: the Customize... letters", false, same);
+                    continue;
+                }
+                let part = if yy == 0 || xx == 0 || xx == l.width - 1 || yy == l.height - 1 {
+                    "box: frame"
+                } else if l.band.contains(xx, yy) {
+                    "box: Customize band"
+                } else {
+                    "box: face round the grid"
+                };
+                count(&mut rows, part, icon, same);
             }
         }
-        print_counts(&format!("{name} (the box)"), &rows, &mut wrong);
+        // (In `-hot` Windows' tooltip of the arrow lies over the box's bottom: reported only.)
+        print_counts(&format!("{name} (the box)"), &rows, if name.ends_with("hot") { &mut letters } else { &mut wrong });
+        print_counts(&format!("{name} (the link)"), &link, &mut letters);
     }
+    println!("reported (the link's letters: ClearType's coloured fringes; the -hot capture's tooltip): {letters:?}");
     // The bar while the box is open: the arrow's button in its open state (the fourth, cut from
     // `tray-arrow-open`), the rest as the bar's comparison does it (Explorer's slot and the icons'
     // count that fit best). With the pointer on the button too (`-open-hot`): reported only (the

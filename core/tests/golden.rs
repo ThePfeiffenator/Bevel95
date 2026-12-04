@@ -3096,6 +3096,7 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
             image: style_pictures_scene(true),
         },
         Scene { section: "Windows 7 (bar style)", name: "win7-start-menu".into(), caption: "7 bar style: the Start menu over the bar (made-up names; the user \"User\")", image: seven_start_scene() },
+        Scene { section: "Windows 7 (bar style)", name: "win7-tray-box".into(), caption: "7 bar style (GitHub issue 13): the box of hidden icons open over the arrow, with Windows 7's Customize... line under the icons (it opens Bevel95 Settings' Notification Icons)", image: seven_box_scene(bevel_core::seven::Dpi::P100) },
         Scene { section: "Windows 7 (bar style)", name: "win7-start-menu-corners-100".into(), caption: "7 Start menu at 100% over a made-up two-coloured background (brief 125): its rounded top corners see-through", image: seven_corners(bevel_core::seven::Dpi::P100) },
         Scene { section: "Windows 7 (bar style)", name: "win7-start-menu-corners-150".into(), caption: "The same at 150%", image: seven_corners(bevel_core::seven::Dpi::P150) },
         Scene { section: "Windows 7 (bar style)", name: "win7-start-menu-corners-200".into(), caption: "The same at 200%", image: seven_corners(bevel_core::seven::Dpi::P200) },

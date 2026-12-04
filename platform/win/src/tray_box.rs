@@ -122,6 +122,7 @@ pub fn open(owner: HWND) {
 /// Closes the box (if open; returns whether it was). With `give_back_focus`, the window that had
 /// the focus before gets it back (after Esc; not after a press elsewhere).
 pub fn close(give_back_focus: bool) -> bool {
+    forget_drag();
     let Some(open) = OPEN.with(|cell| cell.try_borrow_mut().ok().and_then(|mut o| o.take())) else {
         return false;
     };
@@ -203,21 +204,52 @@ fn cursor() -> POINT {
     at
 }
 
+thread_local! {
+    /// An icon of the box held with the left button (GitHub issue 13): let go over the bar's
+    /// notification area it is dragged out of the box onto the bar, as in Windows 7 (`take_drag`).
+    static DRAGGED: std::cell::Cell<Option<Key>> = const { std::cell::Cell::new(None) };
+}
+
+/// The icon held in the box, if the left button that went down on it has not come up in the box
+/// (the bar asks at a release over it; the press on the bar forgets it).
+pub fn take_drag() -> Option<Key> {
+    DRAGGED.with(|d| d.take())
+}
+
+/// The press on the bar: an icon held in the box earlier is no longer being dragged.
+pub fn forget_drag() {
+    DRAGGED.with(|d| d.set(None));
+}
+
 /// A button went down at (x, y) of the box: on an icon, its program hears of it as from the bar
 /// (`tray::mouse_down`; the tooltip goes). The pointer is not captured, as on the bar: a program
-/// that opens its menu at once must get the mouse.
+/// that opens its menu at once must get the mouse. On the "Customize..." line (GitHub issue 13):
+/// the box closes and Bevel95 Settings opens on its Taskbar page with the Notification Icons window
+/// over it (Windows 7's own control panel is not built: Bevel95's windows wear the 2000 frame).
 fn press(x: i32, y: i32, button: Button, at: POINT) {
+    if button == Button::Left && with_open(|o| o.layout.customize.contains(x, y)).unwrap_or(false) {
+        close(false);
+        crate::properties_window::open_settings_on(bevel_core::properties::Page::OwnTaskbar);
+        crate::notify_window::open::<true>();
+        return;
+    }
     let Some(key) = key_at(x, y) else {
         return;
     };
     crate::bar::box_press();
     with_open(|o| o.pressed = Some((key, button)));
+    if button == Button::Left {
+        DRAGGED.with(|d| d.set(Some(key)));
+    }
     tray::mouse_down(key, button, at);
 }
 
 /// A button came up at (x, y): if it went down on an icon and the pointer is still on that icon,
 /// its program hears of it (`tray::mouse_up`), as on the bar.
 fn release(x: i32, y: i32, button: Button, at: POINT) {
+    if button == Button::Left {
+        forget_drag();
+    }
     let Some((key, _)) = with_open(|o| o.pressed.take_if(|p| p.1 == button)).flatten() else {
         return;
     };
