@@ -12753,3 +12753,40 @@ into the box its arrow opens, with a "Customize..." line and dragging between th
   the_taskbar_page_switches_grouping` (the button's place and key), `config::tests::
   hide_inactive_icons_is_ticked_unless_the_file_says_no`, the platform's `tray_choice::tests::
   a_file_that_is_not_the_list_is_kept_and_not_written` (scratch data folder).
+- **The XP style: XP's own way.** XP's round arrow (Luna's TrayNotifyHoriz::Button and
+  TrayNotifyHorizOpen::Button from the owner's luna.msstyles, 19x20, three states each: normal, under the
+  pointer, pressed; art `xp/tray-chevron`, cut by `xp_pc.rs`'s ignored `cut_xp_tray_chevron`) stands at the
+  notification area's left while at least one icon is hidden (`Bar::xp_arrow`, `xp::tray`: the area grows
+  by the arrow's 19 columns to the left; the icons and the clock keep their places from the right). Its place
+  is the background's content margin from luna.msstyles (19 from the background's left, so 10 right of the
+  area's dark line), centred on the bar's 30 rows (y 5): PROVISIONAL, no capture of the owner's XP shows the
+  arrow. A click on it opens the area out (every icon shown, the arrow pointing right) and a second click
+  closes it; it also closes by itself `tray_choice::XP_OPEN_FOR_MS` (5 s, PROVISIONAL) after the pointer was
+  last over the area (`App::xp_tray_open`, `xp_tray_seen`; the tick looks again at `xp_tray_wake`). A hidden
+  icon gets no clicks; a program asking where it is is told the arrow (as 7's).
+- **What "inactive" means** (PROVISIONAL: XP's own rule was not measured; Microsoft's documentation of the
+  time only says icons "you have not used recently"): an icon left to the rule is active for
+  `tray_choice::XP_INACTIVE_AFTER_MS` (60 s) after it came, changed its picture or its tooltip, or was pressed
+  (`tray::active_since`, `touch`: kept per icon while it is there); then, with Hide inactive icons ticked, it
+  goes behind the arrow, and comes back at its next change or press. The bar is painted again at the moment
+  an icon goes inactive (`App::xp_tray_wake`), not on a timer of its own. A tooltip-only change repaints the
+  bar under the XP style only.
+- **Taskbar Properties under XP** is still 2000's General page in Luna's controls (XP's own Taskbar
+  Properties is not built); in the place of 2000's grayed "Use Personalized Menus" (XP's Start menu has no
+  such thing) stands XP's "&Hide inactive icons" (settings.txt `hide_inactive`, yes by default, written only
+  when changed; `TaskbarOptions::hide_inactive`), and beside it XP's Customize... ("Customi&ze...": the C is
+  Show clock's on this page; at 236, 320, PROVISIONAL), greyed while the box is unticked, as XP greyed it.
+  Bevel95 Settings' Customize... under XP opens the same window.
+- **XP's Customize Notifications** (`core::xp_notify`, `notify_window::XpNotifyHost`): the words of XP's
+  window, "Select an item, then choose its notification behavior:", a list with Name and Behavior holding
+  "Current Items" (each icon named by its tooltip, as XP named them; its program's name when it has none)
+  and "Past Items" (the remembered icons whose program is not running), each row's behavior in XP's words:
+  Hide when inactive (`Default`), Always hide, Always show. The selected row's Behavior is a drop-down list
+  (a click, F4 or Alt+Down opens it; Up, Down, Enter); Restore Defaults puts every row back to Hide when
+  inactive; OK keeps the changed rows, Cancel forgets them. Sizes and places from memory of XP's window,
+  PROVISIONAL (no capture from the owner's XP); the header is drawn as XP's light header items, not cut.
+- **Golden pictures**: new `winxp-bar-arrow`, `-arrow-hot`, `-arrow-open` (no existing XP bar picture
+  changed: their scenes hide nothing), `winxp-controls-taskbar-properties`,
+  `winxp-controls-customize-notifications`, `-open`. Tests: `xp::tests::
+  the_round_arrow_stands_left_of_the_icons_only_when_asked`, `xp_notify::tests`, `tray_choice::tests::
+  the_three_choices_under_each_looks_rule` (XP with and without Hide inactive icons).

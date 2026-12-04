@@ -6,7 +6,8 @@
 //! `tray_choice::set`, which keeps them and paints the bar again at once.
 
 use bevel_core::notify_icons::{NotifyIconsWindow, Part, Row};
-use bevel_core::tray_choice::{Identity, Rule};
+use bevel_core::tray_choice::{Choice, Identity, Rule};
+use bevel_core::xp_notify::{Part as XpPart, Row as XpRow, XpNotifyWindow};
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect;
 
@@ -35,8 +36,41 @@ impl Hosted for NotifyHost {
     }
 }
 
+/// XP's Customize Notifications, while it is open, with each row's icon and program's name.
+pub struct XpNotifyHost {
+    form: XpNotifyWindow,
+    who: Vec<(Identity, String)>,
+}
+
+impl Hosted for XpNotifyHost {
+    type F = XpNotifyWindow;
+    fn form(&self) -> &XpNotifyWindow {
+        &self.form
+    }
+    fn form_mut(&mut self) -> &mut XpNotifyWindow {
+        &mut self.form
+    }
+    fn activate(part: XpPart) {
+        match part {
+            XpPart::Ok => {
+                let changes = kit::with::<XpNotifyHost, _>(|h| {
+                    h.form.changes().into_iter().filter_map(|(i, c)| h.who.get(i).map(|(who, name)| (who.clone(), name.clone(), c))).collect::<Vec<_>>()
+                });
+                if let Some(changes) = changes.filter(|c| !c.is_empty()) {
+                    crate::tray_choice::set(&changes);
+                }
+                kit::close::<XpNotifyHost>();
+            }
+            XpPart::RestoreDefaults => kit::update::<XpNotifyHost>(|h| h.form.restore_defaults()),
+            XpPart::TitleHelp => crate::window_list::launch("https://support.microsoft.com/windows"),
+            XpPart::Cancel | XpPart::TitleClose => kit::close::<XpNotifyHost>(),
+            _ => {}
+        }
+    }
+}
+
 /// Opens the window over Taskbar Properties (`OWN` false) or Bevel95 Settings (`OWN` true), which
-/// waits until it is closed.
+/// waits until it is closed: under the XP style XP's own Customize Notifications.
 pub fn open<const OWN: bool>() {
     let Some(owner) = kit::hwnd::<SheetHost<OWN>>() else {
         return;
@@ -44,9 +78,25 @@ pub fn open<const OWN: bool>() {
     let Some((era, rule)) = with_app(|app| (app.era, app.tray_rule())) else {
         return;
     };
-    // (Under the XP style XP's own window: `xp_notify`, part 2 of the job.)
     let rule = rule.unwrap_or(Rule::Classic);
     let listed = crate::tray_choice::listed(era);
+    if matches!(rule, Rule::Xp { .. }) {
+        // XP named each icon by its tooltip (Bevel95's list keeps the program's name for the file).
+        let rows: Vec<(XpRow, Choice)> = listed
+            .iter()
+            .map(|l| {
+                let name = if l.tip.trim().is_empty() { l.name.clone() } else { l.tip.lines().next().unwrap_or("").to_string() };
+                (XpRow { picture: l.picture.clone(), name, current: l.running }, l.choice)
+            })
+            .collect();
+        let count = rows.len();
+        let who = listed.into_iter().map(|l| (l.who, l.name)).collect();
+        let form = XpNotifyWindow::new(era, rows);
+        if kit::open_dialog(owner, XpNotifyHost { form, who }, |w, h| place(owner, w, h)).is_some() {
+            log(&format!("opened Customize Notifications ({count} icons)"));
+        }
+        return;
+    }
     let rows: Vec<(Row, bool)> = listed
         .iter()
         .map(|l| (Row { picture: l.picture.clone(), name: l.name.clone(), running: l.running }, rule.ticked(l.choice)))
@@ -83,9 +133,10 @@ pub fn close() {
 
 /// The bar's look or size changed: the window, if open, closes (its words belong to the old style).
 pub fn look_changed() {
-    if kit::hwnd::<NotifyHost>().is_some() {
+    if kit::hwnd::<NotifyHost>().is_some() || kit::hwnd::<XpNotifyHost>().is_some() {
         log("Notification Icons closed: the look or size changed");
         close();
+        kit::close::<XpNotifyHost>();
     }
 }
 

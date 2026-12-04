@@ -138,6 +138,8 @@ pub struct Listed {
     pub name: String,
     pub running: bool,
     pub choice: Choice,
+    /// The tooltip (XP's Customize Notifications names an icon by it; never logged).
+    pub tip: String,
 }
 
 /// The icons of other programs now (Windows' own volume icon, drawn as Bevel95's speaker, is not
@@ -155,6 +157,7 @@ pub fn listed(era: bevel_core::theme::Era) -> Vec<Listed> {
             name: name_of(&who.program),
             picture: icon.picture.as_ref().map(|p| p.downscaled(16)),
             running: true,
+            tip: icon.tip.clone(),
             who,
         });
     }
@@ -166,6 +169,7 @@ pub fn listed(era: bevel_core::theme::Era) -> Vec<Listed> {
             name: if e.name.is_empty() { name_of(&e.who.program) } else { e.name.clone() },
             running: false,
             choice: e.choice,
+            tip: String::new(),
         });
     }
     rows

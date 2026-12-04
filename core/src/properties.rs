@@ -836,6 +836,8 @@ impl Properties {
             // look and under XP: `has_desktop_icons_button`).
             Part::DesktopIcons => self.values.desktop && self.has_desktop_icons_button(),
             Part::Check(Check::PersonalizedMenus) => false,
+            // XP greyed its Customize... while Hide inactive icons was unticked (GitHub issue 13).
+            Part::Customize => self.xp() && self.values.options.hide_inactive,
             // How a size is drawn matters only between whole numbers, and never under 7 (every
             // size drawn by Windows 7's own rule: brief 118), nor under XP drawn upscaled (its own
             // way at every size); nor does the box under 7.

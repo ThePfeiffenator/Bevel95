@@ -42,6 +42,8 @@ const SHADOW_PIC: art::Pic = art::pic_exactly::<{ 391 * 5 * 4 }>("xp/start-menu-
 const TASK_PIC: art::Pic = art::pic_exactly::<{ 26 * 168 * 4 }>("xp/task-button", Look::WinXp);
 const FLASH_PIC: art::Pic = art::pic_exactly::<{ 26 * 28 * 4 }>("xp/task-flash", Look::WinXp);
 const TRAY_PIC: art::Pic = art::pic_exactly::<{ 110 * 28 * 4 }>("xp/tray", Look::WinXp);
+/// The round arrow (GitHub issue 13): closed (pointing left) then open, 3 states of 20 each.
+const CHEVRON_PIC: art::Pic = art::pic_exactly::<{ 19 * 120 * 4 }>("xp/tray-chevron", Look::WinXp);
 
 /// A Luna picture by its bytes and width (counted, as `picture`).
 fn luna(bytes: art::Pic, w: i32) -> Icon {
@@ -130,25 +132,37 @@ const TASK_LABEL_X: i32 = 30;
 /// Room kept right of a label (PROVISIONAL: no screenshot shows a cut label's end exactly).
 const TASK_LABEL_RIGHT: i32 = 6;
 
+/// XP's round arrow (GitHub issue 13): Luna's TrayNotifyHoriz::Button, 19x20 (TrueSize), at the
+/// background's content margin (19 from its left, so 10 right of the area's dark line) and
+/// centred on the bar's height; the icons follow it, one column further (PROVISIONAL: no capture
+/// of the owner's XP shows the arrow; the content margin is luna.msstyles' own).
+pub const CHEVRON_X: i32 = 10;
+pub const CHEVRON_Y: i32 = 5;
+pub const CHEVRON_W: i32 = 19;
+pub const CHEVRON_H: i32 = 20;
+
 /// The notification area for `icons` icons and the clock (`layout::TrayWell`): right-aligned,
-/// the bar's whole height.
-fn tray(fonts: &Fonts, width: i32, icons: usize, number: Option<usize>, clock: &str, widest: &str) -> layout::TrayWell {
+/// the bar's whole height; with XP's round arrow (`arrow`) at its left, the icons after it. Also
+/// the arrow's place.
+fn tray(fonts: &Fonts, width: i32, icons: usize, number: Option<usize>, clock: &str, widest: &str, arrow: bool) -> (layout::TrayWell, Option<Rect>) {
     let h = WINXP.bar.height;
-    if clock.is_empty() && icons == 0 {
+    if clock.is_empty() && icons == 0 && !arrow {
         let empty = Rect::new(width, 0, 0, h);
-        return layout::TrayWell { well: empty, tray: Vec::new(), clock: empty, number: None };
+        return (layout::TrayWell { well: empty, tray: Vec::new(), clock: empty, number: None }, None);
     }
     let number = number.filter(|&k| k < icons);
     let number_w = number.map_or(0, |_| layout::number_part_width(fonts));
     // Without a clock, 6 after the icons (PROVISIONAL: not seen).
     let clock_w = if clock.is_empty() { 6 } else { fonts.regular.measure(widest).max(fonts.regular.measure(clock)) + CLOCK_EXTRA };
-    let w = TRAY_ICON_X + icons as i32 * TRAY_STEP + number_w + clock_w;
+    let first = TRAY_ICON_X + if arrow { CHEVRON_W } else { 0 };
+    let w = first + icons as i32 * TRAY_STEP + number_w + clock_w;
     let x = width - w;
     let after_number = |i: usize| if number.is_some_and(|k| i > k) { number_w } else { 0 };
-    let tray = (0..icons).map(|i| Rect::new(x + TRAY_ICON_X + i as i32 * TRAY_STEP + after_number(i), TRAY_ICON_Y, 16, 16)).collect();
-    let number = number.map(|k| (k, Rect::new(x + TRAY_ICON_X + (k as i32 + 1) * TRAY_STEP, 1, number_w, h - 2)));
-    let clock = Rect::new(x + TRAY_ICON_X + icons as i32 * TRAY_STEP + number_w, 1, clock_w, h - 2);
-    layout::TrayWell { well: Rect::new(x, 0, w, h), tray, clock, number }
+    let tray = (0..icons).map(|i| Rect::new(x + first + i as i32 * TRAY_STEP + after_number(i), TRAY_ICON_Y, 16, 16)).collect();
+    let number = number.map(|k| (k, Rect::new(x + first + (k as i32 + 1) * TRAY_STEP, 1, number_w, h - 2)));
+    let clock = Rect::new(x + first + icons as i32 * TRAY_STEP + number_w, 1, clock_w, h - 2);
+    let arrow = arrow.then(|| Rect::new(x + CHEVRON_X, CHEVRON_Y, CHEVRON_W, CHEVRON_H));
+    (layout::TrayWell { well: Rect::new(x, 0, w, h), tray, clock, number }, arrow)
 }
 
 /// Where everything of `bar` goes on an XP bar `width` wide. Quick Launch is not shown (XP shipped
@@ -156,7 +170,7 @@ fn tray(fonts: &Fonts, width: i32, icons: usize, number: Option<usize>, clock: &
 pub fn bar_layout(theme: &Theme, fonts: &Fonts, width: i32, bar: &Bar) -> BarLayout {
     let number = bar.tray_number.as_ref().filter(|(_, text)| !text.is_empty()).map(|&(i, _)| i);
     let start = Rect::new(0, 0, START_W, theme.bar.height);
-    let w = tray(fonts, width, bar.tray.len(), number, &bar.clock, &bar.clock_widest);
+    let (w, arrow) = tray(fonts, width, bar.tray.len(), number, &bar.clock, &bar.clock_widest, bar.xp_arrow.is_some());
     let (tasks, first_task, scroll) = layout::task_buttons(theme, start, w.well, bar.tasks.len(), bar.row);
     BarLayout {
         start,
@@ -171,7 +185,7 @@ pub fn bar_layout(theme: &Theme, fonts: &Fonts, width: i32, bar: &Bar) -> BarLay
         task_band: None,
         pinned: Vec::new(),
         show_desktop: None,
-        tray_arrow: None,
+        tray_arrow: arrow,
         task_pages: Vec::new(),
     }
 }
@@ -304,6 +318,12 @@ fn paint_tray(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, layout: &BarLa
     // it is laid from 9 columns left of the area's dark line (found on the owner's XP: exact).
     let r = Rect::new(layout.well.x - TRAY_LEFT, 0, layout.well.w + TRAY_LEFT, theme.bar.height);
     crate::xp4::paint_part_as(crate::xp4::Master::Tray, fb, &luna(TRAY_PIC, 110), 1, 0, (34, 10, 12, 12), r, false);
+    // XP's round arrow (GitHub issue 13): closed or open, normal, under the pointer or held.
+    if let (Some(open), Some(r)) = (bar.xp_arrow, layout.tray_arrow) {
+        let hot = bar.pointer == Some(PointerPart::TrayArrow);
+        let state = if hot && bar.pointer_down { 2 } else { i32::from(hot) };
+        paint_part(fb, &luna(CHEVRON_PIC, CHEVRON_W), 6, if open { 3 + state } else { state }, (0, 0, 0, 0), r, false);
+    }
     for (icon, r) in bar.tray.iter().zip(&layout.tray) {
         if let Some(icon) = icon {
             fb.draw_icon(icon, r.x, r.y);
@@ -355,6 +375,24 @@ mod tests {
     fn bar(tasks: usize, icons: usize) -> Bar {
         let task = crate::paint::Task { title: "Window".into(), icon: None, state: TaskState::Normal };
         Bar { tasks: vec![task; tasks], tray: vec![None; icons], clock: "10:58 AM".into(), clock_widest: "12:00 AM".into(), ..Bar::default() }
+    }
+
+    /// XP's round arrow (GitHub issue 13): only while an icon is hidden; it widens the area by its
+    /// own width at the left, the icons and the clock keep their places from the right.
+    #[test]
+    fn the_round_arrow_stands_left_of_the_icons_only_when_asked() {
+        fonts_and(|fonts| {
+            let plain = bar_layout(&WINXP, fonts, 800, &bar(1, 2));
+            assert_eq!(plain.tray_arrow, None);
+            let with = bar_layout(&WINXP, fonts, 800, &Bar { xp_arrow: Some(false), ..bar(1, 2) });
+            assert_eq!(with.well, Rect::new(plain.well.x - CHEVRON_W, 0, plain.well.w + CHEVRON_W, 30));
+            assert_eq!(with.tray_arrow, Some(Rect::new(with.well.x + 10, 5, 19, 20)));
+            assert_eq!((&with.tray, with.clock), (&plain.tray, plain.clock));
+            assert!(with.tray_arrow.unwrap().right() <= with.tray[0].x);
+            // Nothing but the arrow (every icon hidden, no clock): the area still holds it.
+            let alone = bar_layout(&WINXP, fonts, 800, &Bar { xp_arrow: Some(false), clock: String::new(), ..bar(0, 0) });
+            assert!(alone.tray_arrow.is_some_and(|r| alone.well.contains(r.x, r.y)));
+        });
     }
 
     /// The bar's layout as the survey measured it at 800×600, and at other widths and counts:

@@ -491,6 +491,12 @@ pub struct App {
     /// How many icons the person's choices and the look's rule hide now (GitHub issue 13): logged
     /// when it changes (a count only).
     tray_hidden_count: usize,
+    /// Under the XP style (GitHub issue 13): the notification area opened out by its round arrow,
+    /// when the pointer was last over the area (it closes `XP_OPEN_FOR_MS` after), and when the bar
+    /// must look again (an icon going inactive, the opened area closing).
+    xp_tray_open: bool,
+    xp_tray_seen: Instant,
+    xp_tray_wake: Option<Instant>,
     /// Where the notification area's stand-in windows were last put (the bar, the well).
     stand_in: Option<(RECT, RECT)>,
     /// What the pointer is on, whether WM_MOUSELEAVE is armed, and whether a tooltip shows.
@@ -560,7 +566,7 @@ impl App {
         match self.bar_style {
             theme::BarStyle::Classic => Some(Rule::Classic),
             theme::BarStyle::Seven => Some(Rule::Seven),
-            theme::BarStyle::Xp => None,
+            theme::BarStyle::Xp => Some(Rule::Xp { hide_inactive: self.options.hide_inactive }),
         }
     }
 
@@ -1079,6 +1085,9 @@ pub fn run() -> u32 {
             tray_keys: Vec::new(),
             tray_hidden: Vec::new(),
             tray_hidden_count: 0,
+            xp_tray_open: false,
+            xp_tray_seen: Instant::now(),
+            xp_tray_wake: None,
             stand_in: None,
             hover: None,
             tracking: false,
@@ -3259,6 +3268,11 @@ fn look_after_start(bar: HWND, second: bool) {
 fn tick(bar: HWND) {
     // Bevel95's own window resources: logged every ten minutes, warned about past 2,000.
     bevel_winkit::log::watch_gui_resources();
+    // Under the XP style: an icon went inactive, or the opened notification area closes (GitHub
+    // issue 13). The paint works out what holds now.
+    if with_app(|app| app.xp_tray_wake.is_some_and(|w| Instant::now() >= w) && std::mem::take(&mut app.xp_tray_wake).is_some()).unwrap_or(false) {
+        repaint();
+    }
     let Some((ours, ending, monitor, dpi, clock_changed, ticks, last_front)) = with_app(|app| {
         let now = clock_text(app.clock_offset);
         let changed = now != app.clock;
@@ -3456,20 +3470,48 @@ fn paint_bar(bar: HWND) {
         // battery, and Windows' volume icon drawn as the speaker, always show. In the 95, 98 and
         // 2000 looks a hidden icon is simply not drawn and takes no room; under the 7 style it goes
         // into the box the arrow opens (by default every program's icon, as a fresh Windows 7).
+        // Under the XP style an icon left to the rule hides once it has been inactive for
+        // `XP_INACTIVE_AFTER_MS` (no click, no new picture or tooltip; PROVISIONAL) while Hide
+        // inactive icons is ticked, behind the round arrow at the area's left; a click on the arrow
+        // opens the area out to show them all, and it closes again `XP_OPEN_FOR_MS` after the
+        // pointer was last over it, or at a second click.
         let seven = app.bar_style == theme::BarStyle::Seven;
+        let xp_style = app.bar_style == theme::BarStyle::Xp;
         let rule = app.tray_rule();
+        let now = Instant::now();
+        let inactive_after = Duration::from_millis(bevel_core::tray_choice::XP_INACTIVE_AFTER_MS);
+        let mut wake: Option<Instant> = None;
         let hides: Vec<bool> = (0..all_keys.len())
             .map(|i| {
                 let Some(icon) = i.checked_sub(own.len()).map(|k| &icons[k]) else { return false };
-                !icon.is_volume() && rule.is_some_and(|r| r.hides(crate::tray_choice::choice_of(icon), false))
+                let Some(rule) = rule.filter(|_| !icon.is_volume()) else { return false };
+                let choice = crate::tray_choice::choice_of(icon);
+                let goes = tray::active_since(icon.key()) + inactive_after;
+                let hides = rule.hides(choice, now >= goes);
+                // An icon that will go inactive later: the bar looks again then.
+                if !hides && rule.hides(choice, true) {
+                    wake = Some(wake.map_or(goes, |w| w.min(goes)));
+                }
+                hides
             })
             .collect();
-        let (on_bar, hidden): (Vec<usize>, Vec<usize>) = (0..all_keys.len()).partition(|&i| !hides[i]);
+        let (mut on_bar, hidden): (Vec<usize>, Vec<usize>) = (0..all_keys.len()).partition(|&i| !hides[i]);
         if hidden.len() != app.tray_hidden_count {
             app.tray_hidden_count = hidden.len();
             log(&format!("notification area: {} icon(s) hidden by the choices and the look's rule", hidden.len()));
         }
-        let hidden = if seven { hidden } else { Vec::new() };
+        let open_until = app.xp_tray_seen + Duration::from_millis(bevel_core::tray_choice::XP_OPEN_FOR_MS);
+        if app.xp_tray_open && (hidden.is_empty() || !xp_style || now >= open_until) {
+            app.xp_tray_open = false;
+        }
+        let xp_open = xp_style && app.xp_tray_open;
+        if xp_open {
+            on_bar = (0..all_keys.len()).collect();
+            wake = Some(wake.map_or(open_until, |w| w.min(open_until)));
+        }
+        app.xp_tray_wake = if xp_style { wake } else { None };
+        let xp_arrow = (xp_style && !hidden.is_empty()).then_some(xp_open);
+        let hidden = if seven || (xp_style && !xp_open) { hidden } else { Vec::new() };
         app.tray_hidden = hidden.iter().map(|&i| all_keys[i]).collect();
         let mut state = Bar {
             start_pressed,
@@ -3477,6 +3519,7 @@ fn paint_bar(bar: HWND) {
             tray: on_bar.iter().map(|&i| all_pictures[i].clone()).collect(),
             tray_all_shown: hidden.is_empty(),
             tray_box_open: seven && crate::tray_box::is_open(),
+            xp_arrow,
             // Show Clock off: no clock (and without icons, no well either).
             clock: if app.options.show_clock { app.clock.clone() } else { String::new() },
             clock_widest: app.clock_widest.clone(),
@@ -4465,7 +4508,14 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
             let (x, y) = point(lparam);
             if on_tray_arrow(x, y) {
                 hide_tip(bar);
-                if !box_was_open {
+                // XP's round arrow opens the area out, or closes it again (GitHub issue 13).
+                if with_app(|app| app.bar_style == theme::BarStyle::Xp).unwrap_or(false) {
+                    with_app(|app| {
+                        app.xp_tray_open = !app.xp_tray_open;
+                        app.xp_tray_seen = Instant::now();
+                    });
+                    repaint();
+                } else if !box_was_open {
                     crate::tray_box::open(bar);
                 }
                 return 0;
@@ -4583,6 +4633,13 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
             }
             set_hover(bar, hover_at(x, y));
             set_pointer(bar, pointer_part_at(x, y));
+            // XP's opened notification area stays open while the pointer is over it (GitHub issue 13).
+            with_app(|app| {
+                let (ox, oy) = (app.bar_scale().old(x), app.bar_scale().old(y));
+                if app.xp_tray_open && app.layout.as_ref().is_some_and(|l| l.well.contains(ox, oy)) {
+                    app.xp_tray_seen = Instant::now();
+                }
+            });
             set_quick_hot(bar, quick_at(x, y));
             set_quick_hot_control(bar, match quick_part_at(x, y) {
                 Some(bevel_core::quick_launch::Part::Control(c)) => Some(c),

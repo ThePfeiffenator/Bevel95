@@ -2276,3 +2276,12 @@ From the owner's own XP SP3 and 7 SP1 files (their 32-bit images, straight alpha
 Placed in the notification area as every icon is (XP: 16 at the icons' places; 7: the scale's size,
 `Dpi::tray_icon`). Bevel95's thresholds: 7's speaker at 0, 1/3, 2/3; 7's battery warning at 10% and cross
 at 5% (Windows 7's default levels), levels rounded to the nearest frame.
+
+## XP's round arrow of the notification area (2026-12-04, GitHub issue 13)
+
+From the owner's luna.msstyles (normalblue): `[TrayNotifyHoriz::Button]` TrayChevronHorizontal.bmp and
+`[TrayNotifyHorizOpen::Button]` TrayChevronHorizontalOpen.bmp, each 19x60, `ImageCount = 3` vertical
+(normal, hot, pressed: 19x20 each), `SizingType = TrueSize`, 32-bit with alpha; the background
+`[TrayNotifyHoriz::TrayNotify.Background]` has `ContentMargins = 19, 7, 0, 0`. Bevel95 lays the arrow at
+the content margin (10 right of the area's dark line) and y 5 (centred on 30 rows), the icons 19 further
+right than without it: PROVISIONAL, not measured on a capture (none shows the arrow).

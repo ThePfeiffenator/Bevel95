@@ -310,6 +310,22 @@ pub fn apply(icons: &mut Vec<TrayIcon>, d: &NotifyData, picture: impl FnOnce(isi
 }
 
 thread_local! {
+    /// When each icon was last active (GitHub issue 13, XP's "Hide inactive icons"): added, its
+    /// picture or tooltip changed, or pressed. Kept by its key while it is there.
+    static ACTIVE: RefCell<std::collections::HashMap<Key, Instant>> = RefCell::new(std::collections::HashMap::new());
+}
+
+/// The icon with `key` was active just now.
+fn touch(key: Key) {
+    ACTIVE.with(|a| a.borrow_mut().insert(key, Instant::now()));
+}
+
+/// When the icon with `key` was last active (an icon never seen counts as active now).
+pub fn active_since(key: Key) -> Instant {
+    ACTIVE.with(|a| *a.borrow_mut().entry(key).or_insert_with(Instant::now))
+}
+
+thread_local! {
     static ICONS: RefCell<Vec<TrayIcon>> = const { RefCell::new(Vec::new()) };
     /// The last button press on an icon, to tell a double-click.
     static LAST_PRESS: RefCell<Option<(Key, Button, u32, POINT)>> = const { RefCell::new(None) };
@@ -337,6 +353,7 @@ pub fn prune() -> bool {
         let before = icons.len();
         // SAFETY: IsWindow accepts any value.
         icons.retain(|i| unsafe { IsWindow(i.hwnd as HWND) } != 0);
+        ACTIVE.with(|a| a.borrow_mut().retain(|k, _| icons.iter().any(|i| i.key() == *k)));
         icons.len() != before
     })
 }
@@ -574,6 +591,7 @@ pub fn mouse_down(key: Key, button: Button, at: POINT) {
     let Some(icon) = find(key) else {
         return;
     };
+    touch(key);
     let mut pid = 0;
     // SAFETY: plain Win32 calls; we got the click, so we may hand on the right to the front.
     unsafe {
@@ -747,9 +765,18 @@ fn send_copydata(wparam: WPARAM, kind: usize, data: &[u8]) {
 
 /// A Shell_NotifyIcon call arrived.
 fn on_notify(d: &NotifyData) -> bool {
+    let seen = |icons: &Vec<TrayIcon>| icons.iter().find(|i| i.is(d)).map(|i| (i.key(), i.tip.clone(), i.picture.clone()));
+    let before = ICONS.with(|icons| seen(&icons.borrow()));
     let applied = ICONS.with(|icons| apply(&mut icons.borrow_mut(), d, |handle| bevel_winkit::icon::icon_pixels_natural(handle as _)));
+    // Added, or a new picture or tooltip: active now (XP's Hide inactive icons, GitHub issue 13).
+    let after = ICONS.with(|icons| seen(&icons.borrow()));
+    if let Some((key, ..)) = after.as_ref().filter(|a| before.as_ref() != Some(*a)) {
+        touch(*key);
+    }
     let bar = ON_CHANGE.load(Ordering::SeqCst) as HWND;
-    if applied.changed {
+    // (A new tooltip alone matters to the bar only under the XP style: an inactive icon comes back.)
+    let woke = after != before && after.is_some() && crate::bar::with_app(|app| app.bar_style == bevel_core::theme::BarStyle::Xp).unwrap_or(false);
+    if applied.changed || woke {
         // SAFETY: our own window; only queues a repaint.
         unsafe { windows_sys::Win32::Graphics::Gdi::InvalidateRect(bar, null(), 0) };
     }

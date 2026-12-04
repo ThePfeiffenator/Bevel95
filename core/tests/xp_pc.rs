@@ -633,6 +633,19 @@ fn write_rgba(name: &str, fb: &Framebuffer) {
     println!("wrote {name}.rgba ({}x{})", fb.width, fb.height);
 }
 
+/// Writes XP's round arrow of the notification area (GitHub issue 13) into art/assets/xp: Luna's
+/// TrayNotifyHoriz::Button and TrayNotifyHorizOpen::Button (each 19x60, 3 states of 20: normal,
+/// under the pointer, pressed; TrueSize, alpha) one over the other, closed first. Run on request:
+/// `cargo test -p bevel-core --test xp_pc -- --ignored cut_xp_tray_chevron`.
+#[test]
+#[ignore = "writes art/assets/xp from the owner's Windows XP; run on request"]
+fn cut_xp_tray_chevron() {
+    let closed = luna("TRAYCHEVRONHORIZONTAL", None);
+    let open = luna("TRAYCHEVRONHORIZONTALOPEN", None);
+    assert_eq!((closed.width, closed.height, open.width, open.height), (19, 60, 19, 60));
+    write_rgba("tray-chevron", &Framebuffer { width: 19, height: 120, pixels: [closed.pixels, open.pixels].concat() });
+}
+
 /// Writes Windows XP's pictures into art/assets/xp from the owner's own Windows XP (brief 117):
 /// Luna's bitmaps as stored (straight alpha; the theme's see-through colour made alpha 0), the
 /// flag (explorer.exe bitmap 143), and cuts from the captures where Windows draws in code (the

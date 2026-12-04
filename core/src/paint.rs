@@ -88,6 +88,10 @@ pub struct Bar {
     pub tray_all_shown: bool,
     /// Under the 7 style, the box of hidden icons is open (its arrow's button shows so).
     pub tray_box_open: bool,
+    /// Under the XP style (GitHub issue 13): XP's round arrow at the notification area's left, shown
+    /// while an icon is hidden (`Some`), and whether the area is opened out to show them all
+    /// (`Some(true)`: the arrow points right). `None`: no arrow, as before.
+    pub xp_arrow: Option<bool>,
 }
 
 /// A part of the bar under the pointer (XP's and 7's styles).

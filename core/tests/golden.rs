@@ -2712,6 +2712,21 @@ fn xp_bar(tasks: Vec<Task>, start_pressed: bool, clock: &str) -> Framebuffer {
     fb
 }
 
+/// XP's round arrow (GitHub issue 13): one icon shown and two hidden (closed), or the area opened
+/// out with all three (open); `hot`: the pointer on the arrow.
+fn xp_bar_arrow(open: bool, hot: bool) -> Framebuffer {
+    let theme = &bevel_core::theme::WINXP;
+    let (regular, bold) = (load_font(theme, false), load_font(theme, true));
+    let fonts = Fonts { regular: &regular, bold: &bold };
+    let mut fb = Framebuffer::new(800, theme.bar.height, 0);
+    let tray = if open { vec![Some(icon(&COMPUTER, 1)), Some(icon(&MAIL, 1)), Some(icon(&DOCUMENT, 1))] } else { vec![Some(icon(&COMPUTER, 1))] };
+    let tasks = vec![task("My Computer", &COMPUTER, TaskState::Active)];
+    let pointer = hot.then_some(bevel_core::paint::PointerPart::TrayArrow);
+    let bar = Bar { tasks, tray, clock: "10:35 AM".into(), clock_widest: WIDEST.to_string(), xp_arrow: Some(open), pointer, ..Bar::default() };
+    paint::paint_bar(&mut fb, theme, &fonts, &bar);
+    fb
+}
+
 /// The XP bar's states (brief 117): Start or a button under the pointer, a button held; the
 /// second button in front, the third flashing.
 fn xp_bar_states(pointer: bevel_core::paint::PointerPart, down: bool) -> Framebuffer {
@@ -3043,6 +3058,9 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
         Scene { section, name: "winxp-bar-start-hot".into(), caption: "XP bar style: Start under the pointer, a button in front and one flashing (TaskBandFlashButton, PROVISIONAL)", image: xp_bar_states(PointerPart::Start, false) },
         Scene { section, name: "winxp-bar-front-hot".into(), caption: "XP bar style: the button in front under the pointer", image: xp_bar_states(PointerPart::Task(1), false) },
         Scene { section, name: "winxp-bar-held".into(), caption: "XP bar style: a button held down", image: xp_bar_states(PointerPart::Task(0), true) },
+        Scene { section, name: "winxp-bar-arrow".into(), caption: "XP bar style (GitHub issue 13): two icons hidden behind XP's round arrow at the notification area's left (PROVISIONAL place)", image: xp_bar_arrow(false, false) },
+        Scene { section, name: "winxp-bar-arrow-hot".into(), caption: "XP bar style: the round arrow under the pointer", image: xp_bar_arrow(false, true) },
+        Scene { section, name: "winxp-bar-arrow-open".into(), caption: "XP bar style: the area opened out by the arrow, every icon shown, the arrow pointing right", image: xp_bar_arrow(true, false) },
         Scene { section, name: "winxp-bar-full".into(), caption: "XP bar style: four buttons sharing the room (147 each, as desktop-full)", image: xp_bar(full, false, "10:58 AM") },
         Scene { section, name: "winxp-bar-overfull".into(), caption: "XP bar style: more buttons than fit, the 2000 look's arrows (PROVISIONAL)", image: xp_bar(overfull(), true, "10:58 AM") },
         Scene { section, name: "winxp-bar-own-pictures".into(), caption: "XP bar style (2026-12-03): Notepad's and Windows Explorer's grouped buttons and My Documents in XP's own pictures; XP's cable and wireless (not connected) icons, the battery at half (2000's own, as XP), the speaker and muted", image: style_pictures_scene(false) },

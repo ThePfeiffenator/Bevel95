@@ -119,8 +119,36 @@ fn question() -> Framebuffer {
 
 /// Bevel95 Settings' page `page` under the XP style.
 fn settings(page: usize) -> Framebuffer {
+    sheet_page(bevel_core::properties::Sheet::Bevel95, page)
+}
+
+/// XP's Customize Notifications (GitHub issue 13): three icons of now and one remembered, the
+/// second selected (its Behavior a drop-down list), the list `open` or not.
+fn customize_notifications(open: bool) -> Framebuffer {
+    use bevel_core::kit::{Key, Mods};
+    use bevel_core::tray_choice::Choice;
+    use bevel_core::xp_notify::{Row, XpNotifyWindow};
+    let px = |c: u32| bevel_core::fb::Icon { width: 16, height: 16, pixels: (0..256).map(|i| if (i / 16 + i % 16) % 5 == 0 { 0xFF00_0000 } else { 0xFF00_0000 | c }).collect() };
+    let row = |c: u32, name: &str, current: bool| Row { picture: Some(px(c)), name: name.into(), current };
+    let rows = vec![
+        (row(0x3A6EA5, "Volume", true), Choice::Show),
+        (row(0x2E8B57, "Mail Checker - 2 new messages", true), Choice::Default),
+        (row(0xC08000, "Disk Monitor", true), Choice::Hide),
+        (row(0x808080, "Folder Sync", false), Choice::Default),
+    ];
+    let mut w = XpNotifyWindow::new(Era::Win2000, rows);
+    w.key(Key::Down, Mods::default());
+    w.key(Key::Down, Mods::default());
+    if open {
+        w.key(Key::F4, Mods::default());
+    }
+    xp(&mut w, None)
+}
+
+/// A page of Taskbar Properties (`Sheet::Taskbar`) or Bevel95 Settings under the XP style.
+fn sheet_page(sheet: bevel_core::properties::Sheet, page: usize) -> Framebuffer {
     use bevel_core::config::{StartOptions, TaskbarOptions};
-    use bevel_core::properties::{self, Properties, Sheet, Values};
+    use bevel_core::properties::{self, Properties, Values};
     let era = Era::Win2000;
     let values = Values {
         options: TaskbarOptions::default(),
@@ -148,7 +176,7 @@ fn settings(page: usize) -> Framebuffer {
         quick_launch: bevel_core::quick_launch::on_by_default(era),
         group: true,
     };
-    let mut p = Properties::new(Sheet::Bevel95, Era::Win2000, values);
+    let mut p = Properties::new(sheet, Era::Win2000, values);
     p.show_page(page);
     let (regular, bold) = fonts();
     let f = Fonts { regular: &regular, bold: &bold };
@@ -178,6 +206,11 @@ fn goldens() -> Vec<(String, Framebuffer)> {
     for page in 0..6 {
         v.push((format!("winxp-controls-settings-{page}"), settings(page)));
     }
+    // GitHub issue 13: Taskbar Properties' first page under XP (Hide inactive icons, Customize...)
+    // and XP's Customize Notifications.
+    v.push(("winxp-controls-taskbar-properties".into(), sheet_page(bevel_core::properties::Sheet::Taskbar, 0)));
+    v.push(("winxp-controls-customize-notifications".into(), customize_notifications(false)));
+    v.push(("winxp-controls-customize-notifications-open".into(), customize_notifications(true)));
     // XP's Display Properties, the Desktop tab: as it opens (Bliss stretched), and with (None).
     for (name, choice) in [
         ("winxp-display-desktop", bevel_core::display::xp_default()),

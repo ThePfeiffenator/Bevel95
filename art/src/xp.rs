@@ -39,6 +39,10 @@ pub(crate) const ENTRIES: &[Entry] = &[
     xp("xp/task-flash", include_bytes!("../assets/xp/task-flash.rgba")),
     // 110x28: TrayNotifyHoriz's background (margins 34, 10, 12, 12; red see-through).
     xp("xp/tray", include_bytes!("../assets/xp/tray.rgba")),
+    // 19x120: the notification area's round arrow (GitHub issue 13), TrayNotifyHoriz::Button then
+    // TrayNotifyHorizOpen::Button, each 3 states of 20 (normal, under the pointer, pressed; TrueSize,
+    // alpha); `cut_xp_tray_chevron`.
+    xp("xp/tray-chevron", include_bytes!("../assets/xp/tray-chevron.rgba")),
     // The Start menu. 120x63: StartPanel.UserPane (margins 59, 60, 62, 0; magenta see-through: the
     // rounded corners).
     xp("xp/menu-band", include_bytes!("../assets/xp/menu-band.rgba")),
