@@ -172,4 +172,67 @@ pub(crate) const ENTRIES: &[Entry] = &[
     // 9x92 (SearchBox part 1, 864): the Start menu's search box with its light ring, 4 states of 23
     // (the fourth: the box with the caret, as the menu opens), margins 3, 5, 5, 5 (brief 120, step 5).
     seven("seven/menu-search-box-864-pm", include_bytes!("../assets/seven/menu-search-box-864-pm.rgba")),
+    // Windows 7's own notification-area and program pictures (2026-12-03), the 32-bit images of the
+    // owner's Windows 7 files at their native sizes (straight alpha), brought in by
+    // `private/probes/tray-pictures/to-art.ps1`: the speaker by level, 0 to 3, and muted (SndVolSSO.dll
+    // 121 to 124, 120); a cable connection and unplugged (pnidui.dll 3048, 3020: the PC's own captures
+    // show this picture, compared by eye; 3035 looks the same), a wireless one at five bars and not connected (3026, 3067); 16, 20, 24 and 32 each.
+    seven("seven/tray-speaker-0-16", include_bytes!("../assets/seven/tray-speaker-0-16.rgba")),
+    seven("seven/tray-speaker-0-20", include_bytes!("../assets/seven/tray-speaker-0-20.rgba")),
+    seven("seven/tray-speaker-0-24", include_bytes!("../assets/seven/tray-speaker-0-24.rgba")),
+    seven("seven/tray-speaker-0-32", include_bytes!("../assets/seven/tray-speaker-0-32.rgba")),
+    seven("seven/tray-speaker-1-16", include_bytes!("../assets/seven/tray-speaker-1-16.rgba")),
+    seven("seven/tray-speaker-1-20", include_bytes!("../assets/seven/tray-speaker-1-20.rgba")),
+    seven("seven/tray-speaker-1-24", include_bytes!("../assets/seven/tray-speaker-1-24.rgba")),
+    seven("seven/tray-speaker-1-32", include_bytes!("../assets/seven/tray-speaker-1-32.rgba")),
+    seven("seven/tray-speaker-2-16", include_bytes!("../assets/seven/tray-speaker-2-16.rgba")),
+    seven("seven/tray-speaker-2-20", include_bytes!("../assets/seven/tray-speaker-2-20.rgba")),
+    seven("seven/tray-speaker-2-24", include_bytes!("../assets/seven/tray-speaker-2-24.rgba")),
+    seven("seven/tray-speaker-2-32", include_bytes!("../assets/seven/tray-speaker-2-32.rgba")),
+    seven("seven/tray-speaker-3-16", include_bytes!("../assets/seven/tray-speaker-3-16.rgba")),
+    seven("seven/tray-speaker-3-20", include_bytes!("../assets/seven/tray-speaker-3-20.rgba")),
+    seven("seven/tray-speaker-3-24", include_bytes!("../assets/seven/tray-speaker-3-24.rgba")),
+    seven("seven/tray-speaker-3-32", include_bytes!("../assets/seven/tray-speaker-3-32.rgba")),
+    seven("seven/tray-speaker-muted-16", include_bytes!("../assets/seven/tray-speaker-muted-16.rgba")),
+    seven("seven/tray-speaker-muted-20", include_bytes!("../assets/seven/tray-speaker-muted-20.rgba")),
+    seven("seven/tray-speaker-muted-24", include_bytes!("../assets/seven/tray-speaker-muted-24.rgba")),
+    seven("seven/tray-speaker-muted-32", include_bytes!("../assets/seven/tray-speaker-muted-32.rgba")),
+    seven("seven/tray-net-wired-16", include_bytes!("../assets/seven/tray-net-wired-16.rgba")),
+    seven("seven/tray-net-wired-20", include_bytes!("../assets/seven/tray-net-wired-20.rgba")),
+    seven("seven/tray-net-wired-24", include_bytes!("../assets/seven/tray-net-wired-24.rgba")),
+    seven("seven/tray-net-wired-32", include_bytes!("../assets/seven/tray-net-wired-32.rgba")),
+    seven("seven/tray-net-wired-off-16", include_bytes!("../assets/seven/tray-net-wired-off-16.rgba")),
+    seven("seven/tray-net-wired-off-20", include_bytes!("../assets/seven/tray-net-wired-off-20.rgba")),
+    seven("seven/tray-net-wired-off-24", include_bytes!("../assets/seven/tray-net-wired-off-24.rgba")),
+    seven("seven/tray-net-wired-off-32", include_bytes!("../assets/seven/tray-net-wired-off-32.rgba")),
+    seven("seven/tray-net-wireless-16", include_bytes!("../assets/seven/tray-net-wireless-16.rgba")),
+    seven("seven/tray-net-wireless-20", include_bytes!("../assets/seven/tray-net-wireless-20.rgba")),
+    seven("seven/tray-net-wireless-24", include_bytes!("../assets/seven/tray-net-wireless-24.rgba")),
+    seven("seven/tray-net-wireless-32", include_bytes!("../assets/seven/tray-net-wireless-32.rgba")),
+    seven("seven/tray-net-wireless-off-16", include_bytes!("../assets/seven/tray-net-wireless-off-16.rgba")),
+    seven("seven/tray-net-wireless-off-20", include_bytes!("../assets/seven/tray-net-wireless-off-20.rgba")),
+    seven("seven/tray-net-wireless-off-24", include_bytes!("../assets/seven/tray-net-wireless-off-24.rgba")),
+    seven("seven/tray-net-wireless-off-32", include_bytes!("../assets/seven/tray-net-wireless-off-32.rgba")),
+    // batmeter.dll's four strips (bitmaps 303 to 306: 43 frames of 16, 20, 24 and 32; premultiplied as
+    // stored, made straight): frames 0 to 8 the battery by level, 18 the low warning, 19 the critical
+    // cross, 30 no reading, 33 to 42 on mains by level (the composing rule is Bevel95's: `seven_tray`).
+    seven("seven/tray-battery-16", include_bytes!("../assets/seven/tray-battery-16.rgba")),
+    seven("seven/tray-battery-20", include_bytes!("../assets/seven/tray-battery-20.rgba")),
+    seven("seven/tray-battery-24", include_bytes!("../assets/seven/tray-battery-24.rgba")),
+    seven("seven/tray-battery-32", include_bytes!("../assets/seven/tray-battery-32.rgba")),
+    // Program pictures: Notepad (notepad.exe 2), Windows Explorer (imageres.dll 1023, the pinned
+    // Explorer's library folder on the PC's bar) and Windows Media Player (wmplayer.exe
+    // IDR_MAINFRAME); 16, 24, 32, 48.
+    seven("seven/icon-notepad-16", include_bytes!("../assets/seven/icon-notepad-16.rgba")),
+    seven("seven/icon-notepad-24", include_bytes!("../assets/seven/icon-notepad-24.rgba")),
+    seven("seven/icon-notepad-32", include_bytes!("../assets/seven/icon-notepad-32.rgba")),
+    seven("seven/icon-notepad-48", include_bytes!("../assets/seven/icon-notepad-48.rgba")),
+    seven("seven/icon-explorer-16", include_bytes!("../assets/seven/icon-explorer-16.rgba")),
+    seven("seven/icon-explorer-24", include_bytes!("../assets/seven/icon-explorer-24.rgba")),
+    seven("seven/icon-explorer-32", include_bytes!("../assets/seven/icon-explorer-32.rgba")),
+    seven("seven/icon-explorer-48", include_bytes!("../assets/seven/icon-explorer-48.rgba")),
+    seven("seven/icon-media-player-16", include_bytes!("../assets/seven/icon-media-player-16.rgba")),
+    seven("seven/icon-media-player-24", include_bytes!("../assets/seven/icon-media-player-24.rgba")),
+    seven("seven/icon-media-player-32", include_bytes!("../assets/seven/icon-media-player-32.rgba")),
+    seven("seven/icon-media-player-48", include_bytes!("../assets/seven/icon-media-player-48.rgba")),
 ];

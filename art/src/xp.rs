@@ -331,6 +331,28 @@ pub(crate) const ENTRIES: &[Entry] = &[
     xp("xp4/icon/windows-messenger-16", include_bytes!("../assets/xp4/icons/windows-messenger-16.rgba")),
     xp("xp4/icon/windows-messenger-32", include_bytes!("../assets/xp4/icons/windows-messenger-32.rgba")),
     xp("xp4/icon/windows-messenger-48", include_bytes!("../assets/xp4/icons/windows-messenger-48.rgba")),
+    // XP's own notification-area pictures (2026-12-03), the 32-bit 16x16 images of the owner's XP files,
+    // brought in by `private/probes/tray-pictures/to-art.ps1`: the speaker and muted (stobject.dll 230,
+    // 231); a cable connection (netshell.dll 193 idle, 192 the back screen lit, 191 the front one, 190
+    // both, 195 unplugged); a wireless one (xpsp2res.dll 1003 idle, 1006, 1005, 1007, 1004 not
+    // connected). XP's battery pictures are 2000's own pixel for pixel (powercfg.cpl 200, stobject.dll
+    // 200, batmeter.dll's strip: `private/probes/tray-pictures/compare2000.ps1`): none here.
+    // XP's Paint (mspaint.exe 2, its 32-bit 16, 32 and 48; the same tool).
+    xp("xp4/icon/paint-16", include_bytes!("../assets/xp4/icons/paint-16.rgba")),
+    xp("xp4/icon/paint-32", include_bytes!("../assets/xp4/icons/paint-32.rgba")),
+    xp("xp4/icon/paint-48", include_bytes!("../assets/xp4/icons/paint-48.rgba")),
+    xp("xp4/icon/tray-speaker-16",include_bytes!("../assets/xp4/icons/tray-speaker-16.rgba")),
+    xp("xp4/icon/tray-speaker-muted-16", include_bytes!("../assets/xp4/icons/tray-speaker-muted-16.rgba")),
+    xp("xp4/icon/tray-net-idle-16", include_bytes!("../assets/xp4/icons/tray-net-idle-16.rgba")),
+    xp("xp4/icon/tray-net-send-16", include_bytes!("../assets/xp4/icons/tray-net-send-16.rgba")),
+    xp("xp4/icon/tray-net-receive-16", include_bytes!("../assets/xp4/icons/tray-net-receive-16.rgba")),
+    xp("xp4/icon/tray-net-both-16", include_bytes!("../assets/xp4/icons/tray-net-both-16.rgba")),
+    xp("xp4/icon/tray-net-off-16", include_bytes!("../assets/xp4/icons/tray-net-off-16.rgba")),
+    xp("xp4/icon/tray-wifi-idle-16", include_bytes!("../assets/xp4/icons/tray-wifi-idle-16.rgba")),
+    xp("xp4/icon/tray-wifi-send-16", include_bytes!("../assets/xp4/icons/tray-wifi-send-16.rgba")),
+    xp("xp4/icon/tray-wifi-receive-16", include_bytes!("../assets/xp4/icons/tray-wifi-receive-16.rgba")),
+    xp("xp4/icon/tray-wifi-both-16", include_bytes!("../assets/xp4/icons/tray-wifi-both-16.rgba")),
+    xp("xp4/icon/tray-wifi-off-16", include_bytes!("../assets/xp4/icons/tray-wifi-off-16.rgba")),
     // The XP desktop (a first version, 2026-11-29; private/probes/xp-desktop/notes.md): its own
     // icons, the native 32-bit 32x32 and 48x48 images from the owner's XP files as above (My
     // Documents, My Computer and Internet Explorer are the Start menu's rows of the same files):

@@ -476,6 +476,8 @@ pub struct App {
     pub shell_font: Font,
     /// The speakers are muted (the speaker is drawn with the red "no" sign).
     volume_muted: bool,
+    /// The master volume, 0.0 to 1.0 (Windows 7's speaker shows it in waves; 2026-12-03).
+    volume_level: f32,
     /// When a click on the speaker last opened the volume control: a second click within
     /// Windows' double-click time makes it a double-click (Windows' volume mixer).
     speaker_clicked: Option<u32>,
@@ -616,8 +618,41 @@ impl App {
     /// its own icon.
     pub fn window_icon(&self, id: u64) -> Option<Icon> {
         match self.windows.iter().find(|w| w.id == id).and_then(|w| w.classic) {
-            Some(kind) => Some(window_icons::icon(self.era, kind)),
+            Some(kind) => Some(self.classic_picture(kind, 16)),
             None => self.icons.get(&id).cloned().flatten(),
+        }
+    }
+
+    /// The picture Bevel95 shows for a window of `kind`, `n` square: the look's classic one, or
+    /// under XP's and 7's styles their own (`style_pictures`, 2026-12-03).
+    fn classic_picture(&self, kind: window_icons::ClassicWindow, n: i32) -> Icon {
+        use bevel_core::style_pictures;
+        match self.bar_style {
+            theme::BarStyle::Xp => style_pictures::xp_window(kind, n),
+            theme::BarStyle::Seven => style_pictures::seven_window(kind, n),
+            theme::BarStyle::Classic => window_icons::icon(self.era, kind),
+        }
+    }
+
+    /// The kind of classic picture a button's first window has, if any.
+    fn group_classic(&self, group: &Group) -> Option<window_icons::ClassicWindow> {
+        let first = *group.windows.first()?;
+        self.windows.iter().find(|w| w.id == first).and_then(|w| w.classic)
+    }
+
+    /// A button's own picture under XP's and 7's styles at `side` (their slots and buttons above
+    /// size 1): 7's program picture for a window Bevel95 has a classic picture for; under XP, with
+    /// `xp_drawn = upscaled`, XP's own at that size (exactly: XP's 1x enlarged, so none).
+    fn group_style_picture(&self, group: &Group, side: i32) -> Option<Icon> {
+        let kind = self.group_classic(group)?;
+        match self.bar_style {
+            theme::BarStyle::Seven => Some(bevel_core::style_pictures::seven_window(kind, side)),
+            theme::BarStyle::Xp if side > 16 && bevel_core::luna::upscaled() => Some(if group.windows.len() > 1 {
+                bevel_core::style_pictures::xp_group(kind, side)
+            } else {
+                bevel_core::style_pictures::xp_window(kind, side)
+            }),
+            _ => None,
         }
     }
 
@@ -640,8 +675,12 @@ impl App {
     /// Explorer's windows shows a folder.
     fn group_icon(&self, group: &Group) -> Option<Icon> {
         let first = *group.windows.first()?;
-        match self.windows.iter().find(|w| w.id == first).and_then(|w| w.classic) {
-            Some(kind) if group.windows.len() > 1 => Some(window_icons::icon(self.era, kind.for_group())),
+        match self.group_classic(group) {
+            // XP names such a button "Windows Explorer" and shows that program's picture.
+            Some(kind) if group.windows.len() > 1 && self.bar_style == theme::BarStyle::Xp => {
+                Some(bevel_core::style_pictures::xp_group(kind, 16))
+            }
+            Some(kind) if group.windows.len() > 1 => Some(self.classic_picture(kind.for_group(), 16)),
             _ => self.window_icon(first),
         }
     }
@@ -924,7 +963,7 @@ pub fn run() -> u32 {
     let clock_widest = widest_time(&regular);
     let shell_font = font::letters("MS Sans Serif", 11, false);
     audio::init();
-    let volume_muted = audio::Volume::open().is_some_and(|v| v.muted());
+    let (volume_muted, volume_level) = audio::Volume::open().map_or((false, 1.0), |v| (v.muted(), v.level()));
     APP.with(|cell| {
         *cell.borrow_mut() = Some(App {
             era: settings.era,
@@ -1007,6 +1046,7 @@ pub fn run() -> u32 {
             tray_pressed: None,
             shell_font,
             volume_muted,
+            volume_level,
             speaker_clicked: None,
             network: bevel_core::status::Network::default(),
             network_reader: status::NetworkReader::default(),
@@ -3281,7 +3321,7 @@ fn tick(bar: HWND) {
 fn status_changed(ticks: u32) -> bool {
     with_app(|app| {
         let network = app.network_reader.read();
-        let look = |n: &bevel_core::status::Network| (n.connected, n.sending, n.receiving);
+        let look = |n: &bevel_core::status::Network| (n.connected, n.sending, n.receiving, n.cable);
         let mut changed = look(&network) != look(&app.network);
         app.network = network;
         if ticks.is_multiple_of(REFRESH_TICKS) {
@@ -3302,10 +3342,28 @@ fn paint_bar(bar: HWND) {
     let painted = with_app(|app| {
         // Bevel95's own icons first (Windows' system icons were the first to arrive), then the
         // programs'. The battery's only on a PC with a battery, as in Windows 95 to 2000.
-        let mut own: Vec<(tray::Key, Icon)> =
-            vec![(NETWORK_KEY, bevel_core::status::network_icon(app.era, &app.network))];
+        // Under XP's and 7's styles their own pictures (2026-12-03): XP's speaker and network (its
+        // battery pictures are 2000's own), 7's at the scale's size.
+        let seven_px = app.seven_native().map_or(16, |d| d.tray_icon());
+        let (network, power, speaker) = {
+            use bevel_core::style_pictures as sp;
+            match app.bar_style {
+                theme::BarStyle::Xp => (sp::xp_network(&app.network), bevel_core::status::power_icon(app.era, &app.power), sp::xp_speaker(app.volume_muted)),
+                theme::BarStyle::Seven => (
+                    sp::seven_network(&app.network, seven_px),
+                    sp::seven_power(&app.power, seven_px),
+                    sp::seven_speaker(app.volume_level, app.volume_muted, seven_px),
+                ),
+                theme::BarStyle::Classic => (
+                    bevel_core::status::network_icon(app.era, &app.network),
+                    bevel_core::status::power_icon(app.era, &app.power),
+                    bevel_core::icons::speaker(app.volume_muted),
+                ),
+            }
+        };
+        let mut own: Vec<(tray::Key, Icon)> = vec![(NETWORK_KEY, network)];
         if app.power.battery {
-            own.push((POWER_KEY, bevel_core::status::power_icon(app.era, &app.power)));
+            own.push((POWER_KEY, power));
         }
         let width = rect_w(&app.monitor);
         let width_1x = app.bar_scale().old_cover(width).max(1);
@@ -3336,7 +3394,7 @@ fn paint_bar(bar: HWND) {
             .map(|(_, icon)| Some(icon.clone()))
             .chain(icons.iter().map(|i| {
                 if i.is_volume() {
-                    Some(bevel_core::icons::speaker(app.volume_muted))
+                    Some(speaker.clone())
                 } else if app.seven_native().is_some() {
                     i.picture.clone()
                 } else {
@@ -3409,7 +3467,10 @@ fn paint_bar(bar: HWND) {
                 .groups
                 .iter()
                 .map(|g| {
-                    crate::seven_store::picture(&g.key)
+                    // A window Bevel95 has a classic picture for shows 7's own program picture
+                    // (Notepad's, Windows Explorer's), not today's program file's (2026-12-03).
+                    app.group_style_picture(g, 32)
+                        .or_else(|| crate::seven_store::picture(&g.key))
                         .or_else(|| app.group_big_icon(g).filter(|i| i.width >= 32).map(|i| i.downscaled(32)))
                 })
                 .collect();
@@ -3586,15 +3647,18 @@ fn final_pictures(app: &App, state: &mut Bar, width_1x: i32) -> Vec<(Rect, Icon)
         };
         let picture = match which {
             LiveIcon::Pinned(k) => app.ql.shortcuts.get(k).and_then(|s| file(s.path.display().to_string())),
+            LiveIcon::Task(t) if app.groups.get(t).is_some_and(|g| app.group_is_classic(g)) => {
+                app.groups.get(t).and_then(|g| app.group_style_picture(g, side))
+            }
             LiveIcon::Task(t) if app.bar_style == theme::BarStyle::Seven => {
                 let key = app.groups.get(t).map(|g| g.key.clone()).filter(|k| seven_store::is_file(k));
                 key.and_then(&mut file).or_else(|| window(t))
             }
-            // XP: a window Bevel95 shows a classic picture for keeps it; else the program file's
-            // picture, else the window's own large one.
+            // XP: a window Bevel95 shows a classic picture for has its own above (XP's); else the
+            // program file's picture, else the window's own large one.
             LiveIcon::Task(t) => {
                 let group = app.groups.get(t);
-                if group.is_none_or(|g| app.group_is_classic(g)) {
+                if group.is_none() {
                     None
                 } else {
                     let key = group.map(|g| g.key.clone()).filter(|k| seven_store::is_file(k));
@@ -4236,8 +4300,15 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
             return 0;
         }
         WM_VOLUME_CHANGED => {
-            let muted = audio::Volume::open().is_some_and(|v| v.muted());
-            if with_app(|app| std::mem::replace(&mut app.volume_muted, muted) != muted).unwrap_or(false) {
+            let (muted, level) = audio::Volume::open().map_or((false, 1.0), |v| (v.muted(), v.level()));
+            let changed = with_app(|app| {
+                let was = (app.volume_muted, app.volume_level);
+                app.volume_muted = muted;
+                app.volume_level = level;
+                // The level only shows under the 7 style (its speaker's waves).
+                was.0 != muted || (app.bar_style == theme::BarStyle::Seven && was.1 != level)
+            });
+            if changed.unwrap_or(false) {
                 // SAFETY: our own window.
                 unsafe { InvalidateRect(bar, null(), 0) };
             }

@@ -179,8 +179,8 @@ pub const OWN_PROGRAMS: [OwnProgram; 8] = [
 /// Windows Explorer's old 95 folder in the XP Start menu): the look's own picture wins over the one
 /// built into the program's file (the 95 look's). XP's own where it was cut (`xp_icons::own_program`;
 /// a size XP has not is the next larger shrunk by area, above 48 the 48 enlarged smoothly: the
-/// Start menu's rule); else the 2000 look's (Paint: its 32 or 16, made `n` the same way;
-/// PROVISIONAL until XP's mspaint picture is cut). `None`: not one of Bevel95's own programs.
+/// Start menu's rule; Paint's since 2026-12-03, XP's mspaint.exe); else the 2000 look's (made `n`
+/// the same way). `None`: not one of Bevel95's own programs.
 pub fn picture_under_xp(file: &str, n: i32) -> Option<Icon> {
     let program = OWN_PROGRAMS.iter().find(|p| p.file.eq_ignore_ascii_case(file))?;
     if let Some(which) = crate::xp_icons::own_program(program.file) {
@@ -305,6 +305,31 @@ pub struct Folder {
     pub name: String,
     pub folders: Vec<Folder>,
     pub items: Vec<Item>,
+}
+
+/// Windows 7's name of its player, as its All Programs listed it (the owner's 7, capture
+/// `win7-truecolor-sm-allprograms`: at the top level, between Windows Media Center and Windows
+/// Update).
+pub const MEDIA_PLAYER_7: &str = "Windows Media Player";
+
+/// The programs under the 7 style (2026-12-03, the owner: Windows 11 still has "Windows Media Player
+/// Legacy", which is Windows 7's player): Windows' own listings of the player (its "Windows Media
+/// Player Legacy" shortcut or app row, or any row named as 7 named it, anywhere in the tree) go, and
+/// 7's own row comes at the top level in its alphabetical place, starting `player` (the PC's own
+/// wmplayer.exe by its whole path). Without the file (`None`) the tree is as Windows lists it.
+pub fn with_seven_media_player(mut tree: Folder, player: Option<&str>) -> Folder {
+    let Some(player) = player else { return tree };
+    fn strip(f: &mut Folder) {
+        f.items.retain(|i| {
+            let name = i.name.to_ascii_lowercase();
+            !(name == "windows media player legacy" || name == MEDIA_PLAYER_7.to_ascii_lowercase())
+        });
+        f.folders.iter_mut().for_each(strip);
+    }
+    strip(&mut tree);
+    let at = tree.items.iter().position(|i| i.name.to_lowercase() > MEDIA_PLAYER_7.to_lowercase()).unwrap_or(tree.items.len());
+    tree.items.insert(at, Item { name: MEDIA_PLAYER_7.to_string(), target: player.to_string() });
+    tree
 }
 
 /// What a row of the Programs page's list is.
@@ -812,6 +837,7 @@ mod tests {
             ("notepad.exe", XpIcon::Notepad),
             ("explorer-web.exe", XpIcon::InternetExplorer),
             ("mail.exe", XpIcon::OutlookExpress),
+            ("paint.exe", XpIcon::Paint),
         ] {
             for n in [16, 24, 32, 48, 64, 96] {
                 let p = picture_under_xp(file, n).expect(file);
@@ -821,10 +847,30 @@ mod tests {
         }
         // The XP picture is not the 95 look's (the file's own).
         assert_ne!(picture_under_xp("folders.exe", 16).unwrap().pixels, crate::folder::tree_art::explorer(Era::Win95).pixels);
-        assert_eq!(picture_under_xp("paint.exe", 32).unwrap().pixels, crate::paint_app::art::icon(32).pixels);
-        assert_eq!(picture_under_xp("paint.exe", 16).unwrap().pixels, crate::paint_app::art::icon(16).pixels);
-        assert_eq!(picture_under_xp("paint.exe", 48).unwrap().width, 48);
+        assert_ne!(picture_under_xp("paint.exe", 32).unwrap().pixels, crate::paint_app::art::icon(32).pixels);
         assert!(picture_under_xp("notes.exe", 32).is_none());
+    }
+
+    /// The 7 style's Windows Media Player (2026-12-03): Windows' own "Windows Media Player Legacy"
+    /// rows go wherever they are, 7's row comes once, at the top level in its alphabetical place,
+    /// starting the PC's own wmplayer.exe; without the file nothing changes.
+    #[test]
+    fn seven_lists_its_own_media_player_once() {
+        let item = |n: &str| Item { name: n.into(), target: format!("C:\\links\\{n}.lnk") };
+        let tree = Folder {
+            name: String::new(),
+            folders: vec![Folder { name: "Accessories".into(), folders: Vec::new(), items: vec![item("Notepad"), item("Windows Media Player Legacy")] }],
+            items: vec![item("Windows Media Center"), item("windows media player legacy"), item("Windows Update")],
+        };
+        assert_eq!(with_seven_media_player(tree.clone(), None), tree);
+        let player = "C:\\Program Files\\Windows Media Player\\wmplayer.exe";
+        let seven = with_seven_media_player(tree, Some(player));
+        let names: Vec<&str> = seven.items.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names, ["Windows Media Center", "Windows Media Player", "Windows Update"]);
+        assert_eq!(seven.items[1].target, player);
+        assert_eq!(seven.folders[0].items.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["Notepad"]);
+        // Twice: still once.
+        assert_eq!(with_seven_media_player(seven.clone(), Some(player)), seven);
     }
 
     /// The review of brief 112, finding 5: the lines of programs.txt naming no listed row (Bevel95's

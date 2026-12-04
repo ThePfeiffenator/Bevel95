@@ -2202,3 +2202,21 @@ base units, page origin 14, 58; where the capture differs from the formula the c
 | Change Icon..., Restore Default | 168 and 264, y 256, 90 x 24 | grayed in Bevel95 |
 | "Desktop cleanup" group | lines at y 301 and 393 | its sentence ink from 318, its box at 340, Clean Desktop Now 224, 361, 120 x 25 |
 | OK, Cancel | 212 and 293 at y 422, 75 x 23 | no Apply |
+## XP's and 7's notification pictures (2026-12-03)
+
+From the owner's own XP SP3 and 7 SP1 files (their 32-bit images, straight alpha; decisions.md, "XP's and
+7's own pictures where 2000's stood").
+
+| Picture | XP (16) | 7 (16, 20, 24, 32) |
+|---|---|---|
+| Speaker | stobject.dll 230 | SndVolSSO.dll 121 (0), 122 (to 1/3), 123 (to 2/3), 124 (above) |
+| Speaker muted | stobject.dll 231 | SndVolSSO.dll 120 |
+| Cable: idle / sending / receiving / both | netshell.dll 193 / 192 / 191 / 190 | pnidui.dll 3048 (7 lit nothing) |
+| Cable unplugged, no adapter | netshell.dll 195 | pnidui.dll 3020 |
+| Wireless: idle / sending / receiving / both | xpsp2res.dll 1003 / 1006 / 1005 / 1007 (PROVISIONAL reading) | pnidui.dll 3026 (five bars, PROVISIONAL) |
+| Wireless not connected | xpsp2res.dll 1004 | pnidui.dll 3067 |
+| Battery | 2000's own (0 pixels differ) | batmeter.dll bitmaps 303-306, 43 frames: 0-8 levels, 18 warning, 19 critical, 30 no reading, 32-42 on mains |
+
+Placed in the notification area as every icon is (XP: 16 at the icons' places; 7: the scale's size,
+`Dpi::tray_icon`). Bevel95's thresholds: 7's speaker at 0, 1/3, 2/3; 7's battery warning at 10% and cross
+at 5% (Windows 7's default levels), levels rounded to the nearest frame.

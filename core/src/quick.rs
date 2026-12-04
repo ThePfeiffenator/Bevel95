@@ -312,6 +312,19 @@ pub fn picture_in(era: Era, xp: bool, action: Action) -> Option<Icon> {
             Action::Bar(Explorer) => return Some(icon(XpIcon::WindowsExplorer, 16)),
             Action::Bar(MyComputer) => return Some(icon(XpIcon::MyComputer, 16)),
             Action::Bar(MyDocuments) => return Some(icon(XpIcon::MyDocuments, 16)),
+            // XP's Start menu's own Run and Turn Off Computer, its Control Panel and Recycle Bin
+            // (2026-12-03). The taskbar's properties and Windows Update keep 2000's: no XP picture of
+            // them was cut.
+            Action::Bar(Run) => {
+                return Some(crate::luna::icon_of(const { crate::art::pic("xp4/icon/run-16", crate::art::Look::WinXp) }.bytes(), 16));
+            }
+            Action::Bar(ShutDown) => {
+                return Some(crate::luna::icon_of(const { crate::art::pic("xp4/icon/turn-off-16", crate::art::Look::WinXp) }.bytes(), 16));
+            }
+            Action::Bar(AdjustDateTime) => return Some(icon(XpIcon::ControlPanel, 16)),
+            Action::Windows(Place::RecycleBin) => return Some(icon(XpIcon::RecycleEmpty, 16)),
+            Action::Windows(Place::WindowsUpdate) => {}
+            Action::Windows(_) => return Some(icon(XpIcon::ControlPanel, 16)),
             _ => {}
         }
     }

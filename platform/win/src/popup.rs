@@ -396,8 +396,15 @@ pub fn window_list_open() -> Option<Vec<u64>> {
 /// Opens the Start menu above the Start button. Opened from the keyboard, Windows 2000 also
 /// underlines the access keys (Windows 95 and 98 always do).
 pub fn open_start(bar: HWND, by_keyboard: bool) {
-    let Some((era, opts, small, button, shown)) = with_app(|app| {
-        Some((app.era, app.start_options, app.options.small_icons, app.start_button_on_screen()?, app.programs_shown))
+    let Some((era, opts, small, button, shown, seven)) = with_app(|app| {
+        Some((
+            app.era,
+            app.start_options,
+            app.options.small_icons,
+            app.start_button_on_screen()?,
+            app.programs_shown,
+            app.bar_style == bevel_core::theme::BarStyle::Seven,
+        ))
     })
     .flatten() else {
         return;
@@ -406,6 +413,9 @@ pub fn open_start(bar: HWND, by_keyboard: bool) {
     // apps is shown as last read and read again meanwhile, for the next time. What of it all
     // the Programs menu shows is the owner's choice (Bevel95 Settings, Programs page).
     let programs = start_menu::programs(shown);
+    // Under the 7 style its own Windows Media Player row, in 7's place and name, in place of
+    // Windows' "Windows Media Player Legacy" (2026-12-03), when the PC has the player.
+    let programs = if seven { bevel_core::programs::with_seven_media_player(programs, bevel_winkit::shell::media_player().as_deref()) } else { programs };
     crate::apps::refresh();
     let favorites = if start::entries(era, opts).contains(&Some(StartEntry::Favorites)) {
         start_menu::favorites()
@@ -486,7 +496,14 @@ fn seven_start_menu(room: i32, dpi: bevel_core::seven::Dpi) -> (Kind, Menu) {
     // program's: never a blank.
     let files: Vec<String> = often.iter().map(|(_, t)| t.clone()).chain([crate::seven_store::DEFAULT_PROGRAM.to_string()]).collect();
     crate::seven_store::want(crate::seven_store::Asker::Menu, &files);
-    let rows: Vec<(String, Option<bevel_core::fb::Icon>)> = often.iter().map(|(n, t)| (n.clone(), crate::seven_store::picture_or_default(t))).collect();
+    let rows: Vec<(String, Option<bevel_core::fb::Icon>)> = often
+        .iter()
+        .map(|(n, t)| {
+            // 7's own Windows Media Player (2026-12-03): its picture, not today's file's.
+            let own = is_media_player(t).then(|| bevel_core::style_pictures::seven_media_player(32));
+            (n.clone(), own.or_else(|| crate::seven_store::picture_or_default(t)))
+        })
+        .collect();
     let mut menu = seven_start::menu(&start_menu::user_name(), &rows, room, dpi);
     // Bevel95's own "Thicker lines at larger sizes" (brief 120, step 4).
     let thick = with_app(|app| app.seven_thick_lines).unwrap_or(false);
@@ -735,7 +752,7 @@ fn submenu_of(level: usize, index: usize) -> Option<(Kind, Menu, MenuStyle)> {
         Documents,
         Fixed(StartEntry),
     }
-    let (want, era, show_keys) = with_app(|app| {
+    let (want, era, show_keys, xp) = with_app(|app| {
         let parent = app.menus.get(level)?;
         if parent.menu.entries.get(index)?.kind != EntryKind::Submenu {
             return None;
@@ -811,7 +828,7 @@ fn submenu_of(level: usize, index: usize) -> Option<(Kind, Menu, MenuStyle)> {
             }
             _ => return None,
         };
-        Some((want, app.era, parent.menu.show_keys))
+        Some((want, app.era, parent.menu.show_keys, app.bar_style == bevel_core::theme::BarStyle::Xp))
     })
     .flatten()?;
     let started = std::time::Instant::now();
@@ -819,6 +836,8 @@ fn submenu_of(level: usize, index: usize) -> Option<(Kind, Menu, MenuStyle)> {
         Want::Ready(kind, menu, style) => (kind, menu, style),
         Want::Folder(tree, path, folder) => {
             let folder_icon = match tree {
+                // Under XP's style All Programs' folders show XP's own (shell32 20, 2026-12-03).
+                Tree::Programs if xp => bevel_core::style_pictures::xp_programs_folder(),
                 Tree::Programs => icons::program_group(era),
                 Tree::Favorites => icons::favorites_folder(),
             };
@@ -827,7 +846,11 @@ fn submenu_of(level: usize, index: usize) -> Option<(Kind, Menu, MenuStyle)> {
         }
         Want::Documents => {
             let documents = start_menu::recent_documents(era);
-            let my_documents = icons::my_documents(era);
+            let my_documents = if xp {
+                Some(bevel_core::xp_icons::icon(bevel_core::xp_icons::XpIcon::MyDocuments, 16))
+            } else {
+                icons::my_documents(era)
+            };
             let menu =
                 start::documents_menu(era, &documents, my_documents, |item| start_menu::file_icon(era, &item.target));
             (Kind::Documents(documents), menu, MenuStyle::Cascade)
@@ -842,6 +865,11 @@ fn submenu_of(level: usize, index: usize) -> Option<(Kind, Menu, MenuStyle)> {
     Some((kind, menu, style))
 }
 
+/// Whether `target` is the PC's own Windows Media Player, as the 7 style's row starts it.
+fn is_media_player(target: &str) -> bool {
+    bevel_winkit::shell::media_player().is_some_and(|p| p.eq_ignore_ascii_case(target))
+}
+
 /// Windows 7's All Programs' rows (brief 120) for the open folders `open`: each program's picture
 /// of the scale's small size `side` as far as the store has read it (else the shell's 16×16 one,
 /// centred), every folder's the shell's own folder picture; the store is asked for the ones wanted.
@@ -849,6 +877,10 @@ fn seven_list_rows(tree: &Folder, open: &[Vec<usize>], era: Era, side: i32) -> V
     use crate::seven_store::{self, Asker};
     let mut wanted: Vec<(String, i32)> = Vec::new();
     let mut picture = |file: &str| {
+        // 7's own Windows Media Player row (2026-12-03): 7's picture, not today's file's.
+        if is_media_player(file) {
+            return Some(bevel_core::style_pictures::seven_media_player(side));
+        }
         wanted.push((file.to_string(), side));
         seven_store::picture_at(file, side).or_else(|| start_menu::file_icon(era, file))
     };

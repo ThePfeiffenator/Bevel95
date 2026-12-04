@@ -130,14 +130,13 @@ pub fn close(give_back_focus: bool) -> bool {
     true
 }
 
-/// Repaints the window and, when the mute changed, the speaker in the bar.
-fn refresh(hwnd: HWND, mute_changed: bool) {
+/// Repaints the window and tells the bar (its speaker shows the mute, and under the 7 style the
+/// level too: since 2026-12-03 every change is told, the bar repaints only what shows).
+fn refresh(hwnd: HWND, _mute_changed: bool) {
     // SAFETY: our own windows; only queues repaints.
     unsafe {
         InvalidateRect(hwnd, null(), 0);
-        if mute_changed {
-            PostMessageW(BAR_HWND.load(Ordering::SeqCst) as HWND, WM_VOLUME_CHANGED, 0, 0);
-        }
+        PostMessageW(BAR_HWND.load(Ordering::SeqCst) as HWND, WM_VOLUME_CHANGED, 0, 0);
     }
 }
 

@@ -43,6 +43,14 @@ pub fn known_folder(id: &GUID) -> Option<PathBuf> {
     }
 }
 
+/// The PC's own Windows Media Player (Windows 11's "Windows Media Player Legacy", which is Windows
+/// 7's player) by its whole path in the Program Files folder (FOLDERID_ProgramFiles: the 64-bit one
+/// for a 64-bit Bevel95), only when that file exists (2026-12-03: the 7 style's Start menu entry).
+pub fn media_player() -> Option<String> {
+    let path = known_folder(&windows_sys::Win32::UI::Shell::FOLDERID_ProgramFiles)?.join("Windows Media Player").join("wmplayer.exe");
+    path.is_file().then(|| path.to_string_lossy().into_owned())
+}
+
 /// The person's own folder (C:\Users\<name>): where Windows' Run starts programs.
 pub fn profile_folder() -> Option<PathBuf> {
     known_folder(&windows_sys::Win32::UI::Shell::FOLDERID_Profile)

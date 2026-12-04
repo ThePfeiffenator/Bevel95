@@ -5348,6 +5348,29 @@ it, but write nothing).
   File system error (1026)." (photographed), both names as they were, the step taken off; a second file
   renamed and left alone: Undo renamed it back. Not tried live: Undo Move after a swap (by the test), a
   format-2 list left by an earlier version (by the test).
+- **The item's identity where the volume keeps one (2026-12-03, the same day's second step)**: the proof by
+  size and time was stricter than needed (a file renamed, then edited and saved, could no longer be renamed
+  back). Now each moved or renamed item also carries its identity where the volume gives stable ones
+  (`core::drag::Identity`: the volume's serial number and the file's 128-bit ID, read by
+  `undo::identity_of` right after the operation: CreateFileW for attributes only, every sharing flag, a
+  folder through FILE_FLAG_BACKUP_SEMANTICS, a link not followed; GetVolumeInformationByHandleW must name
+  NTFS or ReFS; GetFileInformationByHandleEx(FileIdInfo); closed at once). With an identity, Undo takes the
+  item back when the item now at that place has the same identity, whatever its size and time (folders
+  likewise: a moved folder whose contents changed is still moved back); another item put there (a new
+  identity) is refused even with the same size and time. Without one (FAT, exFAT, a network drive, an item
+  that could not be opened) the size-and-time proof decides as before (`Moved::still_there`). A save that
+  replaces the file by a new one (some programs write a temporary file and swap it in) gives a new identity:
+  Undo refuses it, as before. `undo.txt` is format 4 (`bevel95 undo 4`: each moved or renamed item's proof
+  followed by its identity, `<volume, 16 hex digits>:<file ID, 32 hex digits>` or "none"). **A format-3 list**
+  still loads: its steps have no identity and are proven by size and time exactly as yesterday; a format-2
+  list as before (refused when reached). An older program still running after an update reads a format-4
+  list as empty, as above. Tests: `drag::tests::moves_and_renames_carry_their_identity` (the format, the
+  rule, format 3 read back), `undo::tests::undo_follows_the_identity_where_the_volume_keeps_it` (scratch
+  files on this PC's NTFS: renamed, edited in place, Undo renames back; renamed, swapped from outside for a
+  file of the same size, refused), `undo_refuses_an_item_swapped_since` (now also: a moved folder edited
+  inside is moved back, another folder put there is refused; size and time alone still refuse a
+  replacement). Not tried live (the tests drive the same functions on real files); the windows-sys items
+  were checked in the crate source (Win32_Storage_FileSystem, already a feature).
 ## File jobs outlive their window (2026-11-18, the safety review)
 - **Why**: a copy or move runs on a thread nobody waited for, so folders.exe, which ends with
   its last window, and the bar on Exit, Restart, `--restore`, Setup's Update and Remove and
@@ -8110,7 +8133,8 @@ buttons was drawn as a mockup only).
 > Bevel95's own programs (folder windows, the games, the Calculator, Internet Explorer) not listed;
 > All Programs opens the 2000 look's Programs cascade, not XP's white list; a full bar gets the 2000
 > look's scroll arrows (no grouped button with its count); no arrow hiding notification icons;
-> Bevel95's speaker, network and battery pictures are 2000's; the user's name in Tahoma bold, not
+> Bevel95's speaker, network and battery pictures are 2000's (XP's own since 2026-12-03: "XP's and 7's
+> own pictures where 2000's stood"); the user's name in Tahoma bold, not
 > Franklin Gothic Medium; above size 1 the letters are XP's 1x Tahoma enlarged (blocky), and the
 > hot task button and the hot Log Off and Turn Off pictures are Bevel95's own stand-ins.
 
@@ -8225,7 +8249,7 @@ the Start menu's rounded corners was made see-through.
   three); nothing changes under the pointer; a held task button and a flashing one's other half
   show the button in front (the platform's classic flashing rate); grouping as today without
   XP's arrow; no arrow hiding notification icons; Bevel95's speaker, network and battery pictures
-  are 2000's; a bar too full gets the 2000 look's scroll arrows (XP grouped instead).
+  are 2000's (XP's own since 2026-12-03); a bar too full gets the 2000 look's scroll arrows (XP grouped instead).
 - **The Start menu** (`core::xp_start`): an ordinary `Menu` of the bar's menu machinery
   (`MenuStyle::XpStart`), laid out and painted there, so the pointer, the arrow keys, Enter, Esc
   and the cascades work as the classic Start menu's. 380x478 as the screenshots: the user band
@@ -8314,7 +8338,8 @@ the Start menu's rounded corners was made see-through.
 > Programs opens the 2000 look's Programs cascade (blocky beside the sharp menu at quarter sizes),
 > not 7's list in place, and the search box takes no typing (a click opens Quick Search); no
 > jump lists and no window
-> pictures over the task buttons; Bevel95's speaker, network and battery pictures are 2000's
+> pictures over the task buttons; Bevel95's speaker, network and battery pictures are 2000's (7's own
+> since 2026-12-03)
 > enlarged.
 
 The owner: "Happy to have them both here and ready to commit and release when they are ready."
@@ -12393,3 +12418,85 @@ the captures `private/reference/refs/vm/winxp-truecolor-display-*.png`, each win
   on the owner's PC renamed the owner's own "Restore Windows taskbar" (it was Bevel95's). Not tried live: the classic
   desktop leaving out the owner's start shortcut and the carried place (the owner's desktop is not looked at by a
   builder; the tests cover both), a portable copy's start (a portable bar cannot run beside the owner's), Windows 10.
+
+## XP's and 7's own pictures where 2000's stood (2026-12-03; the owner's photograph: under XP the grouped buttons "Notepad" and "Windows Explorer" with the 98/2000 pictures, and "the tray icons for things like wifi and sound are wrong in windows xp and windows 7")
+
+Under both later styles the era is 2000's, so every picture chosen by the era alone showed 2000's. The
+owner's rule decides (each look stays pure; where a Windows had nothing, what it did have), and the new
+standing rule "looks first" (the rules file, 2026-12-03). `core::style_pictures` chooses XP's or 7's.
+
+- **The pictures** come from the owner's own XP and 7 (the Reference PCs' disks read by 7-Zip, never
+  started for this; `private/probes/tray-pictures/copyout.ps1` and `to-art.ps1`, XP's other files already in
+  `private/probes/xp-icons`), the 32-bit images at their native sizes, straight alpha, in the art file
+  (`xp4/icon/tray-*`, `xp4/icon/paint-*`, `seven/tray-*`, `seven/icon-*`; theme-spec "XP's and 7's
+  notification pictures" has the file and icon numbers).
+- **The classic-picture table under XP** (`style_pictures::xp_window`, `xp_group`; `bar.rs`
+  `App::classic_picture`, `group_icon`): Notepad XP's notepad.exe 2; a folder window XP's open folder
+  (shell32 5: the caption of a folder window on the owner's XP shows it, capture
+  `winxp-truecolor-folder-test-tiles`); My Documents, My Computer, the Recycle Bin (empty) and Control Panel
+  XP's own; a button holding several of Explorer's windows Windows Explorer's picture (explorer.exe 101; XP
+  groups by program and names such a button "Windows Explorer"). Above size 1 with `xp_drawn = upscaled` the
+  button's picture is XP's own at the box's size (`group_style_picture`, `final_pictures`); with `exact`,
+  XP's 1x enlarged. The same pictures in the list a button opens (`app.window_icon`).
+- **Under 7** a slot is a program's: every one of Explorer's windows shows Windows Explorer's library folder
+  (imageres.dll 1023: the pinned Explorer on the owner's 7, capture `win7-truecolor-task-running`), Notepad
+  7's notepad.exe 2, at the slot's size (32 and up: the native 16, 24, 32, 48, a size between shrunk from the
+  next larger by area, above 48 the 48 enlarged smoothly, PROVISIONAL), before the store's picture of today's
+  program file (which showed Windows 11's Notepad and File Explorer).
+- **XP's notification icons**: the speaker and muted (stobject.dll 230, 231, the systray's own); a cable
+  connection netshell.dll 193 idle, 192 the back screen lit (sending), 191 the front one (receiving), 190
+  both, 195 unplugged (the same order as 2000's NETSHELL pictures, matched against them); any other
+  connection XP SP2's wireless computer (xpsp2res.dll 1003 idle, 1006 green waves while sending, 1005 the
+  screen lit while receiving, 1007 both, 1004 not connected: which of 1005 and 1006 means which is
+  Bevel95's reading, PROVISIONAL); no adapter at all shows the cable's cross. **XP's battery pictures are
+  2000's own** pixel for pixel (powercfg.cpl 200 the plug, stobject.dll 200 charging, batmeter.dll's strip:
+  `private/probes/tray-pictures/compare2000.ps1`, 0 pixels differ), so `status::power_icon(Era::Win2000, ..)`
+  stays under XP; it was never a fallback.
+- **7's notification icons**, at the scale's size (16, 20, 24, 32 native; 28 shrunk from 32): the speaker by
+  the master volume (SndVolSSO.dll 121 at 0, 122 up to a third, 123 up to two thirds, 124 above, 120 muted;
+  the thresholds are Bevel95's, PROVISIONAL; the bar now keeps the level, `App::volume_level`, read again at
+  every `WM_VOLUME_CHANGED`, which the volume control now posts for every change); a cable pnidui.dll 3048,
+  unplugged 3020 (the owner's 7 shows this one); any other connection the wireless bars at five (3026:
+  Bevel95 reads no signal strength, PROVISIONAL) and not connected 3067; 7 lit nothing while data moved. The
+  battery from batmeter.dll's strips 303 to 306 (43 frames each): on battery frames 0 to 8 by level with the
+  yellow warning (18) at 10% and below and the red cross (19) at 5% and below; on mains the plug and battery
+  by level (33 to 42); no reading frame 30 (Bevel95's composing rule: the strip's frames are 7's, how
+  batmeter chose them was not traced, PROVISIONAL).
+- **Elsewhere under XP, fixed the same day**: Quick Search's Run (shell32 25), Shut Down (Turn Off Computer,
+  shell32 28), Date/Time and the Settings places (Control Panel) and the Recycle Bin rows
+  (`quick::picture_in`); All Programs' folder rows (shell32 20, `style_pictures::xp_programs_folder`) and My
+  Recent Documents' My Documents row (`popup::open_child`'s cascades); Paint's picture wherever Bevel95's own
+  programs show (XP's mspaint.exe 2: `xp_icons::XpIcon::Paint`, `programs::picture_under_xp`); the caption,
+  task button and Alt+Tab of Notepad, Paint and Outlook Express under XP (`luna_controls::program_icon`).
+- **Still falling back, listed (fixed later or never)**: under XP, Quick Search's Taskbar properties and
+  Windows Update rows (2000's: no XP picture cut), Quick Search's own caption picture (2000's Search), the
+  large pictures in Run, Shut Down and Log Off (2000's; XP's run-32, turn-off-32 and log-off-32 exist), the
+  browser's and Help's caption pictures, the Programs cascades' 2000 look itself (XP's white All Programs not
+  built), 16-pixel program pictures doubled in the XP Start menu's rows; under 7, Quick Search's rows (they
+  take XP's pictures under 7 too: `find_window` tells Quick Search "own programs hidden" for both styles),
+  Bevel95's own programs' pictures in the pinned slots, running slots and All Programs (the 95/98 pictures
+  built into their files: 7 has no picture of them), Bevel95's windows' captions (the 2000 look's frame),
+  the stack list a slot opens (2000's list with 7's 16-pixel pictures), the folder program's caption and
+  address pictures. Each needs either a picture not yet cut or a window not yet in that look.
+- **Proof**: `style_pictures::tests` (every kind its own XP picture, unlike 2000's; one 7 picture per slot
+  at every size; each network state its own; the speaker's steps; the battery by level and mains),
+  `luna_controls::tests::the_programs_get_xps_icons`, `programs::tests` (Paint's XP picture), `quick::tests`,
+  and two new golden pictures, `winxp-bar-own-pictures` and `win7-bar-own-pictures` (every other golden
+  picture byte-identical: the old scenes hand the bar made-up tray pictures). Not tried live on the owner's
+  bar: switching style is the owner's (the checklist).
+
+## Windows Media Player under the 7 style (2026-12-03; the owner: Windows 11 still has "Windows Media Player Legacy", which is Windows 7's player, "one link was easy to do")
+
+- **Where it is on the owner's 7** (the existing captures `win7-truecolor-sm-allprograms` and
+  `win7-truecolor-task-running`; no new capture was needed): All Programs' top level, named "Windows Media
+  Player", between "Windows Media Center" and "Windows Update"; the taskbar's pinned buttons Internet
+  Explorer, Windows Explorer, Windows Media Player in that order; its picture wmplayer.exe IDR_MAINFRAME (16,
+  24, 32, 48, 64 and 256 in the file; 16 to 48 kept, `seven/icon-media-player-*`).
+- **Built**: under the 7 style only, the Start menu's All Programs gets that row in that place and name
+  (`programs::with_seven_media_player`, called in `popup::open_start`), starting the PC's own wmplayer.exe by
+  its whole path in the Program Files known folder (`shell::media_player`, only when that file exists:
+  otherwise the tree is as Windows lists it); Windows' own "Windows Media Player Legacy" rows (and any row
+  named "Windows Media Player") anywhere in the tree go, so it shows once. Its row and an often-used row of
+  it show 7's picture (`style_pictures::seven_media_player`, `popup::is_media_player`). No taskbar pin, no
+  desktop icon, nothing under the other styles. What a pinned area would need is in `private/todo.md`.
+  Proof: `programs::tests::seven_lists_its_own_media_player_once`. Not tried live (the owner's style).

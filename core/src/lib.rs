@@ -74,6 +74,7 @@ mod shell_about;
 pub mod solitaire;
 pub mod start;
 pub mod status;
+pub mod style_pictures;
 pub mod tasks;
 pub mod text;
 pub mod theme;

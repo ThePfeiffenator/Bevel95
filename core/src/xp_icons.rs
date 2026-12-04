@@ -51,6 +51,8 @@ pub enum XpIcon {
     Notepad,
     InternetExplorer,
     OutlookExpress,
+    /// XP's Paint (mspaint.exe 2, 2026-12-03).
+    Paint,
 }
 
 /// XP's picture of a drive of `kind`.
@@ -108,9 +110,10 @@ const SOLITAIRE: &[(i32, crate::art::Pic)] = sizes![16 => "xp4/icon/solitaire-16
 const NOTEPAD: &[(i32, crate::art::Pic)] = sizes![16 => "xp4/icon/notepad-16", 32 => "xp4/icon/notepad-32", 48 => "xp4/icon/notepad-48"];
 const INTERNET: &[(i32, crate::art::Pic)] = sizes![16 => "xp4/icon/internet-16", 32 => "xp4/icon/internet-32", 48 => "xp4/icon/internet-48"];
 const E_MAIL: &[(i32, crate::art::Pic)] = sizes![16 => "xp4/icon/e-mail-16", 32 => "xp4/icon/e-mail-32", 48 => "xp4/icon/e-mail-48"];
+const PAINT: &[(i32, crate::art::Pic)] = sizes![16 => "xp4/icon/paint-16", 32 => "xp4/icon/paint-32", 48 => "xp4/icon/paint-48"];
 
 /// XP's own picture for one of Bevel95's own programs (`file`, as in `programs::OWN_PROGRAMS`), or
-/// `None` where XP's is not among the pictures cut (Paint: the 2000 look's stays, PROVISIONAL).
+/// `None` where XP's is not among the pictures cut (since 2026-12-03 every one of them is).
 pub fn own_program(file: &str) -> Option<XpIcon> {
     Some(match file.to_ascii_lowercase().as_str() {
         "folders.exe" => XpIcon::WindowsExplorer,
@@ -120,6 +123,7 @@ pub fn own_program(file: &str) -> Option<XpIcon> {
         "notepad.exe" => XpIcon::Notepad,
         "explorer-web.exe" => XpIcon::InternetExplorer,
         "mail.exe" => XpIcon::OutlookExpress,
+        "paint.exe" => XpIcon::Paint,
         _ => return None,
     })
 }
@@ -156,6 +160,7 @@ pub fn icon(what: XpIcon, n: i32) -> Icon {
         XpIcon::Notepad => NOTEPAD,
         XpIcon::InternetExplorer => INTERNET,
         XpIcon::OutlookExpress => E_MAIL,
+        XpIcon::Paint => PAINT,
     };
     let (size, bytes) = all.iter().copied().find(|&(s, _)| s >= n).unwrap_or(all[all.len() - 1]);
     let native = crate::luna::icon_of(bytes, size);

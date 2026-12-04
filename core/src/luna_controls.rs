@@ -329,6 +329,14 @@ pub fn program_icon(icon: &Icon) -> Option<Icon> {
         XpIcon::Minesweeper
     } else if eras.iter().any(|&e| crate::solitaire::art::icon(e, n).pixels == icon.pixels) {
         XpIcon::Solitaire
+    // Since 2026-12-03 also Notepad's, Paint's and Outlook Express's window pictures (XP's
+    // notepad.exe, mspaint.exe and msimn.exe icons).
+    } else if crate::notepad::window_icon(n).pixels == icon.pixels || crate::notepad::icon(n).pixels == icon.pixels {
+        XpIcon::Notepad
+    } else if crate::paint_app::art::window_icon(n).pixels == icon.pixels || crate::paint_app::art::icon(n).pixels == icon.pixels {
+        XpIcon::Paint
+    } else if crate::mail::icon(n).pixels == icon.pixels {
+        XpIcon::OutlookExpress
     } else {
         return None;
     };
@@ -346,6 +354,9 @@ mod tests {
             assert_eq!(program_icon(&crate::calculator::art::icon(Era::Win2000, n)).map(|i| i.pixels), Some(icon(XpIcon::Calculator, n).pixels));
             assert_eq!(program_icon(&crate::minefield::art::icon(Era::Win95, n)).map(|i| i.pixels), Some(icon(XpIcon::Minesweeper, n).pixels));
             assert_eq!(program_icon(&crate::solitaire::art::icon(Era::Win98, n)).map(|i| i.pixels), Some(icon(XpIcon::Solitaire, n).pixels));
+            assert_eq!(program_icon(&crate::notepad::window_icon(n)).map(|i| i.pixels), Some(icon(XpIcon::Notepad, n).pixels));
+            assert_eq!(program_icon(&crate::paint_app::art::window_icon(n)).map(|i| i.pixels), Some(icon(XpIcon::Paint, n).pixels));
+            assert_eq!(program_icon(&crate::mail::icon(n)).map(|i| i.pixels), Some(icon(XpIcon::OutlookExpress, n).pixels));
         }
         assert!(program_icon(&icon(XpIcon::Folder, 16)).is_none());
     }

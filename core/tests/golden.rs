@@ -3012,6 +3012,7 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
         Scene { section, name: "winxp-bar-held".into(), caption: "XP bar style: a button held down", image: xp_bar_states(PointerPart::Task(0), true) },
         Scene { section, name: "winxp-bar-full".into(), caption: "XP bar style: four buttons sharing the room (147 each, as desktop-full)", image: xp_bar(full, false, "10:58 AM") },
         Scene { section, name: "winxp-bar-overfull".into(), caption: "XP bar style: more buttons than fit, the 2000 look's arrows (PROVISIONAL)", image: xp_bar(overfull(), true, "10:58 AM") },
+        Scene { section, name: "winxp-bar-own-pictures".into(), caption: "XP bar style (2026-12-03): Notepad's and Windows Explorer's grouped buttons and My Documents in XP's own pictures; XP's cable and wireless (not connected) icons, the battery at half (2000's own, as XP), the speaker and muted", image: style_pictures_scene(false) },
         Scene { section, name: "winxp-start-menu".into(), caption: "XP bar style: the Start menu (made-up names), as Toasty Tech's default desktop", image: xp_start_scene(None) },
         Scene { section, name: "winxp-start-menu-hot".into(), caption: "XP bar style: the Start menu, the pointer on an often-used program (316AC5, PROVISIONAL)", image: xp_start_scene(Some(4)) },
         Scene { section, name: "winxp-bar-upscaled-150".into(), caption: "XP above size 1, upscaled (brief 121): the bar at 1.5 from Bevel95's own 4x masters, letters as enlarged", image: xp_bar_upscaled(6, false) },
@@ -3036,6 +3037,12 @@ fn xp_scenes() -> Vec<Scene> {    use bevel_core::paint::PointerPart;
             name: "win7-bar-slots".into(),
             caption: "7 bar style: two pinned programs (the second running, in front), a program not pinned, from made-up data",
             image: seven_bar_scene(),
+        },
+        Scene {
+            section: "Windows 7 (bar style)",
+            name: "win7-bar-own-pictures".into(),
+            caption: "7 bar style (2026-12-03): Notepad's and Windows Explorer's slots in 7's own pictures; 7's cable and wireless (not connected) icons, the battery at half, the speaker at half and muted",
+            image: style_pictures_scene(true),
         },
         Scene { section: "Windows 7 (bar style)", name: "win7-start-menu".into(), caption: "7 bar style: the Start menu over the bar (made-up names; the user \"User\")", image: seven_start_scene() },
         Scene { section: "Windows 7 (bar style)", name: "win7-start-menu-corners-100".into(), caption: "7 Start menu at 100% over a made-up two-coloured background (brief 125): its rounded top corners see-through", image: seven_corners(bevel_core::seven::Dpi::P100) },
@@ -3131,6 +3138,63 @@ fn seven_bar_scene_at(width: i32) -> Framebuffer {
 
 fn seven_bar_scene() -> Framebuffer {
     seven_bar_scene_at(800)
+}
+
+/// The XP and 7 styles' own pictures (2026-12-03, `style_pictures`): the buttons of windows Bevel95
+/// has a classic picture for (Notepad's button holding two windows, Explorer's holding three, My
+/// Documents alone) and Bevel95's own notification icons (a cable connection, a wireless one not
+/// connected, the battery at half, the speaker and the speaker muted), as the bar hands them over.
+fn style_pictures_scene(seven: bool) -> Framebuffer {
+    use bevel_core::status::{Network, Power};
+    use bevel_core::style_pictures as sp;
+    use bevel_core::window_icons::ClassicWindow;
+    let theme = if seven { &bevel_core::theme::WIN7 } else { &bevel_core::theme::WINXP };
+    let (regular, bold) = (load_font(theme, false), load_font(theme, true));
+    let fonts = Fonts { regular: &regular, bold: &bold };
+    let cable = Network { connected: true, cable: true, name: "Ethernet".into(), ..Network::default() };
+    let wireless_off = Network { connected: false, cable: false, name: "Wi-Fi".into(), ..Network::default() };
+    let half = Power { battery: true, on_ac: Some(false), percent: Some(50), ..Power::default() };
+    let own = |title: &str, picture: Icon, state| Task { title: title.to_string(), icon: Some(picture), state };
+    let mut bar = if seven {
+        Bar {
+            tasks: vec![
+                own("Notepad", sp::seven_window(ClassicWindow::Notepad, 16), TaskState::Normal),
+                own("Windows Explorer", sp::seven_window(ClassicWindow::Folder, 16), TaskState::Active),
+            ],
+            big_icons: vec![Some(sp::seven_window(ClassicWindow::Notepad, 32)), Some(sp::seven_window(ClassicWindow::Folder, 32))],
+            task_windows: vec![2, 3],
+            tray: vec![
+                Some(sp::seven_network(&cable, 16)),
+                Some(sp::seven_network(&wireless_off, 16)),
+                Some(sp::seven_power(&half, 16)),
+                Some(sp::seven_speaker(0.5, false, 16)),
+                Some(sp::seven_speaker(0.5, true, 16)),
+            ],
+            date: "12/3/2026".into(),
+            ..Bar::default()
+        }
+    } else {
+        Bar {
+            tasks: vec![
+                own("Notepad", sp::xp_group(ClassicWindow::Notepad, 16), TaskState::Normal),
+                own("Windows Explorer", sp::xp_group(ClassicWindow::Folder, 16), TaskState::Active),
+                own("My Documents", sp::xp_window(ClassicWindow::MyDocuments, 16), TaskState::Normal),
+            ],
+            tray: vec![
+                Some(sp::xp_network(&cable)),
+                Some(sp::xp_network(&wireless_off)),
+                Some(bevel_core::status::power_icon(Era::Win2000, &half)),
+                Some(sp::xp_speaker(false)),
+                Some(sp::xp_speaker(true)),
+            ],
+            ..Bar::default()
+        }
+    };
+    bar.clock = "10:35 AM".into();
+    bar.clock_widest = WIDEST.into();
+    let mut fb = Framebuffer::new(800, theme.bar.height, 0);
+    paint::paint_bar(&mut fb, theme, &fonts, &bar);
+    fb
 }
 
 /// The 7 Start menu over the bar on an 800×600 screen.
