@@ -36,6 +36,9 @@ pub struct Network {
     /// Data went out or came in since the last look (the screens light up).
     pub sending: bool,
     pub receiving: bool,
+    /// A wireless connection's signal quality, 0 to 100 (Windows' WLAN API), when it was read: only
+    /// under the 7 style, whose picture shows it as bars (`style_pictures::seven_bars`).
+    pub signal: Option<u8>,
 }
 
 /// What Windows says about the power supply (`None`: Windows does not know).

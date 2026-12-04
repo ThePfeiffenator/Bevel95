@@ -71,7 +71,15 @@ const WIRED_OFF: Sizes =
     sizes![16 => "seven/tray-net-wired-off-16", 20 => "seven/tray-net-wired-off-20", 24 => "seven/tray-net-wired-off-24", 32 => "seven/tray-net-wired-off-32"];
 const WIRELESS: Sizes =
     sizes![16 => "seven/tray-net-wireless-16", 20 => "seven/tray-net-wireless-20", 24 => "seven/tray-net-wireless-24", 32 => "seven/tray-net-wireless-32"];
-const WIRELESS_OFF: Sizes = sizes![16 => "seven/tray-net-wireless-off-16", 20 => "seven/tray-net-wireless-off-20", 24 => "seven/tray-net-wireless-off-24", 32 => "seven/tray-net-wireless-off-32"];
+/// The wireless picture at 0 to 4 bars (5 is `WIRELESS`).
+const WIRELESS_BARS: [Sizes; 5] = [
+    sizes![16 => "seven/tray-net-wireless-0-16", 20 => "seven/tray-net-wireless-0-20", 24 => "seven/tray-net-wireless-0-24", 32 => "seven/tray-net-wireless-0-32"],
+    sizes![16 => "seven/tray-net-wireless-1-16", 20 => "seven/tray-net-wireless-1-20", 24 => "seven/tray-net-wireless-1-24", 32 => "seven/tray-net-wireless-1-32"],
+    sizes![16 => "seven/tray-net-wireless-2-16", 20 => "seven/tray-net-wireless-2-20", 24 => "seven/tray-net-wireless-2-24", 32 => "seven/tray-net-wireless-2-32"],
+    sizes![16 => "seven/tray-net-wireless-3-16", 20 => "seven/tray-net-wireless-3-20", 24 => "seven/tray-net-wireless-3-24", 32 => "seven/tray-net-wireless-3-32"],
+    sizes![16 => "seven/tray-net-wireless-4-16", 20 => "seven/tray-net-wireless-4-20", 24 => "seven/tray-net-wireless-4-24", 32 => "seven/tray-net-wireless-4-32"],
+];
+const WIRELESS_OFF: Sizes =sizes![16 => "seven/tray-net-wireless-off-16", 20 => "seven/tray-net-wireless-off-20", 24 => "seven/tray-net-wireless-off-24", 32 => "seven/tray-net-wireless-off-32"];
 const BATTERY: Sizes = sizes![16 => "seven/tray-battery-16", 20 => "seven/tray-battery-20", 24 => "seven/tray-battery-24", 32 => "seven/tray-battery-32"];
 
 /// A picture of `all` at `n` square: a native size as it is, else the next larger shrunk by area,
@@ -156,18 +164,38 @@ pub fn seven_speaker(volume: f32, muted: bool, px: i32) -> Icon {
     sized(SPEAKER[i], px)
 }
 
-/// 7's network picture at `px` square: a cable's screen with its plug, the wireless bars (all five),
-/// each with a red cross when not connected. 7 lit nothing while data moved.
+/// 7's network picture at `px` square: a cable's screen with its plug, the wireless bars by the
+/// signal's strength (`seven_bars`; all five when it is not known), each with a red cross when not
+/// connected. 7 lit nothing while data moved.
 pub fn seven_network(n: &Network, px: i32) -> Icon {
     sized(
         match (is_cable(n), n.connected) {
             (true, true) => WIRED,
             (true, false) => WIRED_OFF,
-            (false, true) => WIRELESS,
+            (false, true) => match seven_bars(n.signal) {
+                5 => WIRELESS,
+                b => WIRELESS_BARS[usize::from(b)],
+            },
             (false, false) => WIRELESS_OFF,
         },
         px,
     )
+}
+
+/// How many of the five bars 7's wireless picture shows for the connected network's signal quality
+/// (`WLAN_ASSOCIATION_ATTRIBUTES::wlanSignalQuality`, 0 to 100: Windows' own scale, linear from -100 dBm
+/// to -50 dBm), or all five when it is not known. One bar a fifth of the scale, the first from 1
+/// (PROVISIONAL: Windows 7's own steps were not measured; this is the even split its five bars suggest).
+pub fn seven_bars(signal: Option<u8>) -> u8 {
+    match signal {
+        None => 5,
+        Some(q) if q >= 80 => 5,
+        Some(q) if q >= 60 => 4,
+        Some(q) if q >= 40 => 3,
+        Some(q) if q >= 20 => 2,
+        Some(q) if q >= 1 => 1,
+        Some(_) => 0,
+    }
 }
 
 /// The frames of batmeter.dll's strip Bevel95 uses (see `art/src/seven.rs`).
@@ -274,6 +302,29 @@ mod tests {
         let none = Network::default();
         assert_eq!(xp_network(&none).pixels, xp_network(&net(false, true)).pixels);
         assert_ne!(xp_speaker(true).pixels, xp_speaker(false).pixels);
+    }
+
+    /// 7's wireless picture shows the signal as bars, 7's own pictures (pnidui.dll 3021 to 3026);
+    /// unknown, all five as before; a cable and a lost connection are as they were.
+    #[test]
+    fn seven_wireless_bars_follow_the_signal() {
+        let wifi = |signal: Option<u8>| Network { signal, ..net(true, false) };
+        assert_eq!(seven_network(&wifi(None), 16).pixels, sized(WIRELESS, 16).pixels, "unknown: five bars");
+        let steps = [(0, 0), (1, 1), (19, 1), (20, 2), (39, 2), (40, 3), (59, 3), (60, 4), (79, 4), (80, 5), (100, 5)];
+        for (q, bars) in steps {
+            assert_eq!(seven_bars(Some(q)), bars, "{q}");
+        }
+        let mut seen = Vec::new();
+        for q in [0, 10, 30, 50, 70, 90] {
+            for px in [16, 20, 24, 32] {
+                assert_eq!(seven_network(&wifi(Some(q)), px).width, px);
+            }
+            let p = seven_network(&wifi(Some(q)), 16).pixels;
+            assert!(!seen.contains(&p), "{q}: each bar count its own picture");
+            seen.push(p);
+        }
+        assert_eq!(seven_network(&Network { signal: Some(10), ..net(true, true) }, 16).pixels, sized(WIRED, 16).pixels);
+        assert_eq!(seven_network(&Network { signal: Some(10), ..net(false, false) }, 16).pixels, sized(WIRELESS_OFF, 16).pixels);
     }
 
     #[test]

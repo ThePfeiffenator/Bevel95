@@ -213,6 +213,28 @@ pub(crate) const ENTRIES: &[Entry] = &[
     seven("seven/tray-net-wireless-off-20", include_bytes!("../assets/seven/tray-net-wireless-off-20.rgba")),
     seven("seven/tray-net-wireless-off-24", include_bytes!("../assets/seven/tray-net-wireless-off-24.rgba")),
     seven("seven/tray-net-wireless-off-32", include_bytes!("../assets/seven/tray-net-wireless-off-32.rgba")),
+    // The wireless picture at 0 to 4 bars (pnidui.dll 3021 to 3025; 3026 is the five above), 16, 20, 24
+    // and 32 each (2026-12-04, `private/probes/tray-pictures/wifi-bars.ps1`).
+    seven("seven/tray-net-wireless-0-16", include_bytes!("../assets/seven/tray-net-wireless-0-16.rgba")),
+    seven("seven/tray-net-wireless-0-20", include_bytes!("../assets/seven/tray-net-wireless-0-20.rgba")),
+    seven("seven/tray-net-wireless-0-24", include_bytes!("../assets/seven/tray-net-wireless-0-24.rgba")),
+    seven("seven/tray-net-wireless-0-32", include_bytes!("../assets/seven/tray-net-wireless-0-32.rgba")),
+    seven("seven/tray-net-wireless-1-16", include_bytes!("../assets/seven/tray-net-wireless-1-16.rgba")),
+    seven("seven/tray-net-wireless-1-20", include_bytes!("../assets/seven/tray-net-wireless-1-20.rgba")),
+    seven("seven/tray-net-wireless-1-24", include_bytes!("../assets/seven/tray-net-wireless-1-24.rgba")),
+    seven("seven/tray-net-wireless-1-32", include_bytes!("../assets/seven/tray-net-wireless-1-32.rgba")),
+    seven("seven/tray-net-wireless-2-16", include_bytes!("../assets/seven/tray-net-wireless-2-16.rgba")),
+    seven("seven/tray-net-wireless-2-20", include_bytes!("../assets/seven/tray-net-wireless-2-20.rgba")),
+    seven("seven/tray-net-wireless-2-24", include_bytes!("../assets/seven/tray-net-wireless-2-24.rgba")),
+    seven("seven/tray-net-wireless-2-32", include_bytes!("../assets/seven/tray-net-wireless-2-32.rgba")),
+    seven("seven/tray-net-wireless-3-16", include_bytes!("../assets/seven/tray-net-wireless-3-16.rgba")),
+    seven("seven/tray-net-wireless-3-20", include_bytes!("../assets/seven/tray-net-wireless-3-20.rgba")),
+    seven("seven/tray-net-wireless-3-24", include_bytes!("../assets/seven/tray-net-wireless-3-24.rgba")),
+    seven("seven/tray-net-wireless-3-32", include_bytes!("../assets/seven/tray-net-wireless-3-32.rgba")),
+    seven("seven/tray-net-wireless-4-16", include_bytes!("../assets/seven/tray-net-wireless-4-16.rgba")),
+    seven("seven/tray-net-wireless-4-20", include_bytes!("../assets/seven/tray-net-wireless-4-20.rgba")),
+    seven("seven/tray-net-wireless-4-24", include_bytes!("../assets/seven/tray-net-wireless-4-24.rgba")),
+    seven("seven/tray-net-wireless-4-32", include_bytes!("../assets/seven/tray-net-wireless-4-32.rgba")),
     // batmeter.dll's four strips (bitmaps 303 to 306: 43 frames of 16, 20, 24 and 32; premultiplied as
     // stored, made straight): frames 0 to 8 the battery by level, 18 the low warning, 19 the critical
     // cross, 30 no reading, 33 to 42 on mains by level (the composing rule is Bevel95's: `seven_tray`).

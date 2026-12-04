@@ -36,6 +36,9 @@ windows-sys = { version = "=0.61.2", features = [
     "Win32_Media_Audio",
     "Win32_NetworkManagement_IpHelper",
     "Win32_NetworkManagement_Ndis",
+    # The WLAN API: the connected Wi-Fi network's signal quality for the 7 style's bars (2026-12-04,
+    # `status::wifi_signal`; WlanOpenHandle, WlanEnumInterfaces, WlanQueryInterface).
+    "Win32_NetworkManagement_WiFi",
     # WinHTTP: the bar's one request, the check for a new version (brief 125, `update_check.rs`).
     "Win32_Networking_WinHttp",
     "Win32_Security",

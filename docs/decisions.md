@@ -13220,3 +13220,24 @@ Run box stays open with its text selected (`DialogWindow::select_command`). An e
   access denied and the like); the message is not modal over the Run box.
 - Golden pictures: `<look>-run-not-found` (95, 98, 2000 in True Color, 256 and 16 colors: 9) and
   `winxp-dialog-run-not-found`.
+
+## The Wi-Fi signal under the 7 style (2026-12-04, for 0.1.12)
+7's wireless picture always showed five bars (Bevel95 read no signal). Now:
+- **Read the documented way** (`platform/win/src/status.rs`, `read_signal`): the WLAN API (windows-sys feature
+  `Win32_NetworkManagement_WiFi`, added and noted in Cargo.toml): `WlanOpenHandle`, `WlanEnumInterfaces`, for the
+  connected interface `WlanQueryInterface` with `wlan_intf_opcode_current_connection`, its
+  `wlanAssociationAttributes.wlanSignalQuality` (0 to 100). Only the number is taken; the network's name in the same
+  answer is never read out, and the log says only whether it was read (once per change), never a name.
+- **Off the bar's thread and seldom**: a thread of its own ("wifi signal"), started the first time the 7 style asks
+  (`status::want_signal`, called at the start and at every change of style), reads every 10 s while the 7 style is
+  on and rests otherwise; the bar's 200 ms reading of the connection (`NetworkReader::read`) only takes the last
+  number (`Network::signal`, None when not known or not wanted). Other looks never ask and are unchanged.
+- **7's own pictures**: pnidui.dll 3021 to 3025 (0 to 4 bars) beside 3026 (five, already there), at 16, 20, 24
+  and 32, from the owner's Windows 7 files (`art/assets/seven/tray-net-wireless-<bars>-<size>.rgba`,
+  `private/probes/tray-pictures/wifi-bars.ps1`). **Thresholds PROVISIONAL** (`style_pictures::seven_bars`): one bar
+  a fifth of the scale (80+ five, 60+ four, 40+ three, 20+ two, 1+ one, 0 none); Windows 7's own steps were not
+  measured. A signal that cannot be read (Windows 11 may keep the current connection behind the location
+  permission) shows five bars as before.
+- Tried: this PC's signal read by the ignored test `status::tests::this_pcs_wifi_signal` (quality 35: two bars),
+  `--list-status` logs the same number. Tests: `seven_wireless_bars_follow_the_signal`. Not tried: the bars on
+  screen under the 7 style (the owner's style was not switched).

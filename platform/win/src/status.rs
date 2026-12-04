@@ -7,6 +7,7 @@
 
 use std::ffi::c_void;
 use std::ptr::null_mut;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
 use bevel_core::status::{Network, Power};
@@ -34,6 +35,110 @@ pub fn connections() -> String {
 /// Power Options, by its whole path.
 pub fn power_options() -> String {
     bevel_winkit::shell::system_program("powercfg.cpl")
+}
+
+/// The connected Wi-Fi network's signal quality (0 to 100), read by its own thread
+/// (`signal_thread`); `NO_SIGNAL` while not known or not wanted.
+static SIGNAL: AtomicU8 = AtomicU8::new(NO_SIGNAL);
+const NO_SIGNAL: u8 = u8::MAX;
+/// Whether the signal is wanted (the 7 style shows it as bars; other looks never ask).
+static SIGNAL_WANTED: AtomicBool = AtomicBool::new(false);
+/// How often the thread reads the signal while it is wanted.
+const SIGNAL_EVERY: Duration = Duration::from_secs(10);
+
+/// The bar's style shows the Wi-Fi signal (the 7 style) or not: the reading thread starts the first
+/// time it is wanted, reads every `SIGNAL_EVERY` while it is, and rests otherwise.
+pub fn want_signal(on: bool) {
+    SIGNAL_WANTED.store(on, Ordering::SeqCst);
+    if !on {
+        SIGNAL.store(NO_SIGNAL, Ordering::SeqCst);
+        return;
+    }
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        let spawned = std::thread::Builder::new().name("wifi signal".into()).spawn(signal_thread);
+        if spawned.is_err() {
+            crate::log::log("the Wi-Fi signal's thread could not start; 7's wireless picture shows five bars");
+        }
+    });
+}
+
+/// The signal quality last read, when wanted and known.
+fn wifi_signal() -> Option<u8> {
+    let q = SIGNAL.load(Ordering::SeqCst);
+    (SIGNAL_WANTED.load(Ordering::SeqCst) && q != NO_SIGNAL).then_some(q)
+}
+
+/// Reads the signal while it is wanted (off the bar's thread: the WLAN service can take a moment).
+/// What it read is logged once by its kind, never with a network's name.
+fn signal_thread() {
+    let mut said = None;
+    loop {
+        if SIGNAL_WANTED.load(Ordering::SeqCst) {
+            let read = read_signal();
+            let kind = match &read {
+                Ok(_) => "read".to_string(),
+                Err(e) => format!("not read ({e})"),
+            };
+            if said.as_ref() != Some(&kind) {
+                crate::log::log(&format!("the Wi-Fi signal for 7's bars: {kind}"));
+                said = Some(kind);
+            }
+            SIGNAL.store(read.ok().flatten().unwrap_or(NO_SIGNAL), Ordering::SeqCst);
+        }
+        std::thread::sleep(SIGNAL_EVERY);
+    }
+}
+
+/// The connected wireless interface's signal quality, by the documented way: the WLAN API's current
+/// connection (`WlanQueryInterface`, `wlan_intf_opcode_current_connection`,
+/// `wlanAssociationAttributes.wlanSignalQuality`). Ok(None): no wireless interface is connected; Err:
+/// the API refused (Windows 11 may keep the current connection behind the location permission; then
+/// the bars stay five). Only the number is read out; the network's name in the same answer is not.
+pub fn read_signal() -> Result<Option<u8>, String> {
+    use windows_sys::Win32::NetworkManagement::WiFi::{
+        WLAN_CONNECTION_ATTRIBUTES, WLAN_INTERFACE_INFO, WLAN_INTERFACE_INFO_LIST, WlanCloseHandle, WlanEnumInterfaces, WlanFreeMemory,
+        WlanOpenHandle, WlanQueryInterface, wlan_interface_state_connected, wlan_intf_opcode_current_connection,
+    };
+    // SAFETY: the WLAN API with valid out-pointers; every list and answer it gives is freed with
+    // WlanFreeMemory and the handle closed before returning; the list is read within its count.
+    unsafe {
+        let (mut version, mut handle) = (0u32, null_mut());
+        let e = WlanOpenHandle(2, std::ptr::null(), &mut version, &mut handle);
+        if e != 0 {
+            return Err(format!("WlanOpenHandle error {e}"));
+        }
+        let mut list: *mut WLAN_INTERFACE_INFO_LIST = null_mut();
+        let e = WlanEnumInterfaces(handle, std::ptr::null(), &mut list);
+        if e != 0 || list.is_null() {
+            WlanCloseHandle(handle, std::ptr::null());
+            return Err(format!("WlanEnumInterfaces error {e}"));
+        }
+        let count = (*list).dwNumberOfItems as usize;
+        let first = std::ptr::addr_of!((*list).InterfaceInfo).cast::<WLAN_INTERFACE_INFO>();
+        let mut result = Ok(None);
+        for i in 0..count {
+            let info = &*first.add(i);
+            if info.isState != wlan_interface_state_connected {
+                continue;
+            }
+            let (mut size, mut data) = (0u32, null_mut::<c_void>());
+            let e = WlanQueryInterface(handle, &info.InterfaceGuid, wlan_intf_opcode_current_connection, std::ptr::null(), &mut size, &mut data, null_mut());
+            if e != 0 || data.is_null() || (size as usize) < size_of::<WLAN_CONNECTION_ATTRIBUTES>() {
+                result = Err(format!("WlanQueryInterface error {e}"));
+            } else {
+                let quality = (*data.cast::<WLAN_CONNECTION_ATTRIBUTES>()).wlanAssociationAttributes.wlanSignalQuality;
+                result = Ok(Some(quality.min(100) as u8));
+            }
+            if !data.is_null() {
+                WlanFreeMemory(data);
+            }
+            break;
+        }
+        WlanFreeMemory(list.cast());
+        WlanCloseHandle(handle, std::ptr::null());
+        result
+    }
 }
 
 /// Interface types (ipifcons.h): Ethernet and Wi-Fi.
@@ -124,6 +229,7 @@ impl NetworkReader {
             received_packets: received,
             sending,
             receiving,
+            signal: if row.Type == IF_TYPE_WIFI { wifi_signal() } else { None },
         }
     }
 
@@ -239,5 +345,20 @@ pub fn power() -> Power {
         charging: s.BatteryFlag & 8 != 0,
         percent: (s.BatteryLifePercent <= 100).then_some(s.BatteryLifePercent),
         seconds_left: (s.BatteryLifeTime != u32::MAX).then_some(s.BatteryLifeTime),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// This PC's Wi-Fi signal by the WLAN API, the number only (never a network's name): what 7's
+    /// picture would show. Ignored: it depends on the PC's Wi-Fi and Windows' location permission.
+    #[test]
+    #[ignore = "reads this PC's Wi-Fi; run it on request"]
+    fn this_pcs_wifi_signal() {
+        match super::read_signal() {
+            Ok(Some(q)) => println!("signal quality {q}: {} bars", bevel_core::style_pictures::seven_bars(Some(q))),
+            Ok(None) => println!("no connected Wi-Fi interface"),
+            Err(e) => println!("not read: {e}"),
+        }
     }
 }

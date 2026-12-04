@@ -265,6 +265,12 @@ fn main() {
                 first.connected
             ));
             log::log(&format!("--list-status: power {:?}", status::power()));
+            // The Wi-Fi signal for 7's bars: the number only (never the network's name).
+            match status::read_signal() {
+                Ok(Some(q)) => log::log(&format!("--list-status: Wi-Fi signal quality {q} (7's picture: {} bars)", bevel_core::style_pictures::seven_bars(Some(q)))),
+                Ok(None) => log::log("--list-status: no connected Wi-Fi interface"),
+                Err(e) => log::log(&format!("--list-status: the Wi-Fi signal could not be read ({e}); 7's picture shows five bars")),
+            }
             0
         }
         Some("--watchdog-launch") => watchdog::launch(number(1) as u32, number(2)),

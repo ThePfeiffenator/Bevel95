@@ -920,6 +920,8 @@ pub fn run() -> u32 {
     // The picture store of XP and 7 takes wishes only under those styles (brief 115).
     crate::seven_store::set_xp(style == theme::BarStyle::Xp);
     crate::seven_store::set_later(style.is_later());
+    // 7's wireless picture shows the signal's bars (read off this thread, seldom).
+    crate::status::want_signal(style == theme::BarStyle::Seven);
     // Windows XP's bar style goes with the 2000 look for everything else (brief 112).
     if settings.bar_style.is_later() {
         settings.era = Era::Win2000;
@@ -4171,6 +4173,7 @@ fn set_era(bar: HWND, era: Era, style: theme::BarStyle) {
     // Back to a classic look: the picture store forgets everything and sleeps (brief 115).
     crate::seven_store::set_xp(style == theme::BarStyle::Xp);
     crate::seven_store::set_later(style.is_later());
+    crate::status::want_signal(style == theme::BarStyle::Seven);
     start_menu::set_xp_style(style == theme::BarStyle::Xp);
     start_menu::set_own_programs(!style.is_later());
     // Into XP or 7: the Start menu's large pictures asked for before it opens (brief 125).
