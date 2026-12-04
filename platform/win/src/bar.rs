@@ -4646,7 +4646,8 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
             // XP's opened notification area stays open while the pointer is over it (GitHub issue 13).
             with_app(|app| {
                 let (ox, oy) = (app.bar_scale().old(x), app.bar_scale().old(y));
-                if app.xp_tray_open && app.layout.as_ref().is_some_and(|l| l.well.contains(ox, oy)) {
+                let over = |l: &BarLayout| l.well.contains(ox, oy) || l.tray_arrow.is_some_and(|r| r.contains(ox, oy));
+                if app.xp_tray_open && app.layout.as_ref().is_some_and(over) {
                     app.xp_tray_seen = Instant::now();
                 }
             });

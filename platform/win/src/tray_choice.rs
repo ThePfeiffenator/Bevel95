@@ -189,6 +189,42 @@ pub fn listed(era: bevel_core::theme::Era) -> Vec<Listed> {
 mod tests {
     use super::*;
 
+    /// An icon's identity on the platform (GitHub issue 13): its program's file, asked of Windows,
+    /// and its own id. A program restarted (a new window of the same file) and a changed tooltip
+    /// keep it; the second icon of a program is another one. Two windows of this test's own
+    /// process stand for the program before and after its restart (never shown).
+    #[test]
+    fn an_icon_keeps_its_identity_across_a_restart_and_a_new_tooltip() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WS_POPUP};
+        let class = crate::util::wide("STATIC");
+        // SAFETY: two plain windows of a system class, never shown, destroyed at the end.
+        let (first, second) = unsafe {
+            let make = || CreateWindowExW(0, class.as_ptr(), std::ptr::null(), WS_POPUP, 0, 0, 1, 1, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null());
+            (make(), make())
+        };
+        assert!(!first.is_null() && !second.is_null());
+        let icon = |hwnd: HWND, uid: u32, tip: &str| TrayIcon {
+            hwnd: hwnd as isize,
+            uid,
+            guid: [0; 16],
+            callback: 0,
+            version: 0,
+            tip: tip.into(),
+            show_tip: false,
+            picture: None,
+            hidden: false,
+        };
+        let before = identity(&icon(first, 1, "3 new messages")).expect("this test's own program file");
+        assert!(before.program.to_lowercase().ends_with(".exe"));
+        assert!(before.same(&identity(&icon(second, 1, "no new messages")).unwrap()), "restarted, another tooltip: the same icon");
+        assert!(!before.same(&identity(&icon(first, 2, "3 new messages")).unwrap()), "its second icon is another one");
+        // SAFETY: our own windows.
+        unsafe {
+            DestroyWindow(first);
+            DestroyWindow(second);
+        }
+    }
+
     #[test]
     fn a_file_that_is_not_the_list_is_kept_and_not_written() {
         // (The data folder is the tests' scratch one: `test-scratch`.)

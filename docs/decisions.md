@@ -12753,7 +12753,20 @@ into the box its arrow opens, with a "Customize..." line and dragging between th
   the file read back, a text that is not the list), `notify_icons::tests`, `properties::tests::
   the_taskbar_page_switches_grouping` (the button's place and key), `config::tests::
   hide_inactive_icons_is_ticked_unless_the_file_says_no`, the platform's `tray_choice::tests::
-  a_file_that_is_not_the_list_is_kept_and_not_written` (scratch data folder).
+  a_file_that_is_not_the_list_is_kept_and_not_written` (scratch data folder) and
+  `an_icon_keeps_its_identity_across_a_restart_and_a_new_tooltip` (two windows of the test's own
+  process: a restart and a new tooltip keep the identity, a second icon is another).
+- **Live**: a test message for the project's test icon only, `Bevel95.Bar.TestIconChoice` (wParam 0
+  the rule, 1 show, 2 hide; it acts only on icons whose tooltip is the test icon's), and
+  `private/probes/tray-choice/live.ps1` (shows the test icon, hides and shows it, reports only counts
+  from the bar's log lines, leaves notification-icons.txt as it was). Tried on 2026-12-04 at night: the
+  test icon never reached Bevel95's stand-in: Windows' own taskbar window stood first among the
+  "Shell_TrayWnd" windows and took it, and the log showed no sign of the bar's tick putting the
+  stand-in back in front (it rests while the screen is off or the session locked; most likely so at
+  that hour). Not tried with the screen on.
+- **The whole job checked** (2026-12-04): `cargo test --workspace` and Clippy clean, `tools\proofs.ps1`
+  54 of 54 (with the two new comparisons above), `cargo compare-refs` 924 of 924 with 0 pixels differing
+  (38 minutes).
 - **The XP style: XP's own way.** XP's round arrow (Luna's TrayNotifyHoriz::Button and
   TrayNotifyHorizOpen::Button from the owner's luna.msstyles, 19x20, three states each: normal, under the
   pointer, pressed; art `xp/tray-chevron`, cut by `xp_pc.rs`'s ignored `cut_xp_tray_chevron`) stands at the
