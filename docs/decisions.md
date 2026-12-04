@@ -6621,7 +6621,8 @@ for a threat: "Carried compressed in the one file", at the end of this section.)
     byte of it changed, the bar used its own and wrote it back (equal to the release's). A one file
     with one byte of its packed art changed: "This copy of Bevel95 is damaged (bevel95.dat does not
     match its fingerprint). Download it again. Nothing was changed." Not tried: scanning the new
-    one file (the owner's, on VirusTotal).
+    one file (the owner's, on VirusTotal). Proof: `cargo test --workspace` 1,341 passed, 0 failed,
+    146 ignored; Clippy clean (Rust 1.99.1); no golden picture changed; `tools\proofs.ps1` 54 of 54.
 
 ## Every picture from the owner's own Windows (2026-11-18, groundwork for sharing)
 The owner: "why are we taking "the 16x16 Start flag come from RetroBar" if that's actually a windows
