@@ -100,7 +100,7 @@ Bevel95 also keeps a log in `bevel95.log` that is useful to include when reporti
 
 ### Uninstalling Bevel95
 
-Open Windows' Settings > Apps > Installed apps > **Bevel95** > **Uninstall**, or run the installer again and choose **Remove**. It removes the programs, the shortcuts and your Bevel95 settings. If you used its Internet Explorer, it asks first whether to delete that browser's history, cookies and cache too.
+Open Windows' Settings > Apps > Installed apps > **Bevel95** > **Uninstall**. It removes the programs, the shortcuts and your Bevel95 settings. If you used its Internet Explorer, it asks first whether to delete that browser's history, cookies and cache too.
 
 A portable copy is removed by exiting it and deleting its folder.
 
@@ -108,9 +108,10 @@ A portable copy is removed by exiting it and deleting its folder.
 
 **What you need**: Windows 11, 64-bit. Windows 10 is reported to work but is not tested by us.
 
-**The installer** is one file, `Bevel95-<version>.exe`, that holds all of Bevel95's programs. Double-click it to install Bevel95:
+**The installer** is one file, `Bevel95-<version>.exe`, an ordinary installer (made with Inno Setup) that holds all of Bevel95's programs. Double-click it and click **Install**:
 
-- **Install it on this computer**: it asks for the theme, whether to show the classic desktop, what the Win key opens, whether Bevel95 starts with Windows and whether to check for new versions. It then copies the programs to `%LOCALAPPDATA%\Bevel95`, puts two shortcuts on your desktop (**Bevel95** and **Exit Bevel95 - Return to Windows 11**) and adds Bevel95 to Windows' list of installed apps.
+- **The first time**, it copies the programs to `%LOCALAPPDATA%\Bevel95`, then asks for the theme, whether to show the classic desktop, what the Win key opens, whether Bevel95 starts with Windows and whether to check for new versions. It puts two shortcuts on your desktop (**Bevel95** and **Exit Bevel95 - Return to Windows 11**) and adds Bevel95 to Windows' list of installed apps.
+- **Over an installed copy**, it updates it and keeps your settings. If any of Bevel95's programs are open, it asks before it closes them.
 
 **The portable zip**, `Bevel95-<version>-portable.zip`, is Bevel95 as a portable copy that runs from its own folder and keeps its settings and log there, such as on a USB stick. Unzip it into a folder of its own and start `bevel95.exe`. To update it, exit Bevel95 and unzip the new portable zip over the same folder; when Windows asks, keep your own settings.txt.
 
@@ -153,7 +154,7 @@ programs (`bevel-help.exe`, `folders.exe`, `minefield.exe`, `solitaire.exe`, `ca
 
 For everyday use, `tools\install.ps1` builds and installs them into `%LOCALAPPDATA%\Bevel95` with
 the two desktop shortcuts. `tools\release.ps1` builds the files of a release: the installer
-`Bevel95-<version>.exe`, which holds all ten programs and the art file in one file, and the portable zip.
+`Bevel95-<version>.exe` (made with [Inno Setup](https://jrsoftware.org/isinfo.php) 6, which must be installed), which holds all ten programs and the art file, and the portable zip.
 
 ## Contributing
 

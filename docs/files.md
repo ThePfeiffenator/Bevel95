@@ -1,7 +1,7 @@
 # Files Bevel95 uses
 
-All in `%LOCALAPPDATA%\Bevel95` (a portable copy keeps them next to its `bevel95.exe`). Setup's
-Remove (installed copy only; a portable copy is never touched by it) deletes every one of them,
+All in `%LOCALAPPDATA%\Bevel95` (a portable copy keeps them next to its `bevel95.exe`). Remove
+(Windows' list of installed apps, or `bevel95.exe --setup`; installed copy only; a portable copy is never touched by it) deletes every one of them,
 and asks first about two folders, each kept unless you answer Yes: `Web data` (the web browser's
 data: sites you are signed in to) and `Mail` (Outlook Express's play mailbox). It also takes away
 the two desktop shortcuts it made ("Bevel95" and "Exit Bevel95 - Return to Windows 11", or 10;
@@ -15,12 +15,12 @@ so does the folder then.
 - `bevel95.dat`: the pictures and letters all the programs share (Windows XP's and 7's, the
   larger letters, the wallpapers), kept once instead of inside each program. Every running
   program maps it read-only (Windows then keeps one copy in memory for all of them and reads only
-  the parts that are drawn). The installer carries it compressed and writes it out uncompressed,
-  as it is in the portable zip. It belongs to its version: a program that finds it missing or from
+  the parts that are drawn). The installer puts it in place as it is in the portable zip (the
+  installer writes no other file of its own: no uninstaller, no log). It belongs to its version: a program that finds it missing or from
   another version says so and does not start; run the Bevel95 installer again to put it right.
   The desktop shortcut "Exit Bevel95 - Return to Windows 11" works without it.
 - `bevel95.old.<16 letters and digits>.dat`: only after an update that left a program as it was
-  because it was open (Setup names it): the `bevel95.dat` that update replaced, renamed aside, so
+  because it was open (the installer names it), or one that did not finish: the `bevel95.dat` that update replaced, renamed aside, so
   that program still starts in its old version once it is closed. The letters and digits are that
   file's fingerprint: a program whose `bevel95.dat` does not fit tries the old file with its own
   fingerprint before it says so; nothing else reads them. The next update that leaves no program

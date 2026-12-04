@@ -1,17 +1,19 @@
-# release.ps1: makes the one file a stranger downloads (docs/decisions.md, "Bevel95 Setup").
+# release.ps1: makes the installer a stranger downloads, and the portable zip (docs/decisions.md,
+# "The installer is Inno Setup", and "Bevel95 Setup").
 #   - REFUSES when the working tree differs from the commit (a changed tracked file, or a file git
 #     does not know that is not ignored: either could enter the build), and when HEAD changed
 #     while it built (the audit of 2026-12-02, finding 4: it only warned, and a release could hold
 #     code that no commit holds, under a commit's name)
 #   - runs `cargo test --workspace` and Clippy as GitHub's check does, and refuses on a failure
 #   - builds every program in release mode
-#   - makes the shared art file bevel95.dat (core/examples/artfile.rs)
-#   - appends the nine companions and the art file (carried packed by Windows' Compression API,
-#     MSZIP: decisions.md, "The shared art file") to the bar's own program, each with its SHA-256
-#     fingerprint (core/src/package.rs says how; platform/winkit/examples/pack.rs does it and reads the result back)
-#   - writes it to private\dist\<build>\Bevel95-<version>.exe and prints its size and SHA-256
+#   - makes the shared art file bevel95.dat (core/examples/artfile.rs) and checks it against the bar
+#   - checks every program's build stamp (this version, this commit)
+#   - compiles the installer with Inno Setup 6 (tools\installer\bevel95.iss; ISCC.exe must be
+#     installed, per user or for the machine) from exactly those files, into
+#     private\dist\<build>\Bevel95-<version>.exe, and prints its size and SHA-256
+#   - writes the portable zip beside it from the same files
 # Nothing is installed, started or published, and nothing that is already in private\ is changed:
-# if that file exists, the script stops (move it away first).
+# if a file it would write exists, the script stops (move it away first).
 #
 # Run it (from anywhere):
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\release.ps1
@@ -26,6 +28,15 @@ $manifest = Join-Path $root "Cargo.toml"
 # cargo takes .cargo\config.toml (the statically linked C runtime) from the folder it is started
 # in, not from the manifest's folder: start it in the project's root, wherever this was run from.
 Set-Location -LiteralPath $root
+
+# Inno Setup's compiler, installed for this user (winget's default) or for the machine.
+$iscc = @(
+    (Join-Path $env:LOCALAPPDATA "Programs\Inno Setup 6\ISCC.exe"),
+    $(if (${env:ProgramFiles(x86)}) { Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe" }),
+    (Join-Path $env:ProgramFiles "Inno Setup 6\ISCC.exe")
+) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
+if (-not $iscc) { throw "Inno Setup 6 is not installed (ISCC.exe was not found in $env:LOCALAPPDATA\Programs\Inno Setup 6 nor in Program Files). Install it first, for example: winget install JRSoftware.InnoSetup. Nothing was made." }
+$iss = Join-Path $root "tools\installer\bevel95.iss"
 
 $meta = & $cargo metadata --format-version 1 --no-deps --manifest-path $manifest | ConvertFrom-Json
 $version = ($meta.packages | Where-Object { $_.name -eq "bevel95" }).version
@@ -47,12 +58,13 @@ if (-not $Rehearsal) {
 }
 $dist = Join-Path $root ("private\dist\" + $(if ($Rehearsal) { "$build-rehearsal" } else { $build }))
 $out = Join-Path $dist "Bevel95-$version.exe"
-if (Test-Path -LiteralPath $out) { throw "$out exists already; move it away first (nothing was changed)." }
+$zip = Join-Path $dist "Bevel95-$version-portable.zip"
+foreach ($f in @($out, $zip)) { if (Test-Path -LiteralPath $f) { throw "$f exists already; move it away first (nothing was changed)." } }
 
 # No other cargo or compiler may run meanwhile: another checkout or a test run building into the
 # same build folder could replace the programs between this build and the packing (the review of
 # 2026-12-03, C7). Their fingerprints are also taken right after the build and compared after the
-# packing.
+# installer and the zip are made.
 $others = @(Get-Process -Name cargo, rustc -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $PID })
 if ($others.Count -gt 0) { throw "Refused: $($others.Count) other cargo or rustc process(es) run now and may build into the same folder; wait until they end (nothing was changed)." }
 & $cargo build --workspace --release --manifest-path $manifest
@@ -66,43 +78,59 @@ $release = Join-Path $meta.target_directory "release"
 $companions = @("bevel-help.exe", "folders.exe", "minefield.exe", "solitaire.exe", "calculator.exe", "explorer-web.exe", "paint.exe", "notepad.exe", "mail.exe")
 $files = @("bevel95.exe") + $companions | ForEach-Object { Join-Path $release $_ }
 foreach ($file in $files) { if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "The build did not produce $file." } }
-# Never a program built by cargo test (the third safety review of 2026-11-18, suspected 1); the
-# packing checks again (platform/winkit/examples/pack.rs).
+# Never a program built by cargo test (the third safety review of 2026-11-18, suspected 1).
 . (Join-Path $PSScriptRoot "no-test-build.ps1")
-Assert-NoTestBuild $files "packed"
+Assert-NoTestBuild $files "put into the installer"
 # The shared art file (docs/decisions.md, "The shared art file"), made by its one maker from this
-# build's pictures and the bar's build stamp; the one file carries it once, after the companions.
+# build's pictures and the bar's build stamp, and checked against the bar that was built.
 $art = Join-Path $release "bevel95.dat"
 & $cargo run --quiet --release --manifest-path $manifest -p bevel-core --example artfile -- $art (Join-Path $release "bevel95.exe")
 if ($LASTEXITCODE -ne 0) { throw "The art file could not be made; no release was made." }
-$built = @(@($files) + $art | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash })
-
-New-Item -ItemType Directory -Force $dist | Out-Null
-& $cargo run --quiet --release --manifest-path $manifest -p bevel-winkit --example pack -- $out @files $art
-if ($LASTEXITCODE -ne 0) { throw "The one file could not be made." }
-$packed = @(@($files) + $art | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash })
-if (($built -join '|') -ne ($packed -join '|')) {
-    Remove-Item -LiteralPath $out -ErrorAction SilentlyContinue
-    throw "Refused: a program in the build folder changed between the build and the packing (another build?); the one file was taken away. Run the release again."
+& $cargo run --quiet --release --manifest-path $manifest -p bevel-core --example artfile -- --check $art (Join-Path $release "bevel95.exe")
+if ($LASTEXITCODE -ne 0) { throw "The art file does not fit the bar; no release was made." }
+# Every program carries this version's and this commit's build stamp (`bevel_winkit::STAMP`).
+foreach ($file in $files) {
+    $text = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($file))
+    if ($text -notmatch "\x00Bevel95 build stamp (\S+) (\S+) ") { throw "$file carries no build stamp; no release was made." }
+    if ($Matches[1] -ne $version -or $Matches[2] -ne $build) { throw "$file's stamp says '$($Matches[1]) $($Matches[2])', not '$version $build'; no release was made." }
 }
+$inputs = @(@($files) + $art)
+$built = @($inputs | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash })
+
+# The installer (Inno Setup; docs/decisions.md, "The installer is Inno Setup"), compiled from
+# exactly these files under a temporary name, which becomes the real one only once the files are
+# found unchanged afterwards.
+New-Item -ItemType Directory -Force $dist | Out-Null
+$partialBase = "Bevel95-$version.partial"
+$partialExe = Join-Path $dist "$partialBase.exe"
+Remove-Item -LiteralPath $partialExe -ErrorAction SilentlyContinue
+& $iscc /Q "/DAppVersion=$version" "/DSourceDir=$release" "/DOutputDir=$dist" "/DOutputBase=$partialBase" $iss
+if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $partialExe)) {
+    Remove-Item -LiteralPath $partialExe -ErrorAction SilentlyContinue
+    throw "Inno Setup could not compile the installer; no release was made."
+}
+$after = @($inputs | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash })
+if (($built -join '|') -ne ($after -join '|')) {
+    Remove-Item -LiteralPath $partialExe -ErrorAction SilentlyContinue
+    throw "Refused: a program in the build folder changed while the installer was made (another build?); it was taken away. Run the release again."
+}
+Move-Item -LiteralPath $partialExe -Destination $out
 
 $item = Get-Item -LiteralPath $out
 $hash = (Get-FileHash -LiteralPath $out -Algorithm SHA256).Hash.ToLowerInvariant()
 Write-Host ""
 Write-Host "Made $($item.FullName)"
-Write-Host ("  {0:N0} bytes ({1:N1} MB)" -f $item.Length, ($item.Length / 1MB))
+Write-Host ("  {0:N0} bytes ({1:N1} MB); Inno Setup, from these files:" -f $item.Length, ($item.Length / 1MB))
+for ($i = 0; $i -lt $inputs.Count; $i++) { Write-Host ("    {0,-18} sha256 {1}" -f (Split-Path -Leaf $inputs[$i]), $built[$i].ToLowerInvariant()) }
 Write-Host "  SHA-256 $hash"
 
 # The portable zip beside it (the owner, 2026-11-23: "Yes, add the zip"; since 2026-12-03 the only
-# way to a portable copy, Setup no longer makes one; docs/decisions.md, "Bevel95 Setup"): bevel95.exe
-# (the bar as a plain program), programs\ with the nine companions, and settings.txt with Bevel95's
-# mark (Bevel95's defaults: `pack --settings`). Made with .NET's own zip classes, the
-# entries in a fixed order and dated with the commit's time, so the same commit gives the same zip.
-# It is written under a temporary name and gets its real name only once its own checks below
-# passed; a zip that fails them, and the temporary settings file, are removed whatever happens
-# (the review before 0.1.5, C3).
-$zip = Join-Path $dist "Bevel95-$version-portable.zip"
-if (Test-Path -LiteralPath $zip) { throw "$zip exists already; move it away first (the one file was made)." }
+# way to a portable copy; docs/decisions.md, "Bevel95 Setup"): bevel95.exe, bevel95.dat, programs\
+# with the nine companions, and settings.txt with Bevel95's mark (Bevel95's defaults: `pack
+# --settings`). Made with .NET's own zip classes, the entries in a fixed order and dated with the
+# commit's time, so the same commit gives the same zip. It is written under a temporary name and
+# gets its real name only once its own checks below passed; a zip that fails them, and the
+# temporary settings file, are removed whatever happens (the review before 0.1.5, C3).
 $partial = "$zip.partial"
 $settings = Join-Path $dist "settings.txt.portable"
 Remove-Item -LiteralPath $partial, $settings -ErrorAction SilentlyContinue
@@ -113,10 +141,11 @@ try {
     # A zip cannot hold a date before 1980: without the commit's time, nothing is made.
     if ($LASTEXITCODE -ne 0 -or $time -lt 315532800) { throw "The commit's time could not be read; no zip was made." }
     $when = [DateTimeOffset]::FromUnixTimeSeconds($time)
-    $entries = @(, @("bevel95.exe", (Join-Path $release "bevel95.exe")))
-    $entries += , @("bevel95.dat", $art)
-    foreach ($c in $companions) { $entries += , @("programs/$c", (Join-Path $release $c)) }
-    $entries += , @("settings.txt", $settings)
+    # Each entry with the fingerprint taken right after the build (the installer's inputs).
+    $entries = @(, @("bevel95.exe", (Join-Path $release "bevel95.exe"), $built[0]))
+    $entries += , @("bevel95.dat", $art, $built[$inputs.Count - 1])
+    for ($i = 0; $i -lt $companions.Count; $i++) { $entries += , @("programs/$($companions[$i])", (Join-Path $release $companions[$i]), $built[$i + 1]) }
+    $entries += , @("settings.txt", $settings, "")
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $stream = [IO.File]::Open($partial, [IO.FileMode]::CreateNew)
@@ -133,31 +162,24 @@ try {
         $archive.Dispose()
     } finally { $stream.Dispose() }
 
-    # The zip checks its own work: each program equals the one file's part of the same name (by
-    # the fingerprints `pack --check` prints), the bar's stamp says this version and commit,
-    # settings.txt holds Bevel95's mark, and nothing else is in it.
-    $parts = @{}
-    $stampVersion = ''; $stampBuild = ''
-    foreach ($line in (& $cargo run --quiet --release --manifest-path $manifest -p bevel-winkit --example pack -- --check $out)) {
-        if ($line -match '^\s+(\S+)\s+\d+ bytes\s+sha256 ([0-9a-f]{64})') { $parts[$Matches[1]] = $Matches[2] }
-        if ($line -match 'build stamp: version (\S+) build (\S+)') { $stampVersion = $Matches[1]; $stampBuild = $Matches[2] }
-    }
-    if ($stampVersion -ne $version -or $stampBuild -ne $build) { throw "The bar's stamp says '$stampVersion $stampBuild', not '$version $build'." }
+    # The zip checks its own work: each program and the art file are byte for byte the installer's
+    # inputs (by the fingerprints taken right after the build), settings.txt holds Bevel95's mark,
+    # and nothing else is in it.
     $check = [IO.Compression.ZipFile]::OpenRead($partial)
     try {
         $names = @($check.Entries | ForEach-Object FullName)
         $want = @($entries | ForEach-Object { $_[0] })
         if (($names -join '|') -ne ($want -join '|')) { throw "The zip holds $($names -join ', ') instead of $($want -join ', ')." }
         $sha = [Security.Cryptography.SHA256]::Create()
-        foreach ($entry in $check.Entries) {
-            $s = $entry.Open(); $ms = New-Object IO.MemoryStream; $s.CopyTo($ms); $s.Dispose()
+        for ($i = 0; $i -lt $entries.Count; $i++) {
+            $s = $check.Entries[$i].Open(); $ms = New-Object IO.MemoryStream; $s.CopyTo($ms); $s.Dispose()
             $bytes = $ms.ToArray()
-            if ($entry.FullName -eq 'settings.txt') {
+            if ($entries[$i][0] -eq 'settings.txt') {
                 if (-not [Text.Encoding]::UTF8.GetString($bytes).StartsWith('# Bevel95 settings')) { throw "The zip's settings.txt has no mark." }
                 continue
             }
-            $digest = -join ($sha.ComputeHash($bytes) | ForEach-Object { $_.ToString('x2') })
-            if ($parts[$entry.FullName] -ne $digest) { throw "The zip's $($entry.FullName) is not the one file's part." }
+            $digest = -join ($sha.ComputeHash($bytes) | ForEach-Object { $_.ToString('X2') })
+            if ($digest -ne $entries[$i][2]) { throw "The zip's $($entries[$i][0]) is not the installer's input." }
         }
     } finally { $check.Dispose() }
     Move-Item -LiteralPath $partial -Destination $zip
@@ -170,5 +192,5 @@ try {
 $zipItem = Get-Item -LiteralPath $zip
 Write-Host ""
 Write-Host "Made $($zipItem.FullName)"
-Write-Host ("  {0:N0} bytes ({1:N1} MB); {2} files, each the one file's own; dated {3:u}" -f $zipItem.Length, ($zipItem.Length / 1MB), $entries.Count, $when.UtcDateTime)
+Write-Host ("  {0:N0} bytes ({1:N1} MB); {2} files, each the installer's own; dated {3:u}" -f $zipItem.Length, ($zipItem.Length / 1MB), $entries.Count, $when.UtcDateTime)
 Write-Host "  SHA-256 $((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant())"

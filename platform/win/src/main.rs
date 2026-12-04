@@ -6,6 +6,8 @@
 //! - `--setup`               Bevel95 Setup even for the installed copy (to remove Bevel95)
 //! - `--uninstall`           Setup's Remove, with its question (Windows' list of installed apps)
 //! - `--restore`             emergency: close a running bar and restore the Windows taskbar
+//! - `--prepare-install <folder> <answer file> [--silent]`  the installer: before it copies the files
+//! - `--finish-install first|update [--silent] [--bar-was-running]`  the installer: after
 //! - `--watchdog <pid> <w>`  internal: wait for the bar to end, then restore (see watchdog.rs)
 //! - `--watchdog-launch ...` internal: start the watchdog (see watchdog.rs)
 //! - `--after <pid>`         internal: start a bar once process <pid> has ended (restart)
@@ -180,6 +182,10 @@ fn main() {
             install::uninstall();
             0
         }
+        // The installer's two jobs (decisions.md, "The installer is Inno Setup"): before it copies
+        // the files (run with the new bar from its temporary folder) and after.
+        Some("--prepare-install") => install::prepare_install(&args),
+        Some("--finish-install") => install::finish_install(&args),
         Some("--list-windows") => {
             window_list::log_all();
             0
@@ -280,7 +286,8 @@ enum ArtNeed {
 /// The art file's need of the job named by the first argument.
 fn art_need(first: Option<&str>) -> ArtNeed {
     match first {
-        None | Some("--setup" | "--after") => ArtNeed::Needed,
+        // (The installer's jobs show Setup's windows, which draw without it too.)
+        None | Some("--setup" | "--after" | "--prepare-install" | "--finish-install") => ArtNeed::Needed,
         Some(diagnosis) if diagnosis.starts_with("--list-") => ArtNeed::Needed,
         _ => ArtNeed::Never,
     }
@@ -523,7 +530,7 @@ mod tests {
     #[test]
     fn only_the_bar_needs_the_art_file() {
         use super::{ArtNeed, art_need};
-        for job in [None, Some("--setup"), Some("--after"), Some("--list-windows"), Some("--list-programs"), Some("--list-status")] {
+        for job in [None, Some("--setup"), Some("--after"), Some("--prepare-install"), Some("--finish-install"), Some("--list-windows"), Some("--list-programs"), Some("--list-status")] {
             assert_eq!(art_need(job), ArtNeed::Needed, "{job:?}");
         }
         for job in ["--restore", "--uninstall", "--watchdog", "--watchdog-launch", "--other"] {

@@ -6032,7 +6032,7 @@ Three small changes before strangers run Bevel95, report problems and send their
     back. Ctrl+Win+T brings the bar back with the desktop as it was.
   - PROVISIONAL: the entry's two wordings and the key.
 - **About Bevel95, with a version.** One version for the whole project, the workspace's (`version =
-  "0.1.11"` in Cargo.toml's `[workspace.package]`, which every crate takes); the build is the commit
+  "0.1.12"` in Cargo.toml's `[workspace.package]`, which every crate takes); the build is the commit
   it was made from, asked of git by `platform/winkit/build.rs` (`git rev-parse --short=7 HEAD`,
   asked again when HEAD or the index changes, i.e. at every commit) and kept as
   `bevel_winkit::BUILD`; a build without git (or outside the repository) says "unknown". No new
@@ -6049,7 +6049,7 @@ Three small changes before strangers run Bevel95, report problems and send their
     "About Bevel95" (found by "about", "version", "build", "help", "licence", "license"; shown also
     for "p" in the golden Quick Search picture, by "help"). Built like the programs' About boxes
     (the shell's About): the look's frame, title bar and font, the silver B at the left, the name,
-    "Version 0.1.11 (build 1a2b3c4)", what it is ("A Windows 95, 98 and 2000 look for today's
+    "Version 0.1.12 (build 1a2b3c4)", what it is ("A Windows 95, 98 and 2000 look for today's
     Windows"), an etched line, the notice ("Not affiliated with Microsoft. Windows is a trademark of
     Microsoft Corporation; the pictures of its user interface belong to Microsoft.", wrapped to the
     window) and OK. 380 wide (the shell's About is 348; the line of what it is needs a little
@@ -6077,7 +6077,7 @@ Three small changes before strangers run Bevel95, report problems and send their
   - Decided differently from the look's own manner: Windows 2000's About boxes carried Microsoft's
     Windows 2000 banner; Bevel95's does not (it is not Microsoft's product), so the three looks
     share the 95 and 98 layout in their own frame and font.
-  - **The log's first line** at every start: `Bevel95 0.1.11 (build 1a2b3c4): bevel95.exe starting`
+  - **The log's first line** at every start: `Bevel95 0.1.12 (build 1a2b3c4): bevel95.exe starting`
     (`winkit::log::started`), written by the bar when it starts (after Setup, so a cancelled first
     run still leaves nothing behind), by `--restore` and the `--list-...` diagnoses, and by each
     program (Minesweeper, Solitaire, Calculator, the folder windows, the Help viewer) first thing.
@@ -12976,3 +12976,114 @@ into the box its arrow opens, with a "Customize..." line and dragging between th
   again stood first among the "Shell_TrayWnd" windows, and the test icon reached Windows' instead of the
   stand-in: the message found 0 test icons at each step, nothing was hidden or written (no
   notification-icons.txt was created). Still not tried with the screen on.
+
+## The installer is Inno Setup (2026-12-04, for 0.1.12; the owner's decision after the scanner trials)
+Microsoft's scanner on VirusTotal flagged 0.1.11's installer, Bevel95's own one file (the bar with the
+other files appended), with the art file raw and also carried compressed ("The shared art file",
+"Carried compressed in the one file"); an Inno Setup installer of the same files was the one complete
+installer it accepted (`private/probes/av-trials`). So from 0.1.12 a release's installer is an
+ordinary Inno Setup 6 installer, `tools/installer/bevel95.iss`. **Inno only unpacks; Bevel95 keeps
+doing everything else, in its own tested code.**
+- **What Inno does**: per user (`PrivilegesRequired=lowest`), always into `%LOCALAPPDATA%\Bevel95`
+  (`DefaultDirName={%LOCALAPPDATA|{localappdata}}\Bevel95`: the environment's LOCALAPPDATA, as
+  Bevel95's own `log::installed_dir` reads it, so the two can never disagree; no folder page,
+  `UsePreviousAppDir=no`), a fixed AppId, LZMA2 solid, every file `ignoreversion`. Its pages: Ready
+  ("Click Install"), progress, Finished ("Setup has finished installing Bevel95"); no welcome, folder
+  or program group page. It writes **no registry value and no uninstaller of its own**
+  (`Uninstallable=no`, `CreateUninstallRegKey=no`: checked in every trial, no `..._is1` key), **closes
+  no program** (`CloseApplications=no`, `RestartApplications=no`: Windows' Restart Manager would end
+  the bar without giving Windows' taskbar back), and **never names settings.txt or any data file**
+  (they are not in its list, so they are never written, replaced or deleted). Its own temporary
+  folder (`{tmp}`) goes when it ends; it leaves nothing else.
+- **The order of the files and Inno's roll-back**: the art file first, then the bar, the companions
+  last (Setup's order, "The shared art file"). Every file has `uninsneveruninstall`: a trial found that
+  Inno's roll-back of a failed install (a companion held by something else) DELETED the new
+  `bevel95.dat` (it counted as new, since `--prepare-install` had set the old one aside) and left the
+  new bar, a bar without its pictures. Now whatever was put in place stays, and stays a fitting pair:
+  an old bar beside a new art file finds its own under `bevel95.old.<fingerprint>.dat` (renamed aside
+  by `--prepare-install`); a new bar has its new art file; every program left old finds its own old
+  art file the same way. Old art files are taken away only by a `--finish-install` that found the art
+  file fitting and no program left behind.
+- **Before the files: `bevel95.exe --prepare-install <folder> <answer file> [--silent]`** (Inno's
+  `PrepareToInstall`; the NEW bar and its art file extracted to Inno's temporary folder, run without a
+  shell and waited for; the art file beside it so Setup's windows wear XP's frame under the XP style).
+  It refuses any folder but the installed folder it knows. A first install: nothing (nothing is
+  written, not even the log or the folder). Over an installed copy: Setup's Update's first half, the
+  same code: the copy's open programs asked about and closed politely (`setup_close`, in the copy's
+  look; Cancel: nothing was changed), the running bar closed as the exit shortcut closes it (`--restore`
+  of the installed bar: Windows' taskbar given back), every copy of the installed bevel95.exe waited
+  for up to 10 s (a bar finishing a file job is never ended: the install stops, the bar is started
+  again), and `bevel95.dat` renamed aside under its fingerprint. Its exit code decides: 0 go on, 10 go
+  on (the bar was closed), 1 cancelled, 2 cannot. It shows no message of its own: it writes the words
+  into the answer file (`say` lines; UTF-8 with a byte-order mark), and Inno shows them on its
+  Preparing page, so the person reads one message. The same file lists the programs still open
+  (`left <file>`): each `[Files]` entry of a companion has `Check: NotLeftOpen(...)`, so a program the
+  person chose to leave open (the second question's No), or that a silent install leaves open, keeps
+  its file and its old version, as Setup's Update left it; the bar and the art file are never on that
+  list. A file held unexpectedly (an antivirus scan) is waited for up to 3 s (`BeforeInstall:
+  WaitForFile`), then Inno's own Try again / Skip / Cancel; a cancelled or failed install says
+  "Bevel95 was not installed completely. Run this installer again to repair it. Your settings are
+  kept." (`[Messages] SetupAborted`), and when the bar had been closed, `DeinitializeSetup` starts the
+  installed bar again (through Explorer; directly in Setup's test mode).
+- **After the files: `bevel95.exe --finish-install first|update [--silent] [--bar-was-running]`** (Inno's
+  `ssPostInstall`, the installed bar, waited for): Setup's Install's and Update's second half. The
+  first-run questions **only when the folder has no settings.txt** (a settings.txt already there is
+  the person's and is never changed: an update asks nothing): Setup's second page alone
+  (`Setup::after_install`: OK only, where Cancel stood; no < Back and no Cancel, since the files are in
+  place; Esc and the title's X take the answers as they stand), the same defaults and the same lines
+  written; a silent install takes the defaults. Then: an install from before `programs\` loses its old
+  game (as before), the desktop shortcuts (the missing ones; an earlier exit shortcut's name replaced,
+  only Bevel95's own), Start with Windows if ticked, the installed-apps entry
+  (`...\Uninstall\Bevel95`, DisplayVersion, EstimatedSize, `"<bar>" --uninstall`: Bevel95's own entry,
+  so 0.1.x installs are taken over with one entry), a check that `bevel95.dat` is the one this bar was
+  built for, the old art files taken away when no program was left behind (open, or built for another
+  art file: `programs_of_another_art` reads each program's expected fingerprint), the "left as they
+  were" message, then the bar started **through Explorer** (never the installer's child: "One installed
+  copy"; in Setup's test mode directly, since Explorer would give the scratch bar the person's own
+  %LOCALAPPDATA%) and the closing page with the support line. A silent install starts the bar only
+  when it was running before (`--bar-was-running`), and shows nothing. A step that fails (the entry, the
+  art file, the start) says so and that running the installer again repairs it, and ends with code 2
+  (Inno logs it).
+- **/SILENT and /VERYSILENT**: /VERYSILENT asks nothing (a first install takes the defaults; open
+  programs are left open; Bevel95 shows no window or message); /SILENT shows Inno's progress and
+  Bevel95's own questions (the first-run questions, the open programs).
+- **Remove stays Bevel95's own**, unchanged: `--uninstall` (Windows' list) and the installed copy's
+  `--setup` page, with their questions. The installer is no longer the way to Remove (the README's
+  "run the installer again and choose Remove" is gone).
+- **Updating 0.1.10 and 0.1.11**: their copies are taken over (same folder, same entry, settings and
+  state files untouched, "Restore Windows taskbar" renamed). Nothing in them expects the new file to be
+  their format: their check for a new version only reads GitHub's Location header and opens the
+  releases page (`core::update`); nothing downloads.
+- **Trials** (`private/probes/inno/live.ps1`, scratch LOCALAPPDATA, TEMP and registry key per case;
+  input only to scratch windows; the owner's bar running, so every scratch bar started met its place
+  taken and ended): a /VERYSILENT first install (the defaults written, the two shortcuts, the scratch
+  entry 0.1.12, no bar started); the same without `/DIR` (the folder from the environment); /SILENT
+  first install (the questions photographed, 98 and no desktop chosen and written); the installer's own
+  pages (Ready, Esc at the questions: the defaults, Finished); 0.1.10 (`private/dist/bae4a07`) installed
+  by its own one file, state made, updated: data files byte-identical, "Restore Windows taskbar"
+  replaced by the one exit shortcut, entry 0.1.12, the scratch Calculator opens; 0.1.11
+  (`private/dist/84831eb`) likewise, then with Calculator open: the question, Cancel: nothing changed
+  and Calculator still open; OK: Calculator closed after 207 ms and everything updated; with Calculator
+  kept open by the test seam, the second question's No: installed with `calculator.exe` left, the
+  "left as they were" message, the old art file kept; /VERYSILENT with Calculator open: left, code 0;
+  a companion held by another handle: Inno's retries, the suppressed box's Abort, the roll-back (before
+  `uninsneveruninstall`: the new art file deleted; after: kept, the old one kept for the next run, which
+  took it away); `--uninstall`: no folder, no shortcut, no entry left. Not tried: a real install,
+  update or Remove of the owner's copy; the installer started while a scratch bar runs (a second bar
+  cannot run beside the owner's: the closing of a running bar by `--prepare-install` is today's
+  `close_running_bar`, tried before with Setup's Update); Windows' SmartScreen and the scanners on the
+  new file (the owner's).
+- **What of the one file is left**: nothing makes it now (`tools\release.ps1` compiles the Inno
+  installer, ISCC found per user or for the machine, a plain error when it is missing; GitHub's check
+  builds no installer). Kept, because a one file of 0.1.11 or older still runs it or a copy as built
+  uses it, and removing it is not small: `core::package` (reading; `pack`/`pack_with_art` only for the
+  tests), `winkit::squeeze`, `install::Bundle`'s packed path, `own_art`/`carried_art`, `ask_plainly`,
+  `not_started_here`, `is_one_file` and `PORTABLE_COPY_HERE`, `platform/winkit/examples/pack.rs` (its
+  `--settings` still makes the zip's settings.txt). No new release reaches the packed paths; their
+  clean-up is in `private/todo.md`. Setup's own Install and Update stay for a copy as built and a
+  portable copy's `--setup`.
+- **Proof**: `cargo test --workspace` 1,344 passed, 0 failed, 146 ignored; Clippy clean (Rust 1.99.1);
+  golden pictures changed only where they show the version (the About pictures, as 0.1.11's did). New
+  tests: `setup::tests::the_questions_after_the_installer_have_ok_only`,
+  `install::tests::the_installer_script_carries_every_program` (the script's files, order, flags and
+  exit codes against the code), `preparing_the_install_takes_only_the_installed_folder`.

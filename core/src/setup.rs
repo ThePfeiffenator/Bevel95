@@ -256,6 +256,11 @@ pub struct Setup {
     pub pressed: Option<Part>,
     /// Access keys underlined and focus shown (95 and 98 always; 2000 after a key).
     pub keys: bool,
+    /// The questions asked after the installer has put the files in place (`after_install`, 0.1.12:
+    /// the installer is Inno Setup, decisions.md "The installer is Inno Setup"): nothing is left to
+    /// cancel or go back to, so the page has one button, OK, and Esc or the title's X take the
+    /// answers as they stand.
+    pub after_install: bool,
 }
 
 impl Setup {
@@ -275,7 +280,18 @@ impl Setup {
             focus: if Setup::single(kind) { Part::Ok } else { Part::Option(0) },
             pressed: None,
             keys: era.always_shows_keys(),
+            after_install: false,
         }
+    }
+
+    /// The first-run questions alone, after the installer has put the files in place (`--finish-install`):
+    /// the second page with OK only (no < Back, no Cancel: the files are installed already, and the
+    /// answers as they stand are taken however the window is closed). Drawn in `era` (a first run:
+    /// the defaults' look).
+    pub fn after_install(era: Era) -> Setup {
+        let mut s = Setup { page: Page::Questions, after_install: true, ..Setup::in_look(SetupKind::FirstRun, era) };
+        s.focus = Part::Look(s.look_index());
+        s
     }
 
     /// The closing page after `finished`, drawn in `era` (the installed copy's look).
@@ -359,6 +375,7 @@ impl Setup {
     /// The label of the button that goes forward.
     pub fn ok_label(&self) -> &'static str {
         match self.page {
+            Page::Questions if self.after_install => "OK",
             Page::Questions => "&Install",
             Page::Choose if self.leads_on() => "&Next >",
             Page::Choose if self.kind == SetupKind::Installed => "&Remove",
@@ -500,6 +517,11 @@ pub fn layout(s: &Setup, font: &Font) -> SetupLayout {
         }
     }
     let buttons_y = y + 12;
+    if s.after_install {
+        // One button, OK, where Cancel stands (the files are installed already).
+        parts.push((Part::Ok, Rect::new(WIDTH - 10 - BUTTON.0, buttons_y, BUTTON.0, BUTTON.1)));
+        return SetupLayout { height: buttons_y + BUTTON.1 + 12, lines, parts, groups, note_y };
+    }
     let ok = Rect::new(WIDTH - 10 - BUTTON.0 - 6 - BUTTON.0, buttons_y, BUTTON.0, BUTTON.1);
     if s.page == Page::Questions {
         // A wizard's < Back and Next > (here Install) touch, as in Windows' own wizards.
@@ -708,7 +730,7 @@ impl kit::Form for SetupWindow {
                 Part::Cancel,
             ]
             .into_iter()
-            .filter(|&p| self.setup.enabled(p))
+            .filter(|&p| self.setup.enabled(p) && self.layout.rect(p).is_some())
             .collect(),
             Page::Done(_) => vec![Part::Support, Part::Ok],
         }
@@ -726,8 +748,9 @@ impl kit::Form for SetupWindow {
         }
     }
     fn escape(&self) -> Part {
-        // The closing page has no Cancel: Esc closes it as Close does.
-        if matches!(self.setup.page, Page::Done(_)) { Part::Ok } else { Part::Cancel }
+        // The closing page has no Cancel: Esc closes it as Close does; so do the questions asked
+        // after the installer (their answers as they stand).
+        if matches!(self.setup.page, Page::Done(_)) || self.setup.after_install { Part::Ok } else { Part::Cancel }
     }
     fn key(&mut self, key: Key, _mods: Mods) -> Option<Vec<Effect<Part>>> {
         let (up, down) = (matches!(key, Key::Up | Key::Left), matches!(key, Key::Down | Key::Right));
@@ -773,7 +796,7 @@ impl kit::Form for SetupWindow {
                 } else if has_key(UPDATE_LABEL, ch) {
                     self.setup.focus = Part::UpdateCheck;
                     self.toggle(Part::UpdateCheck);
-                } else if has_key("< &Back", ch) {
+                } else if has_key("< &Back", ch) && !self.setup.after_install {
                     return vec![Effect::Activate(Part::Back)];
                 } else if has_key(self.setup.ok_label(), ch) {
                     return vec![Effect::Activate(Part::Ok)];
@@ -916,6 +939,35 @@ mod tests {
             assert!(TEXT_X + font().measure(line) <= WIDTH - TEXT_X, "{line}");
         }
         assert!(PORTABLE_COPY_HERE.contains("unzip the new portable zip") && PORTABLE_COPY_HERE.ends_with("Nothing was changed."));
+    }
+
+    /// 0.1.12: the installer (Inno Setup) has put the files in place; `--finish-install` asks the
+    /// first-run questions alone. One button, OK, where Cancel stood; no < Back; Esc takes the
+    /// answers as they stand; the same defaults and the same settings written.
+    #[test]
+    fn the_questions_after_the_installer_have_ok_only() {
+        let mut w = SetupWindow::new(Setup::after_install(Era::Win95), &font());
+        let mut c = Controller::default();
+        assert_eq!(w.setup.page, Page::Questions);
+        assert_eq!(w.setup.answers, Answers::default());
+        assert_eq!(w.setup.focus, Part::Look(0));
+        assert_eq!(w.setup.ok_label(), "OK");
+        assert!(w.layout.rect(Part::Back).is_none() && w.layout.rect(Part::Cancel).is_none());
+        let ok = w.layout.rect(Part::Ok).unwrap();
+        let questions = SetupWindow::new({
+            let mut s = Setup::new(SetupKind::FirstRun);
+            s.ok();
+            s
+        }, &font());
+        assert_eq!(ok, questions.layout.rect(Part::Cancel).unwrap(), "OK stands where Cancel stood");
+        assert_eq!(w.layout.height, questions.layout.height);
+        assert_eq!(w.tab_stops(), [Part::Look(0), Part::Desktop, Part::WindowsKey(0), Part::StartWithWindows, Part::UpdateCheck, Part::Ok]);
+        assert_eq!(c.key(&mut w, Key::Escape, Mods::default()), vec![Effect::Activate(Part::Ok)]);
+        assert_eq!(c.access(&mut w, 'b'), vec![], "no < Back");
+        assert_eq!(c.access(&mut w, '8'), vec![Effect::Activate(Part::Look(1))]);
+        assert!(w.setup.ok(), "OK answers Setup");
+        assert_eq!(w.setup.chosen(), SetupChoice::Install);
+        assert_eq!(w.setup.answers.settings(config::DEFAULT_FILE), Answers { era: Era::Win98, ..Answers::default() }.settings(config::DEFAULT_FILE));
     }
 
     /// The installed copy's own `--setup` offers Remove alone: a statement with a Remove button,
