@@ -2294,3 +2294,11 @@ On `win7-truecolor-tray-arrow-open` (100%, two icons; the box 99x91 at 825, 637)
 rows, then from box row 47 the band to the bottom frame (rows 47..89, 43 rows): CCD9EA, D9E3F0, E8EEF7,
 EDF2F9, F0F4FA, then F1F5FB; "Customize..." in 0066CC (ClearType fringes 9266D5, B0E5FB), its ink at box
 columns 17..81, rows 64..72.
+
+## XP's Turn off computer, Log Off Windows and Run (measured 2026-12-04 on the existing captures; `core/tests/xp_dialogs.rs`)
+- Turn off computer and Log Off Windows: 314 x 200 at (244, 134) of `winxp-truecolor-turnoff-window` and
+  `-logoff-window`, a 1-pixel black edge, no Luna frame; the buttons' pictures 33 x 33 (white edge included) with
+  their left edges at 55, 141, 226 (Turn off) and 84, 199 (Log Off), top 81; Cancel's border 244..301 x 169..186
+  (the button 243, 168, 60 x 20 with its blended corners). Equal to the captures (0 pixels differ).
+- Run: the window 347 x 186 at (3, 380) of `winxp-truecolor-ctl-run`, the same layout as 2000's inside XP's frame;
+  XP's picture 32 x 33 at (14, 47) of the window (shell32's 32x32 drawn one row taller, its row 8 twice).

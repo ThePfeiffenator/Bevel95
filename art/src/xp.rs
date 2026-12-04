@@ -166,6 +166,15 @@ pub(crate) const ENTRIES: &[Entry] = &[
     // picture, the theme draws it); the Background list's 16x16 pictures: (None), a JPEG file, a
     // bitmap, a bitmap selected.
     xp("xp/display-monitor", include_bytes!("../assets/xp/display-monitor.rgba")),
+    // 314x200 each: XP's Turn off computer and Log Off Windows as the owner's XP drew them (its own
+    // window, no Luna frame: the blue bands, the title, the flag, the three or two pictures with their
+    // labels, Cancel), cut whole from the captures `winxp-truecolor-turnoff-window` and
+    // `-logoff-window` at (244, 134) (private/probes/xp-dialogs/cut.ps1; core/tests/xp_dialogs.rs).
+    xp("xp/turn-off-window", include_bytes!("../assets/xp/turn-off-window.rgba")),
+    xp("xp/log-off-window", include_bytes!("../assets/xp/log-off-window.rgba")),
+    // 32x33: XP's Run picture as its Run box drew it (shell32's 32x32 icon one row taller, on the
+    // dialog's face), from `winxp-truecolor-ctl-run` (the window's 14, 47).
+    xp("xp/run-dialog-picture", include_bytes!("../assets/xp/run-dialog-picture.rgba")),
     xp("xp/display-none", include_bytes!("../assets/xp/display-none.rgba")),
     xp("xp/display-jpeg", include_bytes!("../assets/xp/display-jpeg.rgba")),
     xp("xp/display-bitmap", include_bytes!("../assets/xp/display-bitmap.rgba")),

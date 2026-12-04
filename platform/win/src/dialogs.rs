@@ -75,18 +75,23 @@ impl Hosted for DialogHost {
 /// Opens a dialog (closing one that is already open).
 pub fn open(kind: DialogKind) {
     close();
-    let Some((era, monitor, bar_top)) = with_app(|app| (app.era, app.monitor, app.bar_top_on_screen())) else {
+    let Some((era, monitor, bar_top, style)) = with_app(|app| (app.era, app.monitor, app.bar_top_on_screen(), app.bar_style)) else {
         return;
     };
+    // Under XP's style XP's own dialogs (2026-12-04): Run in Luna's controls with XP's picture, and
+    // XP's Turn off computer and Log Off Windows.
+    let xp = style == bevel_core::theme::BarStyle::Xp;
     let scale = with_app(|app| app.scale).unwrap_or_default();
     let screen = Rect::new(monitor.left, monitor.top, rect_w(&monitor), rect_h(&monitor));
-    if kind == DialogKind::ShutDown
-        && let Some(dim) = dim_screen(screen, scale)
-    {
+    // Windows 95, 98 and 2000 dimmed the screen behind Shut Down with black dots; XP turned it gray
+    // behind Turn off computer and Log Off Windows.
+    let dims = if xp { kind != DialogKind::Run } else { kind == DialogKind::ShutDown };
+    if dims && let Some(dim) = dim_screen(screen, scale, xp) {
         DIM.with(|d| *d.borrow_mut() = Some(dim));
     }
     let history = if kind == DialogKind::Run { history() } else { Vec::new() };
-    let mut form = DialogWindow::new(Dialog::new(kind, era), history);
+    let dialog = if xp { Dialog::new_xp(kind) } else { Dialog::new(kind, era) };
+    let mut form = DialogWindow::new(dialog, history);
     // Run's list opens above the field where it would reach past the screen's bottom edge
     // (Windows' rule, measured on the reference PCs: the screen's edge, not the taskbar's top).
     form.screen_bottom = scale.old(monitor.bottom);
@@ -110,14 +115,21 @@ pub fn close() {
 }
 
 /// A copy of the screen with every other pixel (counted in 1× pixels) black, shown over
-/// everything, as Windows dimmed the screen behind Shut Down.
-fn dim_screen(screen: Rect, scale: bevel_core::scale::Scale) -> Option<(HWND, Framebuffer)> {
+/// everything, as Windows dimmed the screen behind Shut Down; under XP's style (`gray`) the copy in
+/// gray, as XP showed the screen behind Turn off computer and Log Off Windows (XP faded it to gray
+/// over a second or two; here at once: PROVISIONAL).
+fn dim_screen(screen: Rect, scale: bevel_core::scale::Scale, gray: bool) -> Option<(HWND, Framebuffer)> {
     let mut shot = capture(screen)?;
     let s = scale;
     for y in 0..shot.height {
         for x in 0..shot.width {
-            if (s.old(x) + s.old(y)) % 2 == 1 {
-                shot.pixels[(y * shot.width + x) as usize] = 0xFF00_0000;
+            let p = &mut shot.pixels[(y * shot.width + x) as usize];
+            if gray {
+                let (r, g, b) = ((*p >> 16) & 0xFF, (*p >> 8) & 0xFF, *p & 0xFF);
+                let l = (r * 299 + g * 587 + b * 114) / 1000;
+                *p = 0xFF00_0000 | (l << 16) | (l << 8) | l;
+            } else if (s.old(x) + s.old(y)) % 2 == 1 {
+                *p = 0xFF00_0000;
             }
         }
     }
@@ -224,6 +236,14 @@ fn activate(part: Part) {
             close();
             shut_down(ShutDownChoice::LogOff);
         }
+        // XP's Turn off computer and Log Off Windows: a button carries out its choice at once.
+        (DialogKind::ShutDown | DialogKind::LogOff, Part::Option(i)) if d.xp => {
+            let choice = dialog::xp_choices(d.kind).get(i).map(|c| c.0);
+            close();
+            if let Some(choice) = choice {
+                shut_down(choice);
+            }
+        }
         _ => {}
     }
 }
@@ -259,6 +279,15 @@ fn shut_down(choice: ShutDownChoice) {
         ShutDownChoice::LogOff => unsafe {
             if ExitWindowsEx(EWX_LOGOFF, SHTDN_REASON_FLAG_PLANNED) == 0 {
                 log_win32("ExitWindowsEx(log off)");
+            }
+        },
+        // XP's Switch User: today's Windows locks the session and shows its lock screen, from which
+        // another account signs in, the person's programs left running, as XP's Switch User left
+        // them (Windows' own Switch user ends at the same sign-in screen).
+        // SAFETY: plain Win32 call.
+        ShutDownChoice::SwitchUser => unsafe {
+            if windows_sys::Win32::System::Shutdown::LockWorkStation() == 0 {
+                log_win32("LockWorkStation (switch user)");
             }
         },
         // SAFETY: plain Win32 call.

@@ -13177,3 +13177,27 @@ they change the radio selection immediately. And we could force the window to be
   completely", no Start box). Not tried: the welcome itself on screen (a scratch bar cannot run beside the
   owner's; its pixels are the golden pictures `<look>-welcome`, `win2000-welcome-7`, `winxp-controls-welcome`), an
   elevated start, Skip on a held bevel95.exe with a running scratch bar.
+
+## XP's own Turn off computer, Log Off Windows and Run (2026-12-04, for 0.1.12; the owner chose it)
+Under the XP style these showed the 2000 look's dialogs. Now (`dialog::Dialog::new_xp`, opened by `dialogs::open`
+whenever the bar style is XP's):
+- **Turn off computer and Log Off Windows** are XP's own window, 314 x 200 with a 1-pixel black edge and no Luna
+  frame, drawn as the owner's XP drew it: cut whole from `winxp-truecolor-turnoff-window` and `-logoff-window` at
+  (244, 134) (`art/assets/xp/turn-off-window.rgba`, `log-off-window.rgba`, 251 KB each, in the shared art file;
+  `private/probes/xp-dialogs/cut.ps1`). The buttons (`dialog::xp_choices`): Stand By, Turn Off, Restart; Switch User,
+  Log Off; each a picture with its label (click areas measured: the pictures' left edges 55, 141, 226 and 84, 199, top
+  81), and Cancel (243, 168, 60 x 20). A click carries the choice out at once, as XP did; Enter the focused one (Turn
+  Off, Log Off at the start, PROVISIONAL), the arrows move between them, Esc and Cancel close; access keys S, U, R and
+  S, L (PROVISIONAL: not seen underlined). What each does is Bevel95's as before (shutdown.exe, ExitWindowsEx,
+  SetSuspendState). **Switch User** locks the session (`LockWorkStation`): today's Windows shows its lock screen,
+  from which another account signs in while the person's programs keep running, as XP's Switch User left them.
+  Behind both the screen turns gray (XP faded it to gray over a second or two; here at once, PROVISIONAL). Left
+  out, listed: Shift turning Stand By into Hibernate, the pictures lightened under the pointer, XP's tooltips on
+  the buttons, the focus frame's exact place (drawn around the label, PROVISIONAL).
+- **Run** is the 2000 Run in Luna's controls and XP's frame, with XP's own picture as XP's Run box drew it (32 x 33:
+  shell32's 32x32 drawn one row taller, cut from `winxp-truecolor-ctl-run`, `art/assets/xp/run-dialog-picture.rgba`).
+- **Compared** (`core/tests/xp_dialogs.rs`, `xp_dialogs_match_the_owners_xp`, ignored): Turn off computer 0 of 62,800
+  pixels differ, Log Off Windows 0 of 62,800; Run 221 of 64,542 (its title bar and frame 35 of 10,063, the
+  rounded corners where the capture shows the desktop; the client 186 of 52,514: the picture 0, the text 4, the
+  buttons 0, the field 182, the blinking caret and its frame). Golden pictures `winxp-dialog-run`, `-turn-off`,
+  `-turn-off-keys`, `-turn-off-cancel-held`, `-log-off`, `-log-off-keys`. Tests: `xp_turn_off_and_log_off_act_as_xp_did`.

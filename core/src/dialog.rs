@@ -60,6 +60,8 @@ pub enum ShutDownChoice {
     RestartDos,
     LogOff,
     StandBy,
+    /// XP's Log Off Windows: Switch User.
+    SwitchUser,
 }
 
 /// The choices of the Shut Down dialog, in the order shown, with their labels (and, in
@@ -122,9 +124,52 @@ pub struct Dialog {
     /// Underline access keys and draw focus rectangles: Windows 95 and 98 always do; Windows
     /// 2000 once the keyboard has been used.
     pub show_keys: bool,
+    /// Windows XP's own dialog under the XP style (2026-12-04): Run with XP's picture in Luna's
+    /// controls, and XP's Turn off computer and Log Off Windows windows (`xp_choices`). `era` is
+    /// then 2000's (XP's style runs over the 2000 look).
+    pub xp: bool,
 }
 
+/// What XP's Turn off computer and Log Off Windows offer, left to right, with their labels (XP's
+/// access keys, PROVISIONAL: not seen with the underlines shown). Shift turning Stand By into
+/// Hibernate is left out.
+pub fn xp_choices(kind: DialogKind) -> &'static [(ShutDownChoice, &'static str)] {
+    match kind {
+        DialogKind::LogOff => &[(ShutDownChoice::SwitchUser, "&Switch User"), (ShutDownChoice::LogOff, "&Log Off")],
+        _ => &[(ShutDownChoice::StandBy, "&Stand By"), (ShutDownChoice::ShutDown, "T&urn Off"), (ShutDownChoice::Restart, "&Restart")],
+    }
+}
+
+/// XP's Turn off computer and Log Off Windows: 314 x 200, no frame of Luna's (XP drew them as one
+/// picture-like window with a 1-pixel black edge), cut whole from the owner's XP
+/// (`winxp-truecolor-turnoff-window`, `-logoff-window` at 244, 134).
+pub const XP_SIZE: (i32, i32) = (314, 200);
+const XP_TURN_OFF: crate::art::Pic = crate::art::pic_exactly::<{ 314 * 200 * 4 }>("xp/turn-off-window", Look::WinXp);
+const XP_RUN_PICTURE: crate::art::Pic = crate::art::pic_exactly::<{ 32 * 33 * 4 }>("xp/run-dialog-picture", Look::WinXp);
+const XP_LOG_OFF: crate::art::Pic = crate::art::pic_exactly::<{ 314 * 200 * 4 }>("xp/log-off-window", Look::WinXp);
+/// The left edges of the buttons' 33-pixel pictures (measured), their top, and the Cancel button.
+const XP_PICTURES_X: [&[i32]; 2] = [&[55, 141, 226], &[84, 199]];
+const XP_PICTURE_Y: i32 = 81;
+const XP_CANCEL: Rect = Rect { x: 243, y: 168, w: 60, h: 20 };
+
 impl Dialog {
+    /// XP's own dialog of `kind` (under the XP style). Turn off computer has the focus on Turn Off,
+    /// Log Off Windows on Log Off (PROVISIONAL: XP showed no focus until a key was used).
+    pub fn new_xp(kind: DialogKind) -> Dialog {
+        let mut d = Dialog::new(kind, Era::Win2000);
+        d.xp = true;
+        if kind != DialogKind::Run {
+            d.choice = 1;
+            d.focus = Part::Option(1);
+        }
+        d
+    }
+
+    /// How many choices the dialog offers (its option buttons, its list, or XP's buttons).
+    fn choice_count(&self) -> usize {
+        if self.xp { xp_choices(self.kind).len() } else { shut_down_choices(self.era).len() }
+    }
+
     pub fn new(kind: DialogKind, era: Era) -> Dialog {
         // Shut Down starts on "Shut down" (Windows 98 lists Stand by first).
         let choice = match (kind, era) {
@@ -151,12 +196,14 @@ impl Dialog {
             focus,
             pressed: None,
             show_keys: era.always_shows_keys(),
+            xp: false,
         }
     }
 
-    /// The push button Enter presses: the focused one, else the dialog's default.
+    /// The push button Enter presses: the focused one, else the dialog's default (XP's Turn off
+    /// computer and Log Off Windows: the focused button).
     pub fn default_button(&self) -> Part {
-        if self.focus.is_push_button() {
+        if self.focus.is_push_button() || (self.xp && matches!(self.focus, Part::Option(_))) {
             return self.focus;
         }
         match (self.kind, self.era) {
@@ -223,6 +270,16 @@ pub fn layout(dialog: &Dialog) -> DialogLayout {
         v
     };
     let button = |x: i32, y: i32, w: i32| Rect::new(x, y, w, 23);
+    if dialog.xp && dialog.kind != DialogKind::Run {
+        // XP's Turn off computer and Log Off Windows: each button its picture with its label under
+        // it, and Cancel; no title bar buttons.
+        let row = usize::from(dialog.kind == DialogKind::LogOff);
+        let mut parts: Vec<(Part, Rect)> =
+            XP_PICTURES_X[row].iter().enumerate().map(|(i, &x)| (Part::Option(i), Rect::new(x - 18, XP_PICTURE_Y - 2, 69, 56))).collect();
+        parts.push((Part::Cancel, XP_CANCEL));
+        let title = if dialog.kind == DialogKind::LogOff { "Log Off Windows" } else { "Turn off computer" };
+        return DialogLayout { width: XP_SIZE.0, height: XP_SIZE.1, title, parts };
+    }
     let (width, height, title, mut parts) = match (dialog.kind, dialog.era) {
         (DialogKind::Run, era) => {
             let (h, y) = if era == Era::Win2000 { (179, 136) } else { (163, 124) };
@@ -512,6 +569,10 @@ pub(crate) fn window_frame(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, e
 
 /// Paints the whole dialog filling the framebuffer (`layout(dialog)`'s size).
 pub fn paint_dialog(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, dialog: &Dialog, layout: &DialogLayout) {
+    if dialog.xp && dialog.kind != DialogKind::Run {
+        paint_xp_window(fb, theme, fonts, dialog, layout);
+        return;
+    }
     let c = &theme.colors;
     let font = fonts.regular;
     let era = dialog.era;
@@ -524,6 +585,8 @@ pub fn paint_dialog(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, dialog: 
 
     let icon = |kind| -> Icon {
         match (kind, era) {
+            // XP's own Run picture, as its Run box drew it (32 x 33, on the face).
+            (DialogKind::Run, _) if dialog.xp => crate::luna::icon_of(XP_RUN_PICTURE, 32),
             // Windows 98's Run picture is the same as 95's.
             (DialogKind::Run, Era::Win95 | Era::Win98) => icons::WIN95_RUN_DIALOG.icon(),
             (DialogKind::Run, Era::Win2000) => icons::WIN2000_RUN_DIALOG.icon(),
@@ -693,6 +756,36 @@ pub fn paint_dialog(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, dialog: 
     }
 }
 
+/// XP's Turn off computer or Log Off Windows: the window as XP drew it (the owner's XP, cut whole:
+/// its blue bands, title, flag, pictures, labels and Cancel), then what moves: Cancel held down
+/// (Luna's pressed button), and the focus once a key was used (a dotted frame around the focused
+/// button's label, or inside Cancel). PROVISIONAL: the pictures under the pointer (XP lightened
+/// them) are not drawn; the focus frame's place was not seen.
+fn paint_xp_window(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, dialog: &Dialog, layout: &DialogLayout) {
+    let picture = if dialog.kind == DialogKind::LogOff { XP_LOG_OFF } else { XP_TURN_OFF };
+    fb.draw_icon(&crate::luna::icon_of(picture, XP_SIZE.0), 0, 0);
+    let font = fonts.regular;
+    if dialog.pressed == Some(Part::Cancel) {
+        crate::luna_controls::push_button(fb, font, XP_CANCEL.inset(1, 1, 1, 1), "Cancel", false, true, false, true, dialog.show_keys);
+    }
+    if !dialog.show_keys {
+        return;
+    }
+    let white = rgb(0xFFFFFF);
+    match dialog.focus {
+        Part::Option(i) => {
+            if let (Some(r), Some(&(_, label))) = (layout.rect(Part::Option(i)), xp_choices(dialog.kind).get(i)) {
+                // The label is XP's Tahoma bold, centred under the picture.
+                let w = fonts.bold.measure_label(label);
+                let at = Rect::new(r.x + (r.w - w) / 2 - 2, r.y + 41, w + 4, fonts.bold.height + 2);
+                focus_dots(fb, at, (at.x, at.y), white);
+            }
+        }
+        Part::Cancel => focus_dots(fb, XP_CANCEL.inset(4, 4, 4, 4), (XP_CANCEL.x, XP_CANCEL.y), theme.colors.text),
+        _ => {}
+    }
+}
+
 /// The access key of a part (the underlined letter of its label), for Alt+letter.
 pub fn access_key(dialog: &Dialog, part: Part) -> Option<char> {
     let label = match part {
@@ -702,6 +795,7 @@ pub fn access_key(dialog: &Dialog, part: Part) -> Option<char> {
         Part::No => "&No",
         Part::Help => "&Help",
         Part::Choice => "&What do you want the computer to do?",
+        Part::Option(i) if dialog.xp => xp_choices(dialog.kind).get(i)?.1,
         Part::Option(i) => shut_down_choices(dialog.era).get(i)?.1,
         _ => return None,
     };
@@ -944,7 +1038,7 @@ impl DialogWindow {
 
     /// Steps the chosen Shut Down entry (and the highlighted one of the open list).
     fn step_choice(&mut self, forward: bool) {
-        let n = shut_down_choices(self.dialog.era).len();
+        let n = self.dialog.choice_count();
         let d = &mut self.dialog;
         let current = if d.list_open { d.list_hover } else { d.choice };
         let next = if forward { (current + 1).min(n - 1) } else { current.saturating_sub(1) };
@@ -1106,6 +1200,12 @@ impl kit::Form for DialogWindow {
         let ch = ch.to_ascii_lowercase();
         let part = self.layout.parts.iter().map(|&(p, _)| p).find(|&p| access_key(&self.dialog, p) == Some(ch));
         match part {
+            // XP's buttons act at their key, as push buttons do.
+            Some(Part::Option(i)) if self.dialog.xp => {
+                self.dialog.choice = i;
+                self.dialog.focus = Part::Option(i);
+                return vec![Effect::Activate(Part::Option(i))];
+            }
             Some(Part::Option(i)) => {
                 self.dialog.choice = i;
                 self.dialog.focus = Part::Option(i);
@@ -1142,6 +1242,12 @@ impl kit::Form for DialogWindow {
                 d.focus = Part::Choice;
                 d.list_open = true;
                 d.list_hover = d.choice;
+            }
+            // XP's buttons: held, they act when let go on them.
+            Some(Part::Option(i)) if d.xp => {
+                d.choice = i;
+                d.focus = Part::Option(i);
+                return Press::Hold(Part::Option(i));
             }
             Some(Part::Option(i)) => {
                 d.choice = i;
