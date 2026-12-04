@@ -42,9 +42,10 @@ const SIZE_95: &bevel_art::Rows = crate::art::rows("paint/status-size-95", crate
 
 /// The dark edge of Paint's own drawn parts (its tool buttons and color box): black in
 /// 2000 as in 98 (MFC draws them so: `win2000-truecolor-paint-first-start`), not 2000's 404040 dark
-/// shadow, which Windows' own scroll bars, frame and the workspace's client edge keep; XP's classic parts take XP's 716F64.
+/// shadow, which Windows' own scroll bars, frame and the workspace's client edge keep; black under XP
+/// too, not XP's 716F64 (the color wells of `winxp-truecolor-paint-first-start`).
 fn mfc_dark(c: &crate::theme::Colors, era: Era) -> u32 {
-    if era == Era::Win2000 && !c.luna { 0xFF00_0000 } else { c.dark_shadow }
+    if era == Era::Win2000 { 0xFF00_0000 } else { c.dark_shadow }
 }
 
 /// The first window in `edition` (the classic picture's size): 275 x 400; XP's whole window is 275 x 410
@@ -61,6 +62,8 @@ const STATUS_H: i32 = 23;
 /// The workspace's margin around the canvas (the handles stand in it).
 const MARGIN: i32 = 3;
 const BAR: i32 = 16;
+/// XP's themed scroll bars (`winxp-truecolor-paint-first-start`: the corner 17 x 17).
+const XP_BAR: i32 = 17;
 /// The status bar's position and size panes.
 const PANE_W: i32 = 117;
 const DEFAULT_HELP: &str = "For Help, click Help Topics on the Help Menu.";
@@ -73,6 +76,16 @@ pub const PALETTE: [u32; 28] = [
     0x4000FF, 0x804000, 0xFFFFFF, 0xC0C0C0, 0xFF0000, 0xFFFF00, 0x00FF00, 0x00FFFF, 0x0000FF, 0xFF00FF, 0xFFFF80, 0x00FF80,
     0x80FFFF, 0x8080FF, 0xFF0080, 0xFF8040,
 ];
+
+/// The color box's 28 colors in `edition`: XP's thirteenth is 8000FF where the others have 4000FF
+/// (`winxp-truecolor-paint-first-start`).
+pub fn palette(edition: crate::notepad::Edition) -> [u32; 28] {
+    let mut p = PALETTE;
+    if edition == crate::notepad::Edition::WinXp {
+        p[12] = 0x8000FF;
+    }
+    p
+}
 
 /// The tools, in the tool box's order (row by row, left then right), which is the tool strip's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -252,12 +265,17 @@ pub struct Layout {
     pub view: Rect,
     pub hbar: Option<Rect>,
     pub vbar: Option<Rect>,
+    /// XP's Paint (`winxp-truecolor-paint-first-start`): the tool box one pixel narrower, its buttons
+    /// one left and five lower, the options box seven lower, the scroll bars 17 wide.
+    pub xp: bool,
 }
 
 impl Layout {
     /// Lays out a window of `size` showing a content (the picture at its zoom and the margins) of
-    /// `content`.
-    pub fn new(size: (i32, i32), maximized: bool, shown: (bool, bool, bool), content: (i32, i32)) -> Layout {
+    /// `content` (`xp`: XP's Paint).
+    pub fn new(size: (i32, i32), maximized: bool, shown: (bool, bool, bool), content: (i32, i32), xp: bool) -> Layout {
+        let bar = if xp { XP_BAR } else { BAR };
+        let tool_box_w = TOOL_BOX_W - i32::from(xp);
         let f = window::sizable_border(maximized);
         let top = f + window::CLIENT_Y_WITH_MENU - window::FRAME;
         let client = Rect::new(f, top, (size.0 - 2 * f).max(0), (size.1 - f - top).max(0));
@@ -271,19 +289,19 @@ impl Layout {
             bottom -= COLOR_BOX_H;
             Rect::new(client.x, bottom, client.w, COLOR_BOX_H)
         });
-        let left = client.x + if tools { TOOL_BOX_W } else { 0 };
-        let tool_box = tools.then(|| Rect::new(client.x, client.y, TOOL_BOX_W, (bottom - client.y).max(0)));
+        let left = client.x + if tools { tool_box_w } else { 0 };
+        let tool_box = tools.then(|| Rect::new(client.x, client.y, tool_box_w, (bottom - client.y).max(0)));
         let work = Rect::new(left, client.y, (client.right() - left).max(0), (bottom - client.y).max(0));
         let inner = work.inset(2, 2, 2, 2);
         let (mut need_h, mut need_v) = (content.0 > inner.w, content.1 > inner.h);
         if need_h && !need_v {
-            need_v = content.1 > inner.h - BAR;
+            need_v = content.1 > inner.h - bar;
         }
         if need_v && !need_h {
-            need_h = content.0 > inner.w - BAR;
+            need_h = content.0 > inner.w - bar;
         }
-        let vw = (inner.w - if need_v { BAR } else { 0 }).max(0);
-        let vh = (inner.h - if need_h { BAR } else { 0 }).max(0);
+        let vw = (inner.w - if need_v { bar } else { 0 }).max(0);
+        let vh = (inner.h - if need_h { bar } else { 0 }).max(0);
         let view = Rect::new(inner.x, inner.y, vw, vh);
         Layout {
             client,
@@ -292,20 +310,29 @@ impl Layout {
             status,
             work,
             view,
-            hbar: need_h.then(|| Rect::new(inner.x, inner.y + vh, vw, BAR)),
-            vbar: need_v.then(|| Rect::new(inner.x + vw, inner.y, BAR, vh)),
+            hbar: need_h.then(|| Rect::new(inner.x, inner.y + vh, vw, bar)),
+            vbar: need_v.then(|| Rect::new(inner.x + vw, inner.y, bar, vh)),
+            xp,
         }
     }
 
-    /// Tool button `i`'s place (25 x 25, two columns).
-    pub fn tool(&self, i: usize) -> Option<Rect> {
-        let b = self.tool_box?;
-        Some(Rect::new(b.x + 4 + 25 * (i as i32 % 2), b.y + 25 * (i as i32 / 2), 25, 25))
+    /// The scroll bars' width (XP's 17, the classic 16).
+    pub fn bar(&self) -> i32 {
+        if self.xp { XP_BAR } else { BAR }
     }
 
-    /// The options box under the tools.
+    /// Tool button `i`'s place (25 x 25, two columns; XP's one left and five lower).
+    pub fn tool(&self, i: usize) -> Option<Rect> {
+        let b = self.tool_box?;
+        let (dx, dy) = if self.xp { (3, 5) } else { (4, 0) };
+        Some(Rect::new(b.x + dx + 25 * (i as i32 % 2), b.y + dy + 25 * (i as i32 / 2), 25, 25))
+    }
+
+    /// The options box under the tools (its choices' area: XP's sunken edge reaches one further
+    /// left, `paint_options`).
     pub fn options(&self) -> Option<Rect> {
-        self.tool_box.map(|b| Rect::new(b.x + 8, b.y + 203, 41, 66))
+        let y = if self.xp { 210 } else { 203 };
+        self.tool_box.map(|b| Rect::new(b.x + 8, b.y + y, 41, 66))
     }
 
     /// Color cell `i` of the 28.
@@ -514,6 +541,9 @@ pub struct PaintWindow {
     text_drag: Option<TextDrag>,
     /// The toolbar's size list is open.
     size_list: bool,
+    /// Whether the clipboard holds a picture (set by the Windows side before a menu opens): Edit's
+    /// Paste is grey without one, as every Paint showed it.
+    pub clipboard_has_picture: bool,
     /// The only parts the last event changed, when it knows them (Form::take_dirty).
     dirty: Option<Vec<Rect>>,
     icon: Icon,
@@ -567,6 +597,7 @@ impl PaintWindow {
             text_toolbar: true,
             text_drag: None,
             size_list: false,
+            clipboard_has_picture: true,
             dirty: None,
             icon: art::window_icon_in(era, 16),
             title: String::new(),
@@ -704,7 +735,7 @@ impl PaintWindow {
     /// Lays the window out again and keeps the scroll position inside what can be scrolled.
     pub fn relayout(&mut self) {
         let shown = (self.tool_box, self.color_box, self.status_bar);
-        self.layout = Layout::new(self.size, self.maximized, shown, self.content());
+        self.layout = Layout::new(self.size, self.maximized, shown, self.content(), self.edition == crate::notepad::Edition::WinXp);
         let (cw, ch) = self.content();
         let v = self.layout.view;
         self.scroll = ((self.scroll.0).min(cw - v.w).max(0), (self.scroll.1).min(ch - v.h).max(0));
@@ -769,14 +800,15 @@ impl PaintWindow {
             Axis::H => (cw, v.w, self.scroll.0),
             Axis::V => (ch, v.h, self.scroll.1),
         };
+        let b = self.layout.bar();
         let (back, fwd, track) = match axis {
-            Axis::H => (Rect::new(bar.x, bar.y, BAR, BAR), Rect::new(bar.right() - BAR, bar.y, BAR, BAR), bar.inset(BAR, 0, BAR, 0)),
-            Axis::V => (Rect::new(bar.x, bar.y, BAR, BAR), Rect::new(bar.x, bar.bottom() - BAR, BAR, BAR), bar.inset(0, BAR, 0, BAR)),
+            Axis::H => (Rect::new(bar.x, bar.y, b, b), Rect::new(bar.right() - b, bar.y, b, b), bar.inset(b, 0, b, 0)),
+            Axis::V => (Rect::new(bar.x, bar.y, b, b), Rect::new(bar.x, bar.bottom() - b, b, b), bar.inset(0, b, 0, b)),
         };
         let t = thumb(track, axis, total, page, pos);
         let (pb, pf) = match axis {
-            Axis::H => (Rect::new(track.x, track.y, t.x - track.x, BAR), Rect::new(t.right(), track.y, track.right() - t.right(), BAR)),
-            Axis::V => (Rect::new(track.x, track.y, BAR, t.y - track.y), Rect::new(track.x, t.bottom(), BAR, track.bottom() - t.bottom())),
+            Axis::H => (Rect::new(track.x, track.y, t.x - track.x, b), Rect::new(t.right(), track.y, track.right() - t.right(), b)),
+            Axis::V => (Rect::new(track.x, track.y, b, t.y - track.y), Rect::new(track.x, t.bottom(), b, track.bottom() - t.bottom())),
         };
         Some([
             (ScrollPart::Back, back),
@@ -849,9 +881,10 @@ impl PaintWindow {
             PrintPreview | PageSetup | Print | Send | StretchSkew | ShowThumbnail | EditColors | GetColors | SaveColors | HelpTopics => true,
             ShowGrid => self.zoom >= 4,
             Cut | Copy | ClearSelection | CopyTo => self.selection.is_some(),
-            // Paste: PROVISIONAL, always offered (98 grayed it when the clipboard held no picture;
-            // a Paste with none does nothing).
-            Paste | SelectAll | PasteFrom | DrawOpaque => true,
+            // Paste: grey while the clipboard holds no picture (`winxp-truecolor-paint-menu-e`; 98 the same)
+            // and Paint has copied nothing itself.
+            Paste => self.clipboard_has_picture || self.clip.is_some(),
+            SelectAll | PasteFrom | DrawOpaque => true,
             TextToolbar => self.text.is_some(),
             FlipRotate | InvertColors | Attributes | ClearImage | CustomZoom => true,
             // View Bitmap (Ctrl+F) lit (the owner, 2026-12-01: "Sure ungray it"; the golden picture
@@ -871,8 +904,9 @@ impl PaintWindow {
             Command::StatusBar => self.status_bar,
             Command::ShowGrid => self.grid,
             Command::DrawOpaque => self.options.opaque,
-            // Ticked only while a text box is open (98's grayed entry shows no tick: `menu-view-at-start`).
-            Command::TextToolbar => self.text_toolbar && self.text.is_some(),
+            // Ticked only while a text box is open (98's grayed entry shows no tick: `menu-view-at-start`);
+            // XP's grayed entry keeps its grey tick (`winxp-truecolor-paint-menu-v`).
+            Command::TextToolbar => self.text_toolbar && (self.text.is_some() || self.edition == crate::notepad::Edition::WinXp),
             _ => false,
         }
     }
@@ -2041,9 +2075,31 @@ impl PaintWindow {
     fn paint_tool_box(&self, fb: &mut Framebuffer, theme: &Theme, b: Rect) {
         let c = &theme.colors;
         fb.fill(b, c.face);
+        let xp = self.layout.xp;
         for (i, tool) in Tool::ALL.iter().enumerate() {
             let Some(r) = self.layout.tool(i) else { continue };
             let down = *tool == self.tool || self.pressed == Some(Part::Tool(i));
+            if xp {
+                // XP's flat toolbar buttons (`winxp-truecolor-paint-first-start`): nothing drawn but the
+                // picture, the chosen tool in Luna's checked frame (white inside), the one under the
+                // pointer in its hot frame, a held one pressed (the rebar's button, `xp_bar`).
+                let pressed = self.pressed == Some(Part::Tool(i));
+                let hot = self.hover_tool == Some(i);
+                let state = match (pressed, *tool == self.tool, hot) {
+                    (true, _, _) => Some(2),
+                    (false, true, true) => Some(5),
+                    (false, true, false) => Some(4),
+                    (false, false, true) => Some(1),
+                    _ => None,
+                };
+                if let Some(st) = state {
+                    use crate::folder::xp_bar::{Part as Bar, picture};
+                    crate::luna::lay_part(fb, crate::luna::Part::Folder(Bar::Button), &picture(Bar::Button), 6, st, (4, 4, 4, 4), r);
+                }
+                let s = i32::from(down);
+                art::tool(fb, i, r.x + 4 + s, r.y + 4 + s);
+                continue;
+            }
             let (x1, y1) = (r.right() - 1, r.bottom() - 1);
             if down {
                 // Each button's checkerboard is counted from its own corner (98's tool buttons).
@@ -2078,11 +2134,14 @@ impl PaintWindow {
     fn paint_options(&self, fb: &mut Framebuffer, theme: &Theme, o: Rect) {
         let c = &theme.colors;
         const NAVY: u32 = 0xFF00_0080;
-        fb.fill(o, c.face);
-        fb.hline(o.x, o.y, o.w - 1, c.shadow);
-        fb.vline(o.x, o.y, o.h - 1, c.shadow);
-        fb.hline(o.x + 1, o.bottom() - 1, o.w - 1, c.highlight);
-        fb.vline(o.right() - 1, o.y + 1, o.h - 1, c.highlight);
+        // XP's sunken edge starts one pixel further left (`winxp-truecolor-paint-first-start`; the
+        // choices stay where they were, PROVISIONAL: no tool's options were captured under XP).
+        let edge = if self.layout.xp { Rect::new(o.x - 1, o.y, o.w + 1, o.h) } else { o };
+        fb.fill(edge, c.face);
+        fb.hline(edge.x, edge.y, edge.w - 1, c.shadow);
+        fb.vline(edge.x, edge.y, edge.h - 1, c.shadow);
+        fb.hline(edge.x + 1, edge.bottom() - 1, edge.w - 1, c.highlight);
+        fb.vline(edge.right() - 1, edge.y + 1, edge.h - 1, c.highlight);
         let chosen = self.option_chosen();
         let rects = self.option_rects();
         let at = |r: Rect| Rect::new(o.x + r.x, o.y + r.y, r.w, r.h);
@@ -2141,7 +2200,7 @@ impl PaintWindow {
                     art::airbrush(fb, i, o.x + cell.0, o.y + cell.1, on);
                 }
                 // The small spray's picture reaches past the box's left edge: the edge stays.
-                fb.vline(o.x, o.y, o.h - 1, c.shadow);
+                fb.vline(edge.x, edge.y, edge.h - 1, c.shadow);
             }
             OptionKind::Width => {
                 for i in 0..5 {
@@ -2192,7 +2251,7 @@ impl PaintWindow {
             fb.vline(r.right() - 1, r.y + 1, r.h - 1, c.shadow);
             fb.fill(r.inset(2, 2, 2, 2), 0xFF00_0000 | color);
         }
-        for (i, &color) in PALETTE.iter().enumerate() {
+        for (i, &color) in palette(self.edition).iter().enumerate() {
             let Some(r) = self.layout.color(i) else { continue };
             sunken2(fb, r, c.shadow, c.highlight, mfc_dark(c, self.era), c.face);
             fb.fill(r.inset(2, 2, 2, 2), 0xFF00_0000 | color);
@@ -2231,8 +2290,12 @@ impl PaintWindow {
 
     fn paint_status(&self, fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, s: Rect) {
         let c = &theme.colors;
-        fb.fill(s, c.face);
         let texts = [self.help_text().to_string(), self.position_text(), self.size_text()];
+        if self.layout.xp {
+            self.paint_status_xp(fb, fonts, s, &texts);
+            return;
+        }
+        fb.fill(s, c.face);
         let e95 = self.edition == crate::notepad::Edition::Win95;
         for (k, (pane, text)) in self.status_panes().into_iter().zip(texts).enumerate() {
             fb.hline(pane.x, pane.y, pane.w - 1, c.shadow);
@@ -2271,6 +2334,41 @@ impl PaintWindow {
         }
     }
 
+    /// XP's status bar (`winxp-truecolor-paint-first-start`): Luna's background and grip, a divider at
+    /// the right end of each pane that ends inside the bar (3 pixels before 98's pane edge), each
+    /// pane's words cut at its divider, Tahoma 6 rows down, the first 2 from the bar's left (PROVISIONAL:
+    /// the other panes' words 4 after their divider, as XP's Notepad; not captured with words in them).
+    fn paint_status_xp(&self, fb: &mut Framebuffer, fonts: &Fonts, s: Rect, texts: &[String; 3]) {
+        use crate::folder::xp_files;
+        xp_files::paint_status_back(fb, s, self.maximized);
+        let end = s.right() - if self.maximized { 0 } else { 13 };
+        let mut pen = s.x + 2;
+        // Each pane's whole right end (`Layout::panes` cuts them at the bar's end): a divider there
+        // when it lies inside the bar, the last one too (maximized: at the bar's very end).
+        let first = (s.w - 2 * (PANE_W + 2)).max(self.screen_w / 4 + 6);
+        let ends = [s.x + first, s.x + first + 2 + PANE_W, s.x + first + 4 + 2 * PANE_W];
+        for (k, text) in texts.iter().enumerate() {
+            let divider = (ends[k] <= s.right()).then(|| ends[k] - 3);
+            if let Some(d) = divider {
+                xp_files::paint_status_divider(fb, d, s);
+            }
+            // The words run over the divider's first two columns (`first-start`: "Men" cut at x 208).
+            let stop = divider.map_or(end, |d| d + 2).min(end);
+            if stop > pen && !text.is_empty() {
+                let r = Rect::new(pen, s.y, stop - pen, s.h);
+                let mut t = Framebuffer::new(r.w, r.h, 0);
+                t.blit_part(fb, r, 0, 0);
+                fonts.regular.draw(&mut t, 0, 6, text, 0xFF00_0000);
+                fb.blit(&t, r.x, r.y);
+            }
+            if let Some(d) = divider {
+                pen = d + 3 + 4;
+            } else {
+                break;
+            }
+        }
+    }
+
     fn paint_work(&self, fb: &mut Framebuffer, theme: &Theme) {
         let c = &theme.colors;
         let w = self.layout.work;
@@ -2281,13 +2379,59 @@ impl PaintWindow {
         if let Some(r) = self.handle_rect_resize() {
             dotted(fb, r.intersect(v));
         }
+        let xp = self.layout.xp;
         for axis in [Axis::H, Axis::V] {
             if let Some(parts) = self.bar_parts(axis) {
-                paint_bar(fb, theme, axis, &parts, self.pressed);
+                if xp {
+                    self.paint_luna_bar(fb, axis, &parts);
+                } else {
+                    paint_bar(fb, theme, axis, &parts, self.pressed);
+                }
             }
         }
         if let (Some(h), Some(vb)) = (self.layout.hbar, self.layout.vbar) {
-            fb.fill(Rect::new(vb.x, h.y, BAR, BAR), c.face);
+            let b = self.layout.bar();
+            let corner = Rect::new(vb.x, h.y, b, b);
+            if xp {
+                crate::luna_scroll::corner(fb, corner);
+            } else {
+                fb.fill(corner, c.face);
+            }
+        }
+    }
+
+    /// One of XP's themed scroll bars (`luna_scroll`, as XP's Notepad): hot under the pointer, an
+    /// arrow or the track pressed while held.
+    fn paint_luna_bar(&self, fb: &mut Framebuffer, axis: Axis, parts: &[(ScrollPart, Rect); 5]) {
+        use crate::luna_scroll::{self, Arrow, State};
+        let vertical = axis == Axis::V;
+        let state = |p: ScrollPart, r: Rect| {
+            if self.pressed == Some(Part::Scroll(axis, p)) {
+                State::Pressed
+            } else if crate::luna_controls::is_hot(r) {
+                State::Hot
+            } else {
+                State::Normal
+            }
+        };
+        let bar = if vertical { self.layout.vbar } else { self.layout.hbar };
+        let Some(bar) = bar else { return };
+        let b = self.layout.bar();
+        let track = if vertical { bar.inset(0, b, 0, b) } else { bar.inset(b, 0, b, 0) };
+        luna_scroll::track(fb, track, vertical, State::Normal);
+        for &(p, r) in parts {
+            if r.w <= 0 || r.h <= 0 {
+                continue;
+            }
+            match p {
+                ScrollPart::Back => luna_scroll::arrow(fb, r, if vertical { Arrow::Up } else { Arrow::Left }, state(p, r)),
+                ScrollPart::Forward => luna_scroll::arrow(fb, r, if vertical { Arrow::Down } else { Arrow::Right }, state(p, r)),
+                ScrollPart::Thumb => luna_scroll::thumb(fb, r, vertical, state(p, r)),
+                ScrollPart::PageBack | ScrollPart::PageForward if self.pressed == Some(Part::Scroll(axis, p)) => {
+                    luna_scroll::track(fb, r, vertical, State::Pressed);
+                }
+                _ => {}
+            }
         }
     }
 
@@ -2769,7 +2913,7 @@ impl Form for PaintWindow {
                 Press::Done
             }
             Some(Part::Color(i)) => {
-                self.fg = PALETTE[i];
+                self.fg = palette(self.edition)[i];
                 self.redraw_text();
                 Press::Done
             }
@@ -2947,7 +3091,7 @@ impl Form for PaintWindow {
             return Vec::new();
         }
         if down && let Some(Part::Color(i)) = self.hit(x, y) {
-            self.bg = PALETTE[i];
+            self.bg = palette(self.edition)[i];
             self.redraw_text();
             return Vec::new();
         }
@@ -2992,7 +3136,9 @@ impl Form for PaintWindow {
         let box_changed = old_box != magnify;
         let changed = tool != self.hover_tool || at != self.pointer_at || hot_changed || box_changed;
         // Only the status bar's panes change (unless a menu title lights): painted alone.
-        if changed && !hot_changed {
+        // (XP's tool buttons light under the pointer: the whole window then.)
+        let tool_lit = self.layout.xp && tool != self.hover_tool;
+        if changed && !hot_changed && !tool_lit {
             let panes = self.layout.panes(self.screen_w);
             let mut parts = Vec::new();
             if box_changed {
@@ -3013,8 +3159,7 @@ impl Form for PaintWindow {
 
     fn pointer_left(&mut self) -> bool {
         self.dirty = None;
-        let changed = self.hover_tool.is_some() || self.pointer_at.is_some() || self.magnify.is_some() || (self.titles.hot.is_some() && self.era == Era::Win2000);
-        self.magnify = None;
+        let changed = self.hover_tool.is_some() || self.pointer_at.is_some() || self.magnify.is_some() || (self.titles.hot.is_some() && self.era == Era::Win2000);        self.magnify = None;
         self.hover_tool = None;
         self.pointer_at = None;
         self.titles.hot = None;

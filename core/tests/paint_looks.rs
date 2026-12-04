@@ -98,11 +98,19 @@ fn diff(ours: &Framebuffer, theirs: &Framebuffer, at: (i32, i32), r: Rect) -> us
 }
 
 fn report(name: &str, ours: &Framebuffer, theirs: &Framebuffer, at: (i32, i32)) {
+    report_except(name, ours, theirs, at, None);
+}
+
+/// As `report`, leaving out `except` (a part of the capture that is not the program's: XP's
+/// security balloon over the maximized window).
+fn report_except(name: &str, ours: &Framebuffer, theirs: &Framebuffer, at: (i32, i32), except: Option<Rect>) {
     let all = Rect::new(0, 0, ours.width, ours.height);
-    println!("{name}: {}x{} at {at:?}: {} of {} differ", ours.width, ours.height, diff(ours, theirs, at, all), ours.width * ours.height);
+    let left_out = except.map_or(0, |e| diff(ours, theirs, at, e));
+    let counted = ours.width * ours.height - except.map_or(0, |e| e.w * e.h);
+    println!("{name}: {}x{} at {at:?}: {} of {} differ", ours.width, ours.height, diff(ours, theirs, at, all) - left_out, counted);
     if std::env::var("BEVEL95_WHERE").is_ok() {
         for y in 0..ours.height {
-            let xs: Vec<i32> = (0..ours.width).filter(|&x| diff(ours, theirs, at, Rect::new(x, y, 1, 1)) > 0).collect();
+            let xs: Vec<i32> = (0..ours.width).filter(|&x| !except.is_some_and(|e| e.contains(x, y)) && diff(ours, theirs, at, Rect::new(x, y, 1, 1)) > 0).collect();
             if let (Some(a), Some(b)) = (xs.first(), xs.last()) {
                 println!("    row {y}: {} differ, x {a}..{b} (ours {:06X}, theirs {:06X})", xs.len(), ours.get(*a, y) & 0xFF_FFFF, theirs.get(a + at.0, y + at.1) & 0xFF_FFFF);
             }
@@ -123,6 +131,64 @@ fn report(name: &str, ours: &Framebuffer, theirs: &Framebuffer, at: (i32, i32)) 
     }
 }
 
+/// The menu of title `title` as Bevel95 paints it in `era` (`xp`: under XP's style), opened by the
+/// keyboard (its first entry chosen, as the captures were taken).
+fn menu_of(era: Era, xp: bool, title: usize) -> Framebuffer {
+    use bevel_core::paint::{self, MenuStyle};
+    let (r, b, _) = look(era, xp);
+    let fonts = Fonts { regular: &r, bold: &b };
+    let mut w = PaintWindow::new(era, (400, 300));
+    w.set_look(era, xp);
+    w.reached_by_keyboard(true);
+    w.clipboard_has_picture = false;
+    let m = w.rows_menu(&w.menu_rows(title));
+    let theme: &Theme = match (era, xp) {
+        (Era::Win95, _) => &WIN95,
+        (Era::Win98, _) => &bevel_core::theme::WIN98,
+        (_, true) => &bevel_core::theme::WINXP_MENUS,
+        _ => &WIN2000,
+    };
+    let l = paint::layout_menu(theme, &fonts, &m, MenuStyle::Popup, 600);
+    let mut fb = Framebuffer::new(l.width, l.height, 0);
+    paint::paint_menu(&mut fb, theme, &fonts, &m, MenuStyle::Popup, &l);
+    fb
+}
+
+/// Where `ours` stands best in `theirs` within x `xs` and y `ys`: (place, differing).
+fn best(ours: &Framebuffer, theirs: &Framebuffer, xs: std::ops::RangeInclusive<i32>, ys: std::ops::RangeInclusive<i32>) -> ((i32, i32), usize) {
+    let all = Rect::new(0, 0, ours.width, ours.height);
+    let mut found = ((0, 0), usize::MAX);
+    for y in ys {
+        for x in xs.clone() {
+            let bad = diff(ours, theirs, (x, y), all);
+            if bad < found.1 {
+                found = ((x, y), bad);
+            }
+        }
+    }
+    found
+}
+
+/// Each menu of Paint against the captures `<pc>-truecolor-paint-<name>` (the window at (0, 0), each
+/// menu searched near its title).
+#[test]
+#[ignore = "needs the private captures"]
+fn paint_menus_against_the_captures() {
+    type Case<'a> = (&'a str, Era, bool, &'a [(usize, &'a str)], i32);
+    let cases: &[Case] = &[("winxp", Era::Win2000, true, &[(0, "menu-f"), (1, "menu-e"), (2, "menu-v"), (3, "menu-i"), (4, "menu-c"), (5, "menu-h")], 45)];
+    for &(pc, era, xp, menus, y0) in cases {
+        for &(title, name) in menus {
+            let ours = menu_of(era, xp, title);
+            let theirs = capture(pc, name);
+            let (at, bad) = best(&ours, &theirs, -4..=200, y0 - 6..=y0 + 6);
+            println!("{pc} {name}: {}x{} at {at:?}: {bad} of {} differ", ours.width, ours.height, ours.width * ours.height);
+            if std::env::var("BEVEL95_WHERE").is_ok() || std::env::var("BEVEL95_KEEP").is_ok() {
+                report(&format!("{pc}-{name}"), &ours, &theirs, at);
+            }
+        }
+    }
+}
+
 #[test]
 #[ignore = "needs the private captures"]
 fn paint_in_95_2000_and_xp() {
@@ -131,5 +197,6 @@ fn paint_in_95_2000_and_xp() {
     report("2000 first", &ours(Era::Win2000, false, (400, 300), false), &capture("win2000", "first-start"), (0, 0));
     report("2000 maximized", &ours(Era::Win2000, false, (400, 300), true), &capture("win2000", "maximized"), (0, 0));
     report("XP first", &ours(Era::Win2000, true, (400, 300), false), &capture("winxp", "first-start"), (0, 0));
-    report("XP maximized", &ours(Era::Win2000, true, (400, 300), true), &capture("winxp", "maximized"), (0, 0));
+    // (XP's "Your computer might be at risk" balloon stands over its bottom right: left out)
+    report_except("XP maximized", &ours(Era::Win2000, true, (400, 300), true), &capture("winxp", "maximized"), (0, 0), Some(Rect::new(496, 484, 252, 86)));
 }

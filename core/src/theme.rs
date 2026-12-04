@@ -805,10 +805,12 @@ pub const WINXP: Theme = Theme {
 /// menus (the folder and programs' surveys: white, a 1-pixel ACA899 border, entries 17 rows, the
 /// text 20 from the menu's left, the selection a 316AC5 box 3 in from each side, a separator's
 /// 1-pixel ACA899 line from 4 to w - 5 on the 4th of its 9 rows, greyed entries ACA899, the check
-/// at x + 8). Not the bar's own right-click menus (they keep `WINXP`, the 2000 look's).
+/// mark's left at x + 7 and 6 rows down its entry: measured 2026-12-04 on Paint's View menu and
+/// Minesweeper's Game menu, where x + 8 had been assumed). Not the bar's own right-click menus (they
+/// keep `WINXP`, the 2000 look's).
 pub const WINXP_MENUS: Theme = Theme {
     colors: Colors { menu_highlight: rgb(0x316AC5), menu_highlight_text: rgb(0xFFFFFF), ..WINXP.colors },
-    popup: PopupMetrics { flat: true, check_x: 5, etched_disabled: false, dotted_disabled_keys: false, ..WIN2000.popup },
+    popup: PopupMetrics { flat: true, check_x: 4, etched_disabled: false, dotted_disabled_keys: false, ..WIN2000.popup },
     ..WINXP
 };
 

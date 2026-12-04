@@ -300,9 +300,11 @@ fn menu_bar(first: usize) {
     let mut title = first;
     let count = kit::with::<Paint, _>(|p| p.form.titles().len()).unwrap_or(0);
     let edition = kit::with::<Paint, _>(|p| p.form.edition).unwrap_or(bevel_core::notepad::Edition::Win98);
+    let has_picture = bevel_winkit::clipboard::has_picture();
     loop {
         let Some((rows, m, zoom, rects)) = kit::with::<Paint, _>(|p| {
             p.form.show_menu(Some(title));
+            p.form.clipboard_has_picture = has_picture;
             let rows = p.form.menu_rows(title);
             let m = p.form.rows_menu(&rows);
             let zoom = p.form.rows_menu(menus::zoom_rows_in(p.form.edition));

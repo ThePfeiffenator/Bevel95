@@ -194,15 +194,15 @@ pub fn picture_under_xp(file: &str, n: i32) -> Option<Icon> {
 /// at all"): under XP's style Windows Explorer and the three included classic programs, Calculator,
 /// Minesweeper and Solitaire, in XP's own places (All Programs > Accessories > Calculator, All
 /// Programs > Games > Minesweeper, Solitaire; Windows Explorer under Accessories) and, since their XP
-/// versions (2026-12-03), Notepad under Accessories; Paint, Outlook Express and Internet Explorer wait
-/// for theirs. Under 7's style only Windows
+/// versions (2026-12-03), Notepad under Accessories, and Paint there since 2026-12-04; Outlook
+/// Express and Internet Explorer wait for theirs. Under 7's style only Windows
 /// Explorer. `None`: left out under that style.
 pub fn later_place(style: crate::theme::BarStyle, file: &str) -> Option<&'static [&'static str]> {
     use crate::theme::BarStyle;
     match (style, file) {
         (BarStyle::Classic, _) => None,
         (_, "folders.exe") => Some(&[ACCESSORIES]),
-        (BarStyle::Xp, "calculator.exe" | "notepad.exe") => Some(&[ACCESSORIES]),
+        (BarStyle::Xp, "calculator.exe" | "notepad.exe" | "paint.exe") => Some(&[ACCESSORIES]),
         (BarStyle::Xp, "minefield.exe" | "solitaire.exe") => Some(&["Games"]),
         _ => None,
     }
@@ -792,13 +792,16 @@ mod tests {
     use crate::paint::EntryKind;
 
     /// Under XP's style Calculator, Minesweeper and Solitaire are listed in XP's places and Quick
-    /// Search finds them ("calc", "mine", "sol"); Notepad too since its XP version (2026-12-03); Paint,
-    /// Outlook Express and Internet Explorer stay out; under 7's style only Windows Explorer (the owner, 2026-12-02).
+    /// Search finds them ("calc", "mine", "sol"); Notepad too since its XP version (2026-12-03), Paint
+    /// since 2026-12-04; Outlook Express and Internet Explorer stay out; under 7's style only Windows
+    /// Explorer (the owner, 2026-12-02). Sorted as the Start menu sorts every folder (folders first,
+    /// then by name: `winxp-truecolor-allprograms-accessories`).
     #[test]
     fn xp_lists_the_three_classic_programs_in_xps_places() {
         use crate::theme::BarStyle;
         let mut xp = Folder::default();
         add_own_programs_later(&mut xp, BarStyle::Xp, |p| Some(format!("C:\\B\\programs\\{}", p.file)));
+        xp.sort();
         let names = |f: &Folder, at: &[&str]| -> Vec<String> {
             let mut folder = f;
             for name in at {
@@ -806,15 +809,16 @@ mod tests {
             }
             folder.items.iter().map(|i| i.name.clone()).collect()
         };
-        assert_eq!(names(&xp, &[ACCESSORIES]), vec!["Calculator".to_string(), "Windows Explorer".to_string(), "Notepad".to_string()]);
+        assert_eq!(names(&xp, &[ACCESSORIES]), ["Calculator", "Notepad", "Paint", "Windows Explorer"]);
         assert_eq!(names(&xp, &["Games"]), vec!["Minesweeper".to_string(), "Solitaire".to_string()]);
         assert!(xp.items.is_empty(), "nothing at the top: {:?}", xp.items.iter().map(|i| &i.name).collect::<Vec<_>>());
-        for file in ["paint.exe", "mail.exe", "explorer-web.exe"] {
+        for file in ["mail.exe", "explorer-web.exe"] {
             assert_eq!(later_place(BarStyle::Xp, file), None, "{file}");
         }
         assert_eq!(later_place(BarStyle::Seven, "notepad.exe"), None, "under 7 Notepad stays out");
+        assert_eq!(later_place(BarStyle::Seven, "paint.exe"), None, "under 7 Paint stays out");
         let found = crate::find::programs(&xp);
-        for (typed, name) in [("calc", "Calculator"), ("mine", "Minesweeper"), ("sol", "Solitaire"), ("notepad", "Notepad")] {
+        for (typed, name) in [("calc", "Calculator"), ("mine", "Minesweeper"), ("sol", "Solitaire"), ("notepad", "Notepad"), ("paint", "Paint")] {
             let hits = crate::find::find(&found, typed);
             assert!(hits.iter().any(|&i| found[i].name == name), "{typed}");
         }

@@ -116,6 +116,22 @@ pub fn paint_status_parts(fb: &mut Framebuffer, font: &Font, bar: Rect, maximize
     }
 }
 
+/// XP's status bar's background over `bar` and, unless maximized, the size grip at its right end
+/// (a program's own parts are drawn over it: Paint's three panes).
+pub fn paint_status_back(fb: &mut Framebuffer, bar: Rect, maximized: bool) {
+    let back = crate::luna::icon_of(STATUS_BACK, 68);
+    crate::xp::paint_part(fb, &back, 1, 0, (50, 17, 5, 9), bar, true);
+    if !maximized && bar.w >= 17 {
+        fb.draw_icon(&crate::luna::icon_of(STATUS_CORNER, 17), bar.right() - 17, bar.y);
+    }
+}
+
+/// One of XP's status bar dividers (3 wide, its first column see-through) at `x` in `bar`.
+pub fn paint_status_divider(fb: &mut Framebuffer, x: i32, bar: Rect) {
+    let pane = crate::luna::icon_of(STATUS_PANE, 3);
+    crate::xp::paint_part(fb, &pane, 1, 0, (0, 0, 2, 2), Rect::new(x, bar.y + 2, 3, bar.h - 2), true);
+}
+
 /// Paints XP's Details header into `fb` at `r` (`x0`: where the first column starts after
 /// scrolling, window pixels); `hot`, `pressed`: the column under the pointer, held down; `sorted`:
 /// the column and whether descending.

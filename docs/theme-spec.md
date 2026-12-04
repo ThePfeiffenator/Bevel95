@@ -2114,6 +2114,25 @@ Drawn by `core::folder::xp_bar`; window rows (XP's, the frame's 30 included), 80
 - 2000: Paint's own tool buttons and color wells have black dark edges (MFC's), the workspace's client edge and
   Windows' scroll bars 2000's 404040; the canvas handles 0A246A; the status bar's words 1 left and 1 up of 98's.
 
+## Paint, Windows XP (measured 2026-12-04 on the existing captures `winxp-truecolor-paint-*`; `core/tests/paint_looks.rs`)
+
+- The tool box 56 wide (98's 57), so the workspace starts one pixel further left; its etched lines as 98's.
+- The tool buttons 25 x 25 at the tool box's (3, 5) + 25 per column and row (98's (4, 0)): flat, only the picture
+  (at the button's (4, 4), one further right and down while chosen or held); the chosen tool in Luna's toolbar
+  button "checked" state (the rebar's `xp/folder-button` state 4, margins 4: a 7A98AF rounded line, white inside),
+  under the pointer the hot state, held the pressed state.
+- The options box at the tool box's (7, 210), 42 x 66 (98's (8, 203), 41 x 66); its choices keep 98's places from
+  its right edge (PROVISIONAL: no tool's options were captured under XP).
+- The color wells' dark inner edge black (MFC's), as 2000's, not XP's 716F64; the current-colors box the same.
+- The thirteenth palette color is 8000FF (98's and 2000's 4000FF).
+- Scroll bars Luna's, 17 wide (the corner 17 x 17, Luna's face).
+- The status bar Luna's (StatusBackground, the grip at its end unless maximized); a divider (StatusPane, 3 wide,
+  its first column see-through) 3 pixels before the right end of each pane that ends inside the bar, the last too
+  (maximized: at x 797); the first pane's words from x + 2, 6 rows down, Tahoma 8 black, cut 2 pixels into the
+  divider ("Men" ends at x 208 in the first window).
+- XP's flat menus' check mark: its left 7 pixels from the menu's left edge, 6 rows down its 17-row entry (also
+  Minesweeper's Game menu); a greyed entry's check ACA899.
+
 ## Notepad, Windows 95, 2000 and XP (measured 2026-12-03 on the existing captures, `private/probes/notepad/notes.md` section 8; equal to them: `core/tests/notepad_looks.rs`)
 
 - 95: 98's window, menu bar, letters, scroll bars and Find exactly; the caption picture icon group 2's 16x16 4-bit

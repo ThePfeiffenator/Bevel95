@@ -11657,11 +11657,44 @@ Each classic look now shows its own Windows' Paint (`PaintWindow::edition`, the 
   status bar's words: 2000's Tahoma as stored differs in a few letters, and the grip) and maximized 464 of 457,600. 95's
   maximized capture shows the window's frame on the screen (its maximized window is not Bevel95's): not compared.
 - Golden pictures `win95-paint-look`, `win2000-paint-look` (`core/tests/looks_golden.rs`).
-- **XP's Paint is not done** (it stays hidden under the XP style): its tool buttons are XP's flat toolbar buttons (the
-  chosen one in Luna's checked frame, no raised edges), no etched line under the menu bar, the tool box and workspace
-  one pixel further left, XP's scroll bars and status bar, File's From Scanner or Camera... and Set As Background (the
-  menus are in already, `menus::rows_in`), the first window 275 x 410 (`first_window`): 19,062 of 112,750 pixels
-  differ today (`paint_looks.rs`). The next step, in private/todo.md.
+- **XP's Paint** was left for the next step then (19,062 of 112,750 pixels differed); built on 2026-12-04, the next
+  section.
+
+## Paint in the XP look (2026-12-04)
+
+XP's MSPAINT.EXE 5.1 is 98's program with XP's frame, scroll bars, status bar and flat menus, its own parts drawn in
+XP's colours (`private/probes/paint/notes.md` section 12; no PC started: every capture existed). Under the XP style
+Paint is XP's (`Edition::WinXp`, `Layout::xp`), and it is listed where XP kept it, All Programs > Accessories > Paint
+(`programs::later_place`), with XP's glass-and-brushes picture (`xp_icons::XpIcon::Paint`, already cut); Quick Search
+finds it. Under the 7 style it stays out.
+
+**What differs from 2000's Paint, all built** (`core/tests/paint_looks.rs`; measured values in theme-spec.md, "Paint,
+Windows XP"):
+- the tool buttons are XP's flat toolbar buttons: only the picture, the chosen tool in Luna's toolbar "checked" frame
+  (the folder rebar's button picture, state 4), under the pointer the hot frame, held the pressed one; the grid one
+  pixel left and five lower; the tool box one pixel narrower (the workspace one further left); the options box seven
+  lower and its edge one wider to the left;
+- Luna's scroll bars (17 wide, as Notepad's), Luna's status bar with its dividers (`xp_files::paint_status_back`,
+  `paint_status_divider`, shared with the folder windows) and the words cut into the divider as XP cut them;
+- the color wells keep MFC's black dark edge (as 2000's), and the thirteenth color is 8000FF (`paint_app::palette`);
+- the menus (`menus::rows_in`, built on 2026-12-03) were already XP's; two repairs from the comparison: View > Text
+  Toolbar keeps its grey tick while grey (XP's; 98's shows none), and Edit > Paste is grey while the clipboard holds
+  no picture and Paint has copied nothing (`PaintWindow::clipboard_has_picture`, set by the Windows side before a menu
+  opens, `winkit::clipboard::has_picture`; every look, as each Paint did; the golden pictures keep the old default).
+- **XP's flat menus' check mark** (every Bevel95 menu under the XP style): one pixel further left and one row lower than
+  assumed until now (`theme::WINXP_MENUS.popup.check_x` 4, `paint::paint_menu`), measured on Paint's View menu and
+  Minesweeper's Game menu; a greyed entry's check is ACA899. No earlier golden picture showed a check under XP.
+
+**Against the captures**: the first window (275 x 410) **162 of 112,750** pixels differ, all outside the client area:
+the 24 corner pixels (the desktop shows there) and the caption's picture and words (one level of alpha rounding, as
+Notepad's); maximized 149 of 434,328 (XP's security balloon over the bottom right left out). Menus: File, View,
+Image, Colors and Help 0 pixels; Edit 4 of 27,081. Golden pictures new: `winxp-paint-look`, `winxp-paint-menu-view`
+(`core/tests/looks_golden.rs`); every other golden picture byte-identical.
+
+**Left out** (function only, as for 95 and 2000): XP's Save As and Open kinds (JPEG, GIF, TIFF, PNG through GDI+;
+Windows' own file windows are used), From Scanner or Camera (grey, as XP showed it without a device), Set As
+Background behaves as Set As Wallpaper. PROVISIONAL: the options box's choices under XP (not captured), the words'
+place in the status bar's second and third panes (4 after the divider, as XP's Notepad).
 
 ## Outlook Express (the look, over a play mailbox) (2026-12-01; the owner: "outlook (basics only; i have an idea about how to power the mail stuff)")
 

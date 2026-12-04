@@ -1374,7 +1374,10 @@ fn paint_menu_with(fb: &mut Framebuffer, theme: &Theme, fonts: &Fonts, menu: &Me
                 fb.fill(r, c.menu_highlight);
             }
             if let Some(mk) = e.mark {
-                mark(fb, mk, Rect::new(r.x, r.y, p.text_x, r.h), p.check_x, color);
+                // XP's flat menus put the mark one row lower than the middle, and grey it with its
+                // greyed entry (Paint's View > Text Toolbar, Minesweeper's Game menu on the owner's XP).
+                let (dy, ink) = if flat { (1, if e.disabled { XP_MENU_LINE } else { color }) } else { (0, color) };
+                mark(fb, mk, Rect::new(r.x, r.y + dy, p.text_x, r.h), p.check_x, ink);
             }
             if let Some(g) = e.glyph {
                 let (gx, gy) = if menu.system_bitmaps { (r.x - 2, r.y + 1) } else { (r.x, r.y) };

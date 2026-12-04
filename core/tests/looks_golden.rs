@@ -82,14 +82,38 @@ fn notepad(era: Era, xp: bool, text: Option<&str>, status: bool) -> Framebuffer 
     painted(&mut w, era, xp)
 }
 
-/// Paint at its first start in `era` (95: the 800 x 600 picture of 95's screen).
-fn paint(era: Era, picture: (i32, i32)) -> Framebuffer {
+/// Paint at its first start in `era` (95: the 800 x 600 picture of 95's screen; `xp`: XP's Paint).
+fn paint(era: Era, xp: bool, picture: (i32, i32)) -> Framebuffer {
     let mut w = bevel_core::paint_app::PaintWindow::new(era, picture);
-    w.set_look(era, false);
-    let (r, b, _) = look(era, false);
+    w.set_look(era, xp);
+    let (r, b, _) = look(era, xp);
     w.layout(&Fonts { regular: &r, bold: &b });
     w.set_size(bevel_core::paint_app::first_window(w.edition), false);
-    painted(&mut w, era, false)
+    painted(&mut w, era, xp)
+}
+
+/// XP's Paint maximized on XP's 800 x 600 screen, View's menu open over it as the keyboard opens it
+/// (`winxp-truecolor-paint-menu-v`; the clipboard empty).
+fn paint_xp_menu() -> Framebuffer {
+    use bevel_core::paint::{self, MenuStyle};
+    let (r, b, _) = look(Era::Win2000, true);
+    let fonts = Fonts { regular: &r, bold: &b };
+    let mut w = bevel_core::paint_app::PaintWindow::new(Era::Win2000, (400, 300));
+    w.set_look(Era::Win2000, true);
+    w.layout(&fonts);
+    w.set_size((800, 562), true);
+    w.clipboard_has_picture = false;
+    w.reached_by_keyboard(true);
+    w.show_menu(Some(2));
+    let mut fb = painted(&mut w, Era::Win2000, true);
+    let m = w.rows_menu(&w.menu_rows(2));
+    let theme = &bevel_core::theme::WINXP_MENUS;
+    let l = paint::layout_menu(theme, &fonts, &m, MenuStyle::Popup, 600);
+    let mut menu = Framebuffer::new(l.width, l.height, 0);
+    paint::paint_menu(&mut menu, theme, &fonts, &m, MenuStyle::Popup, &l);
+    let at = w.title_rect(2).map_or((0, 0), |t| (t.x, t.bottom() + 8));
+    fb.blit(&menu, at.0, at.1);
+    fb
 }
 
 fn goldens() -> Vec<(String, Framebuffer)> {
@@ -104,8 +128,10 @@ fn goldens() -> Vec<(String, Framebuffer)> {
         ("winxp-notepad".into(), notepad(Era::Win2000, true, Some(TYPED), false)),
         ("winxp-notepad-status-bar".into(), notepad(Era::Win2000, true, Some(TYPED), true)),
         ("winxp-notepad-goto".into(), painted(&mut GoToDialog::new(Era::Win2000, true, 1), Era::Win2000, true)),
-        ("win95-paint-look".into(), paint(Era::Win95, (800, 600))),
-        ("win2000-paint-look".into(), paint(Era::Win2000, (400, 300))),
+        ("win95-paint-look".into(), paint(Era::Win95, false, (800, 600))),
+        ("win2000-paint-look".into(), paint(Era::Win2000, false, (400, 300))),
+        ("winxp-paint-look".into(), paint(Era::Win2000, true, (400, 300))),
+        ("winxp-paint-menu-view".into(), paint_xp_menu()),
     ]
 }
 

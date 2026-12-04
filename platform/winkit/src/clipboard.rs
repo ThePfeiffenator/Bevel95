@@ -83,6 +83,13 @@ pub fn has_text() -> bool {
     !IN_TESTS && unsafe { IsClipboardFormatAvailable(u32::from(CF_UNICODETEXT)) } != 0
 }
 
+/// Whether the clipboard holds a picture (CF_DIB, which Windows also offers for another program's
+/// CF_BITMAP; Paint's Edit menu greys Paste when not).
+pub fn has_picture() -> bool {
+    // SAFETY: a plain query.
+    !IN_TESTS && unsafe { IsClipboardFormatAvailable(u32::from(CF_DIB)) } != 0
+}
+
 /// Puts `text` on the clipboard for window `owner` (Cut, Copy). False: not done (logged by name).
 pub fn set_text(owner: HWND, text: &str) -> bool {
     let bytes: Vec<u8> = text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
