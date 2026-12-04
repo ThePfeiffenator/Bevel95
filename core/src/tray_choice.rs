@@ -491,7 +491,7 @@ mod tests {
         assert_ne!(program_key(r"C:\Program Files\WindowsApps\Microsoft.Chat_1.2.3.0_x64__0000000000000\App\Chat.exe"), program_key(old));
         assert_ne!(program_key(r"C:\Program Files\WindowsApps\Microsoft.Chat_1.2.3.0_x64__8wekyb3d8bbwe\App\Helper.exe"), program_key(old));
         // A folder called WindowsApps that does not hold a package: an ordinary path.
-        assert_eq!(program_key(r"C:\Users\A\AppData\Local\Microsoft\WindowsApps\winget.exe"), r"c:\users\a\appdata\local\microsoft\windowsapps\winget.exe");
+        assert_eq!(program_key(r"C:\Users\someone\AppData\Local\Microsoft\WindowsApps\winget.exe"), r"c:\users\someone\appdata\local\microsoft\windowsapps\winget.exe");
         assert!(has_version(old) && !has_version(r"C:\Programs\Chat\chat.exe"));
         assert_eq!(package_family("Microsoft.Chat_1.2.3.0_x64__8wekyb3d8bbwe").as_deref(), Some("Microsoft.Chat_8wekyb3d8bbwe"));
         assert_eq!(package_family("Microsoft.Chat_x64__8wekyb3d8bbwe"), None);
@@ -500,9 +500,9 @@ mod tests {
     #[test]
     fn a_version_folder_does_not_make_a_new_program() {
         // Squirrel's installs (Discord, Slack, GitHub Desktop) and version folders like Chrome's.
-        let a = r"C:\Users\A\AppData\Local\Discord\app-1.0.9010\Discord.exe";
-        let b = r"C:\Users\A\AppData\Local\Discord\app-1.0.9011\Discord.exe";
-        assert_eq!(program_key(a), r"c:\users\a\appdata\local\discord\*\discord.exe");
+        let a = r"C:\Users\someone\AppData\Local\Discord\app-1.0.9010\Discord.exe";
+        let b = r"C:\Users\someone\AppData\Local\Discord\app-1.0.9011\Discord.exe";
+        assert_eq!(program_key(a), r"c:\users\someone\appdata\local\discord\*\discord.exe");
         assert_eq!(Identity::new(a, [0; 16], 1), Identity::new(b, [0; 16], 1));
         assert_eq!(program_key(r"C:\Apps\Tool\120.0.6099.71\tool.exe"), r"c:\apps\tool\*\tool.exe");
         assert_eq!(program_key(r"C:\Apps\Tool\v2.3\tool.exe"), r"c:\apps\tool\*\tool.exe");
@@ -517,8 +517,8 @@ mod tests {
 
     #[test]
     fn past_rows_go_only_when_their_program_file_is_gone() {
-        let old = r"C:\Users\A\AppData\Local\Discord\app-1.0.9010\Discord.exe";
-        let new = r"C:\Users\A\AppData\Local\Discord\app-1.0.9011\Discord.exe";
+        let old = r"C:\Users\someone\AppData\Local\Discord\app-1.0.9010\Discord.exe";
+        let new = r"C:\Users\someone\AppData\Local\Discord\app-1.0.9011\Discord.exe";
         let mut c = Choices::default();
         c.set(&Identity::new(old, [0; 16], 1), "Discord", Choice::Show);
         c.set(&Identity::new(r"C:\Gone\gone.exe", [0; 16], 1), "Gone", Choice::Hide);
