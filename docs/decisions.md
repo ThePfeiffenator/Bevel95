@@ -5322,6 +5322,32 @@ it, but write nothing).
   (on disk).
 - **Not built (todo)**: dropping on a program, dragging drives and the look's own icons out of their window, the drag picture over
   the taskbar, Windows' tooltip-like "Move/Copy" text of today's Explorer (never in 95 to 2000).
+- **Undo Move and Undo Rename carry a proof (2026-12-03, an outside audit)**: before, Undo of a rename or a
+  move checked only that the names fit, so a file another program had put under the new name meanwhile was
+  renamed or moved back in its place. Now each moved or renamed item is recorded with the same kind of
+  `Proof` as a copy (`core::drag::Moved`: now, was, proof; a file's size and time of change, a folder's
+  number of items, total size and newest change), read off the disk right after the operation
+  (`Moved::proven` with `undo::proof_of`, in `file_ops::move_recorded_with` and `rename_recorded`). Undo
+  (`undo::possible_with`, asked on Undo's own thread right before the work) refuses the step with the look's
+  existing "cannot be undone" message (`undo_failed`) unless every item there is still exactly like its proof
+  (`Step::items_unchanged`). This is stricter than Windows: a renamed file edited afterwards (another time of
+  change) cannot be renamed back by Undo, nor a moved folder whose contents changed; the rule "it takes back
+  only what it can prove" decides. `undo.txt` is now format 3 (`bevel95 undo 3`: a move per item and a rename
+  as now, was, kind, items, bytes, newest; "none 0 0 0" without a proof). **A list of format 2** (written by
+  earlier versions) still loads: its copies and deletes as before; its moves and renames without a proof keep
+  their place on the list (dropping them would let Undo reach past them to an older step) and are refused
+  when Undo comes to them, so one Undo of such a step shows the message and takes it off, after which the
+  older steps are reached as usual. An older program still running after an update reads a format-3 list as
+  empty (an unknown header): it never reaches past anything. Tests: `drag::tests::moves_and_renames_carry_their_proof`,
+  `undo::tests::undo_refuses_an_item_swapped_since` (on scratch files: renamed, swapped from outside,
+  refused; a moved folder changed inside, refused; unswapped, renamed back), `file_ops::tests` (the steps
+  recorded with their proofs). **Tried live** (`private/probes/undo-proof/live.ps1`: a scratch copy of this
+  build's folders.exe with its own data folder, test items only, commands by `Bevel95.Folders.TestCommand`):
+  a file renamed in the window (undo.txt: format 3, the rename with a file proof), then replaced from
+  outside by another file under the new name: Undo showed 95's "Error Renaming File / Cannot rename file:
+  File system error (1026)." (photographed), both names as they were, the step taken off; a second file
+  renamed and left alone: Undo renamed it back. Not tried live: Undo Move after a swap (by the test), a
+  format-2 list left by an earlier version (by the test).
 ## File jobs outlive their window (2026-11-18, the safety review)
 - **Why**: a copy or move runs on a thread nobody waited for, so folders.exe, which ends with
   its last window, and the bar on Exit, Restart, `--restore`, Setup's Update and Remove and

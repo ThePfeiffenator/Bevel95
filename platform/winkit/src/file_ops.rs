@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 
 use bevel_core::desktop::ItemKind;
-use bevel_core::drag::{Effect, Planned, Recorded, Step};
+use bevel_core::drag::{Effect, Moved, Planned, Recorded, Step};
 use bevel_core::desktop_icons::System;
 use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_FILE_EXISTS, GlobalFree, HANDLE, HGLOBAL, HWND};
 use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_NORMAL;
@@ -394,7 +394,10 @@ fn move_recorded_with(from: &[&Path], dir: &Path, op: impl FnOnce() -> Result<bo
     if pairs.len() < plan.len() {
         log(&format!("a move: {} of {} item(s) recorded for Undo (the others merged, replaced or did not go)", pairs.len(), plan.len()));
     }
-    (r, recorded(&plan, (!pairs.is_empty()).then_some(Step::Move(pairs))))
+    // Each with what it is like now, right after the move: Undo takes back only the same item
+    // (an outside audit of 2026-12-03).
+    let moved: Vec<Moved> = pairs.into_iter().map(|(now, was)| Moved::proven(now, was, crate::undo::proof_of)).collect();
+    (r, recorded(&plan, (!moved.is_empty()).then_some(Step::Move(moved))))
 }
 
 /// What an operation planned as `plan` leaves for Undo (`bevel_core::drag::recorded`): a place
@@ -411,7 +414,7 @@ fn recorded(plan: &[Planned], step: Option<Step>) -> Recorded {
 /// The paths a step made (the new icons a drop selects).
 fn made_by(r: &Recorded) -> Vec<String> {
     match r {
-        Recorded::Step(Step::Move(pairs)) => pairs.iter().map(|p| p.0.clone()).collect(),
+        Recorded::Step(Step::Move(moved)) => moved.iter().map(|m| m.now.clone()).collect(),
         Recorded::Step(Step::Copy(made)) => made.iter().map(|m| m.path.clone()).collect(),
         _ => Vec::new(),
     }
@@ -537,16 +540,19 @@ fn rename_recorded(old: &Path, new: &Path, op: impl FnOnce() -> Result<bool, i32
     let new_free_before = free_now(&n);
     let r = op();
     let file_name = |p: &Path| p.file_name().map(|x| x.to_string_lossy().into_owned());
+    // The step with what the item is like right after the rename: Undo renames back only the same
+    // item (an outside audit of 2026-12-03).
+    let step = |n: String, o: String| Recorded::Step(Step::Rename(Moved::proven(n, o, crate::undo::proof_of)));
     let left = if o == n {
         Recorded::Nothing
     } else if case_only {
         match name_on_disk(old) {
-            Some(on_disk) if Some(&on_disk) == file_name(new).as_ref() => Recorded::Step(Step::Rename(n, o)),
+            Some(on_disk) if Some(&on_disk) == file_name(new).as_ref() => step(n, o),
             Some(on_disk) if Some(&on_disk) == file_name(old).as_ref() => Recorded::Nothing,
             _ => Recorded::Unproven,
         }
     } else if new_free_before && taken(&n) && free_now(&o) {
-        Recorded::Step(Step::Rename(n, o))
+        step(n, o)
     } else if taken(&o) && (if new_free_before { free_now(&n) } else { taken(&n) }) {
         Recorded::Nothing
     } else {
@@ -1485,7 +1491,10 @@ mod tests {
             std::fs::rename(&old, &new).unwrap();
             Err(FAILED)
         });
-        assert_eq!(left, Recorded::Step(Step::Rename(s(&new), s(&old))));
+        // With the proof of the renamed file, read right after (an outside audit of 2026-12-03).
+        let proven = |now: &Path, was: &Path| Moved { now: s(now), was: s(was), proof: crate::undo::proof_of(&s(now)) };
+        assert_eq!(left, Recorded::Step(Step::Rename(proven(&new, &old))));
+        assert!(proven(&new, &old).proof.is_some_and(|p| !p.folder && p.bytes == "Bevel95 test ren a.txt".len() as u64));
         let (_, left) = rename_recorded(&new, &old, || Err(FAILED));
         assert_eq!(left, Recorded::Nothing);
         // Only the case of letters, then an error.
@@ -1494,7 +1503,7 @@ mod tests {
             std::fs::rename(&new, &lower).unwrap();
             Err(FAILED)
         });
-        assert_eq!(left, Recorded::Step(Step::Rename(s(&lower), s(&new))));
+        assert_eq!(left, Recorded::Step(Step::Rename(proven(&lower, &new))));
         // Move (Paste after Cut, a drop's move): one of two went, then the error.
         let into = dir.join("Bevel95 test into");
         std::fs::create_dir_all(&into).unwrap();
@@ -1503,7 +1512,7 @@ mod tests {
             std::fs::rename(&m1, into.join("Bevel95 test mv a.txt")).unwrap();
             Err(FAILED)
         });
-        assert_eq!(left, Recorded::Step(Step::Move(vec![(s(&into.join("Bevel95 test mv a.txt")), s(&m1))])));
+        assert_eq!(left, Recorded::Step(Step::Move(vec![proven(&into.join("Bevel95 test mv a.txt"), &m1)])));
         // Copy (Paste after Copy, a drop's copy): one of two made, then the error.
         let (c1, c2) = (file("Bevel95 test cp a.txt"), file("Bevel95 test cp b.txt"));
         let (_, left) = copy_into_with(&[&c1, &c2], &into, |_| {

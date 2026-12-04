@@ -590,14 +590,29 @@ pub fn proof_of(path: &str) -> Option<Proof> {
 }
 
 /// Whether `step` can be taken back as things are on the disk now (Delete is checked against
-/// the Recycle Bin when it is carried out).
+/// the Recycle Bin when it is carried out). A moved or renamed item must still be the one the
+/// operation left there (its proof, read right after, equals what is there now: an outside audit of
+/// 2026-12-03); a step without a proof (an `undo.txt` of format 2) cannot be proven and is refused.
 pub fn possible(step: &Step) -> bool {
-    match step {
-        Step::Move(pairs) => !pairs.is_empty() && pairs.iter().all(|(now, was)| exists(now) && !exists(was)),
-        Step::Rename(now, was) => exists(now) && (!exists(was) || now.eq_ignore_ascii_case(was)),
+    possible_with(step, proof_of)
+}
+
+/// `possible`, with `proof` reading what an item is like now.
+fn possible_with(step: &Step, proof: impl Fn(&str) -> Option<Proof>) -> bool {
+    let places = match step {
+        Step::Move(moved) => !moved.is_empty() && moved.iter().all(|m| exists(&m.now) && !exists(&m.was)),
+        Step::Rename(m) => exists(&m.now) && (!exists(&m.was) || m.now.eq_ignore_ascii_case(&m.was)),
         Step::Copy(made) => made.iter().any(|m| exists(&m.path)),
         Step::Delete(was, ..) => !was.is_empty() && was.iter().all(|p| !exists(p)),
+    };
+    if !places {
+        return false;
     }
+    if !step.items_unchanged(proof) {
+        log(&format!("Undo {}: an item there now is not the one the operation left (changed or put there since, or no proof kept)", step.word()));
+        return false;
+    }
+    true
 }
 
 /// What Undo does for a step that can be taken back: the work, on a thread of its own.
@@ -723,7 +738,7 @@ fn undo_at(path: &Path, mark: &str, proof: impl Fn(&str) -> Option<Proof>, only_
         // The list could not be saved without the step: it is not carried out.
         Taken::NotSaved(step) => return step.map(Plan::Failed),
     };
-    if !possible(&step) {
+    if !possible_with(&step, &proof) {
         log(&format!("Undo {}: cannot be done (an item is gone or its old place is taken)", step.word()));
         return Some(Plan::Failed(step));
     }
@@ -776,9 +791,9 @@ pub(crate) fn delete_copies(take: Vec<Made>, any_left: bool, mut asking: Asking)
 fn taken_back(step: &Step) -> bool {
     let (free, there) = (file_ops::free_now, file_ops::taken);
     match step {
-        Step::Move(pairs) => pairs.iter().all(|(now, was)| free(now) && there(was)),
-        Step::Rename(now, was) if now.eq_ignore_ascii_case(was) => file_ops::name_on_disk(Path::new(was)).as_deref() == Path::new(was).file_name().and_then(|n| n.to_str()),
-        Step::Rename(now, was) => free(now) && there(was),
+        Step::Move(moved) => moved.iter().all(|m| free(&m.now) && there(&m.was)),
+        Step::Rename(m) if m.now.eq_ignore_ascii_case(&m.was) => file_ops::name_on_disk(Path::new(&m.was)).as_deref() == Path::new(&m.was).file_name().and_then(|n| n.to_str()),
+        Step::Rename(m) => free(&m.now) && there(&m.was),
         Step::Delete(was, ..) => was.iter().all(|p| there(p)),
         Step::Copy(made) => made.iter().all(|m| free(&m.path)),
     }
@@ -798,14 +813,14 @@ fn parent_of(p: &str) -> Option<PathBuf> {
 
 fn carry_out(path: &Path, step: Step) {
     match &step {
-        Step::Move(pairs) => {
+        Step::Move(moved) => {
             // Back into each one's old folder, folder by folder.
             let mut groups: Vec<(PathBuf, Vec<PathBuf>)> = Vec::new();
-            for (now, was) in pairs {
-                let Some(dir) = parent_of(was) else { continue };
+            for m in moved {
+                let Some(dir) = parent_of(&m.was) else { continue };
                 match groups.iter_mut().find(|(d, _)| d == &dir) {
-                    Some((_, list)) => list.push(PathBuf::from(now)),
-                    None => groups.push((dir, vec![PathBuf::from(now)])),
+                    Some((_, list)) => list.push(PathBuf::from(&m.now)),
+                    None => groups.push((dir, vec![PathBuf::from(&m.now)])),
                 }
             }
             for (dir, items) in groups {
@@ -813,7 +828,7 @@ fn carry_out(path: &Path, step: Step) {
                 file_ops::report("Undo Move", file_ops::move_into(&from, &dir));
             }
         }
-        Step::Rename(now, was) => file_ops::report("Undo Rename", file_ops::rename_path(Path::new(now), Path::new(was))),
+        Step::Rename(m) => file_ops::report("Undo Rename", file_ops::rename_path(Path::new(&m.now), Path::new(&m.was))),
         Step::Delete(was, from, until) => restore(was, *from, *until),
         Step::Copy(_) => {}
     }
@@ -1001,6 +1016,7 @@ fn record_of(item: &str) -> Option<(String, u64)> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use bevel_core::drag::Moved;
 
     #[test]
     fn recycle_bin_records_give_the_path_and_the_time() {
@@ -1019,11 +1035,51 @@ pub(crate) mod tests {
     #[test]
     fn steps_that_cannot_be_taken_back() {
         let gone = "C:\\no such folder\\Bevel95 test gone.txt".to_string();
-        assert!(!possible(&Step::Move(vec![(gone.clone(), "C:\\x.txt".into())])));
+        assert!(!possible(&Step::moved_unproven(vec![(gone.clone(), "C:\\x.txt".into())])));
         assert!(!possible(&Step::Copy(vec![Made { path: gone.clone(), proof: Proof::default() }])));
-        assert!(!possible(&Step::Rename(gone.clone(), "C:\\y.txt".into())));
+        assert!(!possible(&Step::renamed_unproven(gone.clone(), "C:\\y.txt".into())));
         let here = std::env::current_exe().unwrap().to_string_lossy().into_owned();
         assert!(!possible(&Step::Delete(vec![here], 0, 0)), "something is at the old place");
+    }
+
+    /// An outside audit of 2026-12-03: Undo of a rename or a move takes back only the item the
+    /// operation left there. A file renamed, then replaced by another program with another file of
+    /// the same name: Undo refuses. Unswapped, it is renamed back. A step without a proof (an older
+    /// undo.txt) is refused although the names fit.
+    #[test]
+    fn undo_refuses_an_item_swapped_since() {
+        let dir = scratch3("swapped since");
+        let s = |p: &Path| p.to_string_lossy().into_owned();
+        let (was, now) = (dir.join("Bevel95 test swap a.txt"), dir.join("Bevel95 test swap b.txt"));
+        std::fs::write(&was, b"the person's own words").unwrap();
+        std::fs::rename(&was, &now).unwrap();
+        let step = Step::Rename(Moved::proven(s(&now), s(&was), proof_of));
+        assert!(possible(&step), "as the rename left it");
+        assert!(!possible(&Step::renamed_unproven(s(&now), s(&was))), "no proof: refused");
+        // Another program puts another file under the new name.
+        std::fs::remove_file(&now).unwrap();
+        std::fs::write(&now, b"something else entirely, longer").unwrap();
+        assert!(!possible(&step), "a replacement is never renamed back");
+        // A move the same way: the folder moved, then one file inside it changed.
+        let (from, into) = (dir.join("Bevel95 test swap folder"), dir.join("Bevel95 test swap into"));
+        std::fs::create_dir_all(&from).unwrap();
+        std::fs::create_dir_all(&into).unwrap();
+        std::fs::write(from.join("Bevel95 test inside.txt"), b"x").unwrap();
+        let moved_to = into.join("Bevel95 test swap folder");
+        std::fs::rename(&from, &moved_to).unwrap();
+        let mv = Step::Move(vec![Moved::proven(s(&moved_to), s(&from), proof_of)]);
+        assert!(possible(&mv));
+        std::fs::write(moved_to.join("Bevel95 test inside.txt"), b"xyz").unwrap();
+        assert!(!possible(&mv), "changed since the move: refused");
+        // Unswapped: carried out, renamed back.
+        let (was2, now2) = (dir.join("Bevel95 test keep a.txt"), dir.join("Bevel95 test keep b.txt"));
+        std::fs::write(&was2, b"kept").unwrap();
+        std::fs::rename(&was2, &now2).unwrap();
+        let step = Step::Rename(Moved::proven(s(&now2), s(&was2), proof_of));
+        assert!(possible(&step));
+        carry_out(&dir.join("undo.txt"), step);
+        assert!(was2.exists() && !now2.exists(), "renamed back");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1069,7 +1125,7 @@ pub(crate) mod tests {
     }
 
     fn rename(n: &str) -> Step {
-        Step::Rename(format!("C:\\t\\Bevel95 test {n} b"), format!("C:\\t\\Bevel95 test {n} a"))
+        Step::renamed_unproven(format!("C:\\t\\Bevel95 test {n} b"), format!("C:\\t\\Bevel95 test {n} a"))
     }
 
     /// An outside review of 2026-11-18: a failed save of the list was logged and the list went on
@@ -1328,7 +1384,7 @@ pub(crate) mod tests {
         std::fs::write(&a_now, b"a").unwrap();
         std::fs::write(&b_now, b"b").unwrap();
         let (a_was, b_was) = (dir.join("Bevel95 test a.txt"), dir.join("Bevel95 test b.txt"));
-        let step = Step::Move(vec![(s(&a_now), s(&a_was)), (s(&b_now), s(&b_was))]);
+        let step = Step::moved_unproven(vec![(s(&a_now), s(&a_was)), (s(&b_now), s(&b_was))]);
         assert_eq!(after_undo(&step), Recorded::Unproven, "nothing went back");
         std::fs::rename(&a_now, &a_was).unwrap();
         assert_eq!(after_undo(&step), Recorded::Unproven, "one of two went back");
@@ -1339,7 +1395,7 @@ pub(crate) mod tests {
             Made { path: s(&dir.join("Bevel95 test gone.txt")), proof: Proof::default() },
         ]);
         assert_eq!(after_undo(&copies), Recorded::Unproven, "a copy still there");
-        let rename = Step::Rename(s(&b_was), s(&dir.join("Bevel95 test c.txt")));
+        let rename = Step::renamed_unproven(s(&b_was), s(&dir.join("Bevel95 test c.txt")));
         assert_eq!(after_undo(&rename), Recorded::Unproven, "not renamed back");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1352,7 +1408,7 @@ pub(crate) mod tests {
             let path = path.clone();
             std::thread::spawn(move || {
                 for i in 0..20 {
-                    let step = Step::Rename(format!("C:\\t\\{who} {i} b"), format!("C:\\t\\{who} {i} a"));
+                    let step = Step::renamed_unproven(format!("C:\\t\\{who} {i} b"), format!("C:\\t\\{who} {i} a"));
                     change(&path, |list| {
                         list.steps.push(step);
                         ((), true)
@@ -1365,7 +1421,7 @@ pub(crate) mod tests {
         a.join().unwrap();
         b.join().unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.starts_with("bevel95 undo 2\n"), "a whole file");
+        assert!(text.starts_with("bevel95 undo 3\n"), "a whole file");
         let list = UndoList::parse(&text);
         assert_eq!(list.steps.len(), 40, "all 40 steps are in the list");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no temporary file is left");
@@ -1381,8 +1437,8 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("undo.txt");
-        let theirs = Step::Rename("C:\\Users\\someone\\Taxes 2026".into(), "C:\\Users\\someone\\Taxes".into());
-        let test = Step::Rename("C:\\t\\Bevel95 test b".into(), "C:\\t\\Bevel95 test a".into());
+        let theirs = Step::renamed_unproven("C:\\Users\\someone\\Taxes 2026".into(), "C:\\Users\\someone\\Taxes".into());
+        let test = Step::renamed_unproven("C:\\t\\Bevel95 test b".into(), "C:\\t\\Bevel95 test a".into());
         for step in [test.clone(), theirs.clone()] {
             change(&path, |list| {
                 list.steps.push(step);
@@ -1405,7 +1461,7 @@ pub(crate) mod tests {
         std::fs::write(&path, &utf16).unwrap();
         let seen = change(&path, |list| {
             let seen = list.steps.len();
-            list.steps.push(Step::Rename("C:\\t\\b".into(), "C:\\t\\a".into()));
+            list.steps.push(Step::renamed_unproven("C:\\t\\b".into(), "C:\\t\\a".into()));
             (seen, true)
         });
         assert_eq!(seen, None, "the change was not made");
@@ -1414,7 +1470,7 @@ pub(crate) mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), utf16, "and leaves it as it was");
         // An operation's step cannot be saved into it: the list is emptied (an outside review of
         // 2026-11-18), so the older steps it may hold are never reached past the operation.
-        record_with(&path, Recorded::Step(Step::Rename("C:\\t\\d".into(), "C:\\t\\c".into())), write);
+        record_with(&path, Recorded::Step(Step::renamed_unproven("C:\\t\\d".into(), "C:\\t\\c".into())), write);
         assert!(!path.exists(), "removed");
         let _ = std::fs::remove_dir_all(&dir);
     }

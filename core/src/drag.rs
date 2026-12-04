@@ -184,12 +184,13 @@ pub fn drop_menu(era: Era, default: Effect, offered: &[Effect]) -> (Menu, Vec<Op
 /// the destination folder is ever looked at.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step {
-    /// Items moved: (where each is now, where it was).
-    Move(Vec<(String, String)>),
+    /// Items moved: where each is now, where it was, and what it was like right after the move.
+    Move(Vec<Moved>),
     /// Items copied: each copy made, with what it was like when made.
     Copy(Vec<Made>),
-    /// An item renamed: (its name now, its name before), whole paths.
-    Rename(String, String),
+    /// An item renamed: its name now, its name before (whole paths), and what it was like right
+    /// after the rename.
+    Rename(Moved),
     /// Items sent to the Recycle Bin: where they were, and the operation's start and end
     /// (seconds since 1970), so the Recycle Bin's own records of them can be told from older and
     /// newer ones of the same name.
@@ -223,6 +224,62 @@ impl Proof {
 pub struct Made {
     pub path: String,
     pub proof: Proof,
+}
+
+/// One item a move or a rename took somewhere Undo may take it back from: where it is now, where
+/// it was, and what it was like right after (`proof`, read off the disk once the operation was
+/// done). Undo takes it back only while the item there is still like that: if another program put
+/// something else in its place meanwhile, Undo would otherwise move or rename the replacement (an
+/// outside audit of 2026-12-03). `None`: a step from an `undo.txt` written before proofs were kept
+/// (format 2), or an item that could not be read right after: such a step cannot be proven and
+/// Undo refuses it (`undo_failed`), as an impossible step.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Moved {
+    pub now: String,
+    pub was: String,
+    pub proof: Option<Proof>,
+}
+
+impl Moved {
+    /// `now` and `was` with the proof `proof_of` reads of `now` (right after the operation).
+    pub fn proven(now: String, was: String, proof_of: impl Fn(&str) -> Option<Proof>) -> Moved {
+        let proof = proof_of(&now);
+        Moved { now, was, proof }
+    }
+
+    /// `now` and `was` without a proof (an older list's step; the tests' steps that are only shown).
+    pub fn unproven(now: impl Into<String>, was: impl Into<String>) -> Moved {
+        Moved { now: now.into(), was: was.into(), proof: None }
+    }
+
+    /// Whether the item at `now` is still the one the operation left there: its proof as it is now
+    /// (`now_proof`) equals the one read right after. Without a recorded proof: never.
+    pub fn still_there(&self, now_proof: Option<Proof>) -> bool {
+        self.proof.is_some() && now_proof == self.proof
+    }
+}
+
+impl Step {
+    /// A move's step of (now, was) pairs without proofs (an older list's; shown only).
+    pub fn moved_unproven(pairs: Vec<(String, String)>) -> Step {
+        Step::Move(pairs.into_iter().map(|(now, was)| Moved::unproven(now, was)).collect())
+    }
+
+    /// A rename's step without a proof (an older list's; shown only).
+    pub fn renamed_unproven(now: String, was: String) -> Step {
+        Step::Rename(Moved::unproven(now, was))
+    }
+
+    /// Whether every moved or renamed item of the step is still the one the operation left there
+    /// (`proof_of` reads each as it is now; see `Moved`). Copy and Delete have their own checks:
+    /// true.
+    pub fn items_unchanged(&self, proof_of: impl Fn(&str) -> Option<Proof>) -> bool {
+        match self {
+            Step::Move(moved) => moved.iter().all(|m| m.still_there(proof_of(&m.now))),
+            Step::Rename(m) => m.still_there(proof_of(&m.now)),
+            Step::Copy(_) | Step::Delete(..) => true,
+        }
+    }
 }
 
 /// One item of a move or a copy, decided before the operation: where it is, where it goes
@@ -363,9 +420,9 @@ impl Step {
     /// Every path the step names (where items are now and where they were).
     pub fn paths(&self) -> Vec<&str> {
         match self {
-            Step::Move(moves) => moves.iter().flat_map(|(now, was)| [now.as_str(), was.as_str()]).collect(),
+            Step::Move(moves) => moves.iter().flat_map(|m| [m.now.as_str(), m.was.as_str()]).collect(),
             Step::Copy(made) => made.iter().map(|m| m.path.as_str()).collect(),
-            Step::Rename(now, was) => vec![now.as_str(), was.as_str()],
+            Step::Rename(m) => vec![m.now.as_str(), m.was.as_str()],
             Step::Delete(paths, ..) => paths.iter().map(String::as_str).collect(),
         }
     }
@@ -403,21 +460,26 @@ impl Step {
             many => format!("{} items", many.len()),
         };
         match self {
-            Step::Move(pairs) => format!("Undo Move of {}", of(pairs.iter().map(|p| p.1.as_str()).collect())),
+            Step::Move(moved) => format!("Undo Move of {}", of(moved.iter().map(|m| m.was.as_str()).collect())),
             Step::Copy(made) => format!("Undo Copy of {}", of(made.iter().map(|m| m.path.as_str()).collect())),
-            Step::Rename(now, was) => format!("Undo Rename of '{}' to '{}'", name_of(was), name_of(now)),
+            Step::Rename(m) => format!("Undo Rename of '{}' to '{}'", name_of(&m.was), name_of(&m.now)),
             Step::Delete(was, ..) => format!("Undo Delete of {}", of(was.iter().map(String::as_str).collect())),
         }
     }
 
     /// One line of `undo.txt`: the kind, then the fields, tab-separated (no Windows file name holds
-    /// a tab). A copy: per copy its path, "file" or "folder", items, bytes and newest change.
+    /// a tab). A copy: per copy its path, "file" or "folder", items, bytes and newest change. A move
+    /// (per item) and a rename: now, was, then the proof the same way ("none" 0 0 0 without one).
     fn to_line(&self) -> String {
+        let proof = |p: &Option<Proof>| match p {
+            Some(p) => format!("{}\t{}\t{}\t{}", if p.folder { "folder" } else { "file" }, p.items, p.bytes, p.newest),
+            None => String::from("none\t0\t0\t0"),
+        };
         match self {
-            Step::Move(pairs) => {
+            Step::Move(moved) => {
                 let mut s = String::from("move");
-                for (now, was) in pairs {
-                    s.push_str(&format!("\t{now}\t{was}"));
+                for m in moved {
+                    s.push_str(&format!("\t{}\t{}\t{}", m.now, m.was, proof(&m.proof)));
                 }
                 s
             }
@@ -430,35 +492,48 @@ impl Step {
                 }
                 s
             }
-            Step::Rename(now, was) => format!("rename\t{now}\t{was}"),
+            Step::Rename(m) => format!("rename\t{}\t{}\t{}", m.now, m.was, proof(&m.proof)),
             Step::Delete(was, from, until) => {
                 std::iter::once(format!("delete\t{from}\t{until}")).chain(was.iter().cloned()).collect::<Vec<_>>().join("\t")
             }
         }
     }
 
-    fn from_line(line: &str) -> Option<Step> {
+    /// A step of a line in format `version` (2: moves and renames without proofs; 3: with them).
+    /// `None`: a line that is not one (the list then leaves it out).
+    fn from_line(line: &str, version: u32) -> Option<Step> {
         let mut f = line.split('\t');
         let kind = f.next()?;
         let rest: Vec<String> = f.map(str::to_string).collect();
+        // A proof's four fields: Some(None) for "none" (no proof), None when malformed.
+        let proof_of = |c: &[String]| -> Option<Option<Proof>> {
+            let folder = match c[0].as_str() {
+                "folder" => true,
+                "file" => false,
+                "none" => return Some(None),
+                _ => return None,
+            };
+            Some(Some(Proof { folder, items: c[1].parse().ok()?, bytes: c[2].parse().ok()?, newest: c[3].parse().ok()? }))
+        };
+        // Fields per moved item: now and was, then the proof's four from format 3 on.
+        let per = if version >= 3 { 6 } else { 2 };
+        let moved = |c: &[String]| -> Option<Moved> {
+            let proof = if version >= 3 { proof_of(&c[2..6])? } else { None };
+            Some(Moved { now: c[0].clone(), was: c[1].clone(), proof })
+        };
         let step = match kind {
-            "move" if !rest.is_empty() && rest.len().is_multiple_of(2) => {
-                Step::Move(rest.chunks(2).map(|c| (c[0].clone(), c[1].clone())).collect())
+            "move" if !rest.is_empty() && rest.len().is_multiple_of(per) => {
+                Step::Move(rest.chunks(per).map(moved).collect::<Option<Vec<Moved>>>()?)
             }
             "copy" if !rest.is_empty() && rest.len().is_multiple_of(5) => {
                 let mut made = Vec::new();
                 for c in rest.chunks(5) {
-                    let folder = match c[1].as_str() {
-                        "folder" => true,
-                        "file" => false,
-                        _ => return None,
-                    };
-                    let proof = Proof { folder, items: c[2].parse().ok()?, bytes: c[3].parse().ok()?, newest: c[4].parse().ok()? };
+                    let proof = proof_of(&c[1..5])??;
                     made.push(Made { path: c[0].clone(), proof });
                 }
                 Step::Copy(made)
             }
-            "rename" if rest.len() == 2 => Step::Rename(rest[0].clone(), rest[1].clone()),
+            "rename" if rest.len() == per => Step::Rename(moved(&rest)?),
             "delete" if rest.len() >= 3 => Step::Delete(rest[2..].to_vec(), rest[0].parse().ok()?, rest[1].parse().ok()?),
             _ => return None,
         };
@@ -466,9 +541,13 @@ impl Step {
     }
 }
 
-/// The first line of `undo.txt` in the format of 2026-11-17 (copies with their proof). A file
-/// without it is of the older format, whose steps cannot be proven: they are dropped.
-const UNDO_HEADER: &str = "bevel95 undo 2";
+/// The first line of `undo.txt` in the format of 2026-12-03 (moves and renames with their proof, as
+/// copies had since 2026-11-17). A file with the header of 2026-11-17 (`UNDO_HEADER_2`) still loads:
+/// its moves and renames come without a proof, stay on the list in their place (so Undo never
+/// reaches past them to an older step), and are refused when Undo comes to them. A file with
+/// neither header is of the oldest format, whose steps cannot be proven: they are dropped.
+const UNDO_HEADER: &str = "bevel95 undo 3";
+const UNDO_HEADER_2: &str = "bevel95 undo 2";
 
 /// What Undo can take back, the newest last. Shared by the desktop and every folder window (the
 /// shell's one list in Windows): kept in `undo.txt` in the data folder, which each program reads
@@ -481,10 +560,12 @@ pub struct UndoList {
 impl UndoList {
     pub fn parse(text: &str) -> UndoList {
         let mut lines = text.lines();
-        if lines.next().map(str::trim_end) != Some(UNDO_HEADER) {
-            return UndoList::default();
-        }
-        UndoList { steps: lines.filter_map(Step::from_line).collect() }
+        let version = match lines.next().map(str::trim_end) {
+            Some(UNDO_HEADER) => 3,
+            Some(UNDO_HEADER_2) => 2,
+            _ => return UndoList::default(),
+        };
+        UndoList { steps: lines.filter_map(|l| Step::from_line(l, version)).collect() }
     }
 
     pub fn to_text(&self) -> String {
@@ -624,11 +705,11 @@ mod tests {
     #[test]
     fn only_a_step_of_test_items_is_a_tests() {
         let made = |p: &str| Made { path: p.into(), proof: Proof::default() };
-        assert!(Step::Move(vec![("C:\\t\\Bevel95 test b\\Bevel95 test x.txt".into(), "C:\\t\\Bevel95 test a\\Bevel95 test x.txt".into())]).test_only());
+        assert!(Step::moved_unproven(vec![("C:\\t\\Bevel95 test b\\Bevel95 test x.txt".into(), "C:\\t\\Bevel95 test a\\Bevel95 test x.txt".into())]).test_only());
         assert!(Step::Copy(vec![made("C:\\Users\\someone\\Desktop\\Bevel95 test x - Copy.txt")]).test_only());
-        assert!(Step::Rename("C:\\t\\Bevel95 test y".into(), "C:\\t\\Bevel95 test x".into()).test_only());
-        assert!(!Step::Move(vec![("C:\\t\\Bevel95 test b\\Letter.docx".into(), "C:\\Users\\someone\\Letter.docx".into())]).test_only());
-        assert!(!Step::Rename("C:\\t\\Bevel95 test y".into(), "C:\\t\\Taxes".into()).test_only());
+        assert!(Step::renamed_unproven("C:\\t\\Bevel95 test y".into(), "C:\\t\\Bevel95 test x".into()).test_only());
+        assert!(!Step::moved_unproven(vec![("C:\\t\\Bevel95 test b\\Letter.docx".into(), "C:\\Users\\someone\\Letter.docx".into())]).test_only());
+        assert!(!Step::renamed_unproven("C:\\t\\Bevel95 test y".into(), "C:\\t\\Taxes".into()).test_only());
         assert!(!Step::Delete(vec!["C:\\t\\Bevel95 test x".into(), "C:\\t\\Photos".into()], 0, 0).test_only());
         assert!(!Step::Copy(Vec::new()).test_only(), "an empty step is nobody's");
     }
@@ -760,11 +841,11 @@ mod tests {
 
     #[test]
     fn undo_words_and_the_list() {
-        let mv = Step::Move(vec![("C:\\B\\a3.txt".into(), "C:\\A\\a3.txt".into())]);
+        let mv = Step::moved_unproven(vec![("C:\\B\\a3.txt".into(), "C:\\A\\a3.txt".into())]);
         assert_eq!(mv.label(Era::Win98), "&Undo Move");
         assert_eq!(mv.label(Era::Win2000), "&Undo Move\tCtrl+Z");
         assert_eq!(mv.help(), "Undo Move of 'a3.txt'");
-        let rn = Step::Rename("C:\\A\\r2".into(), "C:\\A\\a2".into());
+        let rn = Step::renamed_unproven("C:\\A\\r2".into(), "C:\\A\\a2".into());
         assert_eq!(rn.help(), "Undo Rename of 'a2' to 'r2'");
         let made = |p: &str| Made { path: p.into(), proof: Proof { folder: p.ends_with('b'), items: 3, bytes: 40, newest: 7 } };
         let cp = Step::Copy(vec![made("D:\\a"), made("D:\\b")]);
@@ -784,6 +865,43 @@ mod tests {
         assert_eq!(UndoList::parse("bevel95 undo 2\nrubbish\nmove\tonly-one\n").steps, Vec::new());
         // The older format (no header, copies without proof) is dropped without an error.
         assert_eq!(UndoList::parse("copy\tC:\\t\\a - Copy.txt\nmove\tC:\\B\\a\tC:\\A\\a\n").steps, Vec::new());
+    }
+
+    /// Moves and renames carry a proof of what was left there (an outside audit of 2026-12-03):
+    /// Undo takes the item back only while it is still like that, never a replacement put there by
+    /// another program. A list of format 2 (no proofs) still loads: its moves and renames keep their
+    /// place on the list and cannot be proven, so Undo refuses them.
+    #[test]
+    fn moves_and_renames_carry_their_proof() {
+        let file = Proof { folder: false, items: 1, bytes: 12, newest: 1_800_000_000_000 };
+        let folder = Proof { folder: true, items: 3, bytes: 40, newest: 7 };
+        let rn = Step::Rename(Moved { now: "C:\\t\\b.txt".into(), was: "C:\\t\\a.txt".into(), proof: Some(file) });
+        let mv = Step::Move(vec![
+            Moved { now: "D:\\d\\F".into(), was: "C:\\t\\F".into(), proof: Some(folder) },
+            Moved { now: "D:\\d\\a.txt".into(), was: "C:\\t\\a.txt".into(), proof: None },
+        ]);
+        let list = UndoList { steps: vec![rn.clone(), mv.clone()] };
+        let text = list.to_text();
+        assert!(text.starts_with("bevel95 undo 3\n"), "{text}");
+        assert!(text.contains("rename\tC:\\t\\b.txt\tC:\\t\\a.txt\tfile\t1\t12\t1800000000000\n"), "{text}");
+        assert!(text.contains("\tnone\t0\t0\t0"), "{text}");
+        assert_eq!(UndoList::parse(&text), list, "read back with the proofs");
+        // As it was: undone. Another file put in its place (another size or time): refused.
+        assert!(rn.items_unchanged(|_| Some(file)));
+        assert!(!rn.items_unchanged(|_| Some(Proof { bytes: 13, ..file })), "a replacement of another size");
+        assert!(!rn.items_unchanged(|_| Some(Proof { newest: file.newest + 1, ..file })), "a replacement of another time");
+        assert!(!rn.items_unchanged(|_| None), "gone or unreadable");
+        // A move with one item without a proof: never wholly proven.
+        assert!(!mv.items_unchanged(|p| if p.ends_with('F') { Some(folder) } else { Some(file) }));
+        // Format 2: moves and renames load without proofs, in their place.
+        let old = UndoList::parse("bevel95 undo 2\nrename\tC:\\t\\b\tC:\\t\\a\nmove\tC:\\B\\a\tC:\\A\\a\ncopy\tC:\\t\\a - Copy.txt\tfile\t1\t5\t9\n");
+        assert_eq!(old.steps.len(), 3);
+        assert_eq!(old.steps[0], Step::renamed_unproven("C:\\t\\b".into(), "C:\\t\\a".into()));
+        assert_eq!(old.steps[1], Step::moved_unproven(vec![("C:\\B\\a".into(), "C:\\A\\a".into())]));
+        assert!(!old.steps[0].items_unchanged(|_| Some(file)) && !old.steps[1].items_unchanged(|_| Some(file)), "refused: no proof");
+        assert!(old.steps[2].items_unchanged(|_| None), "a copy has its own check");
+        // A format-3 rename of two fields only is not one.
+        assert_eq!(UndoList::parse("bevel95 undo 3\nrename\tC:\\t\\b\tC:\\t\\a\n").steps, Vec::new());
     }
 
     /// A folder `C:\t` holding `a.txt` and the folder `F`; `D:\d` holding `F` (another `F`).
@@ -851,7 +969,7 @@ mod tests {
     #[test]
     fn a_step_of_which_nothing_is_recorded_empties_the_list() {
         let mut list = UndoList::default();
-        list.record(Some(Step::Rename("C:\\b".into(), "C:\\a".into())));
+        list.record(Some(Step::renamed_unproven("C:\\b".into(), "C:\\a".into())));
         assert_eq!(list.steps.len(), 1);
         list.record(None);
         assert_eq!(list.last(), None, "Undo does not reach past an operation it cannot take back");
@@ -859,7 +977,7 @@ mod tests {
 
     #[test]
     fn an_operation_that_provably_did_nothing_leaves_the_list_alone() {
-        let older = Step::Rename("C:\\t\\b".into(), "C:\\t\\a".into());
+        let older = Step::renamed_unproven("C:\\t\\b".into(), "C:\\t\\a".into());
         let list = || UndoList { steps: vec![older.clone()] };
         let srcs = vec!["C:\\t\\a.txt".to_string(), "C:\\t\\F".to_string()];
         let planned = plan(&srcs, "D:\\e", false, |_| false, |_| false, on_disk);
@@ -888,7 +1006,7 @@ mod tests {
         // Nothing planned at all: in doubt, emptied.
         assert_eq!(recorded(&[], None, |_| true, |_| true), Recorded::Unproven);
         // A step: recorded as before.
-        let mv = Step::Move(vec![("D:\\e\\a.txt".into(), "C:\\t\\a.txt".into())]);
+        let mv = Step::moved_unproven(vec![("D:\\e\\a.txt".into(), "C:\\t\\a.txt".into())]);
         let mut l = list();
         l.leave(recorded(&planned, Some(mv.clone()), free, here));
         assert_eq!(l.steps, [older.clone(), mv]);
@@ -917,7 +1035,7 @@ mod tests {
 
     #[test]
     fn an_undo_that_cannot_be_done_says_so() {
-        let rn = Step::Rename("a".into(), "b".into());
+        let rn = Step::renamed_unproven("a".into(), "b".into());
         assert_eq!(undo_failed(Era::Win98, &rn), ("Error Renaming File".into(), "Cannot rename file:  File system error (1026).".into()));
         assert_eq!(undo_failed(Era::Win2000, &rn).0, "Error Renaming File or Folder");
     }

@@ -711,7 +711,7 @@ mod tests {
         let edit = edit_rows(&State { can_paste: true, ..state(&[ItemKind::Drive], false) });
         assert!(edit[2..6].iter().all(|r| r.entry.disabled));
         // Something to take back: its word, enabled, its status bar text; also on the empty area.
-        let step = crate::drag::Step::Move(vec![("C:\\B\\a3".into(), "C:\\A\\a3".into())]);
+        let step = crate::drag::Step::moved_unproven(vec![("C:\\B\\a3".into(), "C:\\A\\a3".into())]);
         let s2 = State { era: Era::Win2000, undo: Some((step.label(Era::Win2000), step.help())), ..s.clone() };
         let edit = edit_rows(&s2);
         assert_eq!(edit[0].entry.label, "&Undo Move\tCtrl+Z");
