@@ -119,6 +119,119 @@ fn plugged_in(d: char) -> bool {
     ok == 0 || out.RemovableMedia || [BusTypeUsb, BusType1394, BusTypeSd, BusTypeMmc].contains(&out.BusType)
 }
 
+/// Whether `path` (a file, or a folder; a file not there yet is asked through its folder) lies on a
+/// volume that stays while a program runs: the volume of its FINAL path (through folder mount
+/// points, junctions and links: `GetFinalPathNameByHandleW`), not the drive letter written, is a
+/// fixed drive, its disk is not on a bus a person unplugs or that goes over a network or lies in a
+/// file (USB, FireWire, SD, MMC, iSCSI, a virtual disk in a file), its media is not removable, and
+/// Windows does not call the disk or its media hot-pluggable (`IOCTL_STORAGE_GET_HOTPLUG_INFO`: a
+/// Thunderbolt or eSATA disk that says "fixed"). Anything Windows cannot answer is taken as able to
+/// go away. For the shared art file, which is mapped only where it stays (the review of
+/// 2026-12-03, finding 7).
+pub fn stays_put(path: &Path) -> bool {
+    let Some(volume) = final_volume(path).or_else(|| path.parent().and_then(final_volume)) else { return false };
+    let root = crate::util::wide(&format!("{volume}\\"));
+    // SAFETY: a null-terminated root path.
+    if unsafe { GetDriveTypeW(root.as_ptr()) } != DRIVE_FIXED {
+        return false;
+    }
+    !volume_can_go_away(&volume)
+}
+
+/// The volume (`\\?\Volume{...}`) the final path of `path` lies on; None when Windows cannot tell
+/// (not there, a network path, refused).
+fn final_volume(path: &Path) -> Option<String> {
+    use windows_sys::Win32::Storage::FileSystem::{GetFinalPathNameByHandleW, VOLUME_NAME_GUID};
+    let name = crate::util::wide(&path.to_string_lossy());
+    // SAFETY: a null-terminated path, no access asked (only the name is read); closed below.
+    let h = unsafe {
+        CreateFileW(
+            name.as_ptr(),
+            0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            std::ptr::null(),
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS,
+            std::ptr::null_mut(),
+        )
+    };
+    if h == INVALID_HANDLE_VALUE || h.is_null() {
+        return None;
+    }
+    let mut buf = vec![0u16; 1024];
+    // SAFETY: a sized buffer; the handle opened above, closed once.
+    let n = unsafe {
+        let n = GetFinalPathNameByHandleW(h, buf.as_mut_ptr(), buf.len() as u32, VOLUME_NAME_GUID);
+        CloseHandle(h);
+        n as usize
+    };
+    if n == 0 || n >= buf.len() {
+        return None;
+    }
+    let text = String::from_utf16_lossy(&buf[..n]);
+    // "\\?\Volume{GUID}\rest": the volume is the part up to the fourth backslash.
+    let volume: String = text.splitn(5, '\\').take(4).collect::<Vec<_>>().join("\\");
+    volume.starts_with("\\\\?\\Volume{").then_some(volume)
+}
+
+/// Whether the disk under `volume` (`\\?\Volume{...}`) can go away while a program runs: its bus
+/// (USB, FireWire, SD, MMC, iSCSI, a virtual disk in a file), removable media, or Windows' word that
+/// the disk or its media is hot-pluggable. A volume that does not answer can.
+fn volume_can_go_away(volume: &str) -> bool {
+    use windows_sys::Win32::Storage::FileSystem::{BusType1394, BusTypeFileBackedVirtual, BusTypeMmc, BusTypeSd, BusTypeUsb, BusTypeiScsi};
+    use windows_sys::Win32::System::IO::DeviceIoControl;
+    use windows_sys::Win32::System::Ioctl::{
+        IOCTL_STORAGE_GET_HOTPLUG_INFO, IOCTL_STORAGE_QUERY_PROPERTY, PropertyStandardQuery, STORAGE_DEVICE_DESCRIPTOR, STORAGE_HOTPLUG_INFO,
+        STORAGE_PROPERTY_QUERY, StorageDeviceProperty,
+    };
+    let device = crate::util::wide(volume);
+    // SAFETY: a null-terminated device path, no access asked; closed below.
+    let h = unsafe {
+        CreateFileW(device.as_ptr(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, std::ptr::null(), OPEN_EXISTING, 0, std::ptr::null_mut())
+    };
+    if h == INVALID_HANDLE_VALUE || h.is_null() {
+        return true;
+    }
+    let query = STORAGE_PROPERTY_QUERY { PropertyId: StorageDeviceProperty, QueryType: PropertyStandardQuery, ..Default::default() };
+    // SAFETY: plain data; zero is an empty descriptor.
+    let mut out: STORAGE_DEVICE_DESCRIPTOR = unsafe { std::mem::zeroed() };
+    // SAFETY: plain data.
+    let mut hotplug: STORAGE_HOTPLUG_INFO = unsafe { std::mem::zeroed() };
+    let mut bytes = 0u32;
+    // SAFETY: the query and the out-buffers are ours and sized; synchronous calls; the handle closed.
+    let (described, told) = unsafe {
+        let described = DeviceIoControl(
+            h,
+            IOCTL_STORAGE_QUERY_PROPERTY,
+            (&query as *const STORAGE_PROPERTY_QUERY).cast(),
+            std::mem::size_of::<STORAGE_PROPERTY_QUERY>() as u32,
+            (&mut out as *mut STORAGE_DEVICE_DESCRIPTOR).cast(),
+            std::mem::size_of::<STORAGE_DEVICE_DESCRIPTOR>() as u32,
+            &mut bytes,
+            std::ptr::null_mut(),
+        );
+        let told = DeviceIoControl(
+            h,
+            IOCTL_STORAGE_GET_HOTPLUG_INFO,
+            std::ptr::null(),
+            0,
+            (&mut hotplug as *mut STORAGE_HOTPLUG_INFO).cast(),
+            std::mem::size_of::<STORAGE_HOTPLUG_INFO>() as u32,
+            &mut bytes,
+            std::ptr::null_mut(),
+        );
+        CloseHandle(h);
+        (described, told)
+    };
+    described == 0
+        || told == 0
+        || out.RemovableMedia
+        || [BusTypeUsb, BusType1394, BusTypeSd, BusTypeMmc, BusTypeiScsi, BusTypeFileBackedVirtual].contains(&out.BusType)
+        || hotplug.MediaRemovable
+        || hotplug.MediaHotplug
+        || hotplug.DeviceHotplug
+}
+
 const WHAT: u32 =
     FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_ATTRIBUTES | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE;
 
@@ -291,6 +404,37 @@ mod tests {
         }
         assert!(seen, "the watch says something about its folder going");
         drop(watch);
+    }
+
+    /// The art file's test (the review of 2026-12-03, finding 7): the volume of the FINAL path is
+    /// asked, so a path through a junction is told by where it leads (here: the same disk, which
+    /// stays); a network path, a path without a drive and a place that is not there do not stay.
+    #[test]
+    fn the_volume_of_the_final_path_is_asked() {
+        let dir = scratch("final");
+        assert!(!stays_put(Path::new("\\\\server\\share\\folder\\bevel95.dat")));
+        assert!(!stays_put(Path::new("bevel95-not-here\\bevel95.dat")));
+        let target = final_volume(&dir).expect("a folder on this PC has a volume");
+        assert!(target.starts_with("\\\\?\\Volume{") && !target.ends_with('\\'), "{target}");
+        let junction = dir.with_file_name(format!("{}-junction", dir.file_name().unwrap().to_string_lossy()));
+        let _ = std::fs::remove_dir(&junction);
+        let made = crate::quiet::command(crate::shell::system_program("cmd.exe"))
+            .args(["/c", "mklink", "/J"])
+            .arg(&junction)
+            .arg(&dir)
+            .stdout(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if made {
+            assert_eq!(final_volume(&junction.join("x.dat")).or_else(|| final_volume(&junction)), Some(target.clone()), "through the junction, the target's volume");
+            assert_eq!(stays_put(&junction.join("bevel95.dat")), stays_put(&dir.join("bevel95.dat")));
+            std::fs::remove_dir(&junction).unwrap();
+        }
+        // (This PC's own disk: if its drive is fixed and built in, the folder stays.)
+        if on_fixed_drive(&dir) {
+            assert!(stays_put(&dir.join("bevel95.dat")), "a file not there yet is asked through its folder");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Network paths and paths without a drive letter are never watched.

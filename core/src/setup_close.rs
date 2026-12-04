@@ -61,6 +61,10 @@ pub struct Closing {
     pub step: Step,
     /// The programs' plain names (Paint, Notepad, ...), one a line.
     pub names: Vec<String>,
+    /// Waiting only: the programs Setup could not ask to close because a window of their own (About,
+    /// Find, Page Setup, a message) was already open over their main window (the review of
+    /// 2026-12-03, finding 5). Empty in the other steps.
+    pub held: Vec<String>,
     pub era: Era,
     pub focus: Part,
     pub pressed: Option<Part>,
@@ -71,7 +75,7 @@ pub struct Closing {
 impl Closing {
     /// The first step, asking about `names`, drawn in `era`.
     pub fn new(job: Job, names: Vec<String>, era: Era) -> Closing {
-        Closing { job, step: Step::Ask, names, era, focus: Part::Go, pressed: None, keys: era.always_shows_keys() }
+        Closing { job, step: Step::Ask, names, held: Vec::new(), era, focus: Part::Go, pressed: None, keys: era.always_shows_keys() }
     }
 
     /// Goes to `step` with the programs still open; the focus on the step's default button (No
@@ -79,9 +83,35 @@ impl Closing {
     pub fn show(&mut self, step: Step, names: Vec<String>) {
         self.step = step;
         self.names = names;
+        self.held = Vec::new();
         self.focus = if step == Step::Ask { Part::Go } else { Part::Stay };
         self.pressed = None;
     }
+
+    /// The Waiting step: `names` are waited for (asked to close), `held` have a window of their own
+    /// open, so Setup could not ask them yet.
+    pub fn show_waiting(&mut self, names: Vec<String>, held: Vec<String>) {
+        self.show(Step::Waiting, names);
+        self.held = held;
+    }
+
+    /// The paragraph above the programs that have a window of their own open (Waiting).
+    fn held_words(&self) -> &'static str {
+        if self.held.len() == 1 {
+            "This program has a window open, so Setup cannot ask it to close yet. Close that window, or answer its question:"
+        } else {
+            "These programs have a window open, so Setup cannot ask them to close yet. Close that window, or answer its question:"
+        }
+    }
+}
+
+/// A program's name marked as having a window on another virtual desktop (its question shows
+/// there), for the Waiting page.
+pub fn on_another_desktop(name: &str) -> String {
+    format!("{name} (on another desktop)")
+}
+
+impl Closing {
 
     /// The step's buttons: (part, label), left to right.
     pub fn buttons(&self) -> Vec<(Part, &'static str)> {
@@ -110,25 +140,38 @@ impl Closing {
                     vec!["If you have unsaved work in them, save it first.", "To close them and continue, click OK. To leave everything as it is, click Cancel."]
                 },
             ),
+            // What closing the window does is said on both pages (the review of 2026-12-03, finding
+            // 6): on Waiting it stops the wait (as Stop Waiting), on End now it means No.
             Step::Waiting => (
                 if one { "Setup is waiting for this program to close:" } else { "Setup is waiting for these programs to close:" },
-                vec![if one { "If it asks whether to save your work, answer it there." } else { "If a program asks whether to save your work, answer it there." }],
+                vec![
+                    if one && self.held.is_empty() {
+                        "If it asks whether to save your work, answer it there."
+                    } else {
+                        "If a program asks whether to save your work, answer it there."
+                    },
+                    "Stop Waiting, or closing this window, ends the wait. Setup then asks before it ends any program.",
+                ],
             ),
             Step::EndNow => (
                 if one { "This program did not close:" } else { "These programs did not close:" },
                 match (one, remove) {
                     (true, false) => vec![
                         "End it now? Unsaved work in it is lost.",
-                        "To end it, click Yes. To leave it open, click No: it keeps its old version until you close it and run this Setup again.",
+                        "To end it, click Yes. To leave it open, click No or close this window: it keeps its old version until you close it and run this Setup again.",
                     ],
                     (false, false) => vec![
                         "End them now? Unsaved work in them is lost.",
-                        "To end them, click Yes. To leave them open, click No: they keep their old version until you close them and run this Setup again.",
+                        "To end them, click Yes. To leave them open, click No or close this window: they keep their old version until you close them and run this Setup again.",
                     ],
-                    (true, true) => vec!["End it now? Unsaved work in it is lost.", "To end it, click Yes. To leave it open, click No: then nothing is removed."],
-                    (false, true) => {
-                        vec!["End them now? Unsaved work in them is lost.", "To end them, click Yes. To leave them open, click No: then nothing is removed."]
-                    }
+                    (true, true) => vec![
+                        "End it now? Unsaved work in it is lost.",
+                        "To end it, click Yes. To leave it open, click No or close this window: then nothing is removed.",
+                    ],
+                    (false, true) => vec![
+                        "End them now? Unsaved work in them is lost.",
+                        "To end them, click Yes. To leave them open, click No or close this window: then nothing is removed.",
+                    ],
                 },
             ),
         }
@@ -153,10 +196,24 @@ impl ClosingLayout {
 pub fn layout(c: &Closing, font: &Font) -> ClosingLayout {
     let wrap = |text: &str, x: i32| dialog::wrap(font, text, WIDTH - x - TEXT_X).into_iter().map(move |l| (x, l));
     let (before, after) = c.words();
-    let mut lines: Vec<(i32, String)> = wrap(before, TEXT_X).collect();
-    lines.push((TEXT_X, String::new()));
-    for name in &c.names {
-        lines.extend(wrap(name, NAME_X));
+    let mut lines: Vec<(i32, String)> = Vec::new();
+    // (Waiting with every program held by a window of its own: no list of those waited for.)
+    if !c.names.is_empty() || c.held.is_empty() {
+        lines.extend(wrap(before, TEXT_X));
+        lines.push((TEXT_X, String::new()));
+        for name in &c.names {
+            lines.extend(wrap(name, NAME_X));
+        }
+    }
+    if c.step == Step::Waiting && !c.held.is_empty() {
+        if !lines.is_empty() {
+            lines.push((TEXT_X, String::new()));
+        }
+        lines.extend(wrap(c.held_words(), TEXT_X));
+        lines.push((TEXT_X, String::new()));
+        for name in &c.held {
+            lines.extend(wrap(name, NAME_X));
+        }
     }
     for paragraph in after {
         lines.push((TEXT_X, String::new()));
@@ -398,5 +455,45 @@ mod tests {
         let mut remove = Closing::new(Job::Remove, names(&["Notepad", "Paint"]), Era::Win95);
         remove.show(Step::EndNow, names(&["Notepad", "Paint"]));
         assert!(remove.words().1[1].ends_with("then nothing is removed."));
+        // Closing the window is said to mean No (the review of 2026-12-03, finding 6).
+        for job in [Job::Update, Job::Remove] {
+            for list in [&["Notepad"][..], &["Notepad", "Paint"][..]] {
+                let mut c = Closing::new(job, names(list), Era::Win98);
+                c.show(Step::EndNow, names(list));
+                assert!(c.words().1[1].contains("click No or close this window"), "{:?}", c.words());
+            }
+        }
+    }
+
+    /// Waiting says what Stop Waiting and the window's X do; a program with a window of its own
+    /// open (Setup could not ask it) is named apart, with what to do; a program with a window on
+    /// another desktop is marked (the review of 2026-12-03, findings 5 and 6).
+    #[test]
+    fn waiting_tells_a_window_open_apart_and_what_closing_does() {
+        let mut closing = Closing::new(Job::Update, names(&["Calculator", "Notepad"]), Era::Win98);
+        closing.show_waiting(names(&["Notepad"]), names(&["Calculator"]));
+        let w = ClosingWindow::new(closing, &font());
+        let text: Vec<&str> = w.layout.lines.iter().map(|(_, l)| l.as_str()).collect();
+        let all = text.join(" ");
+        assert!(all.contains("Setup is waiting for this program to close:"), "{all}");
+        assert!(all.contains("This program has a window open") && all.contains("Close that window, or answer its question:"), "{all}");
+        assert!(all.contains("closing this window, ends the wait") && all.contains("asks before it ends any program"), "{all}");
+        let at = |name: &str| text.iter().position(|l| *l == name).unwrap();
+        assert!(at("Notepad") < at("Calculator"), "the held program in its own list, after");
+        assert_eq!(w.layout.lines[at("Calculator")].0, NAME_X);
+        for (x, line) in &w.layout.lines {
+            assert!(x + font().measure(line) <= WIDTH - TEXT_X, "{line}");
+        }
+        // Only held programs: no empty list of those waited for.
+        let mut only = Closing::new(Job::Remove, names(&["Paint"]), Era::Win2000);
+        only.show_waiting(Vec::new(), names(&["Paint"]));
+        let w = ClosingWindow::new(only, &font());
+        let all: String = w.layout.lines.iter().map(|(_, l)| l.as_str()).collect::<Vec<_>>().join(" ");
+        assert!(!all.contains("Setup is waiting for") && all.contains("This program has a window open"), "{all}");
+        // Back to plain names when shown again.
+        let mut again = w.closing.clone();
+        again.show(Step::EndNow, names(&["Paint"]));
+        assert!(again.held.is_empty());
+        assert_eq!(on_another_desktop("Notepad"), "Notepad (on another desktop)");
     }
 }

@@ -1889,6 +1889,79 @@ it, but write nothing).
     the open-programs question, OK: Paint closed, everything removed, no folder left. Not tried live: a
     program holding the file-jobs mark at the second question (the code asks the mark right before
     ending; the mark itself is tested), the web browser open (its helpers), Setup's window not showing.
+  - **Repairs after the review of these commits (2026-12-03, `private/review/setup-close-review-20261203.md`,
+    all eight findings)**:
+    1. **Update writes first, then closes**: `stage_all` runs before `close_open_programs`, so a write
+       that fails (a full disk, a folder refused) closes no program and "Nothing was changed." is true;
+       Cancel at the question discards what was written. `setup_close::close_programs` returns an
+       `Outcome` (`Cancelled`, or `GoOn { closed }`: whether any of the programs was closed or ended),
+       and every message of a failure that can still follow the closing (the old bar still finishing or
+       not ending, the bar or the art file not replaced; Remove: the web browser open, a program left
+       open, another copy's bar, the bar still running) goes through `install::after_closing`: "Nothing
+       was changed." becomes "Setup closed Bevel95's open programs; nothing else was changed.", "Nothing
+       was removed." becomes "Setup closed Bevel95's open programs, but nothing was removed." Remove's
+       checks that need the programs closed (the browser, `removable_programs`) cannot come before.
+    2. **The mark means a file operation**: `jobs::Running::start_files` (copy, move, delete, rename,
+       paste, a drop, a shortcut made, the Recycle Bin emptied, Undo; `file_ops::on_thread`) puts up
+       the mark; `Running::start_other` (`file_ops::on_thread_not_files`: Explore, Properties, the XP
+       task pane's Print and E-mail) is counted, so the program still does not end under it, but holds
+       no mark: Setup no longer waits on a message being written in the mail program nor calls it a
+       copy. The bar's `finish_file_jobs` no longer puts the mark up for good (the jobs' own mark says
+       it while a file operation runs). The words "copy or move" stay (a delete or rename is told the
+       same way; still true in spirit, and short).
+    3. **No gap before the end**: `setup_close::end` asks `jobs::may_end(pid)`, which puts up Setup's
+       word `Local\Bevel95.BeingEnded.<pid>` FIRST and then asks the program's mark; the program's
+       `start_files` puts up its mark FIRST and then asks for that word, and refuses the job (logged,
+       nothing done, `on_thread` returns false) when it is up. Each side sets its own name before it
+       asks the other's, so either Setup sees the mark and does not end, or the job sees the word and
+       never starts. The word is held until the program is gone (`Ending`). Chosen over suspending the
+       process (`NtSuspendProcess` is undocumented, and a suspend from outside is not certain to have
+       taken effect when it returns). Test: `jobs::tests::setup_and_a_starting_job_never_both_go_ahead`.
+    4. **`is_finishing`**: only Windows' "not found" means no mark; any other answer (access denied)
+       counts as a running job, so a program is never ended on that guess. The same rule for the word.
+    5. **A window of the program's own**: a main window (Bevel95's class, unowned) that is disabled
+       and that Setup never asked to close has a window of its own over it (About, Find, Page Setup, a
+       message) that was open before Setup asked; a disabled window Setup did ask is the program's own
+       question after WM_CLOSE. Waiting names the first kind apart: "This program has a window open,
+       so Setup cannot ask it to close yet. Close that window, or answer its question:" (several:
+       "These programs have ..."), and the general line becomes "If a program asks whether to save your
+       work, answer it there." when such a list shows. Once that window is closed the main window is
+       enabled and gets WM_CLOSE as before (it was never in `asked`). A program with a window on
+       another virtual desktop (DWM's cloaked-by-the-shell, `DWMWA_CLOAKED`) is named "Notepad (on
+       another desktop)" in either list. Setup still sends nothing to a dialog (closing a save question
+       would mean Cancel), and still ends nothing without the second question's Yes.
+    6. **What closing the window does**: Waiting says "Stop Waiting, or closing this window, ends the
+       wait. Setup then asks before it ends any program."; End now says "To leave it open, click No or
+       close this window: ..." (Update and Remove, one and several).
+    7. **The art file's drive test** (`art_file::source_for` → `change_watch::stays_put`): the volume
+       of the FINAL path (the file, or its folder when the file is not there yet; through folder mount
+       points, junctions and links, `GetFinalPathNameByHandleW` with `VOLUME_NAME_GUID`) must be fixed
+       (`GetDriveTypeW` on `\\?\Volume{...}\`), its disk not on USB, FireWire, SD, MMC, iSCSI or a
+       virtual disk in a file (`BusTypeFileBackedVirtual`), its media not removable, and Windows must
+       not call the disk or its media hot-pluggable (`IOCTL_STORAGE_GET_HOTPLUG_INFO`: `DeviceHotplug`,
+       `MediaHotplug`, `MediaRemovable`; a Thunderbolt or eSATA disk that says "fixed"). Any question
+       Windows does not answer reads the file whole, as before. Folder watches keep the older test by
+       drive letter (`on_fixed_drive`; not part of this repair). Test:
+       `change_watch::tests::the_volume_of_the_final_path_is_asked` (a junction to the temporary folder
+       is told by the target's volume; this PC's disk still maps).
+    8. **Remove's own question defaults to No** (`install::REMOVE_QUESTION`, `MB_DEFBUTTON2`).
+    - Golden pictures redrawn by necessity: `<look>-setup-closing-programs` and `<look>-setup-end-programs`
+      (6, True Color; the words of findings 6); no other changed. Tests: `setup_close::tests::waiting_tells_a_window_open_apart_and_what_closing_does`,
+      `ending_needs_a_yes` (the X words), `install::tests::a_failure_after_closing_programs_says_they_were_closed`,
+      `update_closes_no_program_when_writing_fails`, `removes_question_defaults_to_no`,
+      `jobs::tests::a_running_job_puts_up_the_mark` (a job that is no file operation holds none).
+    - **Tried live** in Setup's test mode on a scratch place (`private/probes/setup-close/live.ps1`, a one
+      file of this build; the owner's bar untouched): Repair with Calculator open and the scratch
+      `programs` folder refused for writing: "could not write the new version ... Nothing was changed.",
+      no question about programs, Calculator still open (the log has no "programs are open" line). Then
+      Repair with Calculator open and Notepad already showing its save question (asked by the try, not
+      by Setup): OK; Calculator closed; Waiting named Notepad under "This program has a window open, so
+      Setup cannot ask it to close yet." (photographed); Notepad's Cancel: Setup asked it at once, the
+      page turned to "Setup is waiting for this program to close: Notepad"; Notepad's No: closed, the
+      repair finished. Remove (`--uninstall`): the question's default button is No (`DM_GETDEFID` = IDNO),
+      No removed nothing. Not tried live: a window on another virtual desktop, a program starting a file
+      operation at the moment it is ended, a failure after the closing (their words by the tests), a
+      Thunderbolt, eSATA or iSCSI disk.
 
 ## Programs: the shared Windows side and program windows (2026-11-09, the owner: "do minesweeper")
 
@@ -5373,6 +5446,12 @@ it, but write nothing).
   then ended). Not tried live: Exit, `--restore`, the desktop shortcut and `--after` while a
   job runs (the same give-up path; `--after` by its test), Setup's Update and Remove against a
   finishing bar (their words by the test), install.ps1's mark check (its "finishing" branch).
+- **Since 2026-12-03 the mark is a file operation's** (the review of Setup's program closing,
+  findings 2 to 4, in "Bevel95 Setup"): every job is still counted and waited for, but only a file
+  operation (`file_ops::on_thread`) holds the mark; Explore, Properties, Print and E-mail
+  (`on_thread_not_files`) do not, and the bar no longer puts the mark up for good when it gives up its
+  place. A file operation asked for while Setup ends the program (Setup's word `BeingEnded`) is refused.
+  `is_finishing` counts anything but "not found" as a mark.
 
 ### Repairs after the audit of 2026-12-02 (finding 6: every drive letter read on a window's thread)
 - **Empty Recycle Bin** (confirmed in the code: `confirm::ask_empty` counted the Recycle Bin and
@@ -6408,7 +6487,10 @@ false alarms worse, GitHub issue 14); no new crate.
   not drawn yet. Now `winkit::art_file::source_for` decides at the start: the file is mapped only
   on a fixed, built-in drive (`change_watch::on_fixed_drive`, the folder watches' own test:
   `GetDriveTypeW` says fixed, and the disk is not on USB, FireWire, SD or MMC, so an external USB
-  disk that calls itself fixed is read whole too); everywhere else (removable, network, CD, a path
+  disk that calls itself fixed is read whole too; since the review of 2026-12-03, finding 7,
+  `change_watch::stays_put` instead: the volume of the file's final path, through mount points,
+  junctions and links, also refusing iSCSI, a virtual disk in a file and whatever Windows calls
+  hot-pluggable; see "Bevel95 Setup", the review's repairs); everywhere else (removable, network, CD, a path
   Windows cannot tell) it is read whole into the program's memory as before the mapped file
   (`read_whole`: the same length check first, then the same fingerprint and index check, nothing kept
   when it does not fit). Such a program keeps its pictures in its own memory (about 13 MB each, as

@@ -119,11 +119,29 @@ pub fn open_name(target: &Target) -> String {
     shell_name(target)
 }
 
-/// Runs `job` on a thread of its own with COM (the shell's windows need it). False when the
-/// thread could not be started (logged). The job is counted (`jobs`) from now until its thread is
-/// done, so the program does not end in the middle of it.
+/// Runs the file operation `job` (a copy, move, delete, rename, paste, drop, a shortcut made, the
+/// Recycle Bin emptied, Undo) on a thread of its own with COM (the shell's windows need it). False
+/// when the thread could not be started (logged), or when Setup is ending this program just now
+/// (`jobs::Running::start_files`; logged): nothing was done then. The job is counted (`jobs`) from
+/// now until its thread is done, so the program does not end in the middle of it, and the program
+/// holds the mark "finishing file jobs" meanwhile (Setup never ends it then).
 pub fn on_thread(name: &str, job: impl FnOnce() + Send + 'static) -> bool {
-    let running = crate::jobs::Running::start();
+    let Ok(running) = crate::jobs::Running::start_files() else {
+        log(&format!("{name} was not started: Setup is ending this program"));
+        return false;
+    };
+    spawn_counted(name, running, job)
+}
+
+/// Runs `job`, which is no file operation (Explore, Properties, Print, E-mail: it hands something to
+/// Windows or waits on the person), on a thread of its own with COM. Counted as `on_thread`'s, so
+/// the program does not end in the middle of it, but it puts up no mark (the review of 2026-12-03,
+/// finding 2: a message being written in the mail program kept Setup waiting, told as a copy).
+pub fn on_thread_not_files(name: &str, job: impl FnOnce() + Send + 'static) -> bool {
+    spawn_counted(name, crate::jobs::Running::start_other(), job)
+}
+
+fn spawn_counted(name: &str, running: crate::jobs::Running, job: impl FnOnce() + Send + 'static) -> bool {
     let spawned = crate::worker::spawn(name, move || {
         let _running = running;
         // SAFETY: COM for this thread.
@@ -1057,7 +1075,7 @@ pub fn explore(targets: &[Target]) {
         }
     }
     names.retain(|n| !n.is_empty());
-    on_thread("desktop explore", move || {
+    on_thread_not_files("desktop explore", move || {
         for name in names {
             // Windows' own Explorer by its whole path: never a file of that name in the working folder.
             let system = std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from("C:\\Windows"), PathBuf::from);
@@ -1076,7 +1094,7 @@ pub fn explore(targets: &[Target]) {
 /// opens today's System page).
 pub fn properties(targets: &[Target]) {
     let targets = targets.to_vec();
-    on_thread("desktop properties", move || {
+    on_thread_not_files("desktop properties", move || {
         let files: Vec<&Target> = targets.iter().filter(|t| t.is_file()).collect();
         let mut groups: Vec<(PathBuf, Vec<String>)> = Vec::new();
         for t in &files {

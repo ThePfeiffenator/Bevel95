@@ -161,11 +161,13 @@ pub enum Source {
     ReadWhole,
 }
 
-/// How the art file at `path` is taken in: mapped only on a fixed, built-in drive
-/// (`change_watch::on_fixed_drive`: `GetDriveTypeW` says fixed and the disk is not on a bus a person
-/// unplugs); everywhere else read whole.
+/// How the art file at `path` is taken in: mapped only on a volume that stays
+/// (`change_watch::stays_put`: the volume of the file's final path, through mount points, junctions
+/// and links, is fixed, its disk not on a bus a person unplugs, over a network or in a file, and not
+/// hot-pluggable by Windows' word: the review of 2026-12-03, finding 7); everywhere else, and
+/// wherever Windows cannot tell, read whole.
 pub fn source_for(path: &Path) -> Source {
-    if path.parent().is_some_and(crate::change_watch::on_fixed_drive) { Source::Map } else { Source::ReadWhole }
+    if crate::change_watch::stays_put(path) { Source::Map } else { Source::ReadWhole }
 }
 
 /// The art file read whole from `file` (`len` bytes, as this program expects) and made this run's

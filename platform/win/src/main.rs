@@ -332,14 +332,15 @@ fn depth(folder: &bevel_core::programs::Folder) -> usize {
 /// desktop; Windows' progress window and questions belong to it) keeps the process, without a
 /// window, until it ends, so nothing is cut short (the safety review of 2026-11-18, A2). Nothing
 /// else does: a Properties window closes with the process (the second review of 2026-11-18, B1).
-/// Meanwhile the process holds the mark "finishing file jobs", which Setup and install.ps1 read.
+/// While a file operation of it runs, the process holds the mark "finishing file jobs", which Setup
+/// and install.ps1 read (`jobs::Running`; since the review of 2026-12-03, finding 2, no longer put up
+/// here for good: a job that is no file operation, such as Explore, holds no mark).
 /// When Windows itself ends the session, it ends the process at once: nothing can be done then.
 fn finish_file_jobs() {
     use bevel_winkit::jobs;
     if !jobs::busy() {
         return;
     }
-    jobs::mark_finishing();
     log::log(&format!(
         "the bar's windows are gone, Windows' taskbar is back and a new bar may start; {} file job(s) run: this process, \
          without a window, stays until they end",

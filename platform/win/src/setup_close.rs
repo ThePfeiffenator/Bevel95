@@ -155,7 +155,7 @@ fn kept_open_in_test() -> Option<String> {
 }
 
 /// What each visible top-level window of process `pid` is: (window, Bevel95's own class, usable,
-/// owned, minimized, a Windows message window).
+/// owned, minimized, a Windows message window, on another virtual desktop).
 struct Seen {
     hwnd: HWND,
     ours: bool,
@@ -163,6 +163,17 @@ struct Seen {
     owned: bool,
     iconic: bool,
     message_box: bool,
+    elsewhere: bool,
+}
+
+/// Whether `hwnd` is hidden by the shell from this desktop (DWM's "cloaked" by the shell): a
+/// window on another virtual desktop. Any failure: no.
+fn on_another_desktop(hwnd: HWND) -> bool {
+    use windows_sys::Win32::Graphics::Dwm::{DWM_CLOAKED_SHELL, DWMWA_CLOAKED, DwmGetWindowAttribute};
+    let mut cloaked = 0u32;
+    // SAFETY: a plain query into a sized u32.
+    let hr = unsafe { DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED as u32, (&mut cloaked as *mut u32).cast(), size_of::<u32>() as u32) };
+    hr >= 0 && cloaked & DWM_CLOAKED_SHELL != 0
 }
 
 /// The visible top-level windows of process `pid`.
@@ -191,6 +202,7 @@ fn windows_of(pid: u32) -> Vec<Seen> {
                     owned: !GetWindow(hwnd, GW_OWNER).is_null(),
                     iconic: IsIconic(hwnd) != 0,
                     message_box: class == "#32770",
+                    elsewhere: on_another_desktop(hwnd),
                 });
             }
             TRUE
@@ -207,6 +219,42 @@ fn windows_of(pid: u32) -> Vec<Seen> {
 /// window of its own is up.
 fn asks_the_person(pid: u32) -> bool {
     windows_of(pid).iter().any(|w| !w.enabled || w.message_box)
+}
+
+/// How a program still open stands while Setup waits (the review of 2026-12-03, finding 5).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Standing {
+    /// A main window of its own (Bevel95's class, unowned) is disabled and was never asked to close:
+    /// a window of the program's own (About, Find, Page Setup, a message) was already open over it
+    /// before Setup asked, so Setup could not ask it. Told apart from a question the program asks
+    /// because Setup asked it to close (then the disabled window is one Setup asked).
+    window_open: bool,
+    /// One of its windows is on another virtual desktop (a question it asks shows there).
+    elsewhere: bool,
+}
+
+/// How process `pid` stands, given the windows Setup has asked (`asked`).
+fn standing(pid: u32, asked: &HashSet<usize>) -> Standing {
+    let seen = windows_of(pid);
+    Standing {
+        window_open: seen.iter().any(|w| w.ours && !w.owned && !w.enabled && !asked.contains(&(w.hwnd as usize))),
+        elsewhere: seen.iter().any(|w| w.elsewhere),
+    }
+}
+
+/// The Waiting page's lists: (the programs Setup waits for, those with a window open that keeps
+/// Setup from asking them), each name marked when the program has a window on another desktop.
+fn waiting_lists(open: &[Open], running: &[usize], asked: &HashSet<usize>) -> (Vec<String>, Vec<String>) {
+    let (mut waiting, mut held): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
+    for &i in running {
+        let s = standing(open[i].pid, asked);
+        let name = if s.elsewhere { bevel_core::setup_close::on_another_desktop(open[i].name) } else { open[i].name.to_string() };
+        let list = if s.window_open { &mut held } else { &mut waiting };
+        if !list.contains(&name) {
+            list.push(name);
+        }
+    }
+    (waiting, held)
 }
 
 /// Asks process `pid` to close, as its close boxes would: WM_CLOSE to each visible, usable,
@@ -292,20 +340,36 @@ fn show(step: Step, names: Vec<String>) {
     kit::update::<CloseHost>(|h| h.form.closing.show(step, names));
 }
 
+/// Shows the Waiting step with the programs waited for and those held by a window of their own.
+fn show_waiting(names: Vec<String>, held: Vec<String>) {
+    kit::update::<CloseHost>(|h| h.form.closing.show_waiting(names, held));
+}
+
+/// What came of `close_programs`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Outcome {
+    /// The person chose Cancel: nothing was closed, nothing was changed.
+    Cancelled,
+    /// Setup goes on. `closed`: at least one of the copy's programs was closed or ended here, so a
+    /// failure from now on must not say that nothing was changed (the review of 2026-12-03,
+    /// finding 1).
+    GoOn { closed: bool },
+}
+
 /// Before Update or Remove (`job`) of the copy in `dir`: when any of its programs is open, asks
 /// in the copy's look (`era`, `look`) whether to close them, closes them politely and waits, and
-/// asks again before ending what did not close. True: Setup goes on (whatever is still open then
-/// is left as it is); false: the person chose Cancel, nothing was changed.
-pub(crate) fn close_programs(dir: &Path, job: Job, era: Era, look: impl FnOnce() -> bevel_winkit::kit::Look) -> bool {
+/// asks again before ending what did not close. `GoOn`: Setup goes on (whatever is still open then
+/// is left as it is); `Cancelled`: the person chose Cancel, nothing was changed.
+pub(crate) fn close_programs(dir: &Path, job: Job, era: Era, look: impl FnOnce() -> bevel_winkit::kit::Look) -> Outcome {
     let open = open_programs(dir);
     if open.is_empty() {
-        return true;
+        return Outcome::GoOn { closed: false };
     }
     let names = names_of(&open);
     log(&format!("setup: {} of the copy's programs are open: {}", open.len(), names.join(", ")));
     if cfg!(test) {
         // The tests show no window (their scratch copies run none of these programs).
-        return true;
+        return Outcome::GoOn { closed: false };
     }
     bevel_winkit::look::dpi_aware();
     let (screen, _) = bevel_winkit::look::main_screen();
@@ -321,18 +385,18 @@ pub(crate) fn close_programs(dir: &Path, job: Job, era: Era, look: impl FnOnce()
         // (CreateWindowExW's error is in the log.) Nothing is closed: Setup goes on as before this
         // window existed, the open programs left as they are.
         log("setup: the question about the open programs could not be shown; they are left as they are");
-        return true;
+        return Outcome::GoOn { closed: false };
     }
     if answer() != Part::Go {
         kit::close::<CloseHost>();
         log("setup: cancelled at the question about the open programs; nothing was changed");
-        return false;
+        return Outcome::Cancelled;
     }
-    show(Step::Waiting, names_of(&open));
+    show_waiting(names_of(&open), Vec::new());
     let still = wait_for_close(&open);
     let (finishing, endable): (Vec<&Open>, Vec<&Open>) = still.iter().map(|&i| &open[i]).partition(|p| bevel_winkit::jobs::is_finishing(p.pid));
     for p in &finishing {
-        log(&format!("setup: {} is finishing a copy or move of files; it is never ended, and left as it is", own(p)));
+        log(&format!("setup: {} is in the middle of a file operation (a copy, move, delete or the like); it is never ended, and left as it is", own(p)));
     }
     if !endable.is_empty() {
         show(Step::EndNow, names_of(endable.iter().copied()));
@@ -345,7 +409,7 @@ pub(crate) fn close_programs(dir: &Path, job: Job, era: Era, look: impl FnOnce()
         }
     }
     kit::close::<CloseHost>();
-    true
+    Outcome::GoOn { closed: open.iter().any(|p| !p.running()) }
 }
 
 /// Asks the programs to close and waits (decisions.md: at least `WAIT`, held while a program asks
@@ -361,7 +425,7 @@ fn wait_for_close(open: &[Open]) -> Vec<usize> {
     let mut asked = HashSet::new();
     let started = Instant::now();
     let mut until = started + WAIT;
-    let mut shown = names_of(open);
+    let mut shown = (names_of(open), Vec::new());
     loop {
         let running: Vec<usize> = (0..open.len()).filter(|&i| open[i].running()).collect();
         if running.is_empty() {
@@ -376,17 +440,20 @@ fn wait_for_close(open: &[Open]) -> Vec<usize> {
         if running.iter().any(|&i| asks_the_person(open[i].pid) || bevel_winkit::jobs::is_finishing(open[i].pid)) {
             until = until.max(Instant::now() + GRACE);
         }
-        let names = names_of(running.iter().map(|&i| &open[i]));
-        if names != shown {
-            shown = names.clone();
-            show(Step::Waiting, names);
+        // Who is waited for, and who has a window of its own open over its main window, so that
+        // Setup could not ask it (the review of 2026-12-03, finding 5): told on the page.
+        let lists = waiting_lists(open, &running, &asked);
+        if lists != shown {
+            shown = lists.clone();
+            show_waiting(lists.0, lists.1);
         }
+        let still = names_of(running.iter().map(|&i| &open[i])).join(", ");
         if ANSWER.with(Cell::take) == Some(Part::Stay) || kit::hwnd::<CloseHost>().is_none() {
-            log(&format!("setup: the person stopped waiting after {} ms; {} still open", started.elapsed().as_millis(), shown.join(", ")));
+            log(&format!("setup: the person stopped waiting after {} ms; {still} still open", started.elapsed().as_millis()));
             return running;
         }
         if Instant::now() >= until {
-            log(&format!("setup: waited {} ms; {} did not close", started.elapsed().as_millis(), shown.join(", ")));
+            log(&format!("setup: waited {} ms; {still} did not close", started.elapsed().as_millis()));
             return running;
         }
         pump(200);
@@ -399,20 +466,23 @@ fn own(p: &Open) -> &'static str {
     p.name
 }
 
-/// Ends `p` by force, after the person's Yes: never one that runs a file job (asked again just
-/// now), never one that has ended meanwhile. Waits for it to be gone.
+/// Ends `p` by force, after the person's Yes: never one that runs a file operation, never one that
+/// has ended meanwhile. Waits for it to be gone. The last look at the program's mark is taken with
+/// Setup's word "being ended" up (`jobs::may_end`), and the word stays up until the end is done: a
+/// file operation the program starts in between is refused by the program itself, so none can be
+/// cut short in the gap between the look and the end (the review of 2026-12-03, finding 3).
 fn end(p: &Open) {
     if !p.running() {
-        return;
-    }
-    if bevel_winkit::jobs::is_finishing(p.pid) {
-        log(&format!("setup: {} began finishing a copy or move of files; it is not ended", own(p)));
         return;
     }
     if !p.can_end {
         log(&format!("setup: {} could not be ended (Windows did not give the right to end it); it is left open", own(p)));
         return;
     }
+    let Some(_ending) = bevel_winkit::jobs::may_end(p.pid) else {
+        log(&format!("setup: {} began a file operation (a copy, move, delete or the like); it is not ended", own(p)));
+        return;
+    };
     // SAFETY: the process handle `p` holds, opened with the right to end it.
     let ok = unsafe { windows_sys::Win32::System::Threading::TerminateProcess(p.process, 1) } != 0;
     if !ok {

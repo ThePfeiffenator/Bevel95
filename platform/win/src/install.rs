@@ -533,8 +533,10 @@ fn setup_look(era: Era, depth: Depth, scale: bevel_core::scale::Scale) -> bevel_
 }
 
 /// Before Update or Remove (`job`) of the installed copy in `dir`: its open programs closed, after
-/// asking, in its look (`setup_close::close_programs`). False: the person chose Cancel.
-fn close_open_programs(dir: &Path, job: bevel_core::setup_close::Job) -> bool {
+/// asking, in its look (`setup_close::close_programs`). `Cancelled`: the person chose Cancel.
+fn close_open_programs(dir: &Path, job: bevel_core::setup_close::Job) -> crate::setup_close::Outcome {
+    #[cfg(test)]
+    CLOSE_ASKED.with(|c| c.set(c.get() + 1));
     let settings = bevel_core::config::parse(&state_file::read(&dir.join("settings.txt")).text().unwrap_or_default()).0;
     SETUP_STYLE.with(|s| s.set(settings.bar_style));
     // Under XP's style Setup's windows wear the 2000 look inside XP's frame (`setup_look`).
@@ -1139,12 +1141,8 @@ fn place_in_order(staged: Vec<Staged>, dir: &Path, tries: usize) -> Result<Place
 /// running keeps its old version, and Setup says so.
 fn update(bundle: &Bundle, dir: &Path) -> bool {
     let installed = dir.join(package::BAR);
-    // The copy's open programs (Paint, Notepad, ...) first: asked about, closed as their own close
-    // boxes would, and ended only after a second question (`setup_close`). Cancel changes nothing;
-    // one still open afterwards keeps its old version, as before.
-    if !close_open_programs(dir, bevel_core::setup_close::Job::Update) {
-        return false;
-    }
+    // Everything is written beside its place FIRST: that needs no program closed, and when it fails
+    // no program was closed for an update that cannot happen (the review of 2026-12-03, finding 1).
     let staged = match stage_all(bundle, dir, true) {
         Ok(staged) => staged,
         Err(e) => {
@@ -1152,6 +1150,17 @@ fn update(bundle: &Bundle, dir: &Path) -> bool {
             message(&format!("{NAME} could not write the new version into\n{}\n({e}).\n\nNothing was changed.", dir.display()), MB_OK | MB_ICONWARNING);
             return false;
         }
+    };
+    // Then the copy's open programs (Paint, Notepad, ...): asked about, closed as their own close
+    // boxes would, and ended only after a second question (`setup_close`). Cancel changes nothing
+    // (the written files go); one still open afterwards keeps its old version, as before. A failure
+    // after this point says that the programs were closed (`after_closing`).
+    let closed = match close_open_programs(dir, bevel_core::setup_close::Job::Update) {
+        crate::setup_close::Outcome::Cancelled => {
+            staged.iter().for_each(Staged::discard);
+            return false;
+        }
+        crate::setup_close::Outcome::GoOn { closed } => closed,
     };
     let was_running = close_running_bar(&installed);
     // An old bar whose windows are gone but which is still finishing a copy or move of the
@@ -1170,7 +1179,7 @@ fn update(bundle: &Bundle, dir: &Path) -> bool {
         if was_running {
             start(&installed, dir);
         }
-        message(said, MB_OK | MB_ICONINFORMATION);
+        message(&after_closing(said, closed), MB_OK | MB_ICONINFORMATION);
         return false;
     }
     // The art file first, the bar right after, the companions last (decisions.md, "The shared art
@@ -1190,7 +1199,7 @@ fn update(bundle: &Bundle, dir: &Path) -> bool {
             if was_running {
                 start(&installed, dir);
             }
-            message(&format!("{NAME} could not replace\n{}\n({e}).\n\nNothing was changed.", what.display()), MB_OK | MB_ICONWARNING);
+            message(&after_closing(&format!("{NAME} could not replace\n{}\n({e}).\n\nNothing was changed.", what.display()), closed), MB_OK | MB_ICONWARNING);
             return false;
         }
     };
@@ -1385,6 +1394,10 @@ fn removable_programs(dir: &Path) -> std::io::Result<Vec<(PathBuf, fs::File)>> {
     }).collect()
 }
 
+/// Remove's own question: Yes or No, with No the default, so that a stray Enter (or two, after the
+/// focus starts on Remove in Setup's page) removes nothing (the review of 2026-12-03, finding 8).
+const REMOVE_QUESTION: MESSAGEBOX_STYLE = MB_YESNO | MB_ICONWARNING | windows_sys::Win32::UI::WindowsAndMessaging::MB_DEFBUTTON2;
+
 /// Remove the installed programs, state, matching shortcuts and the installed-apps entry.
 /// Directory removal is nonrecursive, so any files the owner has added stay in place; the two
 /// exceptions are `Web data` and `Mail`, removed whole only after the person answered Yes.
@@ -1394,7 +1407,7 @@ fn remove(dir: &Path, here_installed: bool) {
          This removes the installed programs, their shortcuts, settings, game scores and logs from\n{}",
         dir.display()
     );
-    if message(&question, MB_YESNO | MB_ICONWARNING) != IDYES {
+    if message(&question, REMOVE_QUESTION) != IDYES {
         return;
     }
     if !plain_dir(dir) {
@@ -1403,21 +1416,24 @@ fn remove(dir: &Path, here_installed: bool) {
     }
     // The copy's open programs: asked about, closed politely, ended only after a second question
     // (`setup_close`). Cancel: nothing is removed. One still open afterwards stops Remove below, as
-    // before.
-    if !close_open_programs(dir, bevel_core::setup_close::Job::Remove) {
-        return;
-    }
+    // before. A refusal after this point says that the programs were closed (`after_closing`; the
+    // review of 2026-12-03, finding 1).
+    let closed = match close_open_programs(dir, bevel_core::setup_close::Job::Remove) {
+        crate::setup_close::Outcome::Cancelled => return,
+        crate::setup_close::Outcome::GoOn { closed } => closed,
+    };
     // An open web browser (its program and the web engine's helper programs hold its file and its
     // data): nothing is removed (brief 124, R6).
     if browser_open(dir) {
         log("setup: Remove found Internet Explorer open; nothing was removed");
-        message(BROWSER_OPEN_REMOVE, MB_OK | MB_ICONINFORMATION);
+        message(&after_closing(BROWSER_OPEN_REMOVE, closed), MB_OK | MB_ICONINFORMATION);
         return;
     }
     let files = match removable_programs(dir) {
         Ok(files) => files,
         Err(e) => {
-            message(&format!("Setup cannot remove this program:\n{e}\n\nClose this program and try Remove again."), MB_OK | MB_ICONWARNING);
+            let then = if closed { format!("\n\n{AFTER_CLOSING_REMOVE}") } else { String::new() };
+            message(&format!("Setup cannot remove this program:\n{e}\n\nClose this program and try Remove again.{then}"), MB_OK | MB_ICONWARNING);
             return;
         }
     };
@@ -1457,7 +1473,7 @@ fn remove(dir: &Path, here_installed: bool) {
             still_running.len(),
             if said == STILL_FINISHING_REMOVE { "an old bar finishing a file job" } else { "not finishing a file job" }
         ));
-        message(said, MB_OK | MB_ICONINFORMATION);
+        message(&after_closing(said, closed), MB_OK | MB_ICONINFORMATION);
         return;
     }
     log(&format!("setup: Remove waited {waited} ms for the bar and its watchdog to end"));
@@ -1465,7 +1481,7 @@ fn remove(dir: &Path, here_installed: bool) {
     // closed (the review of 2026-12-03, C1).
     if crate::explorer::other_bar_running() {
         log("setup: Remove found another copy's bar running; nothing was removed");
-        message(OTHER_BAR_REMOVE, MB_OK | MB_ICONINFORMATION);
+        message(&after_closing(OTHER_BAR_REMOVE, closed), MB_OK | MB_ICONINFORMATION);
         return;
     }
     // Windows' taskbar setting is put back from the record FIRST, also when no bar ran (a power
@@ -1706,6 +1722,22 @@ const STILL_RUNNING_REMOVE: &str = concat!(
      computer, or end it in Task Manager, and run Remove again."
 );
 
+/// Setup's words for a failure that came after it closed the copy's open programs (`closed`): they
+/// never say that nothing was changed, but that the programs were closed and nothing else was (the
+/// review of 2026-12-03, finding 1). Without `closed` the words are as they were.
+fn after_closing(text: &str, closed: bool) -> String {
+    if !closed {
+        return text.to_string();
+    }
+    text.replace("Nothing was changed.", AFTER_CLOSING_UPDATE).replace("Nothing was removed.", AFTER_CLOSING_REMOVE)
+}
+
+/// What replaces "Nothing was changed." once Setup closed the copy's open programs (PROVISIONAL:
+/// Bevel95's own).
+const AFTER_CLOSING_UPDATE: &str = concat!("Setup closed ", bevel_core::product_name!(), "'s open programs; nothing else was changed.");
+/// What replaces "Nothing was removed." then.
+const AFTER_CLOSING_REMOVE: &str = concat!("Setup closed ", bevel_core::product_name!(), "'s open programs, but nothing was removed.");
+
 /// What Setup says when another copy of the installed bevel95.exe still runs after its wait:
 /// "still finishing a copy or move" only when one of them holds the mark of a bar finishing its
 /// file jobs (`jobs::is_finishing`); otherwise that a copy did not end (the second safety review
@@ -1936,6 +1968,9 @@ thread_local! {
     /// The tests' stand-in for the message boxes: what was said.
     #[cfg(test)]
     static SAID: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// The tests: how often Setup came to the copy's open programs (`close_open_programs`).
+    #[cfg(test)]
+    static CLOSE_ASKED: Cell<u32> = const { Cell::new(0) };
 }
 
 /// The tests show no message box: what it would say is kept (`SAID`), as if OK was pressed.
@@ -2343,6 +2378,57 @@ mod tests {
         long.wait().unwrap();
         let _ = short.wait();
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Once Setup closed the copy's open programs, no failure says that nothing was changed: every
+    /// such message says the programs were closed and nothing else was (the review of 2026-12-03,
+    /// finding 1). Without programs closed, the words are as they were.
+    #[test]
+    fn a_failure_after_closing_programs_says_they_were_closed() {
+        let replace = format!("{NAME} could not replace\nC:\\x\n(e).\n\nNothing was changed.");
+        for text in [STILL_FINISHING_UPDATE, STILL_FINISHING_REMOVE, STILL_RUNNING_UPDATE, STILL_RUNNING_REMOVE, BROWSER_OPEN_REMOVE, OTHER_BAR_REMOVE, &replace] {
+            assert!(text.contains("Nothing was changed.") || text.contains("Nothing was removed."), "{text}");
+            assert_eq!(after_closing(text, false), text);
+            let said = after_closing(text, true);
+            assert!(!said.contains("Nothing was"), "{said}");
+            assert!(said.contains("Setup closed Bevel95's open programs"), "{said}");
+        }
+        assert!(after_closing(STILL_RUNNING_UPDATE, true).contains("nothing else was changed."));
+        assert!(after_closing(STILL_RUNNING_REMOVE, true).contains("but nothing was removed."));
+    }
+
+    /// Update writes the new files before it comes to the open programs: when that fails, no
+    /// program is asked about or closed, and "Nothing was changed." is true (the review of
+    /// 2026-12-03, finding 1).
+    #[test]
+    fn update_closes_no_program_when_writing_fails() {
+        let dir = std::env::temp_dir().join(format!("bevel95-update-stage-first-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        // "programs" is a file here: nothing can be written into it.
+        fs::write(dir.join("programs"), b"not a folder").unwrap();
+        let bundle = Bundle {
+            bar: b"MZ bar".to_vec(),
+            programs: start_menu::companions().map(|(name, file)| Program { name, file, bytes: format!("MZ {file}").into_bytes(), date: std::time::SystemTime::UNIX_EPOCH }).collect(),
+            art: None,
+            packed: true,
+        };
+        SAID.with(|s| s.borrow_mut().clear());
+        let asked = CLOSE_ASKED.with(Cell::get);
+        assert!(!update(&bundle, &dir));
+        assert_eq!(CLOSE_ASKED.with(Cell::get), asked, "the open programs were never come to");
+        let said = SAID.with(|s| s.borrow().clone());
+        assert!(said.len() == 1 && said[0].contains("could not write the new version") && said[0].ends_with("Nothing was changed."), "{said:?}");
+        assert!(!dir.join(package::BAR).exists(), "nothing was left behind");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Remove's own question: Yes or No, No the default (the review of 2026-12-03, finding 8).
+    #[test]
+    fn removes_question_defaults_to_no() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::MB_DEFBUTTON2;
+        assert_eq!(REMOVE_QUESTION & 0xF, MB_YESNO);
+        assert_eq!(REMOVE_QUESTION & 0xF00, MB_DEFBUTTON2);
     }
 
     #[test]

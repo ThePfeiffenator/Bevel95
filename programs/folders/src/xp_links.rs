@@ -137,7 +137,8 @@ pub fn share(owner: HWND, folder: &Path) {
 /// DDE must never hold the window: the review of 2026-11-30, finding 8). Not owned by the window
 /// (the window may close meanwhile).
 pub fn print(_owner: HWND, file: PathBuf) {
-    bevel_winkit::file_ops::on_thread("folders print", move || {
+    // (No file operation: counted, no mark for Setup: the review of 2026-12-03, finding 2.)
+    bevel_winkit::file_ops::on_thread_not_files("folders print", move || {
         let (verb, path) = (wide("print"), wide(&file.to_string_lossy()));
         let mut info = SHELLEXECUTEINFOW {
             cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
@@ -187,7 +188,9 @@ pub fn attachments(items: &[(PathBuf, bool)], seen: impl Fn(&Path) -> Vec<bevel_
 /// the person; the program does not end under it: the review of 2026-11-30, finding 5). Without a
 /// mail program Settings' Default apps; another answer of the mail program a plain message.
 pub fn email(items: Vec<PathBuf>) {
-    bevel_winkit::file_ops::on_thread("folders e-mail", move || {
+    // (No file operation: counted, but no mark: Setup does not wait on a message being written,
+    // nor tell it as a copy: the review of 2026-12-03, finding 2.)
+    bevel_winkit::file_ops::on_thread_not_files("folders e-mail", move || {
         let items: Vec<(PathBuf, bool)> = items.into_iter().map(|p| {
             let folder = std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir());
             (p, folder)
