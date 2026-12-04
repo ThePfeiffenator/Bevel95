@@ -29,6 +29,9 @@ windows-sys = { version = "=0.61.2", features = [
     "Win32_Graphics_Gdi",
     "Win32_Graphics_GdiPlus",
     "Win32_Security",
+    # Windows' own Compression API (cabinet.dll): the art file carried compressed inside the one
+    # file (`squeeze`; decisions.md, "The shared art file").
+    "Win32_Storage_Compression",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "Win32_System_Com_Marshal",

@@ -3,14 +3,16 @@
 //! (the bar, a complete program as built) and never looks at what follows it, so the one file is
 //! the bar itself: started, it shows Bevel95 Setup, which unpacks the others from its own file.
 //!
-//! The layout, written by `tools\release.ps1` (through `core/examples/pack.rs`, which calls
-//! `pack`):
+//! The layout, written by `tools\release.ps1` (through `platform/winkit/examples/pack.rs`, which
+//! calls `pack_with_packed_art`):
 //! - the bar's program, unchanged, from byte 0;
 //! - each companion's program, one after the other;
-//! - the shared art file (`ART`, `bevel95.dat`: decisions.md, "The shared art file");
-//! - the index: lines of text, `Bevel95 package 1`, then one `file <name> <offset> <length>
-//!   <sha-256>` per file (the bar first, at offset 0; companions as `programs/<file>`; the art
-//!   file as `bevel95.dat`);
+//! - the shared art file (`ART`, `bevel95.dat`: decisions.md, "The shared art file"), since
+//!   2026-12-04 packed with Windows' Compression API (`PACKED_METHOD`);
+//! - the index: lines of text, `Bevel95 package 1` (or `2` when an entry is packed), then one
+//!   `file <name> <offset> <length> <sha-256>` per file (the bar first, at offset 0; companions as
+//!   `programs/<file>`), and for the packed art file `packed bevel95.dat <offset> <length>
+//!   <sha-256> <unpacked length> <method>` (offset, length and fingerprint of the packed bytes);
 //! - the trailer, the last 32 bytes: `MAGIC`, then the index's offset and length (8 bytes each,
 //!   little-endian).
 //!
@@ -25,15 +27,27 @@ pub const TRAILER: usize = 32;
 const HEADER: &str = "Bevel95 package 1";
 /// The bar's name in the index (and in the installed folder).
 pub const BAR: &str = "bevel95.exe";
+/// The index's first line when it holds a packed entry (`packed` lines are refused in format 1,
+/// and a reader that knows only format 1, 0.1.10's, refuses the whole index as of an unknown kind).
+const HEADER_2: &str = "Bevel95 package 2";
+/// The Compression API's algorithm a packed entry uses (MSZIP: Deflate blocks; the Windows side,
+/// `bevel_winkit::squeeze`, packs and unpacks it; decisions.md, "The shared art file").
+pub const PACKED_METHOD: &str = "mszip";
 
 /// One program in the file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     /// `bevel95.exe`, or `programs/<file>` for a companion.
     pub name: String,
+    /// Where its bytes lie in the file, as stored (packed, for a packed entry).
     pub offset: u64,
     pub len: u64,
+    /// The fingerprint of the bytes as stored (the packed bytes, for a packed entry).
     pub sha256: [u8; 32],
+    /// For a packed entry (only the art file may be one): its length once unpacked, as the index
+    /// says. The Windows side unpacks it with `PACKED_METHOD` only when this is exactly the length
+    /// the program expects, and checks the unpacked bytes as an art file beside it is checked.
+    pub unpacked: Option<u64>,
 }
 
 /// The shared art file's name in the index (and in the installed folder, beside the bar):
@@ -48,14 +62,36 @@ pub fn pack(bar: &[u8], programs: &[(&str, &[u8])]) -> Vec<u8> {
 
 /// `pack`, with the shared art file (`ART`, installed beside the bar) after the programs.
 pub fn pack_with_art(bar: &[u8], programs: &[(&str, &[u8])], art: Option<&[u8]>) -> Vec<u8> {
+    pack_any(bar, programs, art.map(|bytes| (bytes, None)))
+}
+
+/// `pack`, with the shared art file carried packed (`packed`, made by the Windows side with
+/// `PACKED_METHOD`; `unpacked_len`, the art file's own length) after the programs: the release's
+/// one file (decisions.md, "The shared art file": a virus scanner took the raw art file inside the
+/// one file for a threat, 2026-12-04). Its index is format 2.
+pub fn pack_with_packed_art(bar: &[u8], programs: &[(&str, &[u8])], packed: &[u8], unpacked_len: u64) -> Vec<u8> {
+    pack_any(bar, programs, Some((packed, Some(unpacked_len))))
+}
+
+fn pack_any(bar: &[u8], programs: &[(&str, &[u8])], art: Option<(&[u8], Option<u64>)>) -> Vec<u8> {
     let mut out = bar.to_vec();
-    let mut index = format!("{HEADER}\nfile {BAR} 0 {} {}\n", bar.len(), hex(&sha256(bar)));
+    let header = if art.is_some_and(|(_, unpacked)| unpacked.is_some()) { HEADER_2 } else { HEADER };
+    let mut index = format!("{header}\nfile {BAR} 0 {} {}\n", bar.len(), hex(&sha256(bar)));
     for (file, bytes) in programs {
         index.push_str(&format!("file programs/{file} {} {} {}\n", out.len(), bytes.len(), hex(&sha256(bytes))));
         out.extend_from_slice(bytes);
     }
-    if let Some(bytes) = art {
-        index.push_str(&format!("file {ART} {} {} {}\n", out.len(), bytes.len(), hex(&sha256(bytes))));
+    match art {
+        Some((bytes, None)) => index.push_str(&format!("file {ART} {} {} {}\n", out.len(), bytes.len(), hex(&sha256(bytes)))),
+        Some((bytes, Some(unpacked))) => index.push_str(&format!(
+            "packed {ART} {} {} {} {unpacked} {PACKED_METHOD}\n",
+            out.len(),
+            bytes.len(),
+            hex(&sha256(bytes))
+        )),
+        None => {}
+    }
+    if let Some((bytes, _)) = art {
         out.extend_from_slice(bytes);
     }
     let index_offset = out.len() as u64;
@@ -86,18 +122,34 @@ pub fn entries(data: &[u8]) -> Result<Option<Vec<Entry>>, String> {
     }
     let index = std::str::from_utf8(&data[index_offset as usize..index_end as usize]).map_err(|_| "the index is not text")?;
     let mut lines = index.lines();
-    if lines.next() != Some(HEADER) {
-        return Err("the index is of an unknown kind".into());
-    }
+    let format_2 = match lines.next() {
+        Some(HEADER) => false,
+        Some(HEADER_2) => true,
+        _ => return Err("the index is of an unknown kind".into()),
+    };
     let mut out: Vec<Entry> = Vec::new();
     for line in lines {
         let fields: Vec<&str> = line.split(' ').collect();
-        let [kind, name, offset, len, sha] = fields[..] else { return Err("an index line is not understood".into()) };
+        let (name, offset, len, sha, unpacked) = match fields[..] {
+            ["file", name, offset, len, sha] => (name, offset, len, sha, None),
+            // Only the art file may be packed, only in format 2, only with the one known method.
+            ["packed", name, offset, len, sha, unpacked, method] if format_2 => {
+                if name != ART {
+                    return Err("an index line names an unexpected file".into());
+                }
+                if method != PACKED_METHOD {
+                    return Err("an index line names an unknown way of packing".into());
+                }
+                let Ok(unpacked) = unpacked.parse::<u64>() else { return Err("an index line has a bad number".into()) };
+                (name, offset, len, sha, Some(unpacked))
+            }
+            _ => return Err("an index line is not understood".into()),
+        };
         let (Ok(offset), Ok(len)) = (offset.parse::<u64>(), len.parse::<u64>()) else {
             return Err("an index line has a bad number".into());
         };
         let sha256 = unhex(sha).ok_or("an index line has a bad fingerprint")?;
-        if kind != "file" || !good_name(name) {
+        if !good_name(name) {
             return Err("an index line names an unexpected file".into());
         }
         if offset.checked_add(len).is_none_or(|end| end > index_offset) {
@@ -106,7 +158,7 @@ pub fn entries(data: &[u8]) -> Result<Option<Vec<Entry>>, String> {
         if out.iter().any(|e| e.name.eq_ignore_ascii_case(name)) {
             return Err("a program is listed twice".into());
         }
-        out.push(Entry { name: name.to_string(), offset, len, sha256 });
+        out.push(Entry { name: name.to_string(), offset, len, sha256, unpacked });
     }
     match out.first() {
         Some(first) if first.name == BAR && first.offset == 0 => Ok(Some(out)),
@@ -127,8 +179,10 @@ fn good_name(name: &str) -> bool {
 /// A program of a package and its bytes.
 pub type Unpacked<'a> = (Entry, &'a [u8]);
 
-/// Every program of a package with its bytes, each checked against its fingerprint; `Ok(None)`
-/// for a file that is no package. An error says what is wrong (a damaged download).
+/// Every program of a package with its bytes as stored, each checked against its fingerprint;
+/// `Ok(None)` for a file that is no package. An error says what is wrong (a damaged download). A
+/// packed entry (`Entry::unpacked`) gives its packed bytes: the Windows side unpacks them
+/// (`bevel_winkit::squeeze::art_of`).
 pub fn unpack(data: &[u8]) -> Result<Option<Vec<Unpacked<'_>>>, String> {
     let Some(entries) = entries(data)? else { return Ok(None) };
     let mut out = Vec::new();
@@ -287,6 +341,52 @@ mod tests {
         let at = with_art.windows(12).position(|w| w == b"the pictures").unwrap();
         damaged[at] ^= 1;
         assert_eq!(unpack(&damaged).unwrap_err(), "bevel95.dat does not match its fingerprint");
+    }
+
+    #[test]
+    fn the_art_file_can_be_carried_packed() {
+        let bar = b"MZ the bar".to_vec();
+        let one = pack_with_packed_art(&bar, &[("minefield.exe", b"MZ the game")], b"packed pictures", 1234);
+        let index = String::from_utf8_lossy(&one[one.len() - 400.min(one.len())..]).into_owned();
+        assert!(index.contains("Bevel95 package 2\n"), "a packed entry makes the index format 2");
+        assert!(index.contains(&format!(" 1234 {PACKED_METHOD}\n")));
+        let files = unpack(&one).unwrap().unwrap();
+        assert_eq!(files[2].0.name, ART);
+        assert_eq!(files[2].0.unpacked, Some(1234), "its unpacked length, as the index says");
+        assert_eq!(files[2].1, b"packed pictures", "the bytes as stored, checked against their fingerprint");
+        assert_eq!(files[0].0.unpacked, None);
+        assert_eq!(files[1].0.unpacked, None);
+        // Without a packed entry the index stays format 1, as 0.1.10 wrote it.
+        let plain = pack_with_art(&bar, &[], Some(b"pictures"));
+        assert!(String::from_utf8_lossy(&plain).contains("Bevel95 package 1\n"));
+        // A flipped byte of the packed bytes: their fingerprint no longer matches.
+        let mut damaged = one.clone();
+        let at = one.windows(15).position(|w| w == b"packed pictures").unwrap();
+        damaged[at] ^= 1;
+        assert_eq!(unpack(&damaged).unwrap_err(), "bevel95.dat does not match its fingerprint");
+        // The index changed: only the art file may be packed, only in format 2, only one way.
+        let edit = |from: &str, to: &str| {
+            let index_at = one.windows(17).position(|w| w == b"Bevel95 package 2").unwrap();
+            let text = String::from_utf8(one[index_at..one.len() - TRAILER].to_vec()).unwrap().replacen(from, to, 1);
+            let mut out = one[..index_at].to_vec();
+            out.extend_from_slice(text.as_bytes());
+            out.extend_from_slice(MAGIC);
+            out.extend_from_slice(&(index_at as u64).to_le_bytes());
+            out.extend_from_slice(&(text.len() as u64).to_le_bytes());
+            out
+        };
+        assert_eq!(entries(&edit("", "")).unwrap().unwrap().len(), 3, "the helper itself changes nothing");
+        assert_eq!(entries(&edit("package 2", "package 1")).unwrap_err(), "an index line is not understood");
+        assert_eq!(entries(&edit("package 2", "package 3")).unwrap_err(), "the index is of an unknown kind");
+        assert_eq!(entries(&edit(PACKED_METHOD, "lzms")).unwrap_err(), "an index line names an unknown way of packing");
+        assert_eq!(
+            entries(&edit("packed bevel95.dat", "packed programs/minefield.exe")).unwrap_err(),
+            "an index line names an unexpected file"
+        );
+        assert_eq!(entries(&edit(" 1234 ", " -1 ")).unwrap_err(), "an index line has a bad number");
+        // A huge claimed length is only a number here: the Windows side refuses any length but its
+        // own art file's before it unpacks anything (`bevel_winkit::squeeze::art_of`).
+        assert_eq!(entries(&edit(" 1234 ", " 18446744073709551615 ")).unwrap().unwrap()[2].unpacked, Some(u64::MAX));
     }
 
     #[test]

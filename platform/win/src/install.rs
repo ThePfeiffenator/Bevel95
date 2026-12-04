@@ -413,9 +413,16 @@ pub fn own_art(problem: &bevel_core::art_file::Problem, path: &Path) -> bool {
         return false;
     }
     let Ok(data) = fs::read(&exe) else { return false };
-    let Ok(Some(files)) = package::unpack(&data) else { return false };
-    let Some((_, art)) = files.iter().find(|(e, _)| e.name == package::ART) else { return false };
-    let art: &'static [u8] = Box::leak(art.to_vec().into_boxed_slice());
+    let art = match carried_art(&data) {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => return false,
+        Err(e) => {
+            log(&format!("the one file's own {} cannot be used ({e})", package::ART));
+            return false;
+        }
+    };
+    drop(data);
+    let art: &'static [u8] = Box::leak(art.into_boxed_slice());
     if bevel_core::art_file::install(art).is_err() {
         return false;
     }
@@ -440,6 +447,15 @@ pub fn own_art(problem: &bevel_core::art_file::Problem, path: &Path) -> bool {
         }
     }
     true
+}
+
+/// The art file the one file `data` carries, unpacked in memory when it is carried packed (only to
+/// the length this program expects: `squeeze::art_of`); `Ok(None)`: no package, or none in it. An
+/// error: the one file is damaged. Not yet checked as an art file (`art_file::install` does).
+fn carried_art(data: &[u8]) -> Result<Option<Vec<u8>>, String> {
+    let Some(files) = package::unpack(data)? else { return Ok(None) };
+    let Some((entry, stored)) = files.iter().find(|(e, _)| e.name == package::ART) else { return Ok(None) };
+    bevel_winkit::squeeze::art_of(entry, stored, bevel_core::art_file::EXPECTED.len).map(Some)
 }
 
 /// A few plain words for an art file's problem, for the log.
@@ -687,12 +703,16 @@ impl Bundle {
                     Some(Program { name, file, bytes: bytes.to_vec(), date })
                 })
                 .collect();
-            // The art file it brings must be the one its programs were built for.
+            // The art file it brings (carried packed since 2026-12-04: unpacked in memory, only to
+            // the length this program expects) must be the one its programs were built for.
             let art = match files.iter().find(|(e, _)| e.name == package::ART) {
-                Some((_, bytes)) => match bevel_core::art_file::check(bytes) {
-                    Ok(_) => Some(bytes.to_vec()),
-                    Err(_) => return Err(format!("its {} does not fit its programs", package::ART)),
-                },
+                Some((entry, stored)) => {
+                    let bytes = bevel_winkit::squeeze::art_of(entry, stored, bevel_core::art_file::EXPECTED.len)?;
+                    match bevel_core::art_file::check(&bytes) {
+                        Ok(_) => Some(bytes),
+                        Err(_) => return Err(format!("its {} does not fit its programs", package::ART)),
+                    }
+                }
                 None => None,
             };
             return Ok(Bundle { bar, programs, art, packed: true });
@@ -2700,6 +2720,70 @@ mod tests {
         let other = bevel_core::art_file::format::file("x", 1, &bevel_core::art_file::format::contents(&[b"other pictures"]));
         fs::write(&one, package::pack_with_art(b"MZ bar 4", &list, Some(&other))).unwrap();
         assert!(Bundle::of(&one, &to).err().is_some_and(|e| e.contains("bevel95.dat does not fit")));
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// The release's one file carries its art file packed (decisions.md, "The shared art file",
+    /// 2026-12-04): Setup unpacks it in memory, checks it as before and installs the UNPACKED bytes
+    /// (the installed bevel95.dat is as before, mapped by every program). Each damage of the packed
+    /// art file is "damaged", and nothing is written.
+    #[test]
+    fn the_one_file_carries_its_art_file_packed() {
+        use bevel_winkit::squeeze;
+        let base = std::env::current_exe().unwrap().with_file_name(format!("bevel95-packed-art-test-{}", std::process::id()));
+        let (download, to) = (base.join("download"), base.join("to"));
+        fs::create_dir_all(&download).unwrap();
+        let companions: Vec<(&str, &str)> = start_menu::companions().collect();
+        let files: Vec<(String, Vec<u8>)> = companions.iter().map(|(_, f)| (f.to_string(), format!("MZ {f} 1").into_bytes())).collect();
+        let list: Vec<(&str, &[u8])> = files.iter().map(|(f, b)| (f.as_str(), b.as_slice())).collect();
+        let packed = squeeze::pack(test_art(), squeeze::method()).unwrap();
+        let expected = test_art().len() as u64;
+        let one = download.join("Bevel95-0.1.11.exe");
+        let whole = package::pack_with_packed_art(b"MZ bar 1", &list, &packed, expected);
+        assert!(whole.len() < test_art().len() / 2, "the one file is smaller than its art file unpacked");
+        fs::write(&one, &whole).unwrap();
+        let bundle = Bundle::of(&one, &to).unwrap();
+        assert!(bundle.packed && bundle.complete());
+        assert!(bundle.art.as_deref() == Some(test_art()), "unpacked in memory, the art file itself");
+        let staged = stage_all(&bundle, &to, true).unwrap();
+        for s in &staged {
+            s.commit().unwrap();
+        }
+        assert!(fs::read(to.join("bevel95.dat")).unwrap() == test_art(), "installed unpacked, as before");
+        assert!(bevel_core::art_file::check(&fs::read(to.join("bevel95.dat")).unwrap()).is_ok());
+        // The one file running as a bar (`own_art`) finds the same art file inside itself.
+        assert!(carried_art(&whole).unwrap().as_deref() == Some(test_art()));
+        assert_eq!(carried_art(b"MZ a program as built").unwrap(), None);
+        assert_eq!(carried_art(&package::pack(b"MZ bar", &list)).unwrap(), None, "a package without one");
+
+        // Each damage: refused as damaged before anything is written, by Setup and by the bar.
+        let installed = fs::read(to.join("bevel95.dat")).unwrap();
+        let damaged_by = |bytes: Vec<u8>, what: &str| {
+            assert!(carried_art(&bytes).is_err() || bevel_core::art_file::check(&carried_art(&bytes).unwrap().unwrap()).is_err(), "{what}: the bar");
+            fs::write(&one, bytes).unwrap();
+            let e = Bundle::of(&one, &to).err().unwrap_or_else(|| panic!("{what}: taken"));
+            assert!(!e.is_empty(), "{what}");
+            e
+        };
+        let mut flipped = whole.clone();
+        let at = 8 + list.iter().map(|(_, b)| b.len()).sum::<usize>() + packed.len() / 2;
+        flipped[at] ^= 0x10;
+        assert!(damaged_by(flipped, "a flipped byte").contains("fingerprint"));
+        let mut bad = packed.clone();
+        bad[packed.len() / 3] ^= 0x10;
+        damaged_by(package::pack_with_packed_art(b"MZ bar 1", &list, &bad, expected), "a flipped byte past the fingerprint");
+        damaged_by(package::pack_with_packed_art(b"MZ bar 1", &list, &packed[..packed.len() - 777], expected), "truncated packed bytes");
+        for claimed in [expected - 1, expected + 1, u64::MAX, 1 << 40] {
+            let e = damaged_by(package::pack_with_packed_art(b"MZ bar 1", &list, &packed, claimed), "another length claimed");
+            assert!(e.contains("would unpack to"), "{claimed}: {e}");
+        }
+        // Cut short (a download that stopped): no trailer, so not the one file at all.
+        fs::write(&one, &whole[..whole.len() - 3]).unwrap();
+        assert!(!Bundle::of(&one, &to).unwrap().packed);
+        // Nothing was written by any of them.
+        assert!(fs::read(to.join("bevel95.dat")).unwrap() == installed);
+        let leftovers: Vec<_> = fs::read_dir(&to).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".tmp")).collect();
+        assert!(leftovers.is_empty(), "{leftovers:?}");
         fs::remove_dir_all(&base).unwrap();
     }
 

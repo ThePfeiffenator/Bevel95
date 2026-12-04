@@ -6,8 +6,9 @@
 #   - runs `cargo test --workspace` and Clippy as GitHub's check does, and refuses on a failure
 #   - builds every program in release mode
 #   - makes the shared art file bevel95.dat (core/examples/artfile.rs)
-#   - appends the nine companions and the art file to the bar's own program, each with its SHA-256
-#     fingerprint (core/src/package.rs says how; core/examples/pack.rs does it and reads the result back)
+#   - appends the nine companions and the art file (carried packed by Windows' Compression API,
+#     MSZIP: decisions.md, "The shared art file") to the bar's own program, each with its SHA-256
+#     fingerprint (core/src/package.rs says how; platform/winkit/examples/pack.rs does it and reads the result back)
 #   - writes it to private\dist\<build>\Bevel95-<version>.exe and prints its size and SHA-256
 # Nothing is installed, started or published, and nothing that is already in private\ is changed:
 # if that file exists, the script stops (move it away first).
@@ -66,7 +67,7 @@ $companions = @("bevel-help.exe", "folders.exe", "minefield.exe", "solitaire.exe
 $files = @("bevel95.exe") + $companions | ForEach-Object { Join-Path $release $_ }
 foreach ($file in $files) { if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "The build did not produce $file." } }
 # Never a program built by cargo test (the third safety review of 2026-11-18, suspected 1); the
-# packing checks again (core/examples/pack.rs).
+# packing checks again (platform/winkit/examples/pack.rs).
 . (Join-Path $PSScriptRoot "no-test-build.ps1")
 Assert-NoTestBuild $files "packed"
 # The shared art file (docs/decisions.md, "The shared art file"), made by its one maker from this
@@ -77,7 +78,7 @@ if ($LASTEXITCODE -ne 0) { throw "The art file could not be made; no release was
 $built = @(@($files) + $art | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash })
 
 New-Item -ItemType Directory -Force $dist | Out-Null
-& $cargo run --quiet --release --manifest-path $manifest -p bevel-core --example pack -- $out @files $art
+& $cargo run --quiet --release --manifest-path $manifest -p bevel-winkit --example pack -- $out @files $art
 if ($LASTEXITCODE -ne 0) { throw "The one file could not be made." }
 $packed = @(@($files) + $art | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash })
 if (($built -join '|') -ne ($packed -join '|')) {
@@ -106,7 +107,7 @@ $partial = "$zip.partial"
 $settings = Join-Path $dist "settings.txt.portable"
 Remove-Item -LiteralPath $partial, $settings -ErrorAction SilentlyContinue
 try {
-    & $cargo run --quiet --release --manifest-path $manifest -p bevel-core --example pack -- --settings $settings
+    & $cargo run --quiet --release --manifest-path $manifest -p bevel-winkit --example pack -- --settings $settings
     if ($LASTEXITCODE -ne 0) { throw "The portable settings.txt could not be made." }
     $time = [long](& git -C $root log -1 --format=%ct HEAD)
     # A zip cannot hold a date before 1980: without the commit's time, nothing is made.
@@ -137,7 +138,7 @@ try {
     # settings.txt holds Bevel95's mark, and nothing else is in it.
     $parts = @{}
     $stampVersion = ''; $stampBuild = ''
-    foreach ($line in (& $cargo run --quiet --release --manifest-path $manifest -p bevel-core --example pack -- --check $out)) {
+    foreach ($line in (& $cargo run --quiet --release --manifest-path $manifest -p bevel-winkit --example pack -- --check $out)) {
         if ($line -match '^\s+(\S+)\s+\d+ bytes\s+sha256 ([0-9a-f]{64})') { $parts[$Matches[1]] = $Matches[2] }
         if ($line -match 'build stamp: version (\S+) build (\S+)') { $stampVersion = $Matches[1]; $stampBuild = $Matches[2] }
     }
