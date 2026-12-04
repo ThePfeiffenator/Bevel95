@@ -1259,8 +1259,10 @@ it, but write nothing).
     companions it finds beside it. The installed copy is the plain bar again (the front part
     only), so an installed copy looks exactly as before: `%LOCALAPPDATA%\Bevel95\bevel95.exe`
     with `programs\`. No compression (it would need a crate or a hand-written decoder): 0.1.0's
-    one file is 14.5 MB.
-  - **Made by `tools\release.ps1`**: a release build, then `core/examples/pack.rs` (the same
+    one file is 14.5 MB. (Since 2026-12-04 the art file alone is carried compressed, by Windows'
+    own Compression API: "The shared art file", "Carried compressed in the one file".)
+  - **Made by `tools\release.ps1`**: a release build, then `core/examples/pack.rs` (since
+    2026-12-04 `platform/winkit/examples/pack.rs`, as it packs the art file on Windows; the same
     `package::pack` and `unpack` the tests use; it reads its result back before writing), into
     `private\dist\<build>\Bevel95-<version>.exe`; it prints the size and SHA-256 and stops rather
     than replace a file already there. The name has no "setup" or "install" in it.
@@ -6276,7 +6278,9 @@ window can wear, Windows 7's Segoe letters and menu pictures, which the shared m
 draw, the larger letters), Paint and the bar each the classic wallpapers: 80.2 MB installed at
 a26e315 (`private/probes/size/report.md`, `private/probes/artfile`). Now those pictures are kept
 once, in a file beside `bevel95.exe`. Not compressed (packed programs make Windows Defender's
-false alarms worse, GitHub issue 14); no new crate.
+false alarms worse, GitHub issue 14); no new crate. (The installed file still is not; the one file
+carries it compressed since 2026-12-04, because a scanner took the raw one inside the installer
+for a threat: "Carried compressed in the one file", at the end of this section.)
 - **What is in it: one table decides, by the picture's name** (`bevel_art::IN_FILE`, in
   `art/src/lib.rs`): every file (`Art::Bytes`) named `xp/...`, `xp4/...`, `seven/...` (the XP and
   7 styles: the classic looks need none of it), `letters/...` (every stored face and size but
@@ -6549,6 +6553,75 @@ false alarms worse, GitHub issue 14); no new crate.
   read whole, this PC's disk mapped; a good file taken, a damaged and a cut one refused, the file
   free at once). Not tried live: a real USB stick or network share (the test covers the decision
   and the reading; the drive test itself is the folder watches').
+- **Carried compressed in the one file (2026-12-04, before 0.1.11 was published)**: Microsoft's
+  scanner on VirusTotal flagged 0.1.11's one file (489ee98) as Trojan:Win32/Wacatac.C!ml (a
+  machine-learning verdict), but not the plain `bevel95.exe` nor 0.1.10's one file, which had no
+  art file. Trials (`private/probes/av-trials/README.md`, scanned by the owner): the one file
+  without the art file (trial A), accepted; with the art file's bytes all zero (C), accepted; with
+  the art file replaced by its Deflate form (G, 3,970,948 bytes), accepted by all 69 scanners
+  (other trials there, the art file moved first, in a stored zip, half its pictures zeroed, and
+  two Inno Setup installers, were made for the same question). Nothing in the art
+  file looks like a program (no "MZ ... PE", no command words; its entropy 6.1); the raw pictures
+  appended to a program were the trigger. The owner agreed to fix Bevel95's own installer rather
+  than move to another one (an Inno Setup installer was compiled for comparison, not run).
+  - **What changed**: only the one file. The installed `bevel95.dat`, the portable zip's and every
+    program's reading of it are as before (raw, mapped); the programs inside the one file are as
+    before (that shape is the one scanned clean).
+  - **The algorithm: MSZIP of Windows' own Compression API** (cabinet.dll, Windows 8 and later; no
+    crate, no decoder of our own; windows-sys feature `Win32_Storage_Compression` in winkit), the
+    API's buffered mode. Measured on the real art file (13,549,255 bytes; release build, this PC;
+    `winkit::squeeze::tests::measure_on_the_real_art_file`): MSZIP 3,931,190 bytes, packing 0.81 s,
+    unpacking 41 ms (median of 7); XPRESS_HUFF 4,465,376, 0.05 s, 22 ms; LZMS 3,673,672, 2.6 s,
+    98 ms. MSZIP is Deflate blocks, the plainest, the nearest to trial G's 3.97 MB, and quick.
+  - **The format** (`core::package`): the index's first line says `Bevel95 package 2` when an entry
+    is packed (`1` otherwise, as before), and the art file's line is `packed bevel95.dat <offset>
+    <length> <sha-256> <unpacked length> mszip`: offset, length and SHA-256 of the PACKED bytes,
+    checked like every entry's before anything is used. Only the art file may be packed, only in
+    format 2, only with the one method (`package::PACKED_METHOD`); anything else is "damaged". A
+    format-1 file still reads (the tests' packages, 0.1.10's); a reader that knows only format 1
+    (0.1.10, and the unpublished 0.1.11 layout) refuses a format-2 index as "of an unknown kind"
+    rather than installing packed bytes. Update needs nothing more: the NEW one file is read by its
+    own NEW code, and the installed old copy is only replaced.
+  - **Unpacking** (`winkit::squeeze::art_of`, then `art_file::check` as before): where the one
+    file's own art file is used, in memory: Setup's Install and Update (`install::Bundle::of`; the
+    UNPACKED bytes are checked against the program's fingerprint and length exactly as before and
+    written through the same staging), Setup's own windows (the bundle's art handed to the core),
+    and the one file running as a bar (`install::own_art`, through `carried_art`). The buffer is
+    the length this program expects of its art file (`art_file::EXPECTED.len`), never a number read
+    from the file: a packed entry claiming another unpacked length is refused before anything is
+    unpacked, and a stream that unpacks to more or fewer bytes is refused (no unbounded
+    allocation). Every failure is the existing "This copy of Bevel95 is damaged ... Nothing was
+    changed." path (for the bar: no use of its own art file, and the art file message).
+  - **Packing**: `platform/winkit/examples/pack.rs` (moved from `core/examples`, since the core
+    has no Windows; `tools\release.ps1` runs it): it packs the art file twice and refuses if the
+    two differ, unpacks it again and compares before writing, reads the result back through
+    Setup's code, and `--check` prints the art file's UNPACKED length and SHA-256 (what Setup
+    installs and the zip holds; release.ps1 compares the zip with them) and its packed form beside
+    them. Deterministic on this PC (two runs and the pack again give the same one file, byte for
+    byte); Windows' MSZIP could pack differently on another Windows version, so a one file made
+    elsewhere may differ in its packed bytes but not in what it installs (the release notes carry
+    the one file's SHA-256 anyway). GitHub's check packs nothing.
+  - **Sizes**: the one file 44,856,206 bytes (489ee98) -> 35,033,869 (rehearsal 3abb160); the
+    portable zip as before.
+  - **Tests**: `package::tests::the_art_file_can_be_carried_packed` (format 2, the line, a flipped
+    byte, format 1 with a packed line, format 3, another method, another name, a bad and a huge
+    length); `winkit::squeeze::tests` (each method's round trip and refusals; the real art file
+    through package, unpack and check, with a flipped byte before and past the fingerprint,
+    truncated packed bytes, other and huge claimed lengths, another version's art file packed);
+    `install::tests::the_one_file_carries_its_art_file_packed` (Setup installs the unpacked bytes;
+    each damage refused by `Bundle::of` and by `carried_art`, nothing written, no `.tmp` left).
+  - **Tried live** (Setup's test mode, scratch LOCALAPPDATA and registry key,
+    `private/probes/packed-art/live.ps1`, a rehearsal one file of 3abb160): 0.1.10's one file
+    (`private/dist/bae4a07`) installed, the new one file over it chose Update: `bevel95.dat`
+    installed, equal by SHA-256 to the release's, the scratch Calculator started and drew; under
+    the XP style the one file's `--setup` from a folder without an art file wore XP's frame (its
+    own unpacked art) and offered "Repair"; Remove left no folder, no entry, no shortcut. The one
+    file renamed `bevel95.exe` in an empty folder showed Setup and installed. A portable folder from
+    the zip with the one file as its `bevel95.exe`: with `bevel95.dat` missing, and then with one
+    byte of it changed, the bar used its own and wrote it back (equal to the release's). A one file
+    with one byte of its packed art changed: "This copy of Bevel95 is damaged (bevel95.dat does not
+    match its fingerprint). Download it again. Nothing was changed." Not tried: scanning the new
+    one file (the owner's, on VirusTotal).
 
 ## Every picture from the owner's own Windows (2026-11-18, groundwork for sharing)
 The owner: "why are we taking "the 16x16 Start flag come from RetroBar" if that's actually a windows

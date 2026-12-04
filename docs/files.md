@@ -15,7 +15,8 @@ so does the folder then.
 - `bevel95.dat`: the pictures and letters all the programs share (Windows XP's and 7's, the
   larger letters, the wallpapers), kept once instead of inside each program. Every running
   program maps it read-only (Windows then keeps one copy in memory for all of them and reads only
-  the parts that are drawn). It belongs to its version: a program that finds it missing or from
+  the parts that are drawn). The installer carries it compressed and writes it out uncompressed,
+  as it is in the portable zip. It belongs to its version: a program that finds it missing or from
   another version says so and does not start; run the Bevel95 installer again to put it right.
   The desktop shortcut "Exit Bevel95 - Return to Windows 11" works without it.
 - `bevel95.old.<16 letters and digits>.dat`: only after an update that left a program as it was
