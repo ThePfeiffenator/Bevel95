@@ -13246,7 +13246,18 @@ All eleven findings were real (each checked in the code first).
   is shown whole. Test `disk_box::tests::a_long_word_is_broken_inside_the_screen`.
 - **Proof**: `cargo test --workspace` 1,353 passed, 0 failed, 152 ignored; Clippy clean (Rust 1.99.1); no golden
   picture changed (nothing painted differently: the welcome's place, the message's line breaks for words no golden
-  scene has, and no drawing code).
+  scene has, and no drawing code); `tools\proofs.ps1` 56 of 56.
+- **Trials** (`private/probes/inno/live.ps1`, cases r1 to r4, scratch LOCALAPPDATA, TEMP and registry key; the
+  owner's bar running, so no scratch bar could run): r1, a first install with /VERYSILENT, started normally on this
+  PC (the prepare step found the same user as the shell): code 0, the files, the two shortcuts, the scratch entry,
+  settings.txt the defaults with `welcome = show`, no bar; the scratch bar's `--art-fits` answered 0, 1 with the art
+  file missing, 1 with another file in its place, 0 when put back. r2, the same with `BEVEL95_TEST_ANOTHER_USER`:
+  code 7, Inno's Preparing page with the words above, nothing written, no folder, no key. r3, `BEVEL95_TEST_FINISH_FAILS`
+  with /VERYSILENT: code 9 (the finish step answered 5; no bar was closed, so none started). r4, the same
+  interactively: Bevel95's message, then the Finished page "Bevel95 was not installed completely", no Start box.
+  Not tried: the welcome's hold live (no second bar beside the owner's: the unit tests prove it), an elevated
+  start on a PC with UAC off or as the built-in Administrator, a real other account at the elevation prompt (the
+  seam stands in), the bar restarted after a failed update with a scratch bar running.
 
 ## XP's own Turn off computer, Log Off Windows and Run (2026-12-04, for 0.1.12; the owner chose it)
 Under the XP style these showed the 2000 look's dialogs. Now (`dialog::Dialog::new_xp`, opened by `dialogs::open`
