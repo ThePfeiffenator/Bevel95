@@ -1,6 +1,6 @@
 //! Quick Launch: the band of small one-click icons right of the Start button that Internet
 //! Explorer 4 brought to Windows 95 and that Windows 98 and 2000 had from the start
-//! (docs/decisions.md, "Quick Launch").
+//! (decisions.md, "Quick Launch").
 //!
 //! The pictures themselves are Windows' and kept in bevel-art (`art/src/quick_launch.rs`); this
 //! module chooses them.

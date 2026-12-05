@@ -1,4 +1,4 @@
-# release.ps1: makes the installer a stranger downloads, and the portable zip (docs/decisions.md,
+# release.ps1: makes the installer a stranger downloads, and the portable zip (decisions.md,
 # "The installer is Inno Setup", and "Bevel95 Setup").
 #   - REFUSES when the working tree differs from the commit (a changed tracked file, or a file git
 #     does not know that is not ignored: either could enter the build), and when HEAD changed
@@ -81,7 +81,7 @@ foreach ($file in $files) { if (!(Test-Path -LiteralPath $file -PathType Leaf)) 
 # Never a program built by cargo test (the third safety review of 2026-11-18, suspected 1).
 . (Join-Path $PSScriptRoot "no-test-build.ps1")
 Assert-NoTestBuild $files "put into the installer"
-# The shared art file (docs/decisions.md, "The shared art file"), made by its one maker from this
+# The shared art file (decisions.md, "The shared art file"), made by its one maker from this
 # build's pictures and the bar's build stamp, and checked against the bar that was built.
 $art = Join-Path $release "bevel95.dat"
 & $cargo run --quiet --release --manifest-path $manifest -p bevel-core --example artfile -- $art (Join-Path $release "bevel95.exe")
@@ -102,7 +102,7 @@ $icon = Join-Path $release "bevel95-setup.ico"
 & $cargo run --quiet --release --manifest-path $manifest -p bevel-core --example setup_icon -- $icon
 if ($LASTEXITCODE -ne 0) { throw "The installer's icon could not be made; no release was made." }
 
-# The installer (Inno Setup; docs/decisions.md, "The installer is Inno Setup"), compiled from
+# The installer (Inno Setup; decisions.md, "The installer is Inno Setup"), compiled from
 # exactly these files under a temporary name, which becomes the real one only once the files are
 # found unchanged afterwards.
 New-Item -ItemType Directory -Force $dist | Out-Null
@@ -138,7 +138,7 @@ for ($i = 0; $i -lt $inputs.Count; $i++) { Write-Host ("    {0,-18} sha256 {1}" 
 Write-Host "  SHA-256 $hash"
 
 # The portable zip beside it (the owner, 2026-11-23: "Yes, add the zip"; since 2026-12-03 the only
-# way to a portable copy; docs/decisions.md, "Bevel95 Setup"): bevel95.exe, bevel95.dat, programs\
+# way to a portable copy; decisions.md, "Bevel95 Setup"): bevel95.exe, bevel95.dat, programs\
 # with the nine companions, and settings.txt with Bevel95's mark (Bevel95's defaults: `pack
 # --settings`). Made with .NET's own zip classes, the entries in a fixed order and dated with the
 # commit's time, so the same commit gives the same zip. It is written under a temporary name and

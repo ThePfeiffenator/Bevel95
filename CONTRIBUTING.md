@@ -56,7 +56,7 @@ for 95 and 98, Tahoma 8pt for 2000). No program asks Windows for a font to draw 
   captures come from the maintainers' own virtual PCs and are **not public**, so a contributor
   cannot run it in full. Without them, `cargo test --workspace` checks everything else. Point
   `BEVEL95_PRIVATE` at a folder laid out like the maintainers' (captures in its
-  `reference/refs`; see `docs/decisions.md`, "The public copy") if you have your own captures.
+  `reference/refs`) if you have your own captures.
 - **A measured value needs its source named**: which Windows, which capture or which program
   file it was read from, in the code's comment and in `docs/theme-spec.md`. A guessed value is
   marked as provisional.
@@ -76,7 +76,7 @@ hides Windows' taskbar for a few seconds).
 
 Please keep the style of the code around your change. `cargo fmt` would reflow many existing
 files: run rustfmt only on new files. A change that the person using Bevel95 can see also updates
-the docs (`docs/decisions.md` for why, `docs/theme-spec.md` for measured values).
+the docs (`docs/theme-spec.md` for measured values) and says why in the code's comments.
 
 ## Your contribution's licence
 

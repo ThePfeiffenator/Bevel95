@@ -36,7 +36,7 @@ foreach ($file in @("bevel95.exe") + $programs) {
 # Never a program built by cargo test (the third safety review of 2026-11-18, suspected 1).
 . (Join-Path $PSScriptRoot "no-test-build.ps1")
 Assert-NoTestBuild (@("bevel95.exe") + $programs | ForEach-Object { Join-Path $release $_ }) "installed"
-# The shared art file every program reads at its start (docs/decisions.md, "The shared art file"),
+# The shared art file every program reads at its start (decisions.md, "The shared art file"),
 # made by its one maker (core/examples/artfile.rs) from this build's pictures, beside the built bar
 # (so the copy as built runs too). The maker checks it against the bar that was built and fails
 # when they differ. It is installed just before the bar, once the old bar has ended, and the
@@ -48,7 +48,7 @@ if ($LASTEXITCODE -ne 0) { Write-Host "The art file could not be made; nothing w
 # app, does not always write where it says: a folder it creates at the top of %LOCALAPPDATA%
 # lands in that app's private area (Packages\<the app's package>\LocalCache\Local), and from then on everything it writes at the top of
 # that folder stays there, hidden from the desktop shortcut, which keeps starting the old
-# program in the real folder (found 2026-11-12; docs/decisions.md, "One installed copy").
+# program in the real folder (found 2026-11-12; decisions.md, "One installed copy").
 function Get-PrivateCopy {
     Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA "Packages") -Directory -ErrorAction SilentlyContinue |
         ForEach-Object { Join-Path $_.FullName "LocalCache\Local\Bevel95" } |
@@ -56,7 +56,7 @@ function Get-PrivateCopy {
 }
 $private = @(Get-PrivateCopy)
 if ($private) {
-    throw "Nothing was installed: a private copy of the installed folder hides the real one ($($private -join ', ')). See docs/decisions.md, 'One installed copy'."
+    throw "Nothing was installed: a private copy of the installed folder hides the real one ($($private -join ', ')): run this script from a program that is not a packaged (MSIX) app, such as Windows PowerShell started from the Start menu."
 }
 New-Item -ItemType Directory -Force $dir | Out-Null
 $private = @(Get-PrivateCopy)
@@ -153,7 +153,7 @@ function Remove-LegacyMedia([string]$destination) {
     } finally { $sha.Dispose() }
 }
 $installedArt = Join-Path $dir "bevel95.dat"
-# The art file an install replaces: programs map it (docs/decisions.md, "The shared art file"), and
+# The art file an install replaces: programs map it (decisions.md, "The shared art file"), and
 # a mapped file cannot be overwritten, only renamed. So it is renamed aside, never copied over, to
 # bevel95.old.<its fingerprint>.dat: a program that stays as it was (the open web browser below)
 # still starts once closed, as every program whose bevel95.dat does not fit tries the old file with
@@ -228,7 +228,7 @@ try {
             Start-Sleep -Milliseconds 100
         }
         # Its windows are gone but it still runs: if it holds the mark "finishing file jobs", it is
-        # finishing a copy or move of your files (docs/decisions.md, "File jobs outlive their
+        # finishing a copy or move of your files (decisions.md, "File jobs outlive their
         # window"). It is never ended by force; wait for it (Windows' taskbar is back meanwhile), at
         # most 30 minutes. Without the mark it is not finishing anything: say so and stop.
         function Test-Finishing {

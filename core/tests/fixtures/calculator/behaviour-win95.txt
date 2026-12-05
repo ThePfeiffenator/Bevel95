@@ -1,5 +1,5 @@
 # Windows 95 Calculator, Standard view: the display after every key, read off the Reference PC
-# (Bevel95's own measurement, 2026-11-11; docs/decisions.md, "Calculator"). A sequence's name, then one
+# (Bevel95's own measurement, 2026-11-11; decisions.md, "Calculator"). A sequence's name, then one
 # key and the display text per line. "[M]": the memory indicator shows.
 s01-2p3e
     C(Esc)     0.

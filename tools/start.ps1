@@ -5,7 +5,7 @@
 # Claude desktop app starts directly is one of the app's own, also when it breaks away from
 # the app's job: what it creates new at the top of %LOCALAPPDATA% lands in the app's private
 # area. Started by Explorer (this way, or with "explorer.exe <file>") it writes the real
-# place (each measured with a throwaway folder, 2026-11-12; docs/decisions.md, "One
+# place (each measured with a throwaway folder, 2026-11-12; decisions.md, "One
 # installed copy").
 #
 # Run it (from anywhere):

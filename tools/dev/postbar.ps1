@@ -1,7 +1,7 @@
 # postbar.ps1 <name> [wParam] [lParam]: posts one of the bar's own messages to the running bar, by
 # its registered name, from a DPI-aware process. The bar's messages that do or change something
 # have been registered by name since the fourth safety review of 2026-11-18 (C3); their names and
-# old WM_APP numbers are listed in docs/decisions.md ("Desktop icons", the registered messages).
+# old WM_APP numbers are listed in decisions.md ("Desktop icons", the registered messages).
 # The name may be given whole or without "Bevel95.Bar.":
 #   tools\dev\postbar.ps1 Command 5        # BarCommand 5 (Bevel95 Settings), core/src/bar_menu.rs
 #   tools\dev\postbar.ps1 StartAction 8    # Start menu entry 8 (Run, 98's look)

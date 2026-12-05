@@ -4,10 +4,9 @@ Bevel95 is a Windows 95 / 98 / 2000 style taskbar, Start menu, desktop and class
 Windows XP and Windows 7 styles of the taskbar and Start menu, for today's Windows: a standalone
 program that paints every pixel itself. No theme, no Explorer patch, no
 injection. A working, stable taskbar matters more than completeness. Read
-[CONTRIBUTING.md](CONTRIBUTING.md) first; the reasons behind every part are in
-[docs/decisions.md](docs/decisions.md) (read the section for the area you change), measured
-pixels and their sources in [docs/theme-spec.md](docs/theme-spec.md), what is not built yet in
-[docs/roadmap.md](docs/roadmap.md).
+[CONTRIBUTING.md](CONTRIBUTING.md) first; measured pixels and their sources are in
+[docs/theme-spec.md](docs/theme-spec.md), and the code's own comments say why each part is as it
+is.
 
 ## Rules
 - Rust stable, MSVC, a statically linked C runtime (`.cargo/config.toml`),

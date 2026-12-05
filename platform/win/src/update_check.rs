@@ -1,4 +1,4 @@
-//! The check for a new version on the Windows side (brief 125; docs/decisions.md, "The check
+//! The check for a new version on the Windows side (brief 125; decisions.md, "The check
 //! for a new version"): the bar's one own request to the internet. What is asked and what an
 //! answer means is the core's (`bevel_core::update`); this module makes the request with WinHTTP,
 //! on a thread of its own, a little after the bar starts and then once a day, and keeps what was

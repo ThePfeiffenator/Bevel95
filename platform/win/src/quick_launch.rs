@@ -1,4 +1,4 @@
-//! Quick Launch on the Windows side (docs/decisions.md, "Quick Launch"): the person's own
+//! Quick Launch on the Windows side (decisions.md, "Quick Launch"): the person's own
 //! shortcuts, read from Windows' own Quick Launch folder on a thread of its own (never on the bar's)
 //! and read again when the folder changes; Bevel95's own browser (Internet Explorer's icon starts
 //! it, brief 125) and the mail program Windows has registered;

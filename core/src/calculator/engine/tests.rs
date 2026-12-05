@@ -167,7 +167,7 @@ fn run(era: Era, table: &str, scientific: bool) -> (usize, usize, Differ) {
     (all.len(), rows, differ)
 }
 
-/// The rows the Reference PCs showed that Bevel95 does not reproduce (docs/decisions.md,
+/// The rows the Reference PCs showed that Bevel95 does not reproduce (decisions.md,
 /// "Calculator", and private/todo.md). Windows 98's and 2000's numbers were a few digits off past
 /// about the 40th (their square root of 2, pi, e), which shows where a result is all but zero;
 /// Windows 95's digits past the 15th (sqrt 2 − 1.414213562373) and its x87 sine of a huge angle.

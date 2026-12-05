@@ -3,7 +3,7 @@
 //! Windows' own Start button flag (16×16, each pixel drawn or see-through), the same in Windows 95,
 //! 98 and 2000. First taken from another taskbar's copy of it; since 2026-11-18 cut from the
 //! Reference PCs' Start buttons and found identical, pixel for pixel, in every True Color capture
-//! of each (`vm/<pc>-truecolor-calc-about.png` and 387 to 399 more; docs/decisions.md, "Every
+//! of each (`vm/<pc>-truecolor-calc-about.png` and 387 to 399 more; decisions.md, "Every
 //! picture from the owner's own Windows").
 //!
 //! The pictures themselves are Windows' and kept in bevel-art (`art/src/start.rs`); this

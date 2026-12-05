@@ -33,7 +33,7 @@ $failed = 0
 # The private word list.
 $wordsFile = Join-Path $private 'export-private-words.txt'
 if (-not (Test-Path -LiteralPath $wordsFile -PathType Leaf)) {
-    throw "Stopped: the private word list $wordsFile is missing, so nothing could be checked. It lists the private words (kind|regex per line; docs/decisions.md, 'The public copy')."
+    throw "Stopped: the private word list $wordsFile is missing, so nothing could be checked. It lists the private words (kind|regex per line)."
 }
 $kinds = @(Get-Content -LiteralPath $wordsFile | Where-Object { $_.Trim() -and -not $_.StartsWith('#') } | ForEach-Object {
     $kind, $regex = $_ -split '\|', 2

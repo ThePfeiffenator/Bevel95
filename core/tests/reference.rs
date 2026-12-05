@@ -3374,7 +3374,7 @@ fn small_start_case_2000(out: &mut Vec<Case>, f2k: &Fonts) {
 }
 
 /// The Reference PCs' Start menus that show the last pictures cut from the owner's own Windows
-/// (`vm/own-pictures/`, 2026-11-18; docs/decisions.md, "The last pictures from the owner's own
+/// (`vm/own-pictures/`, 2026-11-18; decisions.md, "The last pictures from the owner's own
 /// Windows"): 98's and 2000's with Log Off (98 with user profiles on, its user "Bevel95"; 2000
 /// with Display Favorites and Display Logoff ticked), 2000's and 95's with small icons. Each was
 /// opened with Ctrl+Esc (so the access keys show) and captured as it opened, then with each entry
@@ -4616,7 +4616,7 @@ fn desktop_item_cases(out: &mut Vec<Case>, f95: &Fonts, f2k: &Fonts) {
     // no caret) and after No (the name typed, all selected), on the text file made at 600,300:
     // 95 and 98 only. Windows 2000's box under the window touches it, and after No (the old
     // two-line name back) it stood 4 pixels lower than a freshly opened box, a move of its edit
-    // control that Bevel95 does not copy (docs/decisions.md, "The extension warning").
+    // control that Bevel95 does not copy (decisions.md, "The extension warning").
     {
         use bevel_core::rename_warning::{self, RenameWarning};
         for era in Era::ALL {

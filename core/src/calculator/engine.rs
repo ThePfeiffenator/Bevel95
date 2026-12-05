@@ -1,5 +1,5 @@
 //! What the Calculator computes and shows, key by key, as each Windows' did (measured on the
-//! Reference PCs, every key read off the display: docs/decisions.md, "Calculator").
+//! Reference PCs, every key read off the display: decisions.md, "Calculator").
 //!
 //! Shared by all three: no precedence in the Standard view (2 + 3 × 4 = 20); an operator right
 //! after another replaces it; "=" again repeats the last operation with the same right-hand

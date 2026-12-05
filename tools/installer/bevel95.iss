@@ -1,4 +1,4 @@
-; Bevel95's installer (Inno Setup 6). docs/decisions.md, "The installer is Inno Setup".
+; Bevel95's installer (Inno Setup 6). decisions.md, "The installer is Inno Setup".
 ;
 ; Inno only unpacks. Bevel95 does everything else in its own code:
 ;   - before any file is copied, the NEW bevel95.exe (extracted to Inno's temporary folder, with

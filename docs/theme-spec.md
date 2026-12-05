@@ -1051,8 +1051,7 @@ screenshot; since 2026-11-18 they are the Reference PC's (`vm/win98-truecolor-ac
 Windows Update is the same picture as 2000's, so 2000's is used. The Programs folder icon was
 cut from a 16-color screenshot (S15), so 98's is the 16-color one: the 16-color image of icon
 20 in the Reference PC's SHELL32.DLL; in True Color the PC draws the 256-color image, which
-differs (not changed: [decisions.md](decisions.md), "Every picture from the owner's own
-Windows"). The Run icon is 95's; the Log Off key is 2000's (its four holes now see-through).
+differs (not changed). The Run icon is 95's; the Log Off key is 2000's (its four holes now see-through).
 
 ## Desktop icons
 Read off the Reference PCs' desktops at 800x600 True Color (`private/reference/refs/vm/<era>-truecolor-desk-*`),

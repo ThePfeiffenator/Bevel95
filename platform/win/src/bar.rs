@@ -5267,18 +5267,21 @@ mod tests {
     use super::*;
 
     /// The bar's messages that do or change something are registered by name, each its own, and
-    /// listed in decisions.md with their old numbers; the only `WM_APP + n` left in the bar's
-    /// files are those that only paint, read or answer (the fourth safety review of 2026-11-18,
-    /// C3: a stray broadcast of `WM_APP + 3` with a command's code closed or restarted the bar).
+    /// listed in the maintainers' decisions.md with their old numbers (checked where that private
+    /// file is present); the only `WM_APP + n` left in the bar's files are those that only paint,
+    /// read or answer (the fourth safety review of 2026-11-18, C3: a stray broadcast of
+    /// `WM_APP + 3` with a command's code closed or restarted the bar).
     #[test]
     fn the_bars_messages_are_registered_by_name() {
-        let decisions = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/decisions.md")).unwrap();
-        let decisions = decisions.split_whitespace().collect::<Vec<_>>().join(" ");
+        let decisions = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../private/decisions.md")).ok();
+        let decisions = decisions.map(|d| d.split_whitespace().collect::<Vec<_>>().join(" "));
         let mut names: Vec<&str> = BAR_MESSAGES.iter().map(|(m, _)| m.name()).collect();
         for (message, old) in &BAR_MESSAGES {
             assert!(message.name().starts_with("Bevel95.Bar."), "{}", message.name());
-            let listed = |end: &str| decisions.contains(&format!("`{}` (WM_APP + {old}{end}", message.name()));
-            assert!(listed(")") || listed(","), "{} is listed in decisions.md", message.name());
+            if let Some(decisions) = &decisions {
+                let listed = |end: &str| decisions.contains(&format!("`{}` (WM_APP + {old}{end}", message.name()));
+                assert!(listed(")") || listed(","), "{} is listed in decisions.md", message.name());
+            }
         }
         names.sort_unstable();
         names.dedup();

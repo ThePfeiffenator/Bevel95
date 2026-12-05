@@ -3,11 +3,11 @@
 //! tree's, and the few other pictures `core::icons` holds (the message box warning, 2000's speaker,
 //! the Run, Shut Down and Log Off windows' pictures), for Windows 95, 98 and 2000.
 //!
-//! Cut from the owner's own Windows 95, 98 and 2000 (the Reference PCs, docs/decisions.md). The
+//! Cut from the owner's own Windows 95, 98 and 2000 (the Reference PCs, decisions.md). The
 //! Start menu's 32×32 entries, the program groups, the dialogs' pictures and the 16×16 entries of
 //! the Start menu with small icons were first taken from GUIdebook's screenshots and the v86
 //! emulator; since 2026-11-18 each is cut from the Reference PCs' True Color captures or read
-//! from their Windows' own files and found identical, pixel for pixel (docs/decisions.md, "Every
+//! from their Windows' own files and found identical, pixel for pixel (decisions.md, "Every
 //! picture from the owner's own Windows"; `private/probes/own-sources`). The 32×32 entries: 95's
 //! from `vm/win95-truecolor-documents-0.png`, 98's from `vm/win98-truecolor-accessories.png`,
 //! 2000's from `vm/win2000-truecolor-documents-0.png`. The last ten were found on 2026-11-18 in
