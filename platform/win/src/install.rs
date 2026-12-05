@@ -12,11 +12,11 @@
 //!   from the installed copy itself: `bevel95 --setup`, and from Windows' list of installed
 //!   apps: `bevel95 --uninstall`).
 //!
-//! A copy that is not the installed one and lacks any of its seven programs (a download that
+//! A copy that is not the installed one and lacks any of its eleven programs (a download that
 //! stopped early has lost the one file's end and with it the programs) says so and sets nothing
 //! up (`refused`).
 //!
-//! What a copy brings (`Bundle`): the released one file carries all seven programs
+//! What a copy brings (`Bundle`): the released one file carries all eleven programs
 //! (`bevel_core::package`, made by tools\release.ps1), each checked against its fingerprint
 //! before anything is written; a copy as built (the developer's) takes the companions it finds
 //! beside it, as before. Every file is first written beside its place under a temporary name and
@@ -1169,7 +1169,7 @@ impl Bundle {
         Ok(Bundle::beside(exe, dir, data))
     }
 
-    /// Whether this copy brings all nine companions and its art file (from the one file, or
+    /// Whether this copy brings all ten companions and its art file (from the one file, or
     /// beside a copy as built).
     fn complete(&self) -> bool {
         self.art.is_some() && start_menu::companions().all(|(_, file)| self.programs.iter().any(|p| p.file == file))

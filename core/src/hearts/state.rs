@@ -15,7 +15,7 @@ pub enum Speed {
 impl Speed {
     /// How fast a card slides across the table, in pixels per millisecond, as measured on the
     /// Windows 98 Reference PC (a 250-pixel slide took about 260 ms at Slow, 70 ms at Normal and
-    /// 35 ms at Fast: private/decisions.md, "Hearts").
+    /// 35 ms at Fast: decisions.md, "Hearts").
     pub fn pixels_per_ms(self) -> f64 {
         match self {
             Speed::Slow => 1.0,
@@ -41,21 +41,59 @@ impl Default for State {
     }
 }
 
+/// The keys hearts.txt holds, in the order they are written.
+const KEYS: [&str; 6] = ["name", "p1name", "p2name", "p3name", "speed", "sound"];
+
 impl State {
-    pub fn to_text(&self) -> String {
+    /// Each key's line, in the order of `KEYS`.
+    fn lines(&self) -> [String; 6] {
         let speed = match self.speed {
             Speed::Slow => "Slow",
             Speed::Normal => "Normal",
             Speed::Fast => "Fast",
         };
+        let values =
+            [&*self.name, &*self.names[0], &*self.names[1], &*self.names[2], speed, if self.sound { "on" } else { "off" }];
+        std::array::from_fn(|i| format!("{} = {}\r\n", KEYS[i], values[i]))
+    }
+
+    pub fn to_text(&self) -> String {
         let mut out = String::from("# Hearts settings.\r\n");
-        let mut line = |key: &str, value: &str| out.push_str(&format!("{key} = {value}\r\n"));
-        line("name", &self.name);
-        line("p1name", &self.names[0]);
-        line("p2name", &self.names[1]);
-        line("p3name", &self.names[2]);
-        line("speed", speed);
-        line("sound", if self.sound { "on" } else { "off" });
+        for line in self.lines() {
+            out.push_str(&line);
+        }
+        out
+    }
+
+    /// hearts.txt's text `existing` with this state's values (Solitaire's way of saving): each
+    /// key's first line replaced in its place, a repeated one dropped, every other line (the
+    /// person's own notes, keys a later Bevel95 may add) kept as it was, a missing key added at
+    /// the end. An empty file gets the whole text.
+    pub fn merged_into(&self, existing: &str) -> String {
+        if existing.trim().is_empty() {
+            return self.to_text();
+        }
+        let lines = self.lines();
+        let mut written = [false; 6];
+        let mut out = String::new();
+        for row in existing.lines() {
+            let key = row.split_once(" = ").map(|(key, _)| key.trim());
+            match key.and_then(|key| KEYS.iter().position(|&k| k == key)) {
+                Some(i) => {
+                    if !written[i] {
+                        out.push_str(&lines[i]);
+                        written[i] = true;
+                    }
+                }
+                None => {
+                    out.push_str(row);
+                    out.push_str("\r\n");
+                }
+            }
+        }
+        for (line, _) in lines.iter().zip(written).filter(|(_, done)| !done) {
+            out.push_str(line);
+        }
         out
     }
 
@@ -100,6 +138,19 @@ mod tests {
         let text = state.to_text();
         assert!(text.starts_with("# Hearts settings.\r\n"));
         assert_eq!(State::parse(&text), state);
+    }
+
+    #[test]
+    fn a_save_keeps_the_persons_own_lines_and_replaces_only_the_keys() {
+        let state = State { name: "Matt".into(), names: ["A".into(), "B".into(), "C".into()], speed: Speed::Slow, sound: false };
+        let existing = "# my note\r\nname = Old\r\nspeed = Fast\r\nlater = kept\r\nname = Twice\r\n";
+        let merged = state.merged_into(existing);
+        assert_eq!(
+            merged,
+            "# my note\r\nname = Matt\r\nspeed = Slow\r\nlater = kept\r\np1name = A\r\np2name = B\r\np3name = C\r\nsound = off\r\n"
+        );
+        assert_eq!(State::parse(&merged), state);
+        assert_eq!(state.merged_into(""), state.to_text(), "a new file gets the whole text");
     }
 
     #[test]

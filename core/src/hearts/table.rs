@@ -51,6 +51,18 @@ const HANDS: [(i32, i32, bool); PLAYERS] = [(144, 351, true), (12, 107, false), 
 const TRICK: [(i32, i32); PLAYERS] = [(230, 227), (205, 192), (240, 167), (265, 202)];
 /// The names' places (the letters' cell: their ink starts one right and two down).
 const NAMES: [(i32, i32); PLAYERS] = [(99, 431), (14, 91), (398, 44), (500, 383)];
+/// How the original placed and cut a long name (15 W's for all four on the 98 Reference PC,
+/// `win98-truecolor-hearts-longnames-deal-at44`; the review of 2026-12-05, F3): the person's and
+/// the right-hand player's names end where "Player" and "Ben" end (a longer one grows to the
+/// left), the other two start at their place; each is cut at the edge of its side of the table:
+/// x 3 to 143 on the left (before the top hand), 396 to 536 on the right (after the person's).
+const ENDS_AT: [Option<&str>; PLAYERS] = [Some("Player"), None, None, Some("Ben")];
+const NAME_SIDES: [Rect; PLAYERS] = [
+    Rect { x: 3, y: TABLE.y, w: 141, h: TABLE.h },
+    Rect { x: 3, y: TABLE.y, w: 141, h: TABLE.h },
+    Rect { x: 396, y: TABLE.y, w: 141, h: TABLE.h },
+    Rect { x: 396, y: TABLE.y, w: 141, h: TABLE.h },
+];
 /// After the hand, the point cards a horizontal pile ends at (its last card's right edge), and the
 /// middle of a vertical pile.
 const PILE_END_X: i32 = 320;
@@ -98,6 +110,17 @@ pub enum Phase {
     HandOver,
     /// Someone reached 100.
     GameOver,
+}
+
+/// What the person still has to see once a hand is over, kept by the game itself (the review of
+/// 2026-12-05, F1: a score sheet closed by anything but its own button, a change of the bar's
+/// look for one, left the game waiting for ever): the score sheet, then at the game's end the
+/// question "Do you want to play again?". The program shows what is owed whenever it is not up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Owed {
+    Nothing,
+    Sheet,
+    PlayAgain,
 }
 
 /// A card sliding across the table.
@@ -150,6 +173,8 @@ pub struct HeartsWindow {
     pub history: Vec<[i32; PLAYERS]>,
     pub hand_no: usize,
     pub refusal: Option<String>,
+    /// What the person has still to see after the hand (the score sheet, the question).
+    pub owed: Owed,
     random: Random,
     slide: Option<Slide>,
     /// The milliseconds the game has run (the host's timer moves it).
@@ -184,6 +209,7 @@ impl HeartsWindow {
             history: Vec::new(),
             hand_no: 0,
             refusal: None,
+            owed: Owed::Nothing,
             random: Random::new(seed),
             slide: None,
             now: 0,
@@ -252,6 +278,7 @@ impl HeartsWindow {
     pub fn new_game(&mut self) {
         self.history.clear();
         self.hand_no = 0;
+        self.owed = Owed::Nothing;
         self.deal();
     }
 
@@ -422,6 +449,7 @@ impl HeartsWindow {
             self.history.push(totals);
             self.phase =
                 if totals.iter().any(|&t| t >= game::GAME_OVER_AT) { Phase::GameOver } else { Phase::HandOver };
+            self.owed = Owed::Sheet;
             self.events.push(Event::HandOver);
         } else {
             self.trick = Trick::new(winner);
@@ -430,11 +458,44 @@ impl HeartsWindow {
         }
     }
 
-    /// The score sheet was closed: the next hand is dealt.
-    pub fn next_hand(&mut self) {
-        if self.phase == Phase::HandOver {
-            self.hand_no += 1;
-            self.deal();
+    /// The person closed the score sheet (its OK, its Close box, Esc; whichever sheet is up, also
+    /// one Score... opened): the game leads on as the original's OK did, from the game's own
+    /// state, not from which window was closed: after a hand the next is dealt; at the game's end
+    /// the question is owed. A sheet closed while nothing is owed changes nothing.
+    pub fn sheet_closed(&mut self) {
+        if self.owed != Owed::Sheet {
+            return;
+        }
+        match self.phase {
+            Phase::HandOver => {
+                self.owed = Owed::Nothing;
+                self.hand_no += 1;
+                self.deal();
+            }
+            Phase::GameOver => self.owed = Owed::PlayAgain,
+            _ => self.owed = Owed::Nothing,
+        }
+    }
+
+    /// "Do you want to play again?" answered: Yes starts a new game; No leaves the finished game
+    /// on the table, with New Game on the menu.
+    pub fn play_again(&mut self, yes: bool) {
+        if self.owed != Owed::PlayAgain {
+            return;
+        }
+        self.owed = Owed::Nothing;
+        if yes {
+            self.new_game();
+        }
+    }
+
+    /// What the program must show now: what is owed, when neither the score sheet nor another
+    /// dialog of the game is up (a sheet closed by a change of look comes back in the new look; a
+    /// sheet waits until Options or About, opened during the last trick, is closed).
+    pub fn to_show(&self, sheet_up: bool, dialog_up: bool) -> Option<Owed> {
+        match self.owed {
+            Owed::Nothing => None,
+            owed => (!sheet_up && !dialog_up).then_some(owed),
         }
     }
 
@@ -454,10 +515,25 @@ impl HeartsWindow {
             Phase::Passing => format!("Select three cards to pass to {}.", self.names[self.pass().to(HUMAN)]),
             Phase::Accept => "Press OK to accept cards.".into(),
             Phase::HandOver | Phase::GameOver => "Score".into(),
-            _ => match self.trick.next() {
+            _ => match self.waiting_for() {
                 HUMAN => "Select a card to play.".into(),
                 seat => format!("Waiting for {} to move...", self.names[seat]),
             },
+        }
+    }
+
+    /// Whose move the status line names. The original moves its line on only when a card has
+    /// landed: while a computer's card slides it still names that player, and while a full trick
+    /// waits and is taken away it keeps naming the trick's last player ("Select a card to play."
+    /// when that was the person); the winner is named once the trick is gone and the next one
+    /// starts (the review of 2026-12-05, F4; seen in three bursts on the 98 Reference PC,
+    /// decisions.md, "Hearts").
+    fn waiting_for(&self) -> usize {
+        let sliding = self.phase == Phase::Playing && self.slide.is_some();
+        let full = matches!(self.phase, Phase::Shown { .. } | Phase::Collecting { .. });
+        match self.trick.played().last() {
+            Some(&(seat, _)) if sliding || full => seat,
+            _ => self.trick.next(),
         }
     }
 
@@ -666,9 +742,11 @@ impl HeartsWindow {
             art::face(&mut part, 0, 0, self.era, card);
             blit_clipped(fb, &part, x, y, TABLE);
         }
+        let bold = big_bold(fonts);
         for (seat, name) in self.names.iter().enumerate() {
             let (x, y) = NAMES[seat];
-            big_bold(fonts).draw(fb, x, y, name, black);
+            let x = ENDS_AT[seat].map_or(x, |shown| x + bold.measure(shown) - bold.measure(name));
+            draw_clipped(fb, bold, (x, y), name, black, NAME_SIDES[seat]);
         }
         if let Some((label, enabled)) = self.button_shown() {
             let c = &theme.colors;
@@ -697,6 +775,23 @@ impl HeartsWindow {
         fb.vline(b.right() - 1, b.y, b.h, c.highlight);
         fonts.regular.draw(fb, STATUS_TEXT.0, STATUS_TEXT.1, &self.status(), c.text);
     }
+}
+
+/// Draws `text` with its cell at `(x, y)`, only where it falls inside `clip` (a long name is cut at
+/// the edge of its place, as the original cut it).
+pub(super) fn draw_clipped(
+    fb: &mut Framebuffer,
+    font: &crate::text::Font,
+    (x, y): (i32, i32),
+    text: &str,
+    color: u32,
+    clip: Rect,
+) {
+    // Room for a letter's ink reaching outside its advance.
+    const PAD: i32 = 4;
+    let mut part = Framebuffer::new(font.measure(text) + 2 * PAD, font.height, 0);
+    font.draw(&mut part, PAD, 0, text, color);
+    blit_clipped(fb, &part, x - PAD, y, clip);
 }
 
 /// Copies `part` to (x, y), only where it falls inside `clip`.
@@ -928,7 +1023,8 @@ mod tests {
                     assert_eq!(w.status(), "Score");
                     let totals = w.totals();
                     assert!(totals.iter().sum::<i32>() % 26 == 0);
-                    w.next_hand();
+                    assert_eq!(w.owed, Owed::Sheet);
+                    w.sheet_closed();
                 }
             }
             assert!(ms < 60 * 60 * 1000, "the game ends");
@@ -936,8 +1032,158 @@ mod tests {
         assert!(hands >= 2);
         assert!(w.totals().iter().any(|&t| t >= 100));
         assert!(w.menu_states().new_game, "New Game once the game is over");
+        assert_eq!(w.owed, Owed::PlayAgain, "the sheet closed at the end: the question");
+        w.play_again(false);
+        assert_eq!((w.owed, w.game_over()), (Owed::Nothing, true), "No leaves the finished game");
         w.new_game();
         assert_eq!(w.totals(), [0; 4]);
+    }
+
+    /// Plays on (the person's first legal cards) until the hand is over.
+    fn to_hand_end(w: &mut HeartsWindow) {
+        for _ in 0..200_000 {
+            w.pass_rightmost();
+            w.play_first_legal();
+            w.tick(15);
+            if matches!(w.phase, Phase::HandOver | Phase::GameOver) {
+                return;
+            }
+        }
+        panic!("the hand ends");
+    }
+
+    /// F1 of the review of 2026-12-05: the next hand follows from the game's state. A sheet closed
+    /// by a change of the bar's look (no OK) is owed again and shown again; a sheet that replaced
+    /// it (Score... after Options during the last trick) leads on when the person closes it.
+    #[test]
+    fn the_next_hand_follows_from_the_game_not_from_one_window() {
+        let mut w = window(4);
+        assert_eq!(w.to_show(false, false), None, "nothing owed while playing");
+        to_hand_end(&mut w);
+        assert_eq!(w.phase, Phase::HandOver);
+        assert_eq!(w.take_events().last(), Some(&Event::HandOver));
+        // The sheet is up: nothing more to show.
+        assert_eq!(w.to_show(true, false), None);
+        // A change of look closed it without its OK: it is shown again, nothing is dealt.
+        assert_eq!(w.to_show(false, false), Some(Owed::Sheet));
+        assert_eq!(w.phase, Phase::HandOver);
+        // Options or About still open: the sheet waits for it.
+        assert_eq!(w.to_show(false, true), None);
+        // Whichever sheet the person closes, the next hand is dealt, once.
+        let hand = w.hand_no;
+        w.sheet_closed();
+        assert_eq!((w.phase, w.hand_no, w.owed), (Phase::Passing, hand + 1, Owed::Nothing));
+        w.sheet_closed();
+        assert_eq!(w.hand_no, hand + 1, "Score... during play deals nothing");
+        assert_eq!(w.to_show(false, false), None);
+    }
+
+    /// F4 of the review of 2026-12-05: while a full trick waits and is taken away the status line
+    /// keeps naming its last player (as the 98 Reference PC does), then names the winner.
+    #[test]
+    fn the_status_line_keeps_the_last_player_until_the_trick_is_gone() {
+        let mut w = window(6);
+        w.pass_rightmost();
+        for _ in 0..10_000 {
+            w.play_first_legal();
+            w.tick(5);
+            if matches!(w.phase, Phase::Shown { .. }) {
+                break;
+            }
+        }
+        assert!(matches!(w.phase, Phase::Shown { .. }));
+        let names = w.names.clone();
+        let line = |seat: usize| {
+            if seat == HUMAN { "Select a card to play.".to_string() } else { format!("Waiting for {} to move...", names[seat]) }
+        };
+        let last = (w.trick.leader + 3) % PLAYERS;
+        let winner = w.trick.winner().unwrap();
+        assert_eq!(w.status(), line(last));
+        while !matches!(w.phase, Phase::Collecting { .. }) {
+            w.tick(15);
+        }
+        assert_eq!(w.status(), line(last), "while the cards are taken away");
+        while matches!(w.phase, Phase::Collecting { .. }) {
+            w.tick(15);
+        }
+        assert_eq!(w.phase, Phase::Playing);
+        assert_eq!(w.trick.leader, winner);
+        assert_eq!(w.status(), line(winner));
+    }
+
+    /// F11 of the review of 2026-12-05: the 16-pixel title icon (98's shrunk title-bar picture,
+    /// with colours outside the 16) is converted by the 16-colour rules in 16 and 256 colours: the
+    /// frame draws it through `colors16::draw_picture`, as every program's icon.
+    #[test]
+    fn the_title_icon_keeps_to_the_16_colours_in_16_and_256_colours() {
+        let regular = crate::text::stored("MS Sans Serif", 11, false).unwrap();
+        let bold = crate::text::stored("MS Sans Serif", 11, true).unwrap();
+        let fonts = Fonts { regular: &regular, bold: &bold };
+        let icon = Rect::new(window::FRAME + 2, window::FRAME + 1, 16, 16);
+        let outside = |fb: &Framebuffer| {
+            (icon.y..icon.bottom())
+                .flat_map(|y| (icon.x..icon.right()).map(move |x| (x, y)))
+                .filter(|&(x, y)| colors16::index(fb.get(x, y)).is_none())
+                .count()
+        };
+        for era in [Era::Win95, Era::Win98] {
+            let mut w = window(3);
+            w.set_era(era);
+            let true_color = crate::theme::theme_in(era, crate::theme::Depth::TrueColor);
+            let mut fb = Framebuffer::new(SIZE.0, SIZE.1, 0xFF00_0000);
+            w.paint(&mut fb, true_color, &fonts);
+            assert!(outside(&fb) > 0, "98's picture has colours outside the 16");
+            for depth in [crate::theme::Depth::Sixteen, crate::theme::Depth::TwoFiftySix] {
+                let mut fb = Framebuffer::new(SIZE.0, SIZE.1, 0xFF00_0000);
+                w.paint(&mut fb, crate::theme::theme_in(era, depth), &fonts);
+                assert_eq!(outside(&fb), 0, "{era:?} {depth:?}");
+            }
+        }
+    }
+
+    /// F3 of the review of 2026-12-05: a long name stays on its side of the table, never over
+    /// the frame, the right-hand one ending where "Ben" ends.
+    #[test]
+    fn long_names_stay_on_their_side_of_the_table() {
+        let fonts_regular = crate::text::stored("MS Sans Serif", 11, false).unwrap();
+        let fonts_bold = crate::text::stored("MS Sans Serif", 11, true).unwrap();
+        let fonts = Fonts { regular: &fonts_regular, bold: &fonts_bold };
+        let theme = crate::theme::theme_in(Era::Win98, crate::theme::Depth::TrueColor);
+        let long = "WWWWWWWWWWWWWWW".to_string();
+        let paint = |names: [String; 4]| {
+            let mut w = window(3);
+            w.names = names;
+            let mut fb = Framebuffer::new(SIZE.0, SIZE.1, 0xFF00_0000);
+            w.paint(&mut fb, theme, &fonts);
+            fb
+        };
+        let black_in = |fb: &Framebuffer, r: Rect| {
+            (r.x..r.right()).filter(|&x| (r.y..r.bottom()).any(|y| fb.get(x, y) & 0xFF_FFFF == 0)).collect::<Vec<_>>()
+        };
+        let plain = paint(["Player".into(), "Pauline".into(), "Michele".into(), "Ben".into()]);
+        let long = paint([long.clone(), long.clone(), long.clone(), long]);
+        // Ben's row: right of the person's hand, below Ben's cards.
+        let row = Rect::new(396, 385, TABLE.right() - 396, 12);
+        let (ben, wide) = (black_in(&plain, row), black_in(&long, row));
+        // (98's "Ben" ends at 524, the long name at 525: a W's ink reaches one pixel further.)
+        let end = *ben.last().unwrap();
+        assert!(wide.first() == Some(&396) && (end..=end + 1).contains(wide.last().unwrap()), "{:?}", (wide.first(), wide.last(), end));
+        // The frame's right edge (x 537 on) is untouched by the long name.
+        for x in TABLE.right()..SIZE.0 {
+            for y in 383..400 {
+                assert_eq!(long.get(x, y), plain.get(x, y), "frame at ({x}, {y})");
+            }
+        }
+        // Michele's: cut at the table's right edge; Pauline's: before the top hand (the Reference
+        // PC's: 398 to 536, 14 to 143).
+        let top = black_in(&long, Rect::new(396, 46, TABLE.right() - 396, 11));
+        assert_eq!((top.first(), top.last()), (Some(&398), Some(&536)));
+        let left = black_in(&long, Rect::new(0, 93, 144, 11));
+        assert_eq!((left.first(), left.last()), (Some(&14), Some(&143)));
+        // The person's: ends where "Player" ends, cut at the table's left edge.
+        let person = black_in(&long, Rect::new(0, 433, 144, 11));
+        assert_eq!(person.first(), Some(&3));
+        assert_eq!(person.last(), black_in(&plain, Rect::new(0, 433, 144, 11)).last());
     }
 
     #[test]

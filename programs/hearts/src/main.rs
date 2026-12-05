@@ -13,7 +13,8 @@ use bevel_core::hearts::dialogs::Kind as DialogKind;
 use bevel_core::hearts::menu::Command;
 use bevel_core::hearts::state::State;
 use bevel_core::hearts::table::{Event, HeartsWindow, Part, SIZE};
-use bevel_core::hearts::{art, help};
+use bevel_core::hearts::{self, art, help};
+use bevel_core::theme::Era;
 use bevel_winkit::help::{HelpViewer, Target};
 use bevel_winkit::kit::{self, Hosted, Kind};
 use bevel_winkit::log::{log, log_win32};
@@ -80,7 +81,8 @@ impl Hosted for Game {
     }
 
     fn look_changed() {
-        let (era, paints) = look::load();
+        let (era, paints) = load_look();
+        // The sheet or question owed after a hand comes back in the new look (`dialogs::show_owed`).
         dialogs::close();
         let changed = kit::with::<Game, _>(|game| {
             game.help.close();
@@ -107,10 +109,12 @@ impl Hosted for Game {
 unsafe extern "system" fn tick(_hwnd: HWND, _: u32, _: usize, _: u32) {
     let mut events = Vec::new();
     let mut sound_on = false;
+    let mut idle = false;
     let changed = kit::with::<Game, _>(|game| {
         let changed = !game.minimized && game.form.tick(TICK_MS);
         events = game.form.take_events();
         sound_on = game.form.sound;
+        idle = !game.minimized && !game.form.menu_open;
         changed
     });
     if changed == Some(true) {
@@ -120,8 +124,13 @@ unsafe extern "system" fn tick(_hwnd: HWND, _: u32, _: usize, _: u32) {
         match event {
             Event::Sound(cue) if sound_on => sound::play(cue),
             Event::Sound(_) => {}
-            Event::HandOver => dialogs::score(true),
+            Event::HandOver => {}
         }
+    }
+    // The score sheet after a hand, and the question at the game's end, whenever they are owed
+    // and not up (the game's state decides, not one window: the review of 2026-12-05, F1).
+    if idle {
+        dialogs::show_owed();
     }
 }
 
@@ -134,7 +143,7 @@ fn run(command: Command, keyboard: bool) {
             g.state.sound = g.form.sound;
             g.save();
         }),
-        Command::Score => dialogs::score(false),
+        Command::Score => dialogs::score(),
         Command::Exit => kit::close::<Game>(),
         Command::Quote => dialogs::open(DialogKind::Quote, keyboard),
         Command::About => dialogs::open(DialogKind::About { memory: String::new() }, keyboard),
@@ -151,6 +160,19 @@ fn run(command: Command, keyboard: bool) {
             }
         }
     }
+}
+
+/// The bar's look as Hearts shows it: 95's under 95, otherwise 98's frame, letters, menus,
+/// dialogs and Help, never 2000's or the XP and 7 styles' (`hearts::shown_era`; only Hearts asks,
+/// so every other program follows the bar as before). Colours and size as the bar's.
+fn load_look() -> (Era, kit::Look) {
+    let (era, paints) = look::load();
+    let shown = hearts::shown_era(era);
+    // (Under the XP and 7 styles the bar's era is 2000: `look::load`.)
+    if shown == era {
+        return (era, paints);
+    }
+    (shown, look::for_look(shown, look::colors(), paints.scale))
 }
 
 fn work_area(rect: &RECT) -> RECT {
@@ -210,7 +232,7 @@ fn main() {
     // A panic on a worker thread closes the windows: none is left looking alive.
     bevel_winkit::panic::install(bevel_winkit::panic::close_windows_after);
     look::dpi_aware();
-    let (era, paints) = look::load();
+    let (era, paints) = load_look();
     if instance::existing() {
         return;
     }

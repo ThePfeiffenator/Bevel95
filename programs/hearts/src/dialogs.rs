@@ -3,6 +3,7 @@
 
 use bevel_core::hearts::dialogs::{self, HeartsDialog, Kind};
 use bevel_core::hearts::sheet::{self, ScoreSheet};
+use bevel_core::hearts::table::Owed;
 use bevel_core::kit::Form;
 use bevel_winkit::kit::{self, Hosted};
 use bevel_winkit::log::log;
@@ -13,7 +14,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect;
 use super::{Game, on_screen};
 
 struct DialogWindow(HeartsDialog);
-struct SheetWindow(ScoreSheet, bool);
+struct SheetWindow(ScoreSheet);
 
 impl Hosted for DialogWindow {
     type F = HeartsDialog;
@@ -48,7 +49,7 @@ impl Hosted for DialogWindow {
                         g.form.speed = speed;
                         g.save();
                     }),
-                    Kind::PlayAgain => kit::update::<Game>(|g| g.form.new_game()),
+                    Kind::PlayAgain => kit::update::<Game>(|g| g.form.play_again(true)),
                     _ => {}
                 }
             }
@@ -56,6 +57,9 @@ impl Hosted for DialogWindow {
                 kit::close::<Self>();
                 if kind == Kind::Welcome && part == dialogs::Part::Cancel {
                     kit::close::<Game>();
+                }
+                if kind == Kind::PlayAgain {
+                    kit::update::<Game>(|g| g.form.play_again(false));
                 }
             }
             _ => {}
@@ -71,22 +75,32 @@ impl Hosted for SheetWindow {
     fn form_mut(&mut self) -> &mut ScoreSheet {
         &mut self.0
     }
+    /// OK, the Close box and Esc all lead on as the original's OK did; what comes next follows
+    /// from the game's state (`HeartsWindow::sheet_closed`), whichever sheet this is.
     fn activate(_part: sheet::Part) {
-        let after_hand = kit::with::<Self, _>(|s| s.1).unwrap_or(false);
         kit::close::<Self>();
-        if after_hand {
-            if kit::with::<Game, _>(|g| g.form.game_over()) == Some(true) {
-                open(Kind::PlayAgain, false);
-            } else {
-                kit::update::<Game>(|g| g.form.next_hand());
-            }
-        }
+        kit::update::<Game>(|g| g.form.sheet_closed());
+        show_owed();
     }
 }
 
 pub(super) fn close() {
     kit::close::<DialogWindow>();
     kit::close::<SheetWindow>();
+}
+
+/// Shows what the game owes the person after a hand (the score sheet, then the play-again
+/// question) when it is not up: after the hand, and again on every tick of the game's clock, so
+/// a sheet closed by a change of the bar's look comes back in the new look, and one owed while
+/// Options or About is open comes once that is closed.
+pub(super) fn show_owed() {
+    let sheet_up = kit::hwnd::<SheetWindow>().is_some();
+    let dialog_up = kit::hwnd::<DialogWindow>().is_some();
+    match kit::with::<Game, _>(|g| g.form.to_show(sheet_up, dialog_up)).flatten() {
+        Some(Owed::Sheet) => score(),
+        Some(Owed::PlayAgain) => open(Kind::PlayAgain, false),
+        _ => {}
+    }
 }
 
 pub(super) fn open(kind: Kind, keyboard: bool) {
@@ -111,14 +125,14 @@ pub(super) fn open(kind: Kind, keyboard: bool) {
     present(DialogWindow(form), keyboard, at);
 }
 
-/// The score sheet: after a hand (`after_hand`: its OK deals the next) or from Score....
-pub(super) fn score(after_hand: bool) {
+/// The score sheet, after a hand or from Score...; closing it leads on when the game owes it.
+pub(super) fn score() {
     let Some((era, names, rows, over)) =
         kit::with::<Game, _>(|g| (g.form.era, g.form.names.clone(), g.form.history.clone(), g.form.game_over()))
     else {
         return;
     };
-    present(SheetWindow(ScoreSheet::new(era, names, rows, over), after_hand), false, sheet::ORIGIN);
+    present(SheetWindow(ScoreSheet::new(era, names, rows, over)), false, sheet::ORIGIN);
 }
 
 fn present<H: Hosted>(mut dialog: H, keyboard: bool, (dx, dy): (i32, i32)) {

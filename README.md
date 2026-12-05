@@ -37,7 +37,7 @@ Bevel95 is an art project for nostalgia / educational purposes only. It is not a
 - Includes classic-looking **taskbar** and **start menu**.
 - Includes classic-looking **desktop** including wallpapers, icons, & display properties in 95/98/2000 themes.
 - Includes classic-looking apps like **Windows Explorer**, **Internet Explorer**, and **calculator** (Windows Explorer also in XP; the rest not in XP/7 yet).
-- Includes classic-looking games like **Minesweeper** and **Solitaire** (not in XP/7 yet).
+- Includes classic-looking games like **Minesweeper**, **Solitaire**, and **Hearts** (not in XP/7 yet; Hearts only in 95/98, like the originals).
 - **Does not change ANY system files.** Draws over your screen only. **Ctrl+Win+T** toggles it off.
 - It's more faithful pixel perfect than any other theming method. Try to spot a difference!
 
@@ -154,7 +154,7 @@ programs (`bevel-help.exe`, `folders.exe`, `minefield.exe`, `solitaire.exe`, `he
 
 For everyday use, `tools\install.ps1` builds and installs them into `%LOCALAPPDATA%\Bevel95` with
 the two desktop shortcuts. `tools\release.ps1` builds the files of a release: the installer
-`Bevel95-<version>.exe` (made with [Inno Setup](https://jrsoftware.org/isinfo.php) 6, which must be installed), which holds all ten programs and the art file, and the portable zip.
+`Bevel95-<version>.exe` (made with [Inno Setup](https://jrsoftware.org/isinfo.php) 6, which must be installed), which holds all eleven programs and the art file, and the portable zip.
 
 ## Contributing
 

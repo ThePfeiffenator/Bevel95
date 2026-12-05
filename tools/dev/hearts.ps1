@@ -1,16 +1,17 @@
 # hearts.ps1: drives Hearts for live tests (made from minefield.ps1), without touching the owner's settings.
 #
-#   -Start [-Era win95|win98|win2000] [-Scale 2] [-At "100 100"] [-Level beginner] [-Seed 7]
-#          [-Fresh] [-Release]
-#         starts the built game with its data in a scratch folder (-Data), in the look and size
-#         given, its window at -At (screen pixels), and waits for the window. -Seed fixes the deal; -Fresh
-#         forgets the scratch folder's best times first.
+#   -Start [-Era win95|win98|win2000] [-Scale 2] [-Seed 7] [-Fresh] [-Release]
+#         starts the built game (debug, or -Release) with its data in a scratch folder (-Data), in
+#         the bar's look and size given (Hearts shows 98's look for win2000), and waits for its
+#         window; the start dialog opens first. -Seed fixes the deal; -Fresh forgets the scratch
+#         folder's hearts.txt first (the names, the speed, Sound).
 #   -Snap <name>   photographs every window of the game (main window, a menu, a box), each its
 #                  own rectangle only, into <Out>\<name>-<kind>.png; prints their sizes.
 #   -Click "x y" or "x y; x y; ..." [-Button left|right|middle|both] [-Down] [-Up]
 #                  real mouse clicks at points of the game's main window, in 1x pixels of the
-#                  window (as the core counts them). -Down / -Up: only press, only let go.
-#   -Square "c r; c r; ..."   the same at the middles of squares (column, row from 0).
+#                  window (as the core counts them): the person's cards lie from (144, 351), 15
+#                  apart; the Pass / OK button at (218, 286), 105 x 28. -Down / -Up: only press,
+#                  only let go.
 #   -Hover "x y"   only moves the pointer to a point of the main window, and leaves it there.
 #   -BoxClick "x y"   the same in the game's open box (its dialog window).
 #   -MenuClick "x y"  the same in the game's open menu.
@@ -19,13 +20,15 @@
 #                  settings.txt and posts Bevel95's look-changed message to the game.
 #   -Stop          closes the game (a close message to its main window).
 #
-# Safety: only windows of the game's own process are ever clicked, photographed or closed. A
+# Safety: only the game started from the build folder counts (an installed Hearts someone is
+# playing is never touched), and only windows of that process are ever clicked, photographed or
+# closed. A
 # click is made only when the game's window is what lies under that point of the screen, and
 # keys are sent only while one of its windows is in front (an early run clicked the app in
 # front after the game had dropped behind it: Alt+G was another program's hotkey on this PC).
 param(
-    [switch]$Start, [string]$Era = "win95", [int]$Scale = 2, [string]$At = "120 120", [string]$Level = "beginner",
-    [string]$Seed = "", [switch]$Fresh, [switch]$Release, [string]$Snap = "", [string]$Click = "", [string]$Square = "",
+    [switch]$Start, [string]$Era = "win95", [int]$Scale = 2,
+    [string]$Seed = "", [switch]$Fresh, [switch]$Release, [string]$Snap = "", [string]$Click = "",
     [string]$BoxClick = "", [string]$MenuClick = "", [string]$Hover = "", [string]$Button = "left", [switch]$Down, [switch]$Up,
     [string]$Keys = "", [string]$Look = "", [switch]$Stop,
     [string]$Data = (Join-Path $env:TEMP "bevel95-hearts-test"), [string]$Out = (Join-Path $env:TEMP "bevel95-hearts-test\caps")
@@ -50,12 +53,21 @@ Add-Type -Namespace Mf -Name W -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
 [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
 [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint flags);
+[DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint cmd);
 [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, uint d, IntPtr e);
 [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, IntPtr extra);
 '@
 [void][Mf.W]::SetProcessDpiAwarenessContext([IntPtr](-4))
 
-$game = Get-Process hearts -ErrorAction SilentlyContinue | Select-Object -First 1
+# The build folder: wherever cargo puts it (.cargo\config.toml may move it).
+$target = (& (Join-Path $env:USERPROFILE '.cargo\bin\cargo.exe') metadata --format-version 1 --no-deps --manifest-path (Join-Path $PSScriptRoot '..\..\Cargo.toml') | ConvertFrom-Json).target_directory
+# Only a Hearts started from the build folder (an installed one may be in someone's hands).
+function Get-OwnGame {
+    Get-Process hearts -ErrorAction SilentlyContinue | Where-Object {
+        $p = $_.Path; $p -and [IO.Path]::GetFullPath($p).StartsWith([IO.Path]::GetFullPath($target) + '\', [StringComparison]::OrdinalIgnoreCase)
+    } | Select-Object -First 1
+}
+$game = Get-OwnGame
 $settingsFile = Join-Path $Data "Bevel95\settings.txt"
 
 # Every visible window of the game's process with one of Bevel95's window classes.
@@ -70,7 +82,10 @@ function Get-GameWindows {
             $owner = 0; [void][Mf.W]::GetWindowThreadProcessId($h, [ref]$owner)
             if ($owner -eq $game.Id -and [Mf.W]::IsWindowVisible($h) -and -not [Mf.W]::IsIconic($h)) {
                 $title = New-Object Text.StringBuilder 100; [void][Mf.W]::GetWindowTextW($h, $title, 100)
-                $kind = if ($class -eq 'Bevel95ProgramMenu') { 'menu' } elseif ($title.ToString() -eq 'The Microsoft Hearts Network') { 'main' } else { 'box' }
+                # The start dialog has the main window's title too: the main window is the one
+                # without an owner.
+                $owned = [Mf.W]::GetWindow($h, 4) -ne [IntPtr]::Zero
+                $kind = if ($class -eq 'Bevel95ProgramMenu') { 'menu' } elseif (-not $owned -and $title.ToString() -eq 'The Microsoft Hearts Network') { 'main' } else { 'box' }
                 $found += [pscustomobject]@{ Handle = $h; Kind = $kind; Title = $title.ToString() }
             }
         }
@@ -88,8 +103,6 @@ if ($Start) {
     $saved = Join-Path $folder "hearts.txt"
     if ($Fresh -and (Test-Path $saved)) { Remove-Item $saved }
     $profile_ = if ($Release) { "release" } else { "debug" }
-    # The build folder: wherever cargo puts it (.cargo\config.toml may move it).
-    $target = (& (Join-Path $env:USERPROFILE '.cargo\bin\cargo.exe') metadata --format-version 1 --no-deps --manifest-path (Join-Path $PSScriptRoot '..\..\Cargo.toml') | ConvertFrom-Json).target_directory
     $exe = Join-Path $target "$profile_\hearts.exe"
     $before = $env:LOCALAPPDATA
     $env:LOCALAPPDATA = $Data
@@ -142,11 +155,6 @@ if ($Hover) {
     "pointer at $Hover of the main window"
 }
 if ($Click) { Press 'main' $Click }
-if ($Square) {
-    # All three editions start their 16x16 squares at (15, 96) in window coordinates.
-    $points = ($Square -split ';' | ForEach-Object { $_.Trim() } | Where-Object { $_ } | ForEach-Object { $cr = $_ -split '[ ,]+'; "$(15 + 16 * [int]$cr[0] + 8) $(96 + 16 * [int]$cr[1] + 8)" }) -join '; '
-    Press 'main' $points
-}
 if ($BoxClick) { Press 'box' $BoxClick }
 if ($MenuClick) { Press 'menu' $MenuClick }
 
@@ -209,6 +217,6 @@ if ($Stop) {
     $main = Get-GameWindows | Where-Object Kind -eq 'main' | Select-Object -First 1
     if ($main) { [void][Mf.W]::PostMessageW($main.Handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
     elseif ($game) { "the game's window is not showing (minimized?): stopping its process"; Stop-Process -Id $game.Id }
-    for ($i = 0; $i -lt 30 -and (Get-Process hearts -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 100 }
-    if (Get-Process hearts -ErrorAction SilentlyContinue) { "the game is still running" } else { "the game is closed" }
+    for ($i = 0; $i -lt 30 -and $game -and (Get-Process -Id $game.Id -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 100 }
+    if ($game -and (Get-Process -Id $game.Id -ErrorAction SilentlyContinue)) { "the game is still running" } else { "the game is closed" }
 }

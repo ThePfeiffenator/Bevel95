@@ -15,7 +15,10 @@
 #      of the list (see `$pictureData` below).
 #   3. The commits not yet pushed (those that no remote branch known here holds): every author
 #      and committer must be the public identity, and no message may hold a private word or a
-#      note about an AI helper (Co-Authored-By, "Generated with").
+#      note about an AI helper (Co-Authored-By, "Generated with"). The one exception: a message
+#      line that is exactly "Co-authored-by: <entry>" for an entry of `$CoAuthors` below (a person
+#      agreed to be credited, by their GitHub no-reply address) is taken out before those scans.
+#      The script checks the entries and itself (`Test-CoAuthorRule`) every time it starts.
 #   4. Every line those commits add, file by file, against the same list (a private word committed
 #      and then removed in a later commit would still go public in the history).
 #   5. Every file name those commits add or change, and the bytes of every binary file they add or
@@ -29,6 +32,71 @@ $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Split-Path -Parent $PSScriptRoot)).Path
 $private = if ($env:BEVEL95_PRIVATE) { $env:BEVEL95_PRIVATE } else { Join-Path $root 'private' }
 $failed = 0
+
+# The people agreed to be credited in a commit message, each exactly as its trailer names them
+# (the login, then its GitHub no-reply address in angle brackets). An entry is added only on the owner's word: it
+# puts a name into the public history. Never an AI helper or a bot (refused below). (The at sign
+# is put in by `$at`, so that this file holds no address for section 2 to find.)
+$at = [char]64
+$CoAuthors = @(
+    "mattisking <412168+mattisking${at}users.noreply.github.com>"
+)
+$coAuthorShape = '^(?<login>[A-Za-z0-9-]{1,39}) <\d+\+\k<login>\x40users\.noreply\.github\.com>$'
+$aiName = '(?i)claude|anthropic|copilot|openai|gpt|gemini|\[bot\]'
+$aiNote = '(?im)^\s*co-authored-by:|generated with'
+
+# Whether an entry may stand in `$CoAuthors`: a GitHub login with its own no-reply address, and no
+# AI helper's or bot's name anywhere in it.
+function Test-CoAuthorEntry([string]$entry) {
+    ($entry -cmatch $coAuthorShape) -and -not ($entry -match $aiName)
+}
+foreach ($entry in $CoAuthors) {
+    if (-not (Test-CoAuthorEntry $entry)) { throw "Stopped: '$entry' in `$CoAuthors is not a person's GitHub login with its no-reply address, or names an AI helper or a bot." }
+}
+
+# A commit message without its agreed co-author lines: only lines that are exactly
+# "Co-authored-by: <entry>" (case and every character as written, the whole line) go.
+function Remove-AgreedCoAuthors([string]$message) {
+    $agreed = @($CoAuthors | ForEach-Object { "Co-authored-by: $_" })
+    $kept = foreach ($line in ($message -split "`n")) {
+        if (@($agreed | Where-Object { $_ -ceq $line }).Count -gt 0) { continue }
+        $line
+    }
+    @($kept) -join "`n"
+}
+
+# The rule proven on made-up messages each time the script starts: the agreed line passes; the same
+# line with another address, another login, other case or a word after it, and any AI helper's line,
+# are still refused; an AI helper or a bot can never be an entry.
+function Test-CoAuthorRule {
+    $agreed = "Co-authored-by: $($CoAuthors[0])"
+    $passes = @("A change`n`n$agreed", "A change`n`n$agreed`n")
+    $noreply = "${at}users.noreply.github.com"
+    $refused = @(
+        "A change`n`nCo-authored-by: mattisking <412168+someone$noreply>",
+        "A change`n`nCo-authored-by: mattisking <999+mattisking$noreply>",
+        "A change`n`nCo-authored-by: someone <412168+someone$noreply>",
+        "A change`n`nco-authored-by: $($CoAuthors[0])",
+        "A change`n`nCo-authored-by: Mattisking <412168+Mattisking$noreply>",
+        "A change`n`n$agreed and others",
+        "A change`n`n $agreed",
+        "A change`n`nCo-authored-by: Claude <noreply${at}anthropic.com>",
+        "A change`n`nCo-Authored-By: Claude Opus 5.5 <noreply${at}anthropic.com>",
+        "A change`n`n$agreed`nCo-authored-by: copilot <1+copilot$noreply>",
+        "A change`n`nGenerated with an AI helper`n$agreed"
+    )
+    $wrong = 0
+    foreach ($m in $passes) { if ((Remove-AgreedCoAuthors $m) -match $aiNote) { $wrong++ } }
+    foreach ($m in $refused) { if (-not ((Remove-AgreedCoAuthors $m) -match $aiNote)) { $wrong++ } }
+    foreach ($e in @("claude <123+claude$noreply>", "copilot-bot <9+copilot-bot$noreply>", "gpt4 <5+gpt4$noreply>",
+            "dependabot[bot] <49699333+dependabot[bot]$noreply>", "mattisking <412168+someone$noreply>",
+            "mattisking <mattisking${at}example.org>")) {
+        if (Test-CoAuthorEntry $e) { $wrong++ }
+    }
+    if ($wrong) { throw "Stopped: the co-author rule's own check failed in $wrong case(s); nothing was checked." }
+    Write-Host "The co-author rule's own check: $($passes.Count + $refused.Count + 6) cases as they must be."
+}
+Test-CoAuthorRule
 
 # The private word list.
 $wordsFile = Join-Path $private 'export-private-words.txt'
@@ -100,9 +168,10 @@ if ($LASTEXITCODE -ne 0) {
     $added = 0
     $binaries = 0
     foreach ($hash in @(git -C $root rev-list @range)) {
-        $message = (git -C $root log -1 --format=%B $hash) -join "`n"
+        # Without the agreed co-author lines (`$CoAuthors`); everything else is scanned as before.
+        $message = Remove-AgreedCoAuthors ((git -C $root log -1 --format=%B $hash) -join "`n")
         $failed += Scan $message "the message of $($hash.Substring(0, 7))"
-        if ($message -match '(?im)^\s*co-authored-by:|generated with') {
+        if ($message -match $aiNote) {
             Write-Host "  AI NOTE in the message of $($hash.Substring(0, 7))" -ForegroundColor Red; $failed++
         }
         # 4. Every line each unpushed commit ADDS (the audit of 2026-12-02, finding 9): a private

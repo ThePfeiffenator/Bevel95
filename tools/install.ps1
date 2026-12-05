@@ -327,7 +327,7 @@ Remove-LegacyMedia $release
 
 # [IO.File]::Replace over a program that is running leaves the old copy beside it under a name
 # like "folders.exe~RF1669db9a.TMP" (Windows' backup of the replaced file, still in use then).
-# Such leftovers of Bevel95's own six programs go at the next install; one still in use stays.
+# Such leftovers of Bevel95's own eleven programs go at the next install; one still in use stays.
 function Remove-ReplaceLeftovers([string]$folder) {
     $names = @("bevel95.exe", "bevel95.dat", "bevel95.old.dat") + $programs
     $pattern = '^(' + (($names | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')~RF[0-9a-f]+\.TMP$'

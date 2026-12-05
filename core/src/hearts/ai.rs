@@ -1,5 +1,5 @@
 //! Bevel95's own computer players: ordinary, sound Hearts play written from the rules of the game
-//! (not taken from the original program; private/decisions.md, "Hearts"). They pass their most
+//! (not taken from the original program; decisions.md, "Hearts"). They pass their most
 //! dangerous cards, duck under the card that is winning a trick, get rid of the queen of spades
 //! and high hearts when they cannot follow suit, flush the queen with low spades, and try to take
 //! a point themselves when one player is plainly shooting the moon. Given the same cards they

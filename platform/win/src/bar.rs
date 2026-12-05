@@ -5266,22 +5266,37 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
 mod tests {
     use super::*;
 
+    /// The bar's registered messages and the `WM_APP + n` each replaced: the agreed list, kept here
+    /// in the open (live tests and `tools\dev\postbar.ps1` post them by these names). A name or an
+    /// old number changed, or a message added or taken away, must change this list too.
+    const LISTED: [(&str, u32); 13] = [
+        ("Bevel95.Bar.AppBar", 1),
+        ("Bevel95.Bar.Command", 3),
+        ("Bevel95.Bar.Size", 4),
+        ("Bevel95.Bar.StartAction", 5),
+        ("Bevel95.Bar.StartKey", 6),
+        ("Bevel95.Bar.Theme", 7),
+        ("Bevel95.Bar.OpenProperties", 8),
+        ("Bevel95.Bar.ShortcutWizardEnded", 11),
+        ("Bevel95.Bar.DragEsc", 13),
+        ("Bevel95.Bar.Colors", 40),
+        ("Bevel95.Bar.OwnIcon", 41),
+        ("Bevel95.Bar.QuickLaunch", 42),
+        ("Bevel95.Bar.Display", 43),
+    ];
+
     /// The bar's messages that do or change something are registered by name, each its own, and
-    /// listed in the maintainers' decisions.md with their old numbers (checked where that private
-    /// file is present); the only `WM_APP + n` left in the bar's files are those that only paint,
-    /// read or answer (the fourth safety review of 2026-11-18, C3: a stray broadcast of
-    /// `WM_APP + 3` with a command's code closed or restarted the bar).
+    /// are the agreed list above with their old numbers (on every clone and on GitHub's check);
+    /// the only `WM_APP + n` left in the bar's files are those that only paint, read or answer
+    /// (the fourth safety review of 2026-11-18, C3: a stray broadcast of `WM_APP + 3` with a
+    /// command's code closed or restarted the bar).
     #[test]
     fn the_bars_messages_are_registered_by_name() {
-        let decisions = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../private/decisions.md")).ok();
-        let decisions = decisions.map(|d| d.split_whitespace().collect::<Vec<_>>().join(" "));
         let mut names: Vec<&str> = BAR_MESSAGES.iter().map(|(m, _)| m.name()).collect();
-        for (message, old) in &BAR_MESSAGES {
+        let registered: Vec<(&str, u32)> = BAR_MESSAGES.iter().map(|(m, old)| (m.name(), *old)).collect();
+        assert_eq!(registered, LISTED, "the agreed list of the bar's messages and their old numbers");
+        for (message, _) in &BAR_MESSAGES {
             assert!(message.name().starts_with("Bevel95.Bar."), "{}", message.name());
-            if let Some(decisions) = &decisions {
-                let listed = |end: &str| decisions.contains(&format!("`{}` (WM_APP + {old}{end}", message.name()));
-                assert!(listed(")") || listed(","), "{} is listed in decisions.md", message.name());
-            }
         }
         names.sort_unstable();
         names.dedup();

@@ -1,6 +1,6 @@
 //! Bevel95's shared art file, `bevel95.dat` (decisions.md, "The shared art file"): the large
 //! pictures and letters all or several programs draw with, kept once beside `bevel95.exe` instead
-//! of inside each of the ten programs. Which pictures it holds is decided by their names, in one
+//! of inside each of the eleven programs. Which pictures it holds is decided by their names, in one
 //! table (`bevel_art::IN_FILE`); every other picture stays inside the programs as before.
 //!
 //! The Windows side reads the file whole at a program's start (`bevel_winkit::art_file`) and hands

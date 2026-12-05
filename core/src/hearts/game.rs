@@ -1,7 +1,7 @@
 //! The rules of Hearts as The Microsoft Hearts Network of Windows 95 and 98 plays them against the
 //! computer, written from the game's own words (its string table: "You must lead the two of clubs.",
 //! "You cannot play a point card on the first trick.", "Hearts has not been broken.") and from
-//! playing it on the Reference PCs (private/decisions.md, "Hearts"). Where the real game was not
+//! playing it on the Reference PCs (decisions.md, "Hearts"). Where the real game was not
 //! seen to decide (a hand of nothing but point cards on the first trick, shooting the moon) the
 //! public rules of Hearts stand, marked PROVISIONAL.
 //!

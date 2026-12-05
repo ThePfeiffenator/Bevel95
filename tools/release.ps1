@@ -139,7 +139,7 @@ Write-Host "  SHA-256 $hash"
 
 # The portable zip beside it (the owner, 2026-11-23: "Yes, add the zip"; since 2026-12-03 the only
 # way to a portable copy; decisions.md, "Bevel95 Setup"): bevel95.exe, bevel95.dat, programs\
-# with the nine companions, and settings.txt with Bevel95's mark (Bevel95's defaults: `pack
+# with the ten companions, and settings.txt with Bevel95's mark (Bevel95's defaults: `pack
 # --settings`). Made with .NET's own zip classes, the entries in a fixed order and dated with the
 # commit's time, so the same commit gives the same zip. It is written under a temporary name and
 # gets its real name only once its own checks below passed; a zip that fails them, and the
