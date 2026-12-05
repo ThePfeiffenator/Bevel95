@@ -37,6 +37,9 @@ use crate::util::take_focus;
 /// The settings held in memory while the welcome is to show or open (None: saves go to the file).
 static HELD: Mutex<Option<String>> = Mutex::new(None);
 
+/// A first start's default size was lowered once to fit the welcome (`welcome::first_size`).
+static LOWERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn held_text() -> std::sync::MutexGuard<'static, Option<String>> {
     HELD.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -201,6 +204,8 @@ pub fn open(trial: bool) {
         return;
     };
     let path = data_dir().join("settings.txt");
+    // The sizes the Size row lists: those at which the welcome fits the bar's screen's work area.
+    let listed = work_area().map_or(welcome::SIZES.len(), |w| welcome::sizes_that_fit(w.right - w.left, w.bottom - w.top));
     let (welcome, before) = if trial {
         if held() {
             return;
@@ -232,13 +237,26 @@ pub fn open(trial: bool) {
             start_with_windows: crate::autostart::is_on(),
             update_check: crate::update_check::enabled(),
         };
-        (Welcome::trial(answers, scale), Some(TrialStart { era, style, scale, desktop, saved_style, text }))
+        // A size the row does not list shows none chosen and is kept unless another is clicked.
+        (Welcome::trial(answers, scale).with_sizes(listed), Some(TrialStart { era, style, scale, desktop, saved_style, text }))
     } else {
         if !held() {
             return;
         }
+        // The bar's default size lowered to the largest listed one when it is not listed: the bar
+        // changes size first (the Size menu's path, held), then the welcome opens (asked once).
+        if let Some(lower) = welcome::first_size(scale, listed)
+            && !LOWERED.swap(true, std::sync::atomic::Ordering::SeqCst)
+        {
+            log(&format!("welcome: size {} does not fit the screen's work area; lowered to {}", scale.label(), lower.label()));
+            ask_bar(Change::Size(lower));
+            let bar = BAR_HWND.load(std::sync::atomic::Ordering::SeqCst) as HWND;
+            // SAFETY: posting to our own bar window, after the size change.
+            unsafe { PostMessageW(bar, crate::bar::WM_BAR_WELCOME.id(), 0, 0) };
+            return;
+        }
         let answers = Answers { era: if style.is_later() { welcome::START_ERA } else { era }, style, desktop, ..Answers::default() };
-        (Welcome::new(answers, scale), None)
+        (Welcome::new(answers, scale).with_sizes(listed), None)
     };
     let Some(form) = with_app(|app| WelcomeWindow::new(welcome, &app.fonts().regular.clone())) else {
         return;
@@ -274,9 +292,10 @@ fn work_area() -> Option<RECT> {
     Some(if ok { info.rcWork } else { monitor })
 }
 
-/// In the middle of the bar's screen's work area, and inside it (W7). A window taller or wider than
-/// the work area (the larger sizes on a small screen) keeps its top-left corner in it: the title bar
-/// shows, so it can be dragged, and Enter and Esc work as ever.
+/// In the middle of the bar's screen's work area, and inside it (W7). The Size row lists only the
+/// sizes at which the welcome fits (`welcome::sizes_that_fit`); a window still taller or wider than
+/// the work area (1x on a very small screen, or a size the bar's menus chose meanwhile) keeps its
+/// top-left corner in it: the title bar shows, so it can be dragged, and Enter and Esc work as ever.
 fn placed_on_screen(w: i32, h: i32) -> (i32, i32) {
     work_area().map_or((0, 0), |work| placed(work, w, h))
 }
@@ -436,6 +455,15 @@ mod tests {
             } else {
                 assert_eq!(y, work.top, "{n}x: the title bar at the top of the work area");
             }
+        }
+        // Since 2026-12-05 the row lists only the sizes at which the welcome fits: on this screen
+        // 1x and 2x, each placed whole inside the work area.
+        let listed = welcome::sizes_that_fit(1920, 1040);
+        assert_eq!(listed, 2);
+        for n in 1..=listed as i32 {
+            let (w, h) = welcome::tallest_size(listed);
+            let (x, y) = placed(work, w * n, h * n);
+            assert!(x >= work.left && y >= work.top && x + w * n <= work.right && y + h * n <= work.bottom, "{n}x");
         }
         // A second screen to the left, its work area below a top bar.
         let work = RECT { left: -1366, top: 30, right: 0, bottom: 768 };

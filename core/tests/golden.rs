@@ -1583,10 +1583,16 @@ fn run_message_scene(theme: &Theme, era: Era, fonts: &Fonts) -> Framebuffer {
 /// The first-launch welcome (2026-12-04) as it opens over a bar in `era`'s look (under `style`): the
 /// owner's defaults, the size 2×, that look chosen.
 fn welcome_scene(theme: &Theme, era: Era, fonts: &Fonts, style: bevel_core::theme::BarStyle) -> Framebuffer {
+    welcome_scene_listing(theme, era, fonts, style, bevel_core::welcome::SIZES.len())
+}
+
+/// The same with only the first `listed` sizes in the Size row (a smaller screen; the row's note).
+fn welcome_scene_listing(theme: &Theme, era: Era, fonts: &Fonts, style: bevel_core::theme::BarStyle, listed: usize) -> Framebuffer {
     use bevel_core::kit::Form;
     use bevel_core::welcome::{Answers, Welcome, WelcomeWindow};
     let answers = Answers { era: if style.is_later() { bevel_core::welcome::START_ERA } else { era }, style, ..Answers::default() };
-    let mut w = WelcomeWindow::new(Welcome::new(answers, bevel_core::scale::Scale::whole(2)), fonts.regular);
+    let welcome = Welcome::new(answers, bevel_core::scale::Scale::whole(2)).with_sizes(listed);
+    let mut w = WelcomeWindow::new(welcome, fonts.regular);
     w.layout(fonts);
     let (width, height) = w.size();
     let mut fb = Framebuffer::new(width, height, 0);
@@ -2372,6 +2378,9 @@ fn scenes() -> Vec<Scene> {
         add("run-not-found", "Run, when what was typed cannot be started: the look's own message, titled with what was typed (the Run box stays open, its text selected)", run_message_scene(theme, era, &fonts));
         if era == Era::Win2000 {
             add("welcome-7", "The first-launch welcome over a bar in Windows 7's style (its windows in the 2000 look): 7 chosen, the classic desktop grayed with its tick kept", welcome_scene(theme, era, &fonts, bevel_core::theme::BarStyle::Seven));
+        }
+        if era == Era::Win98 {
+            add("welcome-two-sizes", "The first-launch welcome on a 1080p screen (2026-12-05): only the sizes at which it fits (1x and 2x), and the note that larger sizes can be chosen later in Bevel95 Settings", welcome_scene_listing(theme, era, &fonts, bevel_core::theme::BarStyle::Classic, 2));
         }
         add("setup-update", "Bevel95 Setup over an installed Bevel95 (drawn in its look): update, just run this copy, or remove", setup_scene(theme, era, &fonts, "update"));
         add("setup-update-one-file", "Bevel95 Setup over an installed Bevel95, started from the one file: update or remove (its programs are only inside the file, so it cannot just run)", setup_scene(theme, era, &fonts, "update-one-file"));
