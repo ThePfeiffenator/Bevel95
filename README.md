@@ -147,8 +147,8 @@ cargo build --workspace --release
 cargo run --release -p bevel-core --example artfile -- target\release\bevel95.dat target\release\bevel95.exe
 ```
 
-The programs are in the build folder's `release` folder: `bevel95.exe` and the nine other
-programs (`bevel-help.exe`, `folders.exe`, `minefield.exe`, `solitaire.exe`, `calculator.exe`,
+The programs are in the build folder's `release` folder: `bevel95.exe` and the ten other
+programs (`bevel-help.exe`, `folders.exe`, `minefield.exe`, `solitaire.exe`, `hearts.exe`, `calculator.exe`,
 `explorer-web.exe`, `paint.exe`, `notepad.exe`, `mail.exe`), with the shared art file
 `bevel95.dat` that the last command makes beside them (the programs do not start without it).
 

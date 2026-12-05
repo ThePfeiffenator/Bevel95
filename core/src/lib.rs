@@ -35,6 +35,7 @@ pub mod flag;
 pub mod flyout;
 pub mod folder;
 pub mod gui_watch;
+pub mod hearts;
 pub mod help;
 pub mod hidden;
 pub mod html_help;

@@ -25,6 +25,8 @@ fn main() {
         "bevel-help" => (WIN95_SMALL_HELP.icon(), WIN95_HELP.icon()),
         "minefield" => (art::icon(Era::Win95, 16), art::icon(Era::Win95, 32)),
         "solitaire" => (solitaire::art::icon(Era::Win95, 16), solitaire::art::icon(Era::Win95, 32)),
+        // Hearts: MSHEARTS.EXE's ICON 1 (32x32, 16 colors) and the 16 Windows 98 drew from it.
+        "hearts" => (bevel_core::hearts::art::icon(Era::Win95, 16), bevel_core::hearts::art::icon(Era::Win95, 32)),
         "calculator" => (calculator::art::icon(Era::Win95, 16), calculator::art::icon(Era::Win95, 32)),
         "folders" => (
             bevel_core::folder::art::small(Era::Win95, bevel_core::folder::art::Small::Folder),

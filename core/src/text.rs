@@ -31,7 +31,7 @@ pub(crate) fn ms_sans_serif_bold() -> &'static Font {
 /// (`bevel_winkit::font::gdi::charset`), as Windows 11's own fonts draw them at 96 DPI without
 /// smoothing (made again by `cargo regen-letters`, and checked letter for letter against Windows
 /// on the PC, by `bevel_winkit::font::gdi`'s tests). Kept in bevel-art (`art/assets/fonts`).
-const STORED: [(&str, i32, bool, crate::art::Pic); 17] = [
+const STORED: [(&str, i32, bool, crate::art::Pic); 18] = [
     // Notepad's letters in the 95 and 98 looks (2026-12-01): Fixedsys 8 x 15 from Windows' own
     // vgafix.fon, code page 1252's 224 letters only (`core::notepad::fixedsys`).
     ("Fixedsys", 15, false, crate::art::pic("letters/fixedsys-15px", crate::art::ANY)),
@@ -48,6 +48,9 @@ const STORED: [(&str, i32, bool, crate::art::Pic); 17] = [
     ("Tahoma", 25, false, crate::art::pic("letters/tahoma-25px", crate::art::ANY)),
     ("MS Sans Serif", 11, false, crate::art::pic("letters/ms-sans-serif-11px", crate::art::ANY)),
     ("MS Sans Serif", 11, true, crate::art::pic("letters/ms-sans-serif-11px-bold", crate::art::ANY)),
+    // Hearts' names on the table and its Pass button (MSHEARTS.EXE's own string table asks for MS
+    // Sans Serif 13, bold): the 10pt letters of SSERIFE.FON.
+    ("MS Sans Serif", 13, true, crate::art::pic("letters/ms-sans-serif-13px-bold", crate::art::ANY)),
     ("Tahoma", 11, false, crate::art::pic("letters/tahoma-11px", crate::art::ANY)),
     ("Tahoma", 11, true, crate::art::pic("letters/tahoma-11px-bold", crate::art::ANY)),
     ("Tahoma", 17, true, crate::art::pic("letters/tahoma-17px-bold", crate::art::ANY)),

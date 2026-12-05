@@ -24,6 +24,8 @@ pub(crate) const ENTRIES: &[Entry] = &[
     // bold and 16pt bold (98), Tahoma 13pt bold (2000).
     file!("letters/ms-sans-serif-11px", EVERY_LOOK, TrueColor, "fonts/ms-sans-serif-11px.glyphs"),
     file!("letters/ms-sans-serif-11px-bold", EVERY_LOOK, TrueColor, "fonts/ms-sans-serif-11px-bold.glyphs"),
+    // Hearts' table and Pass button: MS Sans Serif 10pt bold (13 px).
+    file!("letters/ms-sans-serif-13px-bold", EVERY_LOOK, TrueColor, "fonts/ms-sans-serif-13px-bold.glyphs"),
     file!("letters/tahoma-11px", EVERY_LOOK, TrueColor, "fonts/tahoma-11px.glyphs"),
     file!("letters/tahoma-11px-bold", EVERY_LOOK, TrueColor, "fonts/tahoma-11px-bold.glyphs"),
     file!("letters/tahoma-17px-bold", EVERY_LOOK, TrueColor, "fonts/tahoma-17px-bold.glyphs"),
@@ -123,6 +125,14 @@ pub(crate) const ENTRIES: &[Entry] = &[
     file!("solitaire/animations", EVERY_LOOK, TrueColor, "solitaire/animations.idx4"),
     file!("solitaire/icons", EVERY_LOOK, TrueColor, "solitaire/icons.rgba"),
     file!("solitaire/font-system", EVERY_LOOK, TrueColor, "solitaire/status-font.bin"),
+    // Hearts (The Microsoft Hearts Network; Windows 2000 had none): MSHEARTS.EXE of the 95 and 98
+    // discs, the same in every resource but the version. The icon (ICON 1, 32x32, and the 16
+    // Windows 98 drew from it in the title bar), the card back as the game drew it (cut from the
+    // Reference PC's screen: no CARDS.DLL bitmap equals it), WAVE 401 and 402 (the samples).
+    file!("hearts/icons", NOT_2000, TrueColor, "hearts/icons.rgba"),
+    file!("hearts/back", NOT_2000, TrueColor, "hearts/back.rgb"),
+    file!("hearts/sound-401", NOT_2000, TrueColor, "hearts/sound-401.pcm"),
+    file!("hearts/sound-402", NOT_2000, TrueColor, "hearts/sound-402.pcm"),
     // Date/Time Properties: the Time Zone page's world maps (2000 shares 98's).
     file!("time-zone/world", &[Win95], TrueColor, "w95-world.bits"),
     file!("time-zone/world", &[Win98, Win2000], TrueColor, "w98-world.bits"),

@@ -427,7 +427,7 @@ pub fn clear_leftovers(dir: &Path, age: std::time::Duration) -> usize {
 /// are ever cleared (the third safety review of 2026-11-18, C3: any `<anything>.txt.<n>.<n>.tmp`
 /// went, which in a portable copy's folder could be a file of the person's). Setup's Remove list
 /// (`install::DATA_FILES`) holds each of them (a test checks it).
-pub const OWN_FILES: [&str; 25] = [
+pub const OWN_FILES: [&str; 26] = [
     "settings.txt",
     // Which notification icons show (GitHub issue 13).
     "notification-icons.txt",
@@ -442,6 +442,7 @@ pub const OWN_FILES: [&str; 25] = [
     "programs.old.txt",
     "minefield.txt",
     "solitaire.txt",
+    "hearts.txt",
     "calculator.txt",
     "paint.txt",
     "notepad.txt",

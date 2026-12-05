@@ -1693,6 +1693,90 @@ fn paint_scene(theme: &Theme, era: Era, fonts: &Fonts, which: &str) -> Framebuff
     out
 }
 
+/// Hearts (Windows 95 and 98 only: Windows 2000 had none), in the states of the 98 Reference PC's
+/// captures: the first deal at the pass with the computer players' dots, three cards chosen, a
+/// trick being played, the Game menu, the score sheet after the first hand, the start dialog,
+/// Options.
+fn hearts_scene(theme: &Theme, era: Era, fonts: &Fonts, which: &str) -> Framebuffer {
+    use bevel_core::hearts::dialogs::HeartsDialog;
+    use bevel_core::hearts::game::Card;
+    use bevel_core::hearts::sheet::ScoreSheet;
+    use bevel_core::hearts::state::Speed;
+    use bevel_core::hearts::table::{HeartsWindow, Phase};
+    use bevel_core::kit::Form;
+    use bevel_core::solitaire::game::Suit;
+    fn image<F: Form>(form: &mut F, theme: &Theme, fonts: &Fonts) -> Framebuffer {
+        form.layout(fonts);
+        let (w, h) = form.size();
+        let mut fb = Framebuffer::new(w, h, 0);
+        form.paint(&mut fb, theme, fonts);
+        fb
+    }
+    let names = || ["Player".to_string(), "Pauline".into(), "Michele".into(), "Ben".into()];
+    let c = Card::new;
+    let mut w = HeartsWindow::new(era, names(), Speed::Normal, true, 1);
+    let hand = [
+        c(Suit::Clubs, 10),
+        c(Suit::Clubs, 12),
+        c(Suit::Diamonds, 4),
+        c(Suit::Diamonds, 6),
+        c(Suit::Diamonds, 7),
+        c(Suit::Spades, 2),
+        c(Suit::Spades, 7),
+        c(Suit::Spades, 8),
+        c(Suit::Spades, 11),
+        c(Suit::Hearts, 5),
+        c(Suit::Hearts, 7),
+        c(Suit::Hearts, 8),
+        c(Suit::Hearts, 11),
+    ];
+    for (i, card) in hand.into_iter().enumerate() {
+        w.slots[0][i] = Some(card);
+    }
+    w.passing = [vec![], vec![3, 7, 8], vec![0, 2, 9], vec![0, 7, 9]];
+    w.phase = Phase::Passing;
+    match which {
+        "deal" => image(&mut w, theme, fonts),
+        "passing" => {
+            for i in [1, 8, 12] {
+                w.raised[i] = true;
+            }
+            image(&mut w, theme, fonts)
+        }
+        "trick" => {
+            // The last trick of the 98 capture: the ace of diamonds, the nine and eight of clubs.
+            w.slots = [[None; 13]; 4];
+            w.slots[0][6] = Some(c(Suit::Spades, 7));
+            for seat in 1..4 {
+                w.slots[seat][6] = Some(c(Suit::Clubs, 3));
+            }
+            w.passing = Default::default();
+            w.trick = bevel_core::hearts::game::Trick::new(1);
+            w.trick.cards[1] = Some(c(Suit::Diamonds, 14));
+            w.trick.cards[2] = Some(c(Suit::Clubs, 9));
+            w.trick.cards[3] = Some(c(Suit::Clubs, 8));
+            w.phase = Phase::Playing;
+            w.first = false;
+            image(&mut w, theme, fonts)
+        }
+        "menu" => {
+            w.show_menu(Some(0));
+            let window = image(&mut w, theme, fonts);
+            let menu = w.menu(0);
+            let title = w.title_rect(0).expect("the Game title");
+            let (dropped, _) = menu_image(theme, fonts, &menu, MenuStyle::Popup);
+            let mut fb = Framebuffer::new(window.width.max(title.x + dropped.width), window.height.max(title.bottom() + dropped.height), desktop(era));
+            fb.blit(&window, 0, 0);
+            fb.blit(&dropped, title.x, title.bottom());
+            fb
+        }
+        "sheet" => image(&mut ScoreSheet::new(era, names(), vec![[2, 7, 4, 13], [15, 7, 4, 26]], false), theme, fonts),
+        "welcome" => image(&mut HeartsDialog::welcome(era, ""), theme, fonts),
+        "options" => image(&mut HeartsDialog::options(era, Speed::Normal, &["Pauline".into(), "Michele".into(), "Ben".into()]), theme, fonts),
+        _ => unreachable!("no Hearts scene {which}"),
+    }
+}
+
 fn minefield_scene(theme: &Theme, era: Era, fonts: &Fonts, which: &str) -> Framebuffer {
     use bevel_core::kit::{Controller, Form};
     use bevel_core::minefield::board::SQUARE;
@@ -2488,6 +2572,15 @@ fn scenes() -> Vec<Scene> {
             minefield_scene(theme, era, &fonts, "menu"),
         );
         add("minefield-custom", "Minesweeper's Custom Field dialog", minefield_scene(theme, era, &fonts, "custom"));
+        if era != Era::Win2000 {
+            add("hearts-deal", "Hearts at the first deal: three cards to pass, the computer players' choices dotted", hearts_scene(theme, era, &fonts, "deal"));
+            add("hearts-passing", "Hearts: three cards chosen, Pass Left ready", hearts_scene(theme, era, &fonts, "passing"));
+            add("hearts-trick", "Hearts: the last trick, the person to play", hearts_scene(theme, era, &fonts, "trick"));
+            add("hearts-menu", "Hearts' Game menu (New Game grayed while a game is played)", hearts_scene(theme, era, &fonts, "menu"));
+            add("hearts-sheet", "Hearts' score sheet after two hands", hearts_scene(theme, era, &fonts, "sheet"));
+            add("hearts-welcome", "Hearts' start dialog, The Microsoft Hearts Network", hearts_scene(theme, era, &fonts, "welcome"));
+            add("hearts-options", "Hearts Options", hearts_scene(theme, era, &fonts, "options"));
+        }
         add("minefield-best-times", "Minesweeper's best times", minefield_scene(theme, era, &fonts, "best"));
         add(
             "calculator",

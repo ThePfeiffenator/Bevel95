@@ -105,7 +105,7 @@ pub struct OwnProgram {
 
 /// Bevel95's own programs as the Programs menu lists them (the Help viewer is not one: it is
 /// opened from Help).
-pub const OWN_PROGRAMS: [OwnProgram; 8] = [
+pub const OWN_PROGRAMS: [OwnProgram; 9] = [
     OwnProgram {
         name: crate::minefield::form::TITLE,
         file: "minefield.exe",
@@ -117,6 +117,15 @@ pub const OWN_PROGRAMS: [OwnProgram; 8] = [
         file: "solitaire.exe",
         folder: |_| &[ACCESSORIES, "Games"],
         icon: |era| crate::solitaire::art::icon(era, 16),
+    },
+    // Hearts (The Microsoft Hearts Network): under Accessories > Games in 95 and 98 (98's Games menu,
+    // `win98-truecolor-accessories-games`); Windows 2000 had no Hearts, so the 2000 look and the later
+    // styles do not list it (`listed`, `later_place`).
+    OwnProgram {
+        name: "Hearts",
+        file: "hearts.exe",
+        folder: |_| &[ACCESSORIES, "Games"],
+        icon: |era| crate::hearts::art::icon(era, 16),
     },
     OwnProgram {
         name: crate::calculator::form::TITLE,
@@ -220,12 +229,17 @@ pub fn add_own_programs_later(root: &mut Folder, style: crate::theme::BarStyle, 
     }
 }
 
+/// Whether `era`'s Windows had the program at all: Windows 2000 had no Hearts.
+pub fn listed(program: &OwnProgram, era: Era) -> bool {
+    !(program.file == "hearts.exe" && era == Era::Win2000)
+}
+
 /// Lists Bevel95's own programs in the Programs tree `root` where `era`'s Windows kept them:
 /// the games under Accessories > Games, Calculator under Accessories, Windows Explorer where
 /// that Windows had it. `target` gives what starts each one, or `None` when its file is
 /// missing (then it is left out).
 pub fn add_own_programs(root: &mut Folder, era: Era, mut target: impl FnMut(&OwnProgram) -> Option<String>) {
-    for program in &OWN_PROGRAMS {
+    for program in OWN_PROGRAMS.iter().filter(|p| listed(p, era)) {
         if let Some(target) = target(program) {
             root.add((program.folder)(era), Item { name: program.name.to_string(), target });
         }

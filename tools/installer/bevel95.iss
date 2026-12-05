@@ -91,6 +91,7 @@ Source: "bevel-help.exe"; DestDir: "{app}\programs"; Flags: ignoreversion uninsn
 Source: "folders.exe"; DestDir: "{app}\programs"; Flags: ignoreversion uninsneveruninstall; Check: NotLeftOpen('folders.exe'); BeforeInstall: WaitForFile('programs\folders.exe')
 Source: "minefield.exe"; DestDir: "{app}\programs"; Flags: ignoreversion uninsneveruninstall; Check: NotLeftOpen('minefield.exe'); BeforeInstall: WaitForFile('programs\minefield.exe')
 Source: "solitaire.exe"; DestDir: "{app}\programs"; Flags: ignoreversion uninsneveruninstall; Check: NotLeftOpen('solitaire.exe'); BeforeInstall: WaitForFile('programs\solitaire.exe')
+Source: "hearts.exe"; DestDir: "{app}\programs"; Flags: ignoreversion uninsneveruninstall; Check: NotLeftOpen('hearts.exe'); BeforeInstall: WaitForFile('programs\hearts.exe')
 Source: "calculator.exe"; DestDir: "{app}\programs"; Flags: ignoreversion uninsneveruninstall; Check: NotLeftOpen('calculator.exe'); BeforeInstall: WaitForFile('programs\calculator.exe')
 Source: "explorer-web.exe"; DestDir: "{app}\programs"; Flags: ignoreversion uninsneveruninstall; Check: NotLeftOpen('explorer-web.exe'); BeforeInstall: WaitForFile('programs\explorer-web.exe')
 Source: "paint.exe"; DestDir: "{app}\programs"; Flags: ignoreversion uninsneveruninstall; Check: NotLeftOpen('paint.exe'); BeforeInstall: WaitForFile('programs\paint.exe')

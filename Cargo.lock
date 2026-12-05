@@ -117,6 +117,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearts"
+version = "0.1.12"
+dependencies = [
+ "bevel-core",
+ "bevel-winkit",
+ "windows-sys",
+]
+
+[[package]]
 name = "mail"
 version = "0.1.12"
 dependencies = [

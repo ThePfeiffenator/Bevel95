@@ -2301,3 +2301,22 @@ columns 17..81, rows 64..72.
   (the button 243, 168, 60 x 20 with its blended corners). Equal to the captures (0 pixels differ).
 - Run: the window 347 x 186 at (3, 380) of `winxp-truecolor-ctl-run`, the same layout as 2000's inside XP's frame;
   XP's picture 32 x 33 at (14, 47) of the window (shell32's 32x32 drawn one row taller, its row 8 twice).
+
+## Hearts (The Microsoft Hearts Network, Windows 95 and 98; measured 2026-12-05 on the Windows 98 Reference PC)
+
+The window at the screen's top left, its own pixels (`win98-truecolor-hearts-*`; `core/tests/hearts_pc.rs`).
+
+| Part | Value |
+|---|---|
+| Window | 540 x 480, fixed size, Maximize grayed |
+| Table | 007F00, (3, 41) to (536, 449) |
+| Status box | (7, 453) to (532, 473): top and left 7F7F7F, bottom and right FFFFFF; text ink at (15, 459), MS Sans Serif 8 |
+| Card places | 15 px apart; the person (144, 351), raised 20 px when chosen; Pauline (12, 107) down; Michele (144, 44) across, first card on top; Ben (457, 107) down, first card on top |
+| Passing dots | 2 x 2 FFFFFF: Pauline place + (74, 7), Michele + (64, 99), Ben + (-3, 89) |
+| Trick | person (230, 227), Pauline (205, 192), Michele (240, 167), Ben (265, 202) |
+| Names | MS Sans Serif 10pt bold (13 px) black; ink at Player (100, 434), Pauline (15, 94), Michele (399, 47), Ben (501, 386) |
+| Pass button | (218, 286) 105 x 28, raised; label MS Sans Serif 10pt bold, ink from y 294; grayed etched; enabled: black, dotted focus (225, 289) 90 x 22 |
+| Card slide | Slow ~1 px/ms, Normal ~3.5, Fast ~7; a full trick stays ~2.2 s; taken cards slide off one by one, ~130 ms apart |
+| Point cards at the hand's end | face up; across: the last card's right edge at x 320; down: centred on y 245 |
+| Score sheet | at (88, 142), 363 x 207 (dialog 502, 238 x 112 units); OK (288, 45) 60 x 23; names bold, centred on x 42, 112, 182, 252; leaders blue 0000FF |
+| Card back | its own (cut from the screen), cyan, blue, red and black weave; faces are CARDS.DLL's (Solitaire's) |
