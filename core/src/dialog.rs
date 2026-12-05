@@ -528,16 +528,34 @@ pub(crate) fn drop_down(fb: &mut Framebuffer, r: Rect, c: &Colors, pressed: bool
     }
 }
 
-/// Wraps `text` into lines of at most `width` pixels, breaking at spaces.
+/// Wraps `text` into lines of at most `width` pixels, breaking at spaces. A word wider than a whole
+/// line (a typed path or address without spaces) starts a line of its own and is broken where the
+/// line is full, as Windows' message boxes broke it, so no line is ever wider than `width` and the
+/// text is still shown whole (the review of 2026-12-05, W11).
 pub fn wrap(font: &Font, text: &str, width: i32) -> Vec<String> {
     let mut lines = Vec::new();
     let mut line = String::new();
     for word in text.split(' ') {
         let candidate = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
-        if font.measure(&candidate) > width && !line.is_empty() {
-            lines.push(std::mem::replace(&mut line, word.to_string()));
-        } else {
+        if font.measure(&candidate) <= width {
             line = candidate;
+            continue;
+        }
+        if font.measure(word) <= width {
+            lines.push(std::mem::replace(&mut line, word.to_string()));
+            continue;
+        }
+        if !line.is_empty() {
+            lines.push(std::mem::take(&mut line));
+        }
+        for ch in word.chars() {
+            let mut next = line.clone();
+            next.push(ch);
+            if font.measure(&next) > width && !line.is_empty() {
+                lines.push(std::mem::replace(&mut line, ch.to_string()));
+            } else {
+                line = next;
+            }
         }
     }
     lines.push(line);

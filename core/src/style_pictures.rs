@@ -198,6 +198,14 @@ pub fn seven_bars(signal: Option<u8>) -> u8 {
     }
 }
 
+/// Windows' signal quality (0 to 100) for a received signal strength in dBm, as
+/// `WLAN_ASSOCIATION_ATTRIBUTES::wlanSignalQuality` is documented: 0 at -100 dBm or less, 100 at -50
+/// dBm or more, linear between. Bevel95 reads the strength (`wlan_intf_opcode_rssi`), which carries
+/// nothing of the network and is not one of the calls Windows keeps behind the location permission.
+pub fn quality_of_rssi(dbm: i32) -> u8 {
+    (2 * (dbm.clamp(-100, -50) + 100)) as u8
+}
+
 /// The frames of batmeter.dll's strip Bevel95 uses (see `art/src/seven.rs`).
 const LEVELS: usize = 0; // 0..=8
 const LOW: usize = 18;
@@ -313,6 +321,12 @@ mod tests {
         let steps = [(0, 0), (1, 1), (19, 1), (20, 2), (39, 2), (40, 3), (59, 3), (60, 4), (79, 4), (80, 5), (100, 5)];
         for (q, bars) in steps {
             assert_eq!(seven_bars(Some(q)), bars, "{q}");
+        }
+        // The strength read (dBm) on Windows' documented scale: this PC's -82 dBm was quality 35 by
+        // the current connection's answer (W10's probe), 36 by the scale.
+        let scale = [(-120, 0), (-100, 0), (-99, 2), (-82, 36), (-75, 50), (-51, 98), (-50, 100), (-30, 100)];
+        for (dbm, q) in scale {
+            assert_eq!(quality_of_rssi(dbm), q, "{dbm} dBm");
         }
         let mut seen = Vec::new();
         for q in [0, 10, 30, 50, 70, 90] {

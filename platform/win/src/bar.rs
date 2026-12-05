@@ -909,8 +909,9 @@ pub fn run() -> u32 {
     // The way back after a failure (the review of brief 112): the bar stopped by an error in a
     // style other than the classic one last time: the classic style for this run, said at every
     // start until a look is chosen (the mark stays till then); settings.txt is left as it is. A
-    // mark under the classic style is old: it goes.
-    let (style, tell) = theme::style_after_failure(settings.bar_style, crate::failsafe::marked());
+    // mark under the classic style is old: it goes, except at a first start (the welcome's), where
+    // it is the style chosen in a welcome that failed: told, and kept until the welcome's OK.
+    let (style, tell) = theme::style_after_failure(settings.bar_style, crate::failsafe::marked(), crate::welcome_window::held());
     if !tell {
         crate::failsafe::clear();
     }
@@ -1201,9 +1202,13 @@ pub fn run() -> u32 {
     // the icons read ahead (3 s from now) have its Store-style apps.
     apps::refresh();
     start_menu::read_icons_ahead(settings.era);
+    // (At a first start the welcome shows the message over itself once it is open, so the welcome
+    // does not hide it: `welcome_window::open`.)
     if TELL_FAILURE.load(Ordering::SeqCst) {
         log("the last bar stopped with an error in a later Windows' style: this run is classic (settings.txt is as it was)");
-        crate::confirm_window::message("Bevel95", &crate::failsafe::message());
+        if !crate::welcome_window::held() {
+            crate::confirm_window::message("Bevel95", &crate::failsafe::message());
+        }
     }
     // The first-launch welcome, once the bar's loop runs.
     if crate::welcome_window::held() {
@@ -1538,8 +1543,10 @@ fn set_desktop(on: bool) {
 
 /// The owner's trial of the welcome closed without OK (`welcome_window`): the look, the size and
 /// the desktop put back as they were, through the same paths (their saves are still held, and then
-/// dropped).
-pub fn put_back_look(era: Era, style: theme::BarStyle, scale: Scale, desktop: bool) {
+/// dropped). `saved_style`: the style settings.txt said at the trial's start, which the bar keeps
+/// knowing again (after a failed style the classic one runs while the file still says XP or 7: the
+/// put-back must not make the bar think the file says classic; the review of 2026-12-05, W5).
+pub fn put_back_look(era: Era, style: theme::BarStyle, scale: Scale, desktop: bool, saved_style: theme::BarStyle) {
     let bar = BAR_HWND.load(Ordering::SeqCst) as HWND;
     if with_app(|app| (app.era, app.bar_style) != (era, style)).unwrap_or(false) {
         set_era(bar, era, style);
@@ -1548,6 +1555,22 @@ pub fn put_back_look(era: Era, style: theme::BarStyle, scale: Scale, desktop: bo
         set_size(bar, scale);
     }
     set_desktop(desktop);
+    set_saved_style(saved_style);
+}
+
+/// The style settings.txt says (after a failed style it differs from the style shown).
+pub fn saved_style() -> Option<theme::BarStyle> {
+    with_app(|app| app.saved_style)
+}
+
+/// The welcome wrote (or put back) settings.txt's style: the bar knows what the file says.
+pub fn set_saved_style(style: theme::BarStyle) {
+    with_app(|app| app.saved_style = style);
+}
+
+/// Whether this run started classic because a later style failed last time (`failsafe`).
+pub fn told_failure() -> bool {
+    TELL_FAILURE.load(Ordering::SeqCst)
 }
 
 /// The welcome's OK: what the Windows key opens, in effect at once (its line goes into the file
@@ -5006,8 +5029,11 @@ unsafe extern "system" fn bar_proc(bar: HWND, msg: u32, wparam: WPARAM, lparam: 
         m if m == WM_BAR_THEME.id() => {
             // The Theme menu's entry (`theme::LOOKS`: 3 is Windows XP).
             if let Some(&(era, style)) = theme::LOOKS.get(wparam) {
-                // A look chosen: the mark of a failed style goes (`failsafe`).
-                crate::failsafe::clear();
+                // A look chosen: the mark of a failed style goes (`failsafe`); while the welcome
+                // holds the settings, only at its OK (a trial closed with X keeps it: W5).
+                if !crate::welcome_window::held() {
+                    crate::failsafe::clear();
+                }
                 set_era(bar, era, style);
             }
             return 0;

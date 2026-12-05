@@ -53,8 +53,10 @@ OutputBaseFilename={#OutputBase}
 ; Bevel95's own silver B (core/examples/setup_icon.rs, from the project's own picture).
 SetupIconFile={#SetupIcon}
 #endif
-; For the person's own account only, never as administrator (an elevated start is refused:
-; InitializeSetup).
+; For the person's own account only. An elevated start of the person signed in (User Account Control
+; off, the built-in Administrator, their own "Run as administrator") installs for them as ever; one
+; running as another user than the signed-in shell's is refused by --prepare-install (the review of
+; 2026-12-05, W2).
 PrivilegesRequired=lowest
 ; Always Bevel95's own folder: %LOCALAPPDATA%\Bevel95 as Bevel95's programs find it (the
 ; environment's LOCALAPPDATA, else Windows' own folder for it).
@@ -117,6 +119,7 @@ const
   PrepareCannot = 2;
   PrepareRefused = 3;
   FinishFailedCode = 4;
+  FinishNotDone = 5;
   { The installer's own exit code when the finish step failed (GetCustomSetupExitCode). }
   ExitFinishFailed = 9;
   { The bar's window class (platform/win/src/bar.rs: BAR_CLASS). }
@@ -128,6 +131,8 @@ var
   BarWasClosed: Boolean;
   FinishRan: Boolean;
   FinishFailed: Boolean;
+  { The finish step got as far as the bar and decided about it itself (0 or FinishFailedCode). }
+  FinishHandledBar: Boolean;
 
 function HasParam(Name: String): Boolean;
 var
@@ -148,20 +153,6 @@ begin
   Result := HasParam('/VERYSILENT') or (HasParam('/SILENT') and HasParam('/SUPPRESSMSGBOXES'));
 end;
 
-{ Started elevated ("Run as administrator", or by an elevated program): refused (the review of
-  2026-12-04, M3). Bevel95 installs for the signed-in person only, into their own folder, and an
-  elevated taskbar would break dragging into other programs. IsAdmin, not IsAdminInstallMode: with
-  PrivilegesRequired=lowest the install mode is never administrative, whatever the token is. }
-function InitializeSetup: Boolean;
-begin
-  Result := True;
-  if IsAdmin then
-  begin
-    SuppressibleMsgBox('Bevel95 installs for the signed-in person only, and this installer was started as administrator.' + #13#10#13#10 + 'Start it again the usual way (a double-click, not "Run as administrator"). Nothing was changed.', mbError, MB_OK, IDOK);
-    Result := False;
-  end;
-end;
-
 { Starts the installed bar through Explorer, as the desktop shortcut starts it (directly in
   Bevel95's test mode, so that its scratch place is kept). }
 procedure StartBar;
@@ -177,6 +168,25 @@ end;
 function BarRuns: Boolean;
 begin
   Result := FindWindowByClassName(BarClass) <> 0;
+end;
+
+{ Asks the installed bar whether its art file fits it, as its own start would find it (S5, W8):
+  bevel95.exe --art-fits answers 0 then. It starts nothing; an older bar that does not know the
+  question answers 2, and is not started. }
+function InstalledBarFits: Boolean;
+var
+  Code: Integer;
+begin
+  Result := Exec(ExpandConstant('{app}\bevel95.exe'), '--art-fits', ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+  if not Result then
+    Log('the installed bar does not say its pictures fit it; it is not started');
+end;
+
+{ The only way the script starts the bar after files may have changed: when its art file fits it. }
+procedure StartBarIfItFits;
+begin
+  if InstalledBarFits then
+    StartBar;
 end;
 
 { A file to be replaced that something holds for a moment (an antivirus scan) is waited for, up to
@@ -280,7 +290,7 @@ begin
         nothing is claimed about what changed; a bar that ran before and runs no more is started
         again (S2). }
       if WasInstalled and BarRanBefore and not BarRuns then
-        StartBar;
+        StartBarIfItFits;
       Result := 'Bevel95 could not prepare the installation (it ended with code ' + IntToStr(Code) + ').' + #13#10#13#10 + 'Run this installer again. Your settings are kept.';
     end;
   end;
@@ -301,17 +311,20 @@ begin
     Params := Params + ' --silent';
   if BarWasClosed then
     Params := Params + ' --bar-was-running';
-  { Any code but 0 is a failure (the review of 2026-12-04, M1): FinishFailedCode is Bevel95's own,
-    which said what failed; any other comes from a program that did not carry the step out at all
-    (an old bevel95.exe left in place by Skip answers an argument it does not know with 2, a crash). }
+  { Any code but 0 is a failure (the review of 2026-12-04, M1): FinishFailedCode and FinishNotDone
+    are Bevel95's own, which said what failed; any other comes from a program that did not carry the
+    step out at all (an old bevel95.exe left in place by Skip answers an argument it does not know
+    with 2, a crash). }
+  FinishHandledBar := False;
   if Exec(ExpandConstant('{app}\bevel95.exe'), Params, ExpandConstant('{app}'), SW_SHOWNORMAL, ewWaitUntilTerminated, Code) then
   begin
     FinishRan := True;
+    FinishHandledBar := (Code = 0) or (Code = FinishFailedCode);
     if Code <> 0 then
     begin
       FinishFailed := True;
       Log('bevel95.exe --finish-install ended with code ' + IntToStr(Code));
-      if Code <> FinishFailedCode then
+      if (Code <> FinishFailedCode) and (Code <> FinishNotDone) then
         SuppressibleMsgBox('Bevel95''s files were copied, but its last installation step did not finish (code ' + IntToStr(Code) + ').' + #13#10#13#10 + 'Run this installer again to repair it. Your settings are kept.', mbError, MB_OK, IDOK);
     end;
   end
@@ -321,9 +334,12 @@ begin
     FinishFailed := True;
     SuppressibleMsgBox('Bevel95''s files were copied, but its last installation step could not be run (' + SysErrorMessage(Code) + ').' + #13#10#13#10 + 'Run this installer again to repair it. Your settings are kept.', mbError, MB_OK, IDOK);
   end;
-  { The bar the install closed comes back whatever failed. }
-  if FinishFailed and BarWasClosed and not BarRuns then
-    StartBar;
+  { The bar the install closed comes back only when the finish step did not get as far as deciding
+    about it, and only when the installed bar says its pictures fit it (the review of 2026-12-05,
+    W8; S5). After FinishFailedCode the step already started it, or knew it must not (its pictures do
+    not fit), or asked Explorer for it and it was slow: never a second start. }
+  if FinishFailed and not FinishHandledBar and BarWasClosed and not BarRuns then
+    StartBarIfItFits;
 end;
 
 { The Finished page never says it installed when the last step failed (M1). }
@@ -373,5 +389,5 @@ end;
 procedure DeinitializeSetup;
 begin
   if BarWasClosed and not FinishRan then
-    StartBar;
+    StartBarIfItFits;
 end;

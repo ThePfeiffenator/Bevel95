@@ -151,6 +151,10 @@ pub fn open_settings_on(page: Page) {
 }
 
 fn open_sheet<const OWN: bool>() {
+    // While the welcome is open it alone decides the settings (W4): it comes forward instead.
+    if crate::welcome_window::in_the_way() {
+        return;
+    }
     if let Some(hwnd) = kit::hwnd::<SheetHost<OWN>>() {
         take_focus(hwnd);
         return;

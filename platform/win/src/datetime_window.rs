@@ -55,6 +55,10 @@ impl Hosted for DateTimeHost {
 
 /// Opens the window (or brings it forward if it is already open).
 pub fn open() {
+    // While the welcome is open it alone decides the settings (W4): it comes forward instead.
+    if crate::welcome_window::in_the_way() {
+        return;
+    }
     if let Some(hwnd) = kit::hwnd::<DateTimeHost>() {
         take_focus(hwnd);
         return;

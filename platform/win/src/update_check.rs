@@ -42,6 +42,28 @@ static STARTED: AtomicBool = AtomicBool::new(false);
 static STOPPED: AtomicBool = AtomicBool::new(false);
 /// Wakes the thread (the switch turned on, the bar ending); it otherwise sleeps.
 static WAKE: (Mutex<()>, Condvar) = (Mutex::new(()), Condvar::new());
+/// The welcome holds the settings (`welcome_window`): no check and no request until it lets go,
+/// since the person has not yet said whether to check (the review of 2026-12-05, W1).
+static HELD: AtomicBool = AtomicBool::new(false);
+/// The welcome let go: the thread counts its first delay afresh from now.
+static DELAY_AGAIN: AtomicBool = AtomicBool::new(false);
+
+/// The welcome holds the settings (`on`), or let go of them (OK, or the trial's X): while held no
+/// request is made; at the end the first check comes `FIRST_AFTER_SECS` later, if switched on.
+pub fn hold(on: bool) {
+    let was = HELD.swap(on, Ordering::SeqCst);
+    if was && !on {
+        DELAY_AGAIN.store(true, Ordering::SeqCst);
+        let guard = WAKE.0.lock();
+        WAKE.1.notify_all();
+        drop(guard);
+    }
+}
+
+/// Whether a check is to run now: switched on, not held by the welcome, and due.
+fn may_ask(now: Instant, due: Instant, on: bool, held: bool) -> bool {
+    on && !held && now >= due
+}
 
 /// The newer version known now, if any (the bar's menu, the desktop's Bevel95 menu, About); the
 /// switch is read again here, so a menu built while it is off never has the entry.
@@ -51,6 +73,12 @@ pub fn newer() -> Option<String> {
         return None;
     }
     n.clone()
+}
+
+/// Whether the welcome holds the check back now (`hold`; the welcome's test asks).
+#[cfg(test)]
+pub fn held() -> bool {
+    HELD.load(Ordering::SeqCst)
 }
 
 /// Whether the check is switched on.
@@ -147,8 +175,11 @@ fn run() {
         if STOPPED.load(Ordering::SeqCst) {
             return;
         }
+        if DELAY_AGAIN.swap(false, Ordering::SeqCst) {
+            due = Instant::now() + Duration::from_secs(update::FIRST_AFTER_SECS);
+        }
         let now = Instant::now();
-        if now >= due && enabled() {
+        if may_ask(now, due, enabled(), HELD.load(Ordering::SeqCst)) {
             let outcome = update::check(true, bevel_core::about::VERSION, &mut || fetch_from(update::HOST, update::PATH));
             if let Some(outcome) = outcome {
                 misses = if outcome == Outcome::NoAnswer { misses.saturating_add(1) } else { 0 };
@@ -320,6 +351,19 @@ mod tests {
         STOPPED.store(false, Ordering::SeqCst);
         // Brief 126, 3: Setup's test mode never makes the request (checked without a thread).
         assert!(!allowed_in_this_run(), "a test build never does");
+    }
+
+    /// W1: while the welcome holds the settings no check runs, however long it is open and whatever
+    /// its default; at its end the first check is counted from then.
+    #[test]
+    fn no_check_while_the_welcome_holds() {
+        let start = Instant::now();
+        let due = start + Duration::from_secs(update::FIRST_AFTER_SECS);
+        let later = start + Duration::from_secs(3600);
+        assert!(!may_ask(later, due, true, true), "held: never, an hour after the start too");
+        assert!(may_ask(later, due, true, false), "let go and due: asked");
+        assert!(!may_ask(start, due, true, false), "not yet due");
+        assert!(!may_ask(later, due, false, false), "switched off");
     }
 
     /// The live try (brief 125), run by hand only: ONE request to github.com, and one to a name

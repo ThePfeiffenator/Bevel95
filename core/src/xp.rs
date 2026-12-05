@@ -460,11 +460,15 @@ mod tests {
     #[test]
     fn a_failed_style_starts_classic_until_a_look_is_chosen() {
         use crate::theme::{BarStyle, Era, look_chosen, style_after_failure};
-        assert_eq!(style_after_failure(BarStyle::Xp, true), (BarStyle::Classic, true));
-        assert_eq!(style_after_failure(BarStyle::Seven, true), (BarStyle::Classic, true));
-        assert_eq!(style_after_failure(BarStyle::Xp, false), (BarStyle::Xp, false));
-        assert_eq!(style_after_failure(BarStyle::Classic, true), (BarStyle::Classic, false));
-        assert_eq!(style_after_failure(BarStyle::Classic, false), (BarStyle::Classic, false));
+        assert_eq!(style_after_failure(BarStyle::Xp, true, false), (BarStyle::Classic, true));
+        assert_eq!(style_after_failure(BarStyle::Seven, true, false), (BarStyle::Classic, true));
+        assert_eq!(style_after_failure(BarStyle::Xp, false, false), (BarStyle::Xp, false));
+        assert_eq!(style_after_failure(BarStyle::Classic, true, false), (BarStyle::Classic, false));
+        assert_eq!(style_after_failure(BarStyle::Classic, false, false), (BarStyle::Classic, false));
+        // A first start (the welcome's, no settings.txt) after a style failed during the welcome: told
+        // too (the review of 2026-12-05, W6); without a mark nothing is said.
+        assert_eq!(style_after_failure(BarStyle::Classic, true, true), (BarStyle::Classic, true));
+        assert_eq!(style_after_failure(BarStyle::Classic, false, true), (BarStyle::Classic, false));
         // The review of brief 114, finding 5: in the run after a failure (classic 98 shown,
         // settings.txt still says XP), choosing the classic look shown changes nothing on screen
         // and writes `bar_style = classic`; choosing XP again switches and writes nothing (the

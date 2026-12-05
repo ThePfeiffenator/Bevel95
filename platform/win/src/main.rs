@@ -9,6 +9,7 @@
 //! - `--restore`             emergency: close a running bar and restore the Windows taskbar
 //! - `--prepare-install <folder> <answer file> [--silent]`  the installer: before it copies the files
 //! - `--finish-install first|update [--silent] [--bar-was-running]`  the installer: after
+//! - `--art-fits`            the installer: 0 when this bar's art file fits it (it starts nothing)
 //! - `--watchdog <pid> <w>`  internal: wait for the bar to end, then restore (see watchdog.rs)
 //! - `--watchdog-launch ...` internal: start the watchdog (see watchdog.rs)
 //! - `--after <pid>`         internal: start a bar once process <pid> has ended (restart)
@@ -191,6 +192,10 @@ fn main() {
         // the files (run with the new bar from its temporary folder) and after.
         Some("--prepare-install") => install::prepare_install(&args),
         Some("--finish-install") => install::finish_install(&args),
+        // The installer's quick question after a finish step that did not get as far as the bar
+        // (W8): 0 when this bar's art file fits it as the bar's own start would find it, else 1.
+        // It starts nothing and writes nothing.
+        Some("--art-fits") => u32::from(bevel_winkit::art_file::load_at_start().is_err()),
         Some("--list-windows") => {
             window_list::log_all();
             0

@@ -101,6 +101,16 @@ pub fn portable_file() -> String {
     format!("{}{PORTABLE_LINES}", config::DEFAULT_FILE)
 }
 
+/// What the installer's finish step writes below `config::DEFAULT_FILE` for a new installed copy
+/// (the review of 2026-12-05, W9: an older one file's Setup takes a copy without a settings.txt for
+/// a first run and installs over it without asking).
+pub const INSTALLED_LINES: &str = "\n# A new installed copy: Bevel95 asks how it should look at its first start, then takes this line away.\nwelcome = show\n";
+
+/// A new installed copy's settings.txt.
+pub fn installed_file() -> String {
+    format!("{}{INSTALLED_LINES}", config::DEFAULT_FILE)
+}
+
 /// Whether the bar shows the welcome at its start: `settings` is its settings.txt (None: there is
 /// none). Only a file that cannot be read is never taken for a first start (the caller passes it
 /// as `Some` of nothing readable: it shows no welcome, the bar runs on the defaults as ever).
@@ -135,7 +145,7 @@ pub fn settings_text(answers: &Answers, held: &str) -> String {
             let setting = line.split('#').next().unwrap_or("");
             let ours = setting.split_once('=').is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case(KEY));
             // (and the comment line the zip put above it)
-            ours.then_some(()).is_none() && !line.starts_with("# A new portable copy:")
+            ours.then_some(()).is_none() && !line.starts_with("# A new portable copy:") && !line.starts_with("# A new installed copy:")
         })
         .collect();
     let mut out = kept.join("\n") + "\n";
@@ -144,6 +154,49 @@ pub fn settings_text(answers: &Answers, held: &str) -> String {
         out.pop();
     }
     out
+}
+
+/// The settings the welcome shows or changes (the look, the bar style, each style's size, the desktop
+/// and its own boxes' lines).
+pub const ITS_KEYS: [&str; 8] = ["era", "bar_style", "scale", "scale_xp", "scale_7", "desktop", "windows_key", "update_check"];
+
+/// The key of a settings line (`None`: a comment or blank line).
+fn key_of(line: &str) -> Option<String> {
+    let setting = line.split('#').next().unwrap_or("");
+    setting.split_once('=').map(|(k, _)| k.trim().to_ascii_lowercase())
+}
+
+/// The owner's trial closed with X: `held` (the settings as the bar's saves left them during the
+/// trial) with every line of the welcome's own (`ITS_KEYS`) as it was in `original` (the file at the
+/// trial's start; a line it did not have is taken out). What the bar's menus changed meanwhile that
+/// the welcome does not show (colors, Quick Launch, ...) is kept, so the file agrees with the bar.
+pub fn put_back_keys(held: &str, original: &str) -> String {
+    let ours = |line: &str| key_of(line).is_some_and(|k| ITS_KEYS.contains(&k.as_str()));
+    let was = |key: &str| original.lines().find(|l| key_of(l).as_deref() == Some(key));
+    let mut done: Vec<String> = Vec::new();
+    let mut lines: Vec<String> = Vec::new();
+    for line in held.lines() {
+        if !ours(line) {
+            lines.push(line.to_string());
+            continue;
+        }
+        let key = key_of(line).unwrap_or_default();
+        if done.contains(&key) {
+            continue;
+        }
+        if let Some(old) = was(&key) {
+            lines.push(old.to_string());
+        }
+        done.push(key);
+    }
+    for key in ITS_KEYS {
+        if !done.iter().any(|d| d == key)
+            && let Some(old) = was(key)
+        {
+            lines.push(old.to_string());
+        }
+    }
+    lines.join("\n") + "\n"
 }
 
 pub const TITLE: &str = concat!("Welcome to ", crate::product_name!());
@@ -633,6 +686,12 @@ mod tests {
         let (_, warnings) = config::parse(&portable_file());
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(after, Answers::default().settings(config::DEFAULT_FILE), "the zip's copy ends with the installed copy's file");
+        // A new installed copy's file (W9): the welcome shows; OK leaves the same file.
+        assert!(wanted(Some(&installed_file())));
+        assert!(config::parse(&installed_file()).1.is_empty());
+        let after = settings_text(&Answers::default(), &starting_text(&installed_file()));
+        assert!(!wanted(Some(&after)) && !after.contains("installed copy"));
+        assert_eq!(after, Answers::default().settings(config::DEFAULT_FILE));
     }
 
     /// OK, the title's X and Esc all end the window the same way (`Part::Ok`), so they write the
@@ -664,6 +723,21 @@ mod tests {
         assert_eq!(config::parse(&written).0.scale, Some(Scale::whole(3)));
         let (_, warnings) = config::parse(&written);
         assert!(warnings.is_empty(), "{warnings:?}");
+    }
+
+    /// The trial's X (W4, W5): the welcome's own lines go back to what the file said at the trial's
+    /// start (a failed XP style's `bar_style = xp` included); what the bar's menus changed meanwhile
+    /// stays.
+    #[test]
+    fn the_trials_x_puts_back_only_its_own_lines() {
+        let original = "# Bevel95 settings\nera = win2000\nbar_style = xp\nscale_xp = 2\ndesktop = yes\nquick_launch = yes\n";
+        assert_eq!(put_back_keys(original, original), original, "nothing changed: nothing to write");
+        let held = "# Bevel95 settings\nera = win98\nbar_style = classic\nscale_xp = 2\ndesktop = no\nquick_launch = yes\nscale = 3\ncolors = 16\n";
+        let back = put_back_keys(held, original);
+        let (b, o) = (config::parse(&back).0, config::parse(original).0);
+        assert_eq!((b.era, b.bar_style, b.scale, b.scale_xp, b.desktop), (o.era, o.bar_style, o.scale, o.scale_xp, o.desktop));
+        assert!(back.contains("bar_style = xp") && !back.contains("scale = 3"), "{back}");
+        assert!(back.contains("colors = 16"), "the Colors menu's change stays: {back}");
     }
 
     /// The owner's trial: X and Esc put everything back (no button of its own); OK is OK.

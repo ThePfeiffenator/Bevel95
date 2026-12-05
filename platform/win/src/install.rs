@@ -228,7 +228,11 @@ pub fn setup(forced: bool) -> bool {
     // refuses. One that could not be opened ended the program before it got here (the fourth
     // safety review of 2026-11-18, C2: it ran the installed copy instead, or offered Update).
     let portable = !here_installed && matches!(bevel_winkit::log::home(), bevel_winkit::log::Home::Portable(_));
-    let installed_set_up = installed.is_file() && dir.join("settings.txt").is_file();
+    // An installed bevel95.exe is an installed copy, with or without a settings.txt: since 0.1.12 the
+    // bar's welcome writes it at its OK, and a copy whose welcome was never confirmed must not be
+    // taken for a first run and installed over without the older/newer question (the review of
+    // 2026-12-05, W9).
+    let installed_set_up = installed.is_file();
     if here_installed && !forced {
         return true;
     }
@@ -527,9 +531,15 @@ pub const PREPARE_CANNOT: u32 = 2;
 /// written anywhere, the answer file included; the installer says why in its own words.
 pub const PREPARE_REFUSED: u32 = 3;
 /// `--finish-install`'s answer when a step failed: it said what (unless silent), and running the
-/// installer again repairs it. (Any other code that is not 0 came from a program that did not
-/// carry the step out at all, such as an old bar the installer could not replace.)
+/// installer again repairs it. The step got as far as the bar and decided about it itself (started
+/// it again when the install had closed it and its art file fits; never when it does not): the
+/// installer starts no bar after it (the review of 2026-12-05, W8).
 pub const FINISH_FAILED: u32 = 4;
+/// `--finish-install`'s answer when it stopped before the bar (it said why, unless silent): the
+/// installer asks the installed bar `--art-fits` and starts it again only when that says 0. Any other
+/// code that is not 0 came from a program that did not carry the step out at all (an old bar the
+/// installer could not replace answers 2) and is treated the same way.
+pub const FINISH_NOT_DONE: u32 = 5;
 
 /// What `--prepare-install` tells the installer besides its exit code, in the answer file the
 /// installer names (UTF-8 with a byte-order mark, which Inno's LoadStringsFromFile reads as such):
@@ -588,6 +598,18 @@ pub fn prepare_install(args: &[String]) -> u32 {
         return PREPARE_CANNOT;
     }
     let mut said = PrepareAnswer::default();
+    // Started as another user than the one signed in (another account's password at the elevation
+    // prompt): refused, nothing changed (the review of 2026-12-05, W2). An elevated start of the
+    // person signed in (User Account Control off, the built-in Administrator, "Run as administrator"
+    // of their own account) installs as ever, for them.
+    if another_user_than_the_shells() {
+        // (No log: the log's folder would be the other user's.)
+        said.say(ANOTHER_USER);
+        if said.write(answer).is_err() {
+            log("setup: the installer's answer file could not be written");
+        }
+        return PREPARE_CANNOT;
+    }
     let code = prepare_in(target, &dir, silent, &mut said);
     if said.write(answer).is_err() {
         log("setup: the installer's answer file could not be written");
@@ -605,6 +627,96 @@ fn folder_refused(target: &Path, dir: &Path) -> bool {
         return true;
     }
     [dir.to_path_buf(), dir.join("programs")].iter().any(|d| fs::symlink_metadata(d).is_ok() && !plain_dir(d))
+}
+
+/// What the installer says when it runs as another user than the one signed in (W2).
+pub const ANOTHER_USER: &str = "Bevel95 installs for the person who is signed in. Start the installer without 'Run as administrator' or another account's password.\n\nNothing was changed.";
+
+/// Who owns the signed-in shell (the process of `GetShellWindow`'s window) compared with this process.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ShellUser {
+    /// No shell window (a session without Explorer's desktop): nothing to compare.
+    NoShell,
+    /// The same user as this process (elevated or not).
+    Same,
+    /// Another user, or a shell whose owner this process may not even read (another account's
+    /// processes are closed to a standard account).
+    Other,
+}
+
+/// Whether the installer is refused for running as another user (`shell`, as found).
+fn refused_for(shell: ShellUser) -> bool {
+    shell == ShellUser::Other
+}
+
+/// The user SID of a process's token (`process`: a handle with query rights), as bytes.
+///
+/// # Safety
+/// `process` must be a valid process handle.
+unsafe fn user_sid_of(process: windows_sys::Win32::Foundation::HANDLE) -> Option<Vec<u8>> {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::Security::{GetLengthSid, GetTokenInformation, IsValidSid, TOKEN_QUERY, TOKEN_USER, TokenUser};
+    use windows_sys::Win32::System::Threading::OpenProcessToken;
+    // SAFETY: the token is opened and closed here; the buffer is sized by the first call, aligned
+    // for TOKEN_USER (u64 storage), and the SID read within GetLengthSid's length.
+    unsafe {
+        let mut token = null_mut();
+        if OpenProcessToken(process, TOKEN_QUERY, &mut token) == 0 {
+            return None;
+        }
+        let mut len = 0u32;
+        GetTokenInformation(token, TokenUser, null_mut(), 0, &mut len);
+        let mut buf = vec![0u64; (len as usize).div_ceil(8).max(1)];
+        let ok = GetTokenInformation(token, TokenUser, buf.as_mut_ptr().cast(), len, &mut len) != 0;
+        CloseHandle(token);
+        if !ok || (len as usize) < size_of::<TOKEN_USER>() {
+            return None;
+        }
+        let sid = (*buf.as_ptr().cast::<TOKEN_USER>()).User.Sid;
+        if IsValidSid(sid) == 0 {
+            return None;
+        }
+        Some(std::slice::from_raw_parts(sid.cast::<u8>(), GetLengthSid(sid) as usize).to_vec())
+    }
+}
+
+/// Compares this process's user with the signed-in shell's (`GetShellWindow`'s process).
+fn shell_user() -> ShellUser {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetShellWindow, GetWindowThreadProcessId};
+    // SAFETY: plain queries; the shell's process handle is closed here.
+    unsafe {
+        let shell = GetShellWindow();
+        if shell.is_null() {
+            return ShellUser::NoShell;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(shell, &mut pid);
+        if pid == 0 {
+            return ShellUser::NoShell;
+        }
+        let Some(own) = user_sid_of(GetCurrentProcess()) else { return ShellUser::NoShell };
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return ShellUser::Other;
+        }
+        let theirs = user_sid_of(process);
+        CloseHandle(process);
+        match theirs {
+            Some(sid) if sid == own => ShellUser::Same,
+            _ => ShellUser::Other,
+        }
+    }
+}
+
+/// Whether this process runs as another user than the signed-in shell's (W2).
+/// The test seam of the trials (Setup's test mode only): `BEVEL95_TEST_ANOTHER_USER` makes it so.
+fn another_user_than_the_shells() -> bool {
+    if autostart::test_key().is_some() && std::env::var_os("BEVEL95_TEST_ANOTHER_USER").is_some() {
+        return true;
+    }
+    refused_for(shell_user())
 }
 
 /// `prepare_install` for the folder the installer named (`target`), which must be the installed
@@ -688,14 +800,15 @@ fn prepare_in(target: &Path, dir: &Path, silent: bool, said: &mut PrepareAnswer)
 
 /// `bevel95.exe --finish-install first|update [--silent] [--bar-was-running]`, run by the installer
 /// with the installed bar once every file is in place: the rest of what Setup's Install and Update
-/// did. No question and no settings.txt (since 2026-12-04 the bar's first start shows its welcome,
-/// which writes it; a settings.txt already there is the person's and is never changed): an install
+/// did. No question (since 2026-12-04 the bar's first start shows its welcome, whose OK writes the
+/// person's choices; a new copy gets only the defaults with the welcome's line, `welcome::installed_file`;
+/// a settings.txt already there is the person's and is never changed): an install
 /// from before `programs\` loses its old game, the desktop shortcuts (an earlier exit shortcut's
 /// name replaced), the installed-apps entry, the old art files taken away when no program was left
 /// open, and the bar started again through Explorer when the install closed it (`--bar-was-running`)
 /// and its art file fits (the review of 2026-12-04, S5). Otherwise the installer's Finished page
-/// offers "Start Bevel95". 0, or `FINISH_FAILED` when a step failed (said in a message unless
-/// silent; running the installer again repairs it).
+/// offers "Start Bevel95". 0, `FINISH_FAILED` when a step failed (said in a message unless silent;
+/// running the installer again repairs it), or `FINISH_NOT_DONE` when it stopped before the bar.
 pub fn finish_install(args: &[String]) -> u32 {
     autostart::test_key();
     let silent = args.iter().any(|a| a == "--silent");
@@ -710,20 +823,32 @@ pub fn finish_install(args: &[String]) -> u32 {
     let installed = dir.join(package::BAR);
     if !std::env::current_exe().is_ok_and(|exe| same_file(&exe, &installed)) {
         tell(&format!("This step of {NAME}'s installer belongs to the installed copy in\n{}\n\nNothing was changed.", dir.display()));
-        return FINISH_FAILED;
+        return FINISH_NOT_DONE;
     }
     // The test seam of the trials (Setup's test mode only): this step fails as a broken one would,
     // so that the installer's handling of it can be tried (the review of 2026-12-04, M1).
     if autostart::test_key().is_some() && std::env::var_os("BEVEL95_TEST_FINISH_FAILS").is_some() {
         log("setup: the finish step fails on purpose (Setup's test mode, BEVEL95_TEST_FINISH_FAILS)");
         tell(&format!("{NAME}'s last installation step failed on purpose (a trial).\n\nRun this installer again to repair it."));
-        return FINISH_FAILED;
+        return FINISH_NOT_DONE;
     }
     let mut ok = true;
     if fs::symlink_metadata(dir.join("settings.txt")).is_ok() {
         log("setup: settings.txt is there already; the installer keeps it as it is");
     } else {
-        log("setup: no settings.txt yet: the bar's first start shows its welcome, which writes it");
+        // A new installed copy gets the defaults with the line that asks for the welcome (as the
+        // portable zip's file), which the welcome's OK takes away: so an older one file's Setup (0.1.11
+        // counts a copy as set up only with a settings.txt) sees an installed copy and asks before it
+        // changes it, instead of installing over it as on a first run (W9).
+        let path = dir.join("settings.txt");
+        match state_file::change_settings(&path, |_| bevel_core::welcome::installed_file()) {
+            Ok(()) => log("setup: no settings.txt yet: the defaults written with the welcome's line; the bar's first start shows its welcome"),
+            Err(e) => {
+                if !state_file::already_logged(&e) {
+                    log(&format!("setup: settings.txt could not be written ({e}); the bar's first start shows its welcome all the same"));
+                }
+            }
+        }
     }
     // An install from before the programs had their own folder: its old game and files go (only
     // Bevel95's own, by their fingerprints), as Setup's placing did.
@@ -771,12 +896,17 @@ pub fn finish_install(args: &[String]) -> u32 {
     }
     // The bar the install closed comes back (never one whose pictures do not fit: it would only show
     // its own message about them).
+    // A bar that was asked to start but shows no window within 10 s is not started a second time
+    // (by this step or by the installer: W8); the person is told how to start it, should it not come.
     if restart && art_fits {
-        if start_bar(&installed, &dir) && bar_showed() {
+        if !start_bar(&installed, &dir) {
+            ok = false;
+            tell(&format!("{NAME} was installed in\n{}\nbut could not be started.\n\nStart it with the {NAME} shortcut on your desktop.", dir.display()));
+        } else if bar_showed() {
             log("setup: the bar was started again through Explorer");
         } else {
             ok = false;
-            tell(&format!("{NAME} was installed in\n{}\nbut could not be started.\n\nStart it with the {NAME} shortcut on your desktop.", dir.display()));
+            tell(&format!("{NAME} was installed in\n{}\nand asked to start, but its taskbar has not shown yet.\n\nIf it does not appear, start it with the {NAME} shortcut on your desktop.", dir.display()));
         }
     }
     if ok { 0 } else { FINISH_FAILED }
@@ -3438,18 +3568,41 @@ mod tests {
             ("PrepareCannot", PREPARE_CANNOT),
             ("PrepareRefused", PREPARE_REFUSED),
             ("FinishFailedCode", FINISH_FAILED),
+            ("FinishNotDone", FINISH_NOT_DONE),
         ] {
             assert!(iss.contains(&format!("  {name} = {code};")), "{name}");
         }
         assert!(iss.contains(&format!("BarClass = '{}';", bar::BAR_CLASS)));
         assert!(iss.contains("'--prepare-install \"'") && iss.contains("'--finish-install update'") && iss.contains("'--finish-install first'"));
-        // The review of 2026-12-04: an elevated start refused (M3); a finish that failed is never
-        // reported as installed and gives a non-zero exit code (M1, M2); /SILENT with
-        // /SUPPRESSMSGBOXES is silent for Bevel95's own steps too (S1).
-        assert!(iss.contains("function InitializeSetup: Boolean;") && iss.contains("  if IsAdmin then"));
+        // The review of 2026-12-05, W2: no elevated start is refused by the script (UAC off and the
+        // built-in Administrator could never install); the prepare step refuses another user only.
+        assert!(!iss.contains("IsAdmin"), "no IsAdmin test is left in the script");
+        // W8 and S5: after a finish step no bar is started unless the step stopped before the bar
+        // and the installed bar says its art file fits; never after FinishFailedCode.
+        assert!(iss.contains("'--art-fits'"));
+        // Every start of the bar by the script (three: a crashed prepare step, a finish step that did
+        // not get as far as the bar, an install given up after the bar was closed) asks it first.
+        assert_eq!(iss.matches("StartBar;").count(), 2, "StartBar is called in one place only");
+        assert!(iss.contains("procedure StartBarIfItFits;\nbegin\n  if InstalledBarFits then\n    StartBar;\nend;"));
+        assert_eq!(iss.matches("StartBarIfItFits;").count(), 4, "the procedure and its three calls");
+        // The review of 2026-12-04: a finish that failed is never reported as installed and gives a
+        // non-zero exit code (M1, M2); /SILENT with /SUPPRESSMSGBOXES is silent for Bevel95's own
+        // steps too (S1).
         assert!(iss.contains("function GetCustomSetupExitCode: Integer;") && iss.contains("    if Code <> 0 then\n    begin\n      FinishFailed := True;"));
         assert!(iss.contains("HasParam('/VERYSILENT') or (HasParam('/SILENT') and HasParam('/SUPPRESSMSGBOXES'))"));
         assert!(iss.contains("#ifdef SetupIcon\n"));
+    }
+
+    /// W2: only another user than the signed-in shell's is refused; the same user, elevated or not
+    /// (User Account Control off, the built-in Administrator), and a session without a shell window
+    /// install. This test runs as the signed-in person (or, on GitHub's runner, with no shell).
+    #[test]
+    fn only_another_user_is_refused() {
+        assert!(refused_for(ShellUser::Other));
+        assert!(!refused_for(ShellUser::Same));
+        assert!(!refused_for(ShellUser::NoShell));
+        assert_ne!(shell_user(), ShellUser::Other, "this test's own user is the shell's, or there is no shell");
+        assert!(ANOTHER_USER.contains("Run as administrator") && ANOTHER_USER.contains("Nothing was changed"));
     }
 
     /// `--prepare-install` takes only the installed folder it knows; on a first install it does

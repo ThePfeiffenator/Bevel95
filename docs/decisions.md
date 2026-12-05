@@ -13128,12 +13128,14 @@ they change the radio selection immediately. And we could force the window to be
   with Windows' Run entry (`autostart::set`) and the Windows key and update check take effect only at OK. A bar
   that ends before OK has written no settings.txt (the log and other state files are written as ever), so the
   welcome shows again (`welcome_window::tests::ending_before_ok_writes_nothing`). If its window cannot open, the
-  settings are written as they stand (never stuck holding). Bevel95's other programs read the look from
+  settings are written as they stand (never stuck holding; a write that fails then holds until the bar ends, W3). Bevel95's other programs read the look from
   settings.txt, so while the welcome is open they show the defaults' look (95); told at OK
   (`tell_programs_look_changed`).
 - **A style that fails**: a panic under XP or 7 during the welcome leaves the failsafe mark as before; the next
-  start finds no settings.txt, starts classic (98), shows the welcome again and the look's message about the
-  style that failed (`failsafe`); choosing a look in the welcome takes the mark away as the Theme menu does.
+  start finds no settings.txt (or the installer's file with `welcome = show`), starts classic (98), shows the
+  welcome again and, over it, the message about the style that failed (`failsafe`; `theme::style_after_failure`'s
+  `first_start`). Choosing a look in the welcome does not take the mark away; the welcome's OK does (the look is
+  then saved), and the trial's X leaves it as it was (corrected after the review of 2026-12-05, W5 and W6).
 - **The owner's way to see it again**: `bevel95.exe --welcome` posts `Bevel95.Bar.Welcome` 1 to the running bar:
   the same window over the settings in force (the hold starts from the file as it is); OK saves as at a first
   start; the title's X and Esc put the look, size and desktop back (`bar::put_back_look`, the same paths, their
@@ -13141,7 +13143,8 @@ they change the radio selection immediately. And we could force the window to be
 - **Setup and the installer**: Setup's questions page is gone (`core::setup`: the first run's page says
   "To install it, click Install. Bevel95 then starts and asks how it should look."; Install writes no settings.txt
   and sets no Run entry; no closing page after Install, kept after Setup's own Update). `--finish-install` asks
-  nothing, writes no settings.txt, makes the shortcuts and the entry, and starts the bar again (through Explorer)
+  nothing, writes no choices (since 2026-12-05 a new copy's settings.txt is the defaults with `welcome = show`, W9),
+  makes the shortcuts and the entry, and starts the bar again (through Explorer)
   only when the install closed it and the art file fits; otherwise Inno's Finished page offers "Start Bevel95"
   (ticked; `[Run]` through `{win}\explorer.exe`, directly in Setup's test mode; not under /SILENT or /VERYSILENT,
   not when the finish step restarted the bar or failed). The installer wears the silver B
@@ -13152,11 +13155,10 @@ they change the radio selection immediately. And we could force the window to be
   such as an old bevel95.exe left by Skip answering 2, gets the installer's message), or a finish step that could
   not be run, is a failure: the bar is started again if the install closed it and none runs, and the Finished page
   says "Bevel95 was not installed completely" (tried: the test seam `BEVEL95_TEST_FINISH_FAILS`, Setup's test mode
-  only). M2, `GetCustomSetupExitCode` returns 9 then (tried: /VERYSILENT ended with 9). M3, an elevated start is
-  refused in `InitializeSetup` by `IsAdmin` (Inno's help: IsAdmin "Returns True if Setup/Uninstall is running with
-  administrative privileges"; `IsAdminInstallMode` is never true with `PrivilegesRequired=lowest`); not tried (it
-  needs an elevation prompt); on a PC with UAC switched off, or the built-in Administrator account, it refuses
-  every start. S1, /SILENT with /SUPPRESSMSGBOXES passes `--silent` too. S2, a prepare step that crashed or was
+  only). M2, `GetCustomSetupExitCode` returns 9 then (tried: /VERYSILENT ended with 9). M3, an elevated start was
+  refused in `InitializeSetup` by `IsAdmin`; replaced on 2026-12-05 (W2 below: it refused every start on a PC
+  with UAC switched off and on the built-in Administrator account) by the prepare step's refusal of another user
+  only. S1, /SILENT with /SUPPRESSMSGBOXES passes `--silent` too. S2, a prepare step that crashed or was
   ended: no "Nothing was changed", and a bar that ran before and runs no more is started again. S3, the folder is
   checked before anything is written; a refused folder writes nothing (`PREPARE_REFUSED` = 3, the installer's own
   words), and the answer file is made new (`create_new`). S4, a redirected installed or programs folder (junction,
@@ -13177,6 +13179,74 @@ they change the radio selection immediately. And we could force the window to be
   completely", no Start box). Not tried: the welcome itself on screen (a scratch bar cannot run beside the
   owner's; its pixels are the golden pictures `<look>-welcome`, `win2000-welcome-7`, `winxp-controls-welcome`), an
   elevated start, Skip on a held bevel95.exe with a running scratch bar.
+
+### Repairs after the review of 2026-12-05 (`private/review/welcome-review-20261205.md`)
+All eleven findings were real (each checked in the code first).
+- **W1, the check for a new version waits for the welcome**: while the welcome holds the settings (a first start,
+  and the owner's trial) the check's thread makes no request (`update_check::hold`, `may_ask`); at OK it starts if
+  ticked, its first delay (45 s) counted from OK (`DELAY_AGAIN`), and at the trial's X likewise as it was. Test
+  `update_check::tests::no_check_while_the_welcome_holds`, and the welcome's test checks the hold on and off.
+- **W2, the installer and administrators**: the script's `IsAdmin` refusal is gone (it refused every start on a PC
+  with User Account Control off, and on the built-in Administrator account, where no unelevated start exists).
+  `--prepare-install` refuses only when the user this process runs as is not the user of the signed-in shell
+  (the user SIDs of this process's token and of the process owning `GetShellWindow`'s window; a shell process
+  this process may not even open counts as another user's), with "Bevel95 installs for the person who is signed
+  in. Start the installer without 'Run as administrator' or another account's password." (`ANOTHER_USER`, shown by
+  Inno's Preparing page; nothing written, the log neither: its folder would be the other user's). No shell window:
+  not refused. What stays imperfect where the person's own programs all run elevated (UAC off, the built-in
+  Administrator): the bar started through Explorer runs as Explorer runs, elevated there, as every program of
+  theirs does; dragging between it and other programs works as between any two of their programs. The test seam
+  `BEVEL95_TEST_ANOTHER_USER` (Setup's test mode only) shows the refusal on a scratch install. Test
+  `only_another_user_is_refused` (this PC: the same user; GitHub's runner: no shell).
+- **W3, a failed write at OK**: the hold and the window stay (`write_held` ends the hold only after the write);
+  nothing later writes the defaults; the person is told "Bevel95 could not save your choices in its settings.txt,
+  so nothing was saved yet. Click OK in the welcome to try again. If it still cannot, Bevel95 asks again at its
+  next start." OK tries again; the Run entry, the Windows key and the check are set only after a write that
+  worked. Tested with a folder where the file belongs.
+- **W4, other windows that change settings**: the fallback, the simpler rule: while the welcome is open, Bevel95
+  Settings, Taskbar Properties, Date/Time Properties and Display Properties do not open; the welcome comes forward
+  instead (`welcome_window::in_the_way`, at each window's `open`). The trial does not open while one of them is
+  open (that window comes forward). What the bar's own menus change meanwhile (the look, size and desktop the
+  welcome follows; Colors, Quick Launch and the like it does not show) is held as before; OK writes it all, and
+  the trial's X writes the held text with the welcome's own lines (`welcome::ITS_KEYS`: look, style, each style's
+  size, desktop, Windows key, update check) as the file had them (`welcome::put_back_keys`), so the file agrees
+  with the bar. The Run entry is changed only by Bevel95 Settings, which cannot open meanwhile, so the trial's X
+  leaves it as it was.
+- **W5, the trial's X after a failed style**: the mark is not taken away by a look chosen while the welcome is
+  open (`WM_BAR_THEME`); X puts back `saved_style` (`put_back_look`'s last argument) and the file's `bar_style`
+  line, so the next start still finds the failed style and the mark, as before the trial. OK sets `saved_style`
+  to the style written and takes the mark away.
+- **W6**: see "A style that fails" above (the sentence corrected; the message shows over the welcome).
+- **W7, the welcome on small screens**: placed in the middle of the bar's screen's work area and clamped into it
+  (`placed_on_screen`, also when it follows a change of look or size). Where it is taller than the work area its
+  top edge is at the work area's top: the title bar shows (it can be dragged), OK may be below the screen, Enter
+  and Esc still mean OK. On a 1920 x 1080 screen (1040 rows of work area): 1x and 2x fit whole; 3x (1179 rows) and
+  4x (1572 rows) start at the top with the Look and Size rows visible and OK below the screen. 3x and 4x stay
+  selectable (the person may want them); the project has no "largest size that fits" rule for other windows, so
+  none was made here. Test `the_welcome_stays_on_the_screen`.
+- **W8, the bar after a failed finish step**: `--finish-install`'s codes: 0 done; `FINISH_FAILED` (4) a step
+  failed after the step decided about the bar itself (started it again if it could and its art file fits; a bar
+  asked for but not showing within 10 s is now said as "asked to start, but its taskbar has not shown yet", never
+  started twice); `FINISH_NOT_DONE` (5) it stopped before the bar (not the installed copy; the trial seam). Inno
+  starts the bar after a finish step only when it did not get as far as the bar (5, any other code, or a step that
+  could not be run) AND the installed bar answers `bevel95.exe --art-fits` with 0 (the bar's own art-file reading,
+  `art_file::load_at_start`, the old file by its fingerprint included; an older bar answers 2 and is not started).
+  S5 holds on every path: all three places the script starts the bar (a crashed prepare step, a finish step that
+  did not decide, an install given up after the bar was closed) go through `StartBarIfItFits`; the script test
+  checks it.
+- **W9, an installed copy without settings.txt**: Setup counts a copy as installed when `bevel95.exe` is there
+  (`installed_set_up`), so another copy's Setup asks before changing it. For the older one files (0.1.11 counts a
+  copy as set up only with a settings.txt) the finish step now writes a new copy's settings.txt: the defaults with
+  `welcome = show` under a comment line (`welcome::installed_file`, as the zip's file), which the welcome's OK takes
+  away; a settings.txt already there is never changed. (The first day's "--finish-install writes no settings.txt"
+  is no longer true for a new copy; the person's choices are still written only by the welcome's OK.)
+- **W10**: see "The Wi-Fi signal under the 7 style" below.
+- **W11, Run's message and a long typed word**: `dialog::wrap` breaks a word wider than a line where the line is
+  full (the word starts a line of its own), so the message box is never wider than 5/8 of the screen and the text
+  is shown whole. Test `disk_box::tests::a_long_word_is_broken_inside_the_screen`.
+- **Proof**: `cargo test --workspace` 1,353 passed, 0 failed, 152 ignored; Clippy clean (Rust 1.99.1); no golden
+  picture changed (nothing painted differently: the welcome's place, the message's line breaks for words no golden
+  scene has, and no drawing code).
 
 ## XP's own Turn off computer, Log Off Windows and Run (2026-12-04, for 0.1.12; the owner chose it)
 Under the XP style these showed the 2000 look's dialogs. Now (`dialog::Dialog::new_xp`, opened by `dialogs::open`
@@ -13241,3 +13311,22 @@ Run box stays open with its text selected (`DialogWindow::select_command`). An e
 - Tried: this PC's signal read by the ignored test `status::tests::this_pcs_wifi_signal` (quality 35: two bars),
   `--list-status` logs the same number. Tests: `seven_wireless_bars_follow_the_signal`. Not tried: the bars on
   screen under the 7 style (the owner's style was not switched).
+- **Changed after the review of 2026-12-05 (W10): no reading that Windows counts as location use.** Microsoft's
+  "Changes to API behavior for Wi-Fi access and location" (learn.microsoft.com, nativewifi) names the WLAN calls
+  kept behind the location permission since Windows 11 24H2: `WlanGetAvailableNetworkList`, `WlanGetNetworkBssList`,
+  `WlanQueryInterface` with `wlan_intf_opcode_current_connection` (the call above), `WlanScan`, and `WlanRegisterNotification`
+  with MSM notifications; "calls to these APIs will appear in the in-use system tray and location recent activity",
+  and Windows may show a one-time prompt naming the program. So `read_signal` now asks `WlanQueryInterface` with
+  `wlan_intf_opcode_rssi` (one number in dBm, nothing of the network; not on that list) and puts it on Windows' own
+  quality scale (`style_pictures::quality_of_rssi`: 0 at -100 dBm, 100 at -50 dBm, linear, as
+  `WLAN_ASSOCIATION_ATTRIBUTES` documents it). On this PC (Windows 11 26H2, build 26300; location on, desktop apps
+  allowed) -82 dBm read, 36 on the scale, where the current connection said 35.
+  **What was looked at, read-only** (the location consent store,
+  `HKCU\...\CapabilityAccessManager\ConsentStore\location\NonPackaged`): no entry names bevel95 (the installed bar
+  has not run the 7 style here). A small probe of the job's own (`private/probes/wifi-location`, its exe copied per
+  reading, built and run from the build folder, also started through Explorer) read the RSSI, the current
+  connection and, as the control, the network list: **none of the three left an entry in the store** (none did in
+  any capability within 15 minutes). Since the control, which Microsoft documents as location-gated, left none
+  either, the store did not record this kind of use on this PC, and the look cannot tell gated from not gated
+  here: that the RSSI reading stays clear of location rests on Microsoft's list, not on a measurement. The owner's
+  test with location off is in private/todo.md.

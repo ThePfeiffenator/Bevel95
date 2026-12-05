@@ -165,10 +165,14 @@ pub const fn look_title(era: Era, style: BarStyle) -> &'static str {
 /// The style a start uses when settings.txt asks `wanted` and the mark of a failure is there or
 /// not (`marked`: the bar ended by the panic rule under a style other than the classic one): the
 /// classic style for this run, and whether to say so (the review of brief 112: a way back after a
-/// failure). A mark under the classic style asks nothing (it is taken away).
-pub fn style_after_failure(wanted: BarStyle, marked: bool) -> (BarStyle, bool) {
+/// failure). A mark under the classic style asks nothing (it is taken away), except at a first start
+/// (`first_start`: the welcome shows, no settings.txt was written yet): a style chosen in the welcome
+/// that failed left the mark and no file, so the start is classic and is told why the bar went away
+/// (the review of 2026-12-05, W6); the mark stays until the welcome's OK.
+pub fn style_after_failure(wanted: BarStyle, marked: bool, first_start: bool) -> (BarStyle, bool) {
     match (wanted, marked) {
-        (BarStyle::Classic, _) | (_, false) => (wanted, false),
+        (_, false) => (wanted, false),
+        (BarStyle::Classic, true) => (wanted, first_start),
         (_, true) => (BarStyle::Classic, true),
     }
 }

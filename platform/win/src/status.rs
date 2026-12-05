@@ -90,15 +90,17 @@ fn signal_thread() {
     }
 }
 
-/// The connected wireless interface's signal quality, by the documented way: the WLAN API's current
-/// connection (`WlanQueryInterface`, `wlan_intf_opcode_current_connection`,
-/// `wlanAssociationAttributes.wlanSignalQuality`). Ok(None): no wireless interface is connected; Err:
-/// the API refused (Windows 11 may keep the current connection behind the location permission; then
-/// the bars stay five). Only the number is read out; the network's name in the same answer is not.
+/// The connected wireless interface's signal quality (0 to 100): the WLAN API's received signal
+/// strength (`WlanQueryInterface`, `wlan_intf_opcode_rssi`: one number in dBm, nothing of the network),
+/// put on Windows' own quality scale (`style_pictures::quality_of_rssi`). Never the current connection
+/// (`wlan_intf_opcode_current_connection`), the network list, the BSS list or a scan: Windows 11
+/// counts those as location use (Microsoft's "Changes to API behavior for Wi-Fi access and location";
+/// the review of 2026-12-05, W10). Ok(None): no wireless interface is connected; Err: the API refused
+/// (the bars stay five).
 pub fn read_signal() -> Result<Option<u8>, String> {
     use windows_sys::Win32::NetworkManagement::WiFi::{
-        WLAN_CONNECTION_ATTRIBUTES, WLAN_INTERFACE_INFO, WLAN_INTERFACE_INFO_LIST, WlanCloseHandle, WlanEnumInterfaces, WlanFreeMemory,
-        WlanOpenHandle, WlanQueryInterface, wlan_interface_state_connected, wlan_intf_opcode_current_connection,
+        WLAN_INTERFACE_INFO, WLAN_INTERFACE_INFO_LIST, WlanCloseHandle, WlanEnumInterfaces, WlanFreeMemory, WlanOpenHandle,
+        WlanQueryInterface, wlan_interface_state_connected, wlan_intf_opcode_rssi,
     };
     // SAFETY: the WLAN API with valid out-pointers; every list and answer it gives is freed with
     // WlanFreeMemory and the handle closed before returning; the list is read within its count.
@@ -123,12 +125,12 @@ pub fn read_signal() -> Result<Option<u8>, String> {
                 continue;
             }
             let (mut size, mut data) = (0u32, null_mut::<c_void>());
-            let e = WlanQueryInterface(handle, &info.InterfaceGuid, wlan_intf_opcode_current_connection, std::ptr::null(), &mut size, &mut data, null_mut());
-            if e != 0 || data.is_null() || (size as usize) < size_of::<WLAN_CONNECTION_ATTRIBUTES>() {
+            let e = WlanQueryInterface(handle, &info.InterfaceGuid, wlan_intf_opcode_rssi, std::ptr::null(), &mut size, &mut data, null_mut());
+            if e != 0 || data.is_null() || (size as usize) < size_of::<i32>() {
                 result = Err(format!("WlanQueryInterface error {e}"));
             } else {
-                let quality = (*data.cast::<WLAN_CONNECTION_ATTRIBUTES>()).wlanAssociationAttributes.wlanSignalQuality;
-                result = Ok(Some(quality.min(100) as u8));
+                let dbm = data.cast::<i32>().read_unaligned();
+                result = Ok(Some(bevel_core::style_pictures::quality_of_rssi(dbm)));
             }
             if !data.is_null() {
                 WlanFreeMemory(data);

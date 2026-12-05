@@ -467,6 +467,10 @@ pub fn open_from_desktop() {
 
 /// Opens Display Properties on the look's choice in effect (or brings it forward).
 pub fn open() {
+    // While the welcome is open it alone decides the settings (W4): it comes forward instead.
+    if crate::welcome_window::in_the_way() {
+        return;
+    }
     if let Some(hwnd) = kit::hwnd::<PatternHost>().or_else(kit::hwnd::<ItemsHost>).or_else(kit::hwnd::<DisplayHost>) {
         take_focus(hwnd);
         return;

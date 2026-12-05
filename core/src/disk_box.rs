@@ -272,4 +272,21 @@ mod tests {
         assert!(w.lines[0].ends_with("file name are"), "{:?}", w.lines);
         assert_eq!((w.title(), w.size()), ("Address Bar", (485, 119)));
     }
+
+    /// Run's message with a long typed word (a path or address without spaces, W11): the box is never
+    /// wider than the screen, and every character typed is still in its lines, in order.
+    #[test]
+    fn a_long_word_is_broken_inside_the_screen() {
+        let ms = crate::text::Font::parse(include_str!("../tests/fixtures/ms-sans-serif-11px.font")).unwrap();
+        let typed = format!("C:\\{}", "verylongfoldername\\".repeat(30));
+        for screen_w in [640, 800, 1024] {
+            let (title, text) = crate::dialog::run_not_found(false, &typed);
+            let w = DiskBox::message(Era::Win98, &title, &text, screen_w, &ms);
+            assert!(w.size().0 <= screen_w, "{screen_w}: {}", w.size().0);
+            assert!(w.lines.len() > 3, "{:?}", w.lines);
+            let shown: String = w.lines.concat();
+            let wanted: String = text.chars().filter(|c| *c != ' ').collect();
+            assert_eq!(shown.chars().filter(|c| *c != ' ').collect::<String>(), wanted, "nothing lost");
+        }
+    }
 }
